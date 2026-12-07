@@ -4,6 +4,9 @@
 // Rules for plugin code: no exception may leave a plugin function, and only the plugin frees what it made.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
 #include "core/logging.h"
 #include "models/engine.h"
 #include "outputs/output.h"
@@ -13,9 +16,28 @@
 namespace rty::plugins {
 
 // Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 1;
+constexpr uint32_t ABI_VERSION = 2;
 
 enum class Kind : uint32_t { Engine = 1, Output = 2 };
+
+// One setting on a plugin's page. The app draws a control for it and only ever hands the plugin valid values.
+struct Field {
+    enum class Type { Text, Int, Bool, Choice, Color };
+    std::string key, label;
+    Type type;
+    std::string default_value;          // Bool: "true"/"false"; Color: "#RRGGBBAA"; Choice: one of choices
+    int min = 0, max = 0;               // Int only
+    std::vector<std::string> choices;   // Choice only
+};
+
+// A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.
+struct SettingsPage {
+    std::string title;  // the tab's name
+    std::vector<Field> fields;
+    // Called on the UI thread: once per field when the page is registered (with its value), then on every change.
+    // Must return quickly.
+    std::function<void(const std::string& key, const std::string& value)> on_change;
+};
 
 // What the app offers each plugin.
 class Host {
@@ -23,6 +45,8 @@ public:
     virtual ~Host() = default;
     // The plugin's logger, tagged [plugin-name][Plugins][App]. Derive any other logger in the plugin from it.
     virtual const logging::Logger& log() const = 0;
+    // Call from create(), at most once. on_change must stay valid until the plugin's object is destroyed.
+    virtual void register_settings_page(const SettingsPage& page) = 0;
 };
 
 // What rty_plugin_info() returns. The first three fields never move, so any version of the app can read them.

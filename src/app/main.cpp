@@ -26,6 +26,16 @@ static rty::render::Style g_style;
 static rty::app::DebugWindow* g_debug = nullptr;
 static rty::render::Image g_image;  // what the subtitle window shows now
 static rty::plugins::Loader* g_plugins = nullptr;
+// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
+static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
+static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;
+
+template <class T>
+static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::string& name) {
+    for (auto& i : all)
+        if (i.host->name() == name) return i.object.get();
+    return nullptr;
+}
 using rty::narrow;
 using rty::widen;
 
@@ -159,26 +169,25 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         return out;
     }
-    if (name == "plugin-test") {  // makes an instance, drives it once, frees it: proves the whole ABI round trip
-        const rty::plugins::Plugin* p = g_plugins->find(arg);
-        if (!p) return "err no loaded plugin named " + arg;
-        if (p->info->kind == rty::plugins::Kind::Engine) {
-            auto engine = g_plugins->create<rty::models::Engine>(*p);
+    if (name == "plugin-setting") return g_debug->plugin_setting(arg);
+    if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
+        if (auto* engine = instance(g_engines, arg)) {
             std::vector<rty::models::Result> results;
             std::vector<float> second(16000, 0.0f);
-            if (!engine.object->load(L"")) return "err load failed";
-            engine.object->process(second.data(), second.size(), results);
+            if (!engine->load(L"")) return "err load failed";
+            engine->process(second.data(), second.size(), results);
             if (results.empty()) return "err no results";
             return "ok results=" + std::to_string(results.size()) + " flags=" + std::to_string(results[0].flags) +
                    " language=" + results[0].language + " text=" + results[0].text;
         }
-        auto output = g_plugins->create<rty::outputs::Output>(*p);
-        if (!output.object->start()) return "err start failed";
+        auto* output = instance(g_outputs, arg);
+        if (!output) return "err no loaded plugin named " + arg;
+        if (!output->start()) return "err start failed";
         rty::models::Result r;
         r.text = "hello from the app";
         r.flags = rty::models::RESULT_FINAL;
-        output.object->on_result(r);
-        output.object->stop();
+        output->on_result(r);
+        output->stop();
         return "ok output ran";
     }
     if (name == "debug-log-has") return g_debug->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
@@ -320,7 +329,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     // Plugins: shipped ones next to the .exe, then the user's in ProgramData. `--plugin-dir <dir>` replaces both.
     rty::plugins::Loader plugins(g_log);
-    g_plugins = &plugins;
     std::wstring plugin_dir;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--plugin-dir") plugin_dir = argv[i + 1];
@@ -334,6 +342,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         const wchar_t* data = _wgetenv(L"ProgramData");
         if (data) plugins.load_dir(std::wstring(data) + L"\\rty-translate\\plugins");
     }
+    for (auto& p : plugins.plugins()) {
+        if (!p.info) continue;
+        const rty::plugins::PluginHost* host;
+        if (p.info->kind == rty::plugins::Kind::Engine) {
+            g_engines.push_back(plugins.create<rty::models::Engine>(p));
+            host = g_engines.back().host.get();
+            if (!g_engines.back().object) g_engines.pop_back(), host = nullptr;
+        } else {
+            g_outputs.push_back(plugins.create<rty::outputs::Output>(p));
+            host = g_outputs.back().host.get();
+            if (!g_outputs.back().object) g_outputs.pop_back(), host = nullptr;
+        }
+        if (!host) LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
+        else if (host->page()) debug.add_plugin_page(p.name, *host->page());
+    }
+    g_plugins = &plugins;  // only now: IPC may use the plugins
 
     if (!RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'U')) {
         LOG_WARN(g_log, "Ctrl+Alt+U is already taken by another app");
@@ -346,6 +370,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         DispatchMessageW(&msg);
     }
     UnregisterHotKey(hwnd, HOTKEY_ID);
+    // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
+    debug.clear_plugin_pages();
+    g_outputs.clear();
+    g_engines.clear();
+    g_plugins = nullptr;
     LOG_INFO(g_log, "exiting");
     DeleteObject(g_image.bitmap);
     Gdiplus::GdiplusShutdown(gdiplus);

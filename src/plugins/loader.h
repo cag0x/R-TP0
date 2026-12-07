@@ -19,11 +19,18 @@ struct Plugin {
 // The Host each plugin instance gets. Must outlive the instance.
 class PluginHost : public Host {
 public:
-    PluginHost(const std::string& plugin_name, const logging::Logger& plugins_log) : log_(plugin_name, plugins_log) {}
+    PluginHost(const std::string& plugin_name, const logging::Logger& plugins_log)
+        : name_(plugin_name), log_(plugin_name, plugins_log) {}
     const logging::Logger& log() const override { return log_; }
+    void register_settings_page(const SettingsPage& page) override;  // checked; a bad page is logged and dropped
+
+    const std::string& name() const { return name_; }
+    const SettingsPage* page() const { return page_.get(); }
 
 private:
+    std::string name_;
     logging::Logger log_;
+    std::unique_ptr<SettingsPage> page_;
 };
 
 // An Engine or Output made by a plugin, freed by that plugin's own destroy.

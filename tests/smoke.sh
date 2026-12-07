@@ -23,7 +23,7 @@ for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break;
 plugins="$(send plugins)"
 for want in "echo-engine engine 1.0" "echo-output output 1.0" \
             "bad-magic.dll REJECTED not an rty-translate plugin (wrong magic)" \
-            "bad-abi.dll REJECTED built for plugin ABI 2, this app needs 1" \
+            "bad-abi.dll REJECTED built for plugin ABI 3, this app needs 2" \
             'bad-compiler.dll REJECTED built with compiler "some other compiler"' \
             "no-export.dll REJECTED not an rty-translate plugin (no rty_plugin_info export)" \
             "not-a-dll.dll REJECTED can't load it"; do
@@ -108,6 +108,30 @@ expect "ok theme=light mode=light"       theme light
 expect "ok theme=dark mode=dark"         theme dark
 expect "err usage: theme [system|dark|light]" theme purple
 expect "ok theme=$want_theme mode=system" theme system
+# The echo output plugin's registered settings page: a tab drawn by the app, values checked before the plugin sees them.
+expect "ok tab=echo output"              debug-tab "Echo output"
+expect "ok repeat=1"                     plugin-setting echo-output repeat
+expect "ok repeat=3"                     plugin-setting echo-output repeat 3
+expect "err repeat must be a whole number from 1 to 5" plugin-setting echo-output repeat 9
+expect "ok repeat=3"                     plugin-setting echo-output repeat
+expect "ok prefix=hi there"              plugin-setting echo-output prefix hi there
+expect "ok loud=true"                    plugin-setting echo-output loud true
+expect "err loud must be true or false"  plugin-setting echo-output loud yes
+expect "ok mood=grumpy"                  plugin-setting echo-output mood grumpy
+expect "err mood must be one of: calm happy grumpy" plugin-setting echo-output mood sad
+expect "ok tint=#FF8000C0"               plugin-setting echo-output tint "#ff8000c0"
+expect "err no field nope"               plugin-setting echo-output nope 1
+expect "err no settings page for plugin echo-engine" plugin-setting echo-engine x
+expect "ok"                              debug-log-has "[echo-output][DebugWindow][App]"
+expect "ok"                              debug-log-has "setting repeat = 3"
+expect "ok output ran"                   plugin-test echo-output
+expect "ok"                              debug-log-has "hi there: got"
+expect "ok"                              theme dark
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-plugin-page-dark.png")"
+expect "ok"                              theme light
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-plugin-page-light.png")"
+expect "ok"                              theme system
+expect "ok tab=log"                      debug-tab log
 expect "ok debug=hidden"                 debug hide
 expect "err the debug window is hidden"  screenshot debug "$(wslpath -w "$shot")"
 expect "err unknown command: bogus"      bogus
@@ -141,7 +165,9 @@ wait "$pid"; code=$?
 expect "err no running instance"         ping
 check_log "records the confirmed exit"   'exit confirmed with Esc'
 check_log "has the engine plugin's lines" '\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:[0-9]+  created'
-check_log "has the output plugin's child logger" '\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:[0-9]+  got "hello from the app" flags=2'
+check_log "has the output plugin's child logger" '\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:[0-9]+  echo: got "hello from the app" flags=2'
+check_log "gave the plugin its defaults at start" 'on_change repeat = 1'
+[[ $(grep -c 'hi there: got "hello from the app"' "$log") == 3 ]] && echo "pass: run.log repeat=3 gave 3 lines" || { echo "FAIL: repeat=3 lines"; fail=1; }
 check_log "lists rejections"             'rejected .*bad-magic\.dll: not an rty-translate plugin'
 exit $fail
 

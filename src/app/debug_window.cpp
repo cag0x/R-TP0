@@ -13,7 +13,7 @@ static const UINT WM_LOG_FLUSH = WM_APP + 2;
 static const UINT WM_PICKER_DONE = WM_APP + 3;  // wParam: OK pressed, lParam: picker id
 static const int FONT_COMBO_ID = 100, INT_EDIT_ID = 200, COLOR_BUTTON_ID = 300;  // + index into the field table
 static const int LOG_TRIM_CHARS = 1'000'000;
-static const wchar_t* const TAB_NAMES[] = {L"Log", L"Settings"};
+static const wchar_t* const TAB_NAMES[] = {L"Log", L"Settings"};  // then one tab per plugin page
 static DebugWindow* s_instance = nullptr;
 static const DWORD DWMWA_DARK_MODE = 20;  // DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the name
 
@@ -28,6 +28,21 @@ static bool system_prefers_dark() {
 static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW*, DWORD, LPARAM fonts) {
     if (lf->lfFaceName[0] != L'@') ((std::set<std::wstring>*)fonts)->insert(lf->lfFaceName);  // '@': vertical variants
     return 1;
+}
+
+static std::string lower(std::string s) {
+    for (auto& c : s) c = (char)tolower((unsigned char)c);
+    return s;
+}
+
+static std::string tab_text(HWND tabs, int i) {
+    wchar_t text[128] = L"";
+    TCITEMW t{};
+    t.mask = TCIF_TEXT;
+    t.pszText = text;
+    t.cchTextMax = 128;
+    TabCtrl_GetItem(tabs, i, &t);
+    return narrow(text);
 }
 
 DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<void()> on_style_changed,
@@ -165,15 +180,70 @@ void DebugWindow::sync_settings() {
 
 // Opens our picker for c; one picker at a time, so an open one is cancelled first.
 void DebugWindow::pick_color(ColorControl& c) {
-    if (picker_) picker_->finish(false);
-    picker_.reset();
+    open_picker(c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color", style_.*c.field->field,
+                [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
+                [this, &c](bool ok) {
+                    std::string value = color::format(style_.*c.field->field);
+                    if (ok) LOG_INFO(log_, "style %s = %s", c.field->key, value.c_str());
+                    return std::string(c.field->key) + "=" + value;
+                });
+}
+
+// One picker at a time: an open one is cancelled first.
+void DebugWindow::open_picker(const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
+                              std::function<std::string(bool)> done) {
+    if (picker_) {
+        picker_->finish(false);
+        picker_.reset();
+        picker_done_(false);
+    }
     int id = ++picker_id_;
-    picker_target_ = &c;
-    std::wstring title = c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color";
+    picker_done_ = std::move(done);
     picker_ = std::make_unique<ColorPicker>(
-        inst_, wnd_, title, style_.*c.field->field, theme(),
-        [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
+        inst_, wnd_, title, initial, theme(), std::move(live),
         [this, id](bool ok) { PostMessageW(wnd_, WM_PICKER_DONE, ok, id); }, log_);
+}
+
+void DebugWindow::add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page) {
+    plugin_pages_.push_back(std::make_unique<PluginPage>(
+        inst_, wnd_, ui_font_, plugin, page,
+        [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
+               std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
+        log_));
+    TCITEMW item{};
+    item.mask = TCIF_TEXT;
+    std::wstring title = widen(page.title);
+    item.pszText = title.data();
+    TabCtrl_InsertItem(tabs_, TabCtrl_GetItemCount(tabs_), &item);
+    apply_theme();
+    layout();
+    show_page(TabCtrl_GetCurSel(tabs_));
+    LOG_INFO(log_, "added the settings page \"%s\" of %s", page.title.c_str(), plugin.c_str());
+}
+
+void DebugWindow::clear_plugin_pages() {
+    if (picker_) {  // it may be picking a plugin's color: its callbacks are about to go
+        picker_->finish(false);
+        picker_.reset();
+    }
+    while (TabCtrl_GetItemCount(tabs_) > (int)std::size(TAB_NAMES)) TabCtrl_DeleteItem(tabs_, std::size(TAB_NAMES));
+    if (TabCtrl_GetCurSel(tabs_) < 0) select_tab("log");
+    plugin_pages_.clear();
+}
+
+std::string DebugWindow::plugin_setting(const std::string& arg) {
+    size_t sp = arg.find(' '), sp2 = sp == std::string::npos ? sp : arg.find(' ', sp + 1);
+    if (sp == std::string::npos) return "err usage: plugin-setting <plugin> <key> [value]";
+    std::string plugin = arg.substr(0, sp), key = arg.substr(sp + 1, sp2 - sp - 1);
+    for (auto& p : plugin_pages_) {
+        if (p->plugin() != plugin) continue;
+        std::string value, why;
+        if (!p->get(key, value)) return "err no field " + key;
+        if (sp2 != std::string::npos && !p->set(key, arg.substr(sp2 + 1), why)) return "err " + key + " " + why;
+        p->get(key, value);
+        return "ok " + key + "=" + value;
+    }
+    return "err no settings page for plugin " + plugin;
 }
 
 void DebugWindow::apply_color(ColorControl& c, color::Rgba color, bool announce) {
@@ -213,11 +283,9 @@ std::string DebugWindow::picker_command(const std::string& arg) {
         return "ok " + picker_->state();
     }
     if (verb == "ok" || verb == "cancel") {
-        ColorControl& c = *picker_target_;
         picker_->finish(verb == "ok");
         picker_.reset();  // safe here: we're not inside the picker's window procedure
-        if (verb == "ok") LOG_INFO(log_, "style %s = %s", c.field->key, color::format(style_.*c.field->field).c_str());
-        return "ok " + std::string(c.field->key) + "=" + color::format(style_.*c.field->field);
+        return "ok " + picker_done_(verb == "ok");
     }
     return "err usage: picker open|mode|type|click|state|ok|cancel";
 }
@@ -236,6 +304,8 @@ void DebugWindow::on_command(WORD code, HWND control) {
     }
     for (auto& c : colors_)
         if (control == c.button && code == BN_CLICKED) return pick_color(c);
+    for (auto& p : plugin_pages_)
+        if (p->on_command(code, control)) return;
     if (code != EN_CHANGE) return;
     for (auto& c : ints_) {
         if (control != c.edit) continue;
@@ -282,6 +352,7 @@ void DebugWindow::apply_theme() {
         SetWindowTheme(c.spin, explorer, nullptr);
     }
     for (auto& c : colors_) SetWindowTheme(c.button, explorer, nullptr);
+    for (auto& p : plugin_pages_) p->apply_theme(explorer, cfd);
     if (picker_) picker_->set_theme(theme());
 
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -320,7 +391,7 @@ void DebugWindow::paint_tabs() {
         TabCtrl_GetItemRect(tabs_, i, &item);
         if (i == selected) FillRect(dc, &item, field_brush_);
         SetTextColor(dc, i == selected ? text_rgb_ : RGB(170, 170, 170));
-        DrawTextW(dc, TAB_NAMES[i], -1, &item, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(dc, widen(tab_text(tabs_, i)).c_str(), -1, &item, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     SelectObject(dc, old);
     EndPaint(tabs_, &ps);
@@ -331,14 +402,20 @@ void DebugWindow::layout() {
     GetClientRect(wnd_, &rc);
     MoveWindow(tabs_, 0, 0, rc.right, rc.bottom, TRUE);
     TabCtrl_AdjustRect(tabs_, FALSE, &rc);
-    for (HWND page : {log_page_, settings_page_})
+    for (HWND page : pages())
         SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0);
     MoveWindow(log_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
 }
 
+std::vector<HWND> DebugWindow::pages() const {
+    std::vector<HWND> out{log_page_, settings_page_};
+    for (auto& p : plugin_pages_) out.push_back(p->hwnd());
+    return out;
+}
+
 void DebugWindow::show_page(int index) {
-    ShowWindow(log_page_, index == 0 ? SW_SHOW : SW_HIDE);
-    ShowWindow(settings_page_, index == 1 ? SW_SHOW : SW_HIDE);
+    auto all = pages();
+    for (size_t i = 0; i < all.size(); ++i) ShowWindow(all[i], (int)i == index ? SW_SHOW : SW_HIDE);
 }
 
 void DebugWindow::set_visible(bool visible) {
@@ -349,7 +426,9 @@ void DebugWindow::set_visible(bool visible) {
 bool DebugWindow::visible() const { return IsWindowVisible(wnd_); }
 
 bool DebugWindow::select_tab(const std::string& name) {
-    int index = name == "log" ? 0 : name == "settings" ? 1 : -1;
+    int index = -1;
+    for (int i = 0; i < TabCtrl_GetItemCount(tabs_); ++i)
+        if (lower(tab_text(tabs_, i)) == lower(name)) index = i;
     if (index < 0) return false;
     TabCtrl_SetCurSel(tabs_, index);  // doesn't send TCN_SELCHANGE
     show_page(index);
@@ -357,7 +436,7 @@ bool DebugWindow::select_tab(const std::string& name) {
     return true;
 }
 
-std::string DebugWindow::tab() const { return TabCtrl_GetCurSel(tabs_) == 1 ? "settings" : "log"; }
+std::string DebugWindow::tab() const { return lower(tab_text(tabs_, TabCtrl_GetCurSel(tabs_))); }
 
 // Logger thread side: queue the line and wake the UI thread once per batch.
 void DebugWindow::sink(const std::string& line) {
@@ -469,14 +548,15 @@ LRESULT DebugWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_PICKER_DONE:  // posted by the picker's own buttons; IPC ok/cancel already closed it
         if ((int)lp != picker_id_ || !picker_) return 0;
-        if (wp) LOG_INFO(log_, "style %s = %s", picker_target_->field->key,
-                         color::format(style_.*picker_target_->field->field).c_str());
         picker_.reset();
+        picker_done_(wp);
         return 0;
     case WM_DRAWITEM: {  // the color swatches
         auto* d = (DRAWITEMSTRUCT*)lp;
         for (auto& c : colors_)
             if (d->hwndItem == c.swatch) paint_swatch(d->hDC, d->rcItem, style_.*c.field->field, theme());
+        for (auto& p : plugin_pages_)
+            if (p->draw_item(*d, theme())) break;
         return TRUE;
     }
     case WM_SIZE:

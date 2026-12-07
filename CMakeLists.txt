@@ -5,18 +5,19 @@ include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
 
 add_executable(rty-translate WIN32
-    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp src/app/crash.cpp
-    src/plugins/loader.cpp
+    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp src/app/crash.cpp src/app/plugin_page.cpp
+    src/plugins/loader.cpp src/plugins/fields.cpp
     src/app/app.rc)
 target_link_libraries(rty-translate PRIVATE rty_core user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp)
 target_link_options(rty-translate PRIVATE -municode)
 
 enable_testing()
-foreach(name render color)
+foreach(name render color fields)
     add_executable(test_${name} tests/test_${name}.cpp)
     target_link_libraries(test_${name} PRIVATE rty_core)
     add_test(NAME ${name} COMMAND test_${name})
 endforeach()
+target_sources(test_fields PRIVATE src/plugins/fields.cpp)
 add_subdirectory(tests/plugins)
 # Drives the real app over IPC. Runs from WSL: the .exe is launched on the Windows desktop.
 add_test(NAME smoke COMMAND bash ${CMAKE_SOURCE_DIR}/tests/smoke.sh $<TARGET_FILE:rty-translate>)

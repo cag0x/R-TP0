@@ -4,6 +4,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
+#include "app/plugin_page.h"
 #include "app/color_picker.h"
 #include "core/logging.h"
 #include "core/render.h"
@@ -23,8 +25,14 @@ public:
 
     void set_visible(bool visible);
     bool visible() const;
-    bool select_tab(const std::string& name);  // "log" or "settings"
-    std::string tab() const;
+    bool select_tab(const std::string& name);  // a tab's name, any case: "log", "settings", a plugin page's title
+    std::string tab() const;                   // lower case
+
+    // A plugin's registered page becomes a tab after the app's own. Pages must be cleared before the plugins go.
+    void add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page);
+    void clear_plugin_pages();
+    // IPC `plugin-setting <plugin> <key> [value]`: reads, or sets as the user would. Returns the reply.
+    std::string plugin_setting(const std::string& arg);
     void sync_settings();  // refresh the Settings controls after the style changed elsewhere (IPC)
 
     // Light or dark, following the Windows app theme unless forced. mode: "system", "dark" or "light".
@@ -64,10 +72,13 @@ private:
     void build_settings_page(HINSTANCE inst);
     void on_command(WORD code, HWND control);
     void pick_color(ColorControl& c);
+    void open_picker(const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
+                     std::function<std::string(bool)> done);
     void apply_color(ColorControl& c, color::Rgba color, bool announce);
     Theme theme() const { return {dark_, text_rgb_, bg_rgb_, field_rgb_}; }
     void layout();
     void show_page(int index);
+    std::vector<HWND> pages() const;  // in tab order
     void flush_log();
 
     logging::Logger log_;
@@ -84,11 +95,12 @@ private:
     COLORREF text_rgb_ = 0, bg_rgb_ = 0, field_rgb_ = 0;  // field: inputs and the selected tab
     HBRUSH bg_brush_ = nullptr, field_brush_ = nullptr;
     std::unique_ptr<ColorPicker> picker_;
-    ColorControl* picker_target_ = nullptr;
+    std::function<std::string(bool)> picker_done_;  // logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;  // tells a closed picker's late message apart from the open one's
     bool syncing_ = false;  // true while sync_settings writes controls: their change events are ours
     std::mutex pending_mutex_;
     std::string pending_;  // log lines waiting for the UI thread
+    std::vector<std::unique_ptr<PluginPage>> plugin_pages_;
 };
 
 }  // namespace rty::app

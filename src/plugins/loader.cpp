@@ -1,5 +1,6 @@
 #include "plugins/loader.h"
 #include "core/utf8.h"
+#include "plugins/fields.h"
 #include <cstring>
 
 namespace rty::plugins {
@@ -74,6 +75,18 @@ void Loader::load(const std::wstring& path) {
     LOG_INFO(log_, "loaded %s %s (%s, %s) from %s", info->name, info->version,
              info->kind == Kind::Engine ? "engine" : "output", info->license, narrow(path).c_str());
     plugins_.push_back(p);
+}
+
+void PluginHost::register_settings_page(const SettingsPage& page) {
+    std::string why;
+    if (page_) {
+        LOG_ERROR(log_, "registered a second settings page (%s): ignored", page.title.c_str());
+    } else if (!check_page(page, why)) {
+        LOG_ERROR(log_, "settings page \"%s\" rejected: %s", page.title.c_str(), why.c_str());
+    } else {
+        page_ = std::make_unique<SettingsPage>(page);
+        LOG_DEBUG(log_, "registered settings page \"%s\" with %zu fields", page.title.c_str(), page.fields.size());
+    }
 }
 
 const Plugin* Loader::find(const std::string& name) const {
