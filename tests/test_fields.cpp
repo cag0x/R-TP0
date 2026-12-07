@@ -37,7 +37,11 @@ int main() {
     Field t{"host", "Host", Field::Type::Text, "127.0.0.1"};
     check("text", norm(t, "") == "" && norm(t, "a\nb") == "REJECTED must be one line");
 
-    SettingsPage page{"Echo", {i, b, c, col, t}, [](const std::string&, const std::string&) {}};
+    Field hk{"key", "Key", Field::Type::Hotkey, "Ctrl+Alt+U"};
+    check("hotkey normalized", norm(hk, "alt+ctrl+u") == "Ctrl+Alt+U" && norm(hk, "") == "" &&
+                                   norm(hk, "U") == "REJECTED needs Ctrl, Alt or Win");
+
+    SettingsPage page{"Echo", {i, b, c, col, t, hk}, [](const std::string&, const std::string&) {}};
     std::string why;
     check("good page", check_page(page, why));
     SettingsPage dup = page;

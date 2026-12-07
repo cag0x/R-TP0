@@ -13,7 +13,7 @@ add_link_options(-static)
 # Logging, colors, subtitle rendering, audio file decoding (miniaudio).
 add_library(rty_core STATIC ${RTY_ROOT}/src/core/logging.cpp ${RTY_ROOT}/src/core/render.cpp
                             ${RTY_ROOT}/src/core/color.cpp
-                            ${RTY_ROOT}/src/core/audio_file.cpp ${RTY_ROOT}/src/core/audio_capture.cpp ${RTY_ROOT}/src/core/cfar.cpp ${RTY_ROOT}/src/core/glue.cpp ${RTY_ROOT}/src/core/audio_play.cpp ${RTY_ROOT}/src/core/settings.cpp ${RTY_ROOT}/third_party/inih/ini.c
+                            ${RTY_ROOT}/src/core/audio_file.cpp ${RTY_ROOT}/src/core/audio_capture.cpp ${RTY_ROOT}/src/core/cfar.cpp ${RTY_ROOT}/src/core/glue.cpp ${RTY_ROOT}/src/core/audio_play.cpp ${RTY_ROOT}/src/core/settings.cpp ${RTY_ROOT}/src/core/hotkey.cpp ${RTY_ROOT}/third_party/inih/ini.c
                             ${RTY_ROOT}/src/core/miniaudio_impl.c)
 target_include_directories(rty_core PUBLIC ${RTY_ROOT}/src PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih)
 # inih: no inline comments (values may hold ; or #), no continuation lines, lines up to 64 KiB.

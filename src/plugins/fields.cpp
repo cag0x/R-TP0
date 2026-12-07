@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <set>
 #include "core/color.h"
+#include "core/hotkey.h"
 
 namespace rty::plugins {
 
@@ -40,6 +41,12 @@ bool check_value(const Field& field, const std::string& value, std::string& out,
         color::Rgba c;
         if (!color::parse(value, c)) return why = "must be a color as #RRGGBB or #RRGGBBAA", false;
         out = color::format(c);
+        return true;
+    }
+    case Field::Type::Hotkey: {
+        hotkey::Combo c;
+        if (!hotkey::parse(value, c, why)) return false;
+        out = hotkey::format(c);
         return true;
     }
     }

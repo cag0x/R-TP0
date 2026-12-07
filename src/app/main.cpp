@@ -5,6 +5,7 @@
 #include "core/render.h"
 #include "app/crash.h"
 #include "app/pipeline.h"
+#include "core/hotkey.h"
 #include "core/settings.h"
 #include "plugins/fields.h"
 #include "core/audio_play.h"
@@ -26,7 +27,6 @@
 #include <stdexcept>
 #include <string>
 
-static const int HOTKEY_ID = 1;
 static const UINT_PTR QUIT_TIMER = 1, EXIT_PROMPT_TIMER = 2;
 static const UINT EXIT_PROMPT_MS = 3000;  // how long a first Esc waits for the second
 static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";
@@ -291,6 +291,59 @@ static void relayout(HWND hwnd) {
 }
 
 // `get <key>` / `set <key> <value>` for the subtitle style.
+// The Shortcuts page: global hotkeys (they work while a game has focus). The hotkey id is the index + 1.
+struct Shortcut {
+    const char* key;
+    const char* label;
+    const char* default_combo;
+};
+static const Shortcut SHORTCUTS[] = {
+    {"debug", "Show/hide this window", "Ctrl+Alt+U"},
+    {"listen", "Start/stop listening", "Ctrl+Alt+L"},
+    {"subtitle", "Show/hide the subtitle", "Ctrl+Alt+S"},
+    {"clear", "Clear the subtitle", "Ctrl+Alt+X"},
+};
+static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  // wParam: index into SHORTCUTS; told after the page is up
+
+static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
+    rty::plugins::SettingsPage page;
+    page.title = "Shortcuts";
+    for (auto& s : SHORTCUTS) page.fields.push_back({s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo});
+    page.on_change = [hwnd](const std::string& key, const std::string& value) {
+        for (size_t i = 0; i < std::size(SHORTCUTS); ++i) {
+            if (key != SHORTCUTS[i].key) continue;
+            UnregisterHotKey(hwnd, (int)i + 1);
+            rty::hotkey::Combo c;
+            std::string why;
+            if (!rty::hotkey::parse(value, c, why) || !c.vk) return;  // none
+            if (RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) return;
+            LOG_WARN(g_log, "%s (%s) is already taken by another app", value.c_str(), SHORTCUTS[i].label);
+            PostMessageW(hwnd, WM_SHORTCUT_TAKEN, i, 0);
+        }
+    };
+    return page;
+}
+
+static std::string run_shortcut(const std::string& key) {
+    if (key == "debug") {
+        g_debug->set_visible(!g_debug->visible());
+    } else if (key == "listen") {
+        g_debug->plugin_setting(std::string("input listen ") + (g_input.listen ? "false" : "true"));
+    } else if (key == "subtitle") {
+        const auto* row = g_router->find("on-screen");
+        g_router->set_enabled("on-screen", !row->running);
+        g_debug->refresh_outputs();
+    } else if (key == "clear") {
+        rty::models::Result r;
+        r.flags = rty::models::RESULT_CLEAR;
+        g_on_screen->on_result(r);
+    } else {
+        return "err no shortcut " + key;
+    }
+    LOG_INFO(g_log, "shortcut %s", key.c_str());
+    return "ok " + key;
+}
+
 // The Settings page's style, kept in [style].
 static void load_style(const rty::settings::Store& settings) {
     g_style.font = widen(settings.get("style", "font", narrow(g_style.font)));
@@ -409,11 +462,12 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" || name == "devices") &&
+         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" || name == "devices" || name == "shortcut") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
     if (name == "detect") return detect_command(arg);
+    if (name == "shortcut") return run_shortcut(arg);  // as if its keys were pressed
     if (name == "devices") {  // the Input page's sources and models
         std::string out = "ok";
         for (auto& s : g_sources) out += " | " + s.first;
@@ -597,8 +651,14 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_HOTKEY:
-        if (wp == HOTKEY_ID) g_debug->set_visible(!g_debug->visible());
+        if (wp >= 1 && wp <= std::size(SHORTCUTS) && g_plugins) run_shortcut(SHORTCUTS[wp - 1].key);
         return 0;
+    case WM_SHORTCUT_TAKEN: {
+        std::wstring text = widen(std::string("The shortcut for \"") + SHORTCUTS[wp].label +
+                                  "\" is already taken by another app. Pick another on the Shortcuts page.");
+        MessageBoxW(hwnd, text.c_str(), L"rty-translate", MB_ICONWARNING);
+        return 0;
+    }
     case WM_TIMER:
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
@@ -744,19 +804,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                                                                settings, "input", g_log, {"listen"}));
     }
     debug.add_plugin_page("listening", rty::plugins::persisted(listening_page(), settings, "listening", g_log));
+    debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
-    if (!RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'U')) {
-        LOG_WARN(g_log, "Ctrl+Alt+U is already taken by another app");
-        MessageBoxW(hwnd, L"Ctrl+Alt+U is already taken by another app.", L"rty-translate", MB_ICONWARNING);
-    }
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    UnregisterHotKey(hwnd, HOTKEY_ID);
+    for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
     KillTimer(hwnd, LINGER_TIMER);
     g_on_screen = nullptr;

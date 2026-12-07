@@ -205,6 +205,21 @@ check_log() {  # check_log <description> <grep -E pattern>
 check_log "kept by the second instance"  'info  \[App\] main\.cpp:[0-9]+  started'
 check_log "has nested tags"              'debug \[Ipc\]\[App\] ipc\.cpp:[0-9]+  log-level  ->  ok log-level=debug'
 check_log "honours verbosity 2"          '^[0-9:.]+ debug \[Ipc\]\[App\] verbosity 2  ->  ok verbosity=2'
+# Shortcuts: global hotkeys on their own page, run over IPC as if pressed.
+expect "ok debug=Ctrl+Alt+U"             plugin-setting shortcuts debug
+expect "ok debug=Ctrl+Alt+F11"           plugin-setting shortcuts debug alt+ctrl+f11
+expect "err debug needs Ctrl, Alt or Win" plugin-setting shortcuts debug U
+expect "ok clear="                       plugin-setting shortcuts clear ""
+expect "ok debug=visible"                debug show
+expect "ok tab=shortcuts"                debug-tab shortcuts
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-shortcuts.png")"
+expect "ok debug=hidden"                 debug hide
+expect "ok subtitle"                     shortcut subtitle
+expect "ok on-screen built-in off"       outputs
+expect "ok subtitle"                     shortcut subtitle
+expect "ok on-screen built-in running"   outputs
+expect "ok clear"                        shortcut clear
+expect "err no shortcut nope"            shortcut nope
 # Settings to find again after a restart.
 expect "ok font_size=33"                 set font_size 33
 expect "ok repeat=4"                     plugin-setting echo-output repeat 4
@@ -237,6 +252,7 @@ start
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 for _ in $(seq 50); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
 expect "ok font_size=33"                 get font_size
+expect "ok debug=Ctrl+Alt+F11"           plugin-setting shortcuts debug
 expect "ok repeat=4"                     plugin-setting echo-output repeat
 expect "ok post_ms=700"                  plugin-setting listening post_ms
 expect "ok min_speech_ms=300"            plugin-setting listening min_speech_ms

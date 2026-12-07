@@ -22,10 +22,11 @@ enum class Kind : uint32_t { Engine = 1, Output = 2 };
 
 // One setting on a plugin's page. The app draws a control for it and only ever hands the plugin valid values.
 struct Field {
-    enum class Type { Text, Int, Bool, Choice, Color };
+    enum class Type { Text, Int, Bool, Choice, Color, Hotkey };
     std::string key, label;
     Type type;
-    std::string default_value;          // Bool: "true"/"false"; Color: "#RRGGBBAA"; Choice: one of choices
+    std::string default_value;          // Bool: "true"/"false"; Color: "#RRGGBBAA"; Choice: one of choices;
+                                        // Hotkey: "Ctrl+Alt+U" or "" (none), see core/hotkey.h
     int min = 0, max = 0;               // Int only
     std::vector<std::string> choices;   // Choice only
 };

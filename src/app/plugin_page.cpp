@@ -1,6 +1,7 @@
 #include "app/plugin_page.h"
 #include <commctrl.h>
 #include <uxtheme.h>
+#include "core/hotkey.h"
 #include "core/utf8.h"
 #include "plugins/fields.h"
 
@@ -48,6 +49,11 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
             row.control = make(0, L"STATIC", L"", SS_OWNERDRAW, x, y, 48, 24);
             row.extra = make(0, L"BUTTON", L"Change…", BS_PUSHBUTTON, x + 56, y, 90, 24);
             break;
+        case Field::Type::Hotkey:  // the Windows hotkey control: click it and press the keys; Backspace clears
+            row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, L"", 0, x, y, 180, 24);
+            // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
+            SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S, MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
+            break;
         }
         rows_.push_back(row);
     }
@@ -80,12 +86,34 @@ void PluginPage::show(Row& row) {
     case Field::Type::Color:
         InvalidateRect(row.control, nullptr, TRUE);
         break;
+    case Field::Type::Hotkey: {
+        hotkey::Combo c;
+        std::string why;
+        hotkey::parse(row.value, c, why);  // already checked
+        UINT ext = c.vk == VK_INSERT || c.vk == VK_DELETE || c.vk == VK_HOME || c.vk == VK_END || c.vk == VK_PRIOR ||
+                           c.vk == VK_NEXT || (c.vk >= VK_LEFT && c.vk <= VK_DOWN)
+                       ? HOTKEYF_EXT
+                       : 0;
+        UINT f = ext | (c.mods & MOD_CONTROL ? HOTKEYF_CONTROL : 0) | (c.mods & MOD_ALT ? HOTKEYF_ALT : 0) |
+                 (c.mods & MOD_SHIFT ? HOTKEYF_SHIFT : 0);  // the control has no Win key
+        SendMessageW(row.control, HKM_SETHOTKEY, MAKEWORD(c.vk, f), 0);
+        break;
+    }
     }
     syncing_ = false;
 }
 
 std::string PluginPage::read(const Row& row) const {
     switch (row.field->type) {
+    case Field::Type::Hotkey: {
+        WORD k = (WORD)SendMessageW(row.control, HKM_GETHOTKEY, 0, 0);
+        BYTE f = HIBYTE(k);
+        hotkey::Combo c{(f & HOTKEYF_CONTROL ? (UINT)MOD_CONTROL : 0) | (f & HOTKEYF_ALT ? (UINT)MOD_ALT : 0) |
+                            (f & HOTKEYF_SHIFT ? (UINT)MOD_SHIFT : 0),
+                        LOBYTE(k)};
+        // shortcut: a key without a name in hotkey.h (e.g. ';') reads as "unnamed" and is refused, keeping the old value.
+        return c.vk && hotkey::format(c).empty() ? "unnamed" : hotkey::format(c);
+    }
     case Field::Type::Bool:
         return SendMessageW(row.control, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false";
     case Field::Type::Choice: {
@@ -130,7 +158,8 @@ bool PluginPage::on_command(WORD code, HWND control) {
         if (syncing_) return true;
         bool changed = (row.field->type == Field::Type::Bool && code == BN_CLICKED) ||
                        (row.field->type == Field::Type::Choice && code == CBN_SELCHANGE) ||
-                       ((row.field->type == Field::Type::Text || row.field->type == Field::Type::Int) &&
+                       ((row.field->type == Field::Type::Text || row.field->type == Field::Type::Int ||
+                         row.field->type == Field::Type::Hotkey) &&
                         code == EN_CHANGE);
         std::string value, why;
         // Half-typed or out of range: keep the last valid value until the text is valid again.
