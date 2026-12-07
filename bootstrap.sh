@@ -10,6 +10,7 @@ packages=(
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
     libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
     nsis                                                            # Windows installer
+    python3                                                         # tools/readdump.py (crash dumps)
 )
 
 missing=()

@@ -3,6 +3,7 @@
 #include "app/ipc.h"
 #include "core/logging.h"
 #include "core/render.h"
+#include "app/crash.h"
 #include "app/screenshot.h"
 #include "plugins/loader.h"
 #include "core/utf8.h"
@@ -11,6 +12,7 @@
 #include <gdiplus.h>
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 
 static const int HOTKEY_ID = 1;
@@ -220,6 +222,10 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         on_escape(hwnd);
         return "ok";
     }
+    if (name == "crash") {  // tests the crash handler: "crash" = access violation, "crash cpp" = uncaught exception
+        if (arg == "cpp") throw std::runtime_error("deliberate crash for testing");
+        *(volatile int*)16 = 1;
+    }
     if (name == "quit") {
         // shortcut: quit after 200 ms so the reply gets sent first; fine for a local socket.
         SetTimer(hwnd, QUIT_TIMER, 200, nullptr);
@@ -310,6 +316,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"rty-translate", MB_ICONWARNING);
     }
     LOG_INFO(g_log, "started, IPC on 127.0.0.1:%d", IPC_PORT);
+    rty::app::install_crash_handler(dir + L"\\crash.dmp", g_log);
 
     // Plugins: shipped ones next to the .exe, then the user's in ProgramData. `--plugin-dir <dir>` replaces both.
     rty::plugins::Loader plugins(g_log);

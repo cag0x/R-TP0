@@ -5,6 +5,8 @@ get_filename_component(RTY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+# Debug info in every build, so tools/symbolize.sh can name the frames of a crash's stack trace.
+add_compile_options(-g)
 # Static runtime: nothing we build may need MinGW DLLs next to it.
 add_link_options(-static)
 

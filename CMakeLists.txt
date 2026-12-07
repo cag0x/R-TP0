@@ -5,10 +5,10 @@ include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
 
 add_executable(rty-translate WIN32
-    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp
+    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp src/app/crash.cpp
     src/plugins/loader.cpp
     src/app/app.rc)
-target_link_libraries(rty-translate PRIVATE rty_core user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32)
+target_link_libraries(rty-translate PRIVATE rty_core user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp)
 target_link_options(rty-translate PRIVATE -municode)
 
 enable_testing()
@@ -20,5 +20,7 @@ endforeach()
 add_subdirectory(tests/plugins)
 # Drives the real app over IPC. Runs from WSL: the .exe is launched on the Windows desktop.
 add_test(NAME smoke COMMAND bash ${CMAKE_SOURCE_DIR}/tests/smoke.sh $<TARGET_FILE:rty-translate>)
+add_test(NAME crash COMMAND bash ${CMAKE_SOURCE_DIR}/tests/crash.sh $<TARGET_FILE:rty-translate>)
+set_tests_properties(smoke crash PROPERTIES RUN_SERIAL TRUE)  # both start the single-instance app
 # A plugin built on its own with build-plugin.sh, as an outside plugin author would.
 add_test(NAME build_plugin COMMAND bash ${CMAKE_SOURCE_DIR}/tests/build_plugin.sh ${CMAKE_BINARY_DIR}/tmp/ext-plugins)

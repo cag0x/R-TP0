@@ -22,6 +22,17 @@ void Loader::load_dir(const std::wstring& dir) {
     FindClose(h);
 }
 
+// Windows' own description of an error code, e.g. "%1 is not a valid Win32 application."
+static std::string error_text(DWORD code) {
+    wchar_t* text = nullptr;
+    FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+                   code, 0, (LPWSTR)&text, 0, nullptr);
+    std::string out = text ? narrow(text) : "";
+    LocalFree(text);
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
+    return out;
+}
+
 void Loader::load(const std::wstring& path) {
     Plugin p;
     p.path = path;
@@ -42,7 +53,7 @@ void Loader::load(const std::wstring& path) {
     p.module = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     DWORD load_error = GetLastError();
     SetThreadErrorMode(old_mode, nullptr);
-    if (!p.module) return reject("can't load it (Windows error " + std::to_string(load_error) + ")");
+    if (!p.module) return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) + ")");
     auto info_fn = (InfoFunction)(void*)GetProcAddress(p.module, INFO_EXPORT);
     if (!info_fn) return reject("not an rty-translate plugin (no rty_plugin_info export)");
     const Info* info = info_fn();
