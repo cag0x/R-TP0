@@ -16,7 +16,7 @@
 namespace rty::plugins {
 
 // Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 2;
+constexpr uint32_t ABI_VERSION = 3;
 
 enum class Kind : uint32_t { Engine = 1, Output = 2 };
 
@@ -47,6 +47,15 @@ public:
     virtual const logging::Logger& log() const = 0;
     // Call from create(), at most once. on_change must stay valid until the plugin's object is destroyed.
     virtual void register_settings_page(const SettingsPage& page) = 0;
+
+    // Settings of the plugin's own, kept in %APPDATA%\rty-translate\plugins\<name>\settings.ini, section
+    // [settings], saved at once. The settings page's fields are kept there too, under their keys: the page shows
+    // the saved values, and on_change gets them at startup. Changing a field's key here doesn't update the page.
+    // Any thread.
+    virtual std::string setting(const std::string& key, const std::string& fallback) const = 0;
+    virtual void set_setting(const std::string& key, const std::string& value) = 0;
+    // That folder, for any other files of the plugin's; made on the first call.
+    virtual std::wstring data_dir() const = 0;
 };
 
 // What rty_plugin_info() returns. The first three fields never move, so any version of the app can read them.

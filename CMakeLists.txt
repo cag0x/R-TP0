@@ -19,7 +19,7 @@ if(RTY_WHISPER)
 endif()
 
 enable_testing()
-foreach(name render color fields outputs audio_file cfar glue)
+foreach(name render color fields outputs audio_file cfar glue settings)
     add_executable(test_${name} tests/test_${name}.cpp)
     target_link_libraries(test_${name} PRIVATE rty_core)
     add_test(NAME ${name} COMMAND test_${name})

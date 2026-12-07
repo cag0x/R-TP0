@@ -14,7 +14,10 @@ expect() {  # expect <reply prefix> <command...>
 expect "err no running instance" ping
 
 plugin_dir="$(dirname "$exe")/test-plugins"
-"$exe" --plugin-dir "$(wslpath -w "$plugin_dir")" & pid=$!
+settings_dir="$(dirname "$exe")/tmp/smoke-settings"  # never the user's own settings
+rm -rf "$settings_dir"
+start() { "$exe" --plugin-dir "$(wslpath -w "$plugin_dir")" --settings-dir "$(wslpath -w "$settings_dir")" & pid=$!; }
+start
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 
 expect "ok pong"                         ping
@@ -23,7 +26,7 @@ for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break;
 plugins="$(send plugins)"
 for want in "echo-engine engine 1.0" "echo-output output 1.0" \
             "bad-magic.dll REJECTED not an rty-translate plugin (wrong magic)" \
-            "bad-abi.dll REJECTED built for plugin ABI 3, this app needs 2" \
+            "bad-abi.dll REJECTED built for plugin ABI 4, this app needs 3" \
             'bad-compiler.dll REJECTED built with compiler "some other compiler"' \
             "no-export.dll REJECTED not an rty-translate plugin (no rty_plugin_info export)" \
             "not-a-dll.dll REJECTED can't load it"; do
@@ -202,6 +205,11 @@ check_log() {  # check_log <description> <grep -E pattern>
 check_log "kept by the second instance"  'info  \[App\] main\.cpp:[0-9]+  started'
 check_log "has nested tags"              'debug \[Ipc\]\[App\] ipc\.cpp:[0-9]+  log-level  ->  ok log-level=debug'
 check_log "honours verbosity 2"          '^[0-9:.]+ debug \[Ipc\]\[App\] verbosity 2  ->  ok verbosity=2'
+# Settings to find again after a restart.
+expect "ok font_size=33"                 set font_size 33
+expect "ok repeat=4"                     plugin-setting echo-output repeat 4
+expect "ok post_ms=700"                  plugin-setting listening post_ms 700
+expect "ok echo-output running"          output echo-output on
 expect "ok visible=1 topmost=1"          state
 expect "ok"                              key esc                   # first Esc only asks...
 [[ "$(send state)" == *"exit_prompt=1 text="* ]] && echo "pass: first Esc shows the exit prompt" || { echo "FAIL: no exit prompt"; fail=1; }
@@ -213,11 +221,29 @@ expect "ok"                              key esc                   # second Esc 
 wait "$pid"; code=$?
 [[ $code == 0 ]] && echo "pass: Esc Esc exits cleanly" || { echo "FAIL: app exit code $code"; fail=1; }
 expect "err no running instance"         ping
+
 check_log "records the confirmed exit"   'exit confirmed with Esc'
 check_log "has the engine plugin's lines" '\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:[0-9]+  created'
 check_log "has the output plugin's child logger" '\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:[0-9]+  echo: got "hello from the app" flags=2'
 check_log "gave the plugin its defaults at start" 'on_change repeat = 1'
 [[ $(grep -c 'hi there: got "hello from the app"' "$log") == 3 ]] && echo "pass: run.log repeat=3 gave 3 lines" || { echo "FAIL: repeat=3 lines"; fail=1; }
 check_log "lists rejections"             'rejected .*bad-magic\.dll: not an rty-translate plugin'
+# Settings are kept across runs, in settings.ini and each plugin's own folder.
+ini="$settings_dir/settings.ini"
+grep -q '^font_size=33' "$ini" && grep -q '^echo-output=true' "$ini" && echo "pass: settings.ini written" || { echo "FAIL: settings.ini:"; cat "$ini"; fail=1; }
+grep -q '^repeat=4' "$settings_dir/plugins/echo-output/settings.ini" && echo "pass: plugin settings in its folder" || { echo "FAIL: plugin settings.ini"; fail=1; }
+sed -i 's/^min_speech_ms=.*/min_speech_ms=lots/' "$ini"  # a bad saved value falls back to the default
+start
+for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
+for _ in $(seq 50); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
+expect "ok font_size=33"                 get font_size
+expect "ok repeat=4"                     plugin-setting echo-output repeat
+expect "ok post_ms=700"                  plugin-setting listening post_ms
+expect "ok min_speech_ms=300"            plugin-setting listening min_speech_ms
+expect "ok listen=false"                 plugin-setting input listen   # never kept
+[[ "$(send outputs)" == *"echo-output 1.0 running"* ]] && echo "pass: output stays on" || { echo "FAIL: outputs: $(send outputs)"; fail=1; }
+check_log "warns of the bad saved value" 'saved listening\.min_speech_ms "lots" ignored'
+expect "ok"                              quit
+wait "$pid"
 exit $fail
 

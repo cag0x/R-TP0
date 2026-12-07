@@ -62,4 +62,21 @@ bool check_page(const SettingsPage& page, std::string& why) {
     return true;
 }
 
+SettingsPage persisted(const SettingsPage& page, settings::Store& store, const std::string& section,
+                       const logging::Logger& log, std::vector<std::string> skip) {
+    SettingsPage out = page;
+    auto skipped = [skip](const std::string& key) { return std::find(skip.begin(), skip.end(), key) != skip.end(); };
+    for (auto& f : out.fields) {
+        if (skipped(f.key) || !store.has(section, f.key)) continue;
+        std::string saved = store.get(section, f.key, ""), value, why;
+        if (check_value(f, saved, value, why)) f.default_value = value;
+        else LOG_WARN(log, "saved %s.%s \"%s\" ignored: %s", section.c_str(), f.key.c_str(), saved.c_str(), why.c_str());
+    }
+    out.on_change = [inner = page.on_change, &store, section, skipped](const std::string& key, const std::string& value) {
+        if (!skipped(key)) store.set(section, key, value);
+        if (inner) inner(key, value);
+    };
+    return out;
+}
+
 }  // namespace rty::plugins

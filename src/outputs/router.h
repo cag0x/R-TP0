@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 #include "core/logging.h"
@@ -22,6 +23,7 @@ public:
     // Starts or stops it. Returns false if it's unknown or couldn't start (then it stays off).
     bool set_enabled(const std::string& name, bool on);
     void send(const models::Result& result);  // to every running output
+    std::function<void(const std::string& name, bool on)> on_switch;  // after set_enabled changes one
     void stop_all();
     const std::vector<Row>& rows() const { return rows_; }
     const Row* find(const std::string& name) const;

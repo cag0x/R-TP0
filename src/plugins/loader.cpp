@@ -1,4 +1,5 @@
 #include "plugins/loader.h"
+#include <shlobj.h>
 #include "core/utf8.h"
 #include "plugins/fields.h"
 #include <cstring>
@@ -87,6 +88,11 @@ void PluginHost::register_settings_page(const SettingsPage& page) {
         page_ = std::make_unique<SettingsPage>(page);
         LOG_DEBUG(log_, "registered settings page \"%s\" with %zu fields", page.title.c_str(), page.fields.size());
     }
+}
+
+std::wstring PluginHost::data_dir() const {
+    SHCreateDirectoryExW(nullptr, dir_.c_str(), nullptr);
+    return dir_;
 }
 
 const Plugin* Loader::find(const std::string& name) const {

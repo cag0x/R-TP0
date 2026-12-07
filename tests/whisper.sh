@@ -22,7 +22,8 @@ jfk_ok() {  # jfk_ok <description> <reply>
     shopt -u nocasematch
 }
 
-"$exe" & pid=$!
+rm -rf "$(dirname "$exe")/tmp/whisper-settings"
+"$exe" --settings-dir "$(wslpath -w "$(dirname "$exe")/tmp/whisper-settings")" & pid=$!
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 for _ in $(seq 50); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
 expect "ok log-level=debug"              log-level debug

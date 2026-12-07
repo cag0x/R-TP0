@@ -9,7 +9,7 @@ check() { grep -qE "$2" "$dir/run.log" && echo "pass: $1" || { echo "FAIL: $1 (p
 
 for kind in "" cpp; do
     rm -f "$dir/crash.dmp"
-    "$exe" & pid=$!
+    "$exe" --settings-dir "$(wslpath -w "$(dirname "$exe")/tmp/crash-settings")" & pid=$!
     for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
     send crash $kind >/dev/null
     wait $pid; code=$?

@@ -5,6 +5,8 @@
 #include "core/render.h"
 #include "app/crash.h"
 #include "app/pipeline.h"
+#include "core/settings.h"
+#include "plugins/fields.h"
 #include "core/audio_play.h"
 #include "app/screenshot.h"
 #include "core/audio_capture.h"
@@ -54,6 +56,7 @@ struct InputChoice {
     }
 };
 static InputChoice g_input, g_input_applied;
+static rty::settings::Store* g_settings = nullptr;  // settings.ini; lives all of wWinMain
 static std::string g_loaded_model;  // "<engine>|<path>" last loaded, so a restart doesn't reload it
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;  // choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;        // choice label -> model file
@@ -288,6 +291,30 @@ static void relayout(HWND hwnd) {
 }
 
 // `get <key>` / `set <key> <value>` for the subtitle style.
+// The Settings page's style, kept in [style].
+static void load_style(const rty::settings::Store& settings) {
+    g_style.font = widen(settings.get("style", "font", narrow(g_style.font)));
+    for (auto& f : rty::render::INT_FIELDS) {
+        std::string v = settings.get("style", f.key, "");
+        char* end = nullptr;
+        long n = v.empty() ? 0 : std::strtol(v.c_str(), &end, 10);
+        if (!v.empty() && *end == 0 && n >= f.min && n <= f.max) g_style.*f.field = (int)n;
+        else if (!v.empty()) LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not %d..%d", f.key, v.c_str(), f.min, f.max);
+    }
+    for (auto& f : rty::render::COLOR_FIELDS) {
+        std::string v = settings.get("style", f.key, "");
+        rty::color::Rgba c;
+        if (!v.empty() && rty::color::parse(v, c)) g_style.*f.field = c;
+        else if (!v.empty()) LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not a color", f.key, v.c_str());
+    }
+}
+
+static void save_style(rty::settings::Store& settings) {
+    settings.set("style", "font", narrow(g_style.font));
+    for (auto& f : rty::render::INT_FIELDS) settings.set("style", f.key, std::to_string(g_style.*f.field));
+    for (auto& f : rty::render::COLOR_FIELDS) settings.set("style", f.key, rty::color::format(g_style.*f.field));
+}
+
 static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string key = arg.substr(0, sp);
@@ -323,6 +350,7 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     if (set) {
         relayout(hwnd);
         g_debug->sync_settings();
+        save_style(*g_settings);
         LOG_INFO(g_log, "style %s = %s", key.c_str(), value.c_str());
     }
     return "ok " + key + "=" + value;
@@ -608,6 +636,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argc >= 3 && std::wstring(argv[1]) == L"--send") return send_mode(argc, argv);
 
+    // Settings: %APPDATA%\rty-translate\settings.ini, plugins' in plugins\<name>\ there. `--settings-dir <dir>`
+    // replaces the folder (tests use a fresh one).
+    std::wstring settings_dir;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--settings-dir") settings_dir = argv[i + 1];
+    if (settings_dir.empty()) {
+        const wchar_t* appdata = _wgetenv(L"APPDATA");
+        settings_dir = std::wstring(appdata ? appdata : L".") + L"\\rty-translate";
+    }
+    rty::settings::Store settings(settings_dir + L"\\settings.ini", g_log);
+    load_style(settings);
+    g_settings = &settings;
+
     ULONG_PTR gdiplus;
     Gdiplus::GdiplusStartupInput gdiplus_input;
     if (Gdiplus::GdiplusStartup(&gdiplus, &gdiplus_input, nullptr) != Gdiplus::Ok) return 1;
@@ -631,7 +672,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
     // Before the IPC server starts: commands use it.
-    rty::app::DebugWindow debug(inst, g_style, [hwnd] { relayout(hwnd); }, g_log);
+    rty::app::DebugWindow debug(inst, g_style, [hwnd, &settings] { relayout(hwnd); save_style(settings); }, g_log);
     g_debug = &debug;
 
     if (!ipc_serve(hwnd, g_log)) return 3;  // port taken: another instance is already running
@@ -647,7 +688,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     rty::app::install_crash_handler(dir + L"\\crash.dmp", g_log);
 
     // Plugins: shipped ones next to the .exe, then the user's in ProgramData. `--plugin-dir <dir>` replaces both.
-    rty::plugins::Loader plugins(g_log);
+    rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
     std::wstring plugin_dir;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--plugin-dir") plugin_dir = argv[i + 1];
@@ -663,7 +704,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     for (auto& p : plugins.plugins()) {
         if (!p.info) continue;
-        const rty::plugins::PluginHost* host;
+        rty::plugins::PluginHost* host;
         if (p.info->kind == rty::plugins::Kind::Engine) {
             g_engines.push_back(plugins.create<rty::models::Engine>(p));
             host = g_engines.back().host.get();
@@ -674,7 +715,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             if (!g_outputs.back().object) g_outputs.pop_back(), host = nullptr;
         }
         if (!host) LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
-        else if (host->page()) debug.add_plugin_page(p.name, *host->page());
+        else if (host->page())
+            debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log));
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
     rty::outputs::OnScreenOutput on_screen([hwnd](const std::string& text) { g_text = widen(text); relayout(hwnd); },
@@ -686,6 +728,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     router.add("on-screen", "built-in", &on_screen);
     for (auto& o : g_outputs) router.add(o.host->name(), plugins.find(o.host->name())->info->version, o.object.get());
     router.set_enabled("on-screen", true);
+    for (auto& row : router.rows())  // as the user left them
+        if (settings.has("outputs", row.name)) router.set_enabled(row.name, settings.get("outputs", row.name, "") == "true");
+    router.on_switch = [&settings](const std::string& name, bool on) { settings.set("outputs", name, on ? "true" : "false"); };
     g_router = &router;
     debug.set_outputs(&router);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
@@ -694,9 +739,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         std::wstring exe_dir(exe);
-        debug.add_plugin_page("input", input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\'))));
+        // Listening isn't kept: it would load a model onto the GPU at every start.
+        debug.add_plugin_page("input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\'))),
+                                                               settings, "input", g_log, {"listen"}));
     }
-    debug.add_plugin_page("listening", listening_page());
+    debug.add_plugin_page("listening", rty::plugins::persisted(listening_page(), settings, "listening", g_log));
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     if (!RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'U')) {
@@ -716,6 +763,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     pipeline.stop();  // it calls into the engine plugin
     g_pipeline = nullptr;
     debug.set_outputs(nullptr);
+    router.on_switch = nullptr;  // quitting isn't the user turning outputs off
     router.stop_all();
     g_router = nullptr;
     debug.clear_plugin_pages();
