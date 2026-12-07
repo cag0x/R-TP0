@@ -11,5 +11,5 @@ grep -oE '#[0-9]+ [^ ]+\+0x[0-9a-f]+' "$log" | tr -d '\r' | while read -r n fram
     if [[ -z "$file" ]]; then echo "$n $frame  (Windows or not ours)"; continue; fi
     base="$(x86_64-w64-mingw32-objdump -p "$file" | awk '/^ImageBase/ {print $2}')"
     printf '%s %s  ' "$n" "$frame"
-    x86_64-w64-mingw32-addr2line -f -C -p -e "$file" "$(printf '0x%x' $((0x$base + offset)))"
+    x86_64-w64-mingw32-addr2line -f -C -i -p -e "$file" "$(printf '0x%x' $((0x$base + offset)))"
 done

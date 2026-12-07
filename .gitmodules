@@ -1,0 +1,6 @@
+[submodule "plugins/whisper/whisper.cpp"]
+	path = plugins/whisper/whisper.cpp
+	url = https://github.com/ggml-org/whisper.cpp
+[submodule "third_party/miniaudio"]
+	path = third_party/miniaudio
+	url = https://github.com/mackron/miniaudio

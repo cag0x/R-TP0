@@ -160,10 +160,16 @@ def find_local(build_dir, name):
 def symbolize(pe, rvas):
     if not rvas:
         return []
-    out = subprocess.run(["x86_64-w64-mingw32-addr2line", "-f", "-C", "-p", "-e", pe.path] +
+    out = subprocess.run(["x86_64-w64-mingw32-addr2line", "-f", "-C", "-i", "-p", "-e", pe.path] +
                          [hex(pe.image_base + r) for r in rvas], capture_output=True, text=True).stdout
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/"
-    return [line.replace(root, "") for line in out.splitlines()]
+    names = []  # one per address: inlined callers (-i) come as extra " (inlined by) ..." lines, joined here
+    for line in out.splitlines():
+        if line.startswith(" (inlined by)") and names:
+            names[-1] += "\n        " + line.strip()
+        else:
+            names.append(line)
+    return [n.replace(root, "") for n in names]
 
 
 def main():
