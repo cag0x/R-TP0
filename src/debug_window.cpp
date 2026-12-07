@@ -1,0 +1,515 @@
+#include "debug_window.h"
+#include "utf8.h"
+#include <commctrl.h>
+#include <dwmapi.h>
+#include <uxtheme.h>
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+
+namespace rty::app {
+
+static const UINT WM_LOG_FLUSH = WM_APP + 2;
+static const UINT WM_PICKER_DONE = WM_APP + 3;  // wParam: OK pressed, lParam: picker id
+static const int FONT_COMBO_ID = 100, INT_EDIT_ID = 200, COLOR_BUTTON_ID = 300;  // + index into the field table
+static const int LOG_TRIM_CHARS = 1'000'000;
+static const wchar_t* const TAB_NAMES[] = {L"Log", L"Settings"};
+static DebugWindow* s_instance = nullptr;
+static const DWORD DWMWA_DARK_MODE = 20;  // DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the name
+
+// The Windows "Choose your app mode" setting: dark when AppsUseLightTheme is 0.
+static bool system_prefers_dark() {
+    DWORD light = 1, size = sizeof light;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+    return light == 0;
+}
+
+static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW*, DWORD, LPARAM fonts) {
+    if (lf->lfFaceName[0] != L'@') ((std::set<std::wstring>*)fonts)->insert(lf->lfFaceName);  // '@': vertical variants
+    return 1;
+}
+
+DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<void()> on_style_changed,
+                         const logging::Logger& parent)
+    : log_("DebugWindow", parent), inst_(inst), style_(style), on_style_changed_(std::move(on_style_changed)) {
+    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_TAB_CLASSES | ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES};
+    InitCommonControlsEx(&icc);
+
+    WNDCLASSW wc{};
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpfnWndProc = wnd_proc;
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    wc.lpszClassName = L"rty-debug";
+    RegisterClassW(&wc);
+    wc.lpfnWndProc = page_proc;
+    wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    wc.lpszClassName = L"rty-debug-page";
+    RegisterClassW(&wc);
+
+    NONCLIENTMETRICSW ncm{};
+    ncm.cbSize = sizeof ncm;
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
+    ui_font_ = CreateFontIndirectW(&ncm.lfMessageFont);
+    mono_font_ = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Consolas");
+
+    wnd_ = CreateWindowExW(0, L"rty-debug", L"rty-translate debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                           820, 540, nullptr, nullptr, inst, this);
+    tabs_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, wnd_, nullptr,
+                            inst, nullptr);
+    SendMessageW(tabs_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+    for (int i = 0; i < 2; ++i) {
+        TCITEMW item{};
+        item.mask = TCIF_TEXT;
+        item.pszText = (LPWSTR)TAB_NAMES[i];
+        TabCtrl_InsertItem(tabs_, i, &item);
+    }
+    // Pages are siblings of the tab control, on top of its display area, so their notifications reach wnd_proc.
+    log_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
+    settings_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
+
+    log_edit_ = CreateWindowExW(0, L"EDIT", L"",
+                                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_READONLY |
+                                    ES_AUTOVSCROLL | ES_AUTOHSCROLL,
+                                0, 0, 0, 0, log_page_, nullptr, inst, nullptr);
+    SendMessageW(log_edit_, WM_SETFONT, (WPARAM)mono_font_, FALSE);
+    SendMessageW(log_edit_, EM_SETLIMITTEXT, 0, 0);  // 0: no 32 KB default limit
+
+    SetWindowSubclass(tabs_, tab_proc, 0, (DWORD_PTR)this);
+    build_settings_page(inst);
+    apply_theme();
+    sync_settings();
+    layout();
+    show_page(0);
+
+    s_instance = this;
+    logging::set_sink(sink);
+}
+
+DebugWindow::~DebugWindow() {
+    picker_.reset();
+    logging::set_sink(nullptr);
+    s_instance = nullptr;
+    DestroyWindow(wnd_);
+    DeleteObject(ui_font_);
+    DeleteObject(bg_brush_);
+    DeleteObject(field_brush_);
+    DeleteObject(mono_font_);
+}
+
+void DebugWindow::build_settings_page(HINSTANCE inst) {
+    const int label_w = 170, control_w = 260, row_h = 36, x0 = 16, y0 = 16;
+    auto label = [&](const wchar_t* text, int row) {
+        HWND h = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, x0, y0 + row * row_h,
+                                 label_w, 24, settings_page_, nullptr, inst, nullptr);
+        SendMessageW(h, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+    };
+
+    label(L"Font", 0);
+    font_combo_ = CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
+                                  x0 + label_w, y0, control_w, 400, settings_page_, (HMENU)(INT_PTR)FONT_COMBO_ID, inst,
+                                  nullptr);
+    SendMessageW(font_combo_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+    std::set<std::wstring> fonts;
+    LOGFONTW query{};
+    query.lfCharSet = DEFAULT_CHARSET;
+    HDC dc = GetDC(nullptr);
+    EnumFontFamiliesExW(dc, &query, add_font, (LPARAM)&fonts, 0);
+    ReleaseDC(nullptr, dc);
+    for (auto& f : fonts) SendMessageW(font_combo_, CB_ADDSTRING, 0, (LPARAM)f.c_str());
+
+    const wchar_t* const labels[] = {L"Font size (pt)", L"Line spacing (%)", L"Paragraph spacing (px)"};
+    static_assert(std::size(labels) == std::size(render::INT_FIELDS));
+    for (size_t i = 0; i < std::size(render::INT_FIELDS); ++i) {
+        int row = (int)i + 1;
+        label(labels[i], row);
+        IntControl& c = ints_[i];
+        c.field = &render::INT_FIELDS[i];
+        c.edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER, x0 + label_w,
+                                 y0 + row * row_h, 90, 24, settings_page_, (HMENU)(INT_PTR)(INT_EDIT_ID + i), inst,
+                                 nullptr);
+        SendMessageW(c.edit, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+        c.spin = CreateWindowExW(0, UPDOWN_CLASSW, nullptr,
+                                 WS_CHILD | WS_VISIBLE | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS |
+                                     UDS_NOTHOUSANDS,
+                                 0, 0, 0, 0, settings_page_, nullptr, inst, nullptr);
+        SendMessageW(c.spin, UDM_SETBUDDY, (WPARAM)c.edit, 0);
+        SendMessageW(c.spin, UDM_SETRANGE32, c.field->min, c.field->max);
+    }
+
+    const wchar_t* const color_labels[] = {L"Text color", L"Background color"};
+    static_assert(std::size(color_labels) == std::size(render::COLOR_FIELDS));
+    for (size_t i = 0; i < std::size(render::COLOR_FIELDS); ++i) {
+        int row = (int)(std::size(render::INT_FIELDS) + i) + 1;
+        label(color_labels[i], row);
+        ColorControl& c = colors_[i];
+        c.field = &render::COLOR_FIELDS[i];
+        c.swatch = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, x0 + label_w,
+                                   y0 + row * row_h, 48, 24, settings_page_, nullptr, inst, nullptr);
+        c.button = CreateWindowExW(0, L"BUTTON", L"Change\u2026", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                   x0 + label_w + 56, y0 + row * row_h, 90, 24, settings_page_,
+                                   (HMENU)(INT_PTR)(COLOR_BUTTON_ID + i), inst, nullptr);
+        SendMessageW(c.button, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+    }
+}
+
+void DebugWindow::sync_settings() {
+    syncing_ = true;
+    SendMessageW(font_combo_, CB_SETCURSEL,
+                 SendMessageW(font_combo_, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)style_.font.c_str()), 0);
+    for (auto& c : ints_) SetWindowTextW(c.edit, std::to_wstring(style_.*c.field->field).c_str());
+    for (auto& c : colors_) InvalidateRect(c.swatch, nullptr, TRUE);
+    syncing_ = false;
+}
+
+// Opens our picker for c; one picker at a time, so an open one is cancelled first.
+void DebugWindow::pick_color(ColorControl& c) {
+    if (picker_) picker_->finish(false);
+    picker_.reset();
+    int id = ++picker_id_;
+    picker_target_ = &c;
+    std::wstring title = c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color";
+    picker_ = std::make_unique<ColorPicker>(
+        inst_, wnd_, title, style_.*c.field->field, theme(),
+        [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
+        [this, id](bool ok) { PostMessageW(wnd_, WM_PICKER_DONE, ok, id); }, log_);
+}
+
+void DebugWindow::apply_color(ColorControl& c, color::Rgba color, bool announce) {
+    style_.*c.field->field = color;
+    InvalidateRect(c.swatch, nullptr, TRUE);
+    if (announce) LOG_INFO(log_, "style %s = %s", c.field->key, color::format(color).c_str());
+    on_style_changed_();
+}
+
+std::string DebugWindow::picker_command(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    std::string verb = arg.substr(0, sp), rest = sp == std::string::npos ? "" : arg.substr(sp + 1);
+    if (verb == "open") {
+        for (auto& c : colors_) {
+            if (rest != c.field->key) continue;
+            pick_color(c);
+            return "ok picker=" + rest;
+        }
+        return "err usage: picker open <text_color|background_color>";
+    }
+    if (!picker_) return "err no picker open";
+    if (verb == "state") return "ok " + picker_->state();
+    if (verb == "mode") {
+        if (!rest.empty() && !picker_->set_mode(rest)) return "err usage: picker mode [hsv|hsl|rgb]";
+        return "ok mode=" + picker_->mode();
+    }
+    if (verb == "type") {
+        size_t sp2 = rest.find(' ');
+        if (sp2 == std::string::npos || !picker_->type(rest.substr(0, sp2), rest.substr(sp2 + 1)))
+            return "err usage: picker type <field of this mode|a|hex> <text>";
+        return "ok " + picker_->state();
+    }
+    if (verb == "click") {
+        int x, y;
+        if (sscanf(rest.c_str(), "%d %d", &x, &y) != 2) return "err usage: picker click <x> <y>";
+        picker_->click(x, y);
+        return "ok " + picker_->state();
+    }
+    if (verb == "ok" || verb == "cancel") {
+        ColorControl& c = *picker_target_;
+        picker_->finish(verb == "ok");
+        picker_.reset();  // safe here: we're not inside the picker's window procedure
+        if (verb == "ok") LOG_INFO(log_, "style %s = %s", c.field->key, color::format(style_.*c.field->field).c_str());
+        return "ok " + std::string(c.field->key) + "=" + color::format(style_.*c.field->field);
+    }
+    return "err usage: picker open|mode|type|click|state|ok|cancel";
+}
+
+void DebugWindow::on_command(WORD code, HWND control) {
+    if (syncing_) return;
+    if (control == font_combo_ && code == CBN_SELCHANGE) {
+        wchar_t name[LF_FACESIZE] = L"";
+        int sel = (int)SendMessageW(font_combo_, CB_GETCURSEL, 0, 0);
+        if (sel < 0 || SendMessageW(font_combo_, CB_GETLBTEXTLEN, sel, 0) >= LF_FACESIZE) return;
+        SendMessageW(font_combo_, CB_GETLBTEXT, sel, (LPARAM)name);
+        style_.font = name;
+        LOG_INFO(log_, "style font = %s", narrow(style_.font).c_str());
+        on_style_changed_();
+        return;
+    }
+    for (auto& c : colors_)
+        if (control == c.button && code == BN_CLICKED) return pick_color(c);
+    if (code != EN_CHANGE) return;
+    for (auto& c : ints_) {
+        if (control != c.edit) continue;
+        wchar_t text[16] = L"";
+        GetWindowTextW(c.edit, text, 16);
+        wchar_t* end;
+        long v = wcstol(text, &end, 10);
+        // Out of range or half-typed: wait for a valid number, keep the current style.
+        if (*end || end == text || v < c.field->min || v > c.field->max) return;
+        if (style_.*c.field->field == v) return;
+        style_.*c.field->field = (int)v;
+        LOG_INFO(log_, "style %s = %ld", c.field->key, v);
+        on_style_changed_();
+    }
+}
+
+bool DebugWindow::set_theme_mode(const std::string& mode) {
+    if (mode != "system" && mode != "dark" && mode != "light") return false;
+    theme_mode_ = mode;
+    apply_theme();
+    return true;
+}
+
+void DebugWindow::apply_theme() {
+    dark_ = theme_mode_ == "dark" || (theme_mode_ == "system" && system_prefers_dark());
+    // Windows 11 dark palette; light uses the system colors.
+    text_rgb_ = dark_ ? RGB(255, 255, 255) : GetSysColor(COLOR_WINDOWTEXT);
+    bg_rgb_ = dark_ ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
+    field_rgb_ = dark_ ? RGB(45, 45, 45) : GetSysColor(COLOR_WINDOW);
+    DeleteObject(bg_brush_);
+    DeleteObject(field_brush_);
+    bg_brush_ = CreateSolidBrush(bg_rgb_);
+    field_brush_ = CreateSolidBrush(field_rgb_);
+
+    BOOL dark = dark_;
+    DwmSetWindowAttribute(wnd_, DWMWA_DARK_MODE, &dark, sizeof dark);  // title bar
+    // Windows' own dark variants of the control styles; nullptr puts back the default.
+    const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
+    const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
+    SetWindowTheme(log_edit_, explorer, nullptr);  // scrollbars
+    SetWindowTheme(font_combo_, cfd, nullptr);
+    for (auto& c : ints_) {
+        SetWindowTheme(c.edit, cfd, nullptr);
+        SetWindowTheme(c.spin, explorer, nullptr);
+    }
+    for (auto& c : colors_) SetWindowTheme(c.button, explorer, nullptr);
+    if (picker_) picker_->set_theme(theme());
+
+    SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    LOG_INFO(log_, "theme %s (mode %s)", dark_ ? "dark" : "light", theme_mode_.c_str());
+}
+
+LRESULT DebugWindow::color_control(HDC dc, bool field) {
+    SetTextColor(dc, text_rgb_);
+    SetBkColor(dc, field ? field_rgb_ : bg_rgb_);
+    return (LRESULT)(field ? field_brush_ : bg_brush_);
+}
+
+// The tab control has no dark style, so in dark mode it's drawn here: flat strip, selected tab raised.
+LRESULT CALLBACK DebugWindow::tab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+    auto* self = (DebugWindow*)ref;
+    if (self->dark_ && msg == WM_ERASEBKGND) return 1;
+    if (self->dark_ && msg == WM_PAINT) {
+        self->paint_tabs();
+        return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+void DebugWindow::paint_tabs() {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(tabs_, &ps);
+    RECT rc;
+    GetClientRect(tabs_, &rc);
+    FillRect(dc, &rc, bg_brush_);
+    HGDIOBJ old = SelectObject(dc, ui_font_);
+    SetBkMode(dc, TRANSPARENT);
+    int selected = TabCtrl_GetCurSel(tabs_);
+    for (int i = 0; i < TabCtrl_GetItemCount(tabs_); ++i) {
+        RECT item;
+        TabCtrl_GetItemRect(tabs_, i, &item);
+        if (i == selected) FillRect(dc, &item, field_brush_);
+        SetTextColor(dc, i == selected ? text_rgb_ : RGB(170, 170, 170));
+        DrawTextW(dc, TAB_NAMES[i], -1, &item, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+    SelectObject(dc, old);
+    EndPaint(tabs_, &ps);
+}
+
+void DebugWindow::layout() {
+    RECT rc;
+    GetClientRect(wnd_, &rc);
+    MoveWindow(tabs_, 0, 0, rc.right, rc.bottom, TRUE);
+    TabCtrl_AdjustRect(tabs_, FALSE, &rc);
+    for (HWND page : {log_page_, settings_page_})
+        SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0);
+    MoveWindow(log_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+}
+
+void DebugWindow::show_page(int index) {
+    ShowWindow(log_page_, index == 0 ? SW_SHOW : SW_HIDE);
+    ShowWindow(settings_page_, index == 1 ? SW_SHOW : SW_HIDE);
+}
+
+void DebugWindow::set_visible(bool visible) {
+    ShowWindow(wnd_, visible ? SW_SHOW : SW_HIDE);
+    if (visible) SetForegroundWindow(wnd_);  // allowed: we're handling our own hotkey or IPC
+}
+
+bool DebugWindow::visible() const { return IsWindowVisible(wnd_); }
+
+bool DebugWindow::select_tab(const std::string& name) {
+    int index = name == "log" ? 0 : name == "settings" ? 1 : -1;
+    if (index < 0) return false;
+    TabCtrl_SetCurSel(tabs_, index);  // doesn't send TCN_SELCHANGE
+    show_page(index);
+    InvalidateRect(tabs_, nullptr, TRUE);  // our dark painting must show the new selection
+    return true;
+}
+
+std::string DebugWindow::tab() const { return TabCtrl_GetCurSel(tabs_) == 1 ? "settings" : "log"; }
+
+// Logger thread side: queue the line and wake the UI thread once per batch.
+void DebugWindow::sink(const std::string& line) {
+    DebugWindow* self = s_instance;
+    if (!self) return;
+    std::lock_guard<std::mutex> lock(self->pending_mutex_);
+    if (self->pending_.empty()) PostMessageW(self->wnd_, WM_LOG_FLUSH, 0, 0);
+    self->pending_ += line;
+}
+
+// UI thread side: append the queued lines to the Log page.
+void DebugWindow::flush_log() {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        text.swap(pending_);
+    }
+    if (text.empty()) return;
+    std::wstring w;
+    for (wchar_t c : widen(text)) {
+        if (c == L'\n') w += L'\r';  // the edit control needs \r\n
+        w += c;
+    }
+    int len = GetWindowTextLengthW(log_edit_);
+    if (len > LOG_TRIM_CHARS) {
+        // shortcut: drops the oldest half, possibly mid-line; the full log is in run.log.
+        SendMessageW(log_edit_, EM_SETSEL, 0, len / 2);
+        SendMessageW(log_edit_, EM_REPLACESEL, FALSE, (LPARAM)L"");
+        len = GetWindowTextLengthW(log_edit_);
+    }
+    SendMessageW(log_edit_, EM_SETSEL, len, len);
+    SendMessageW(log_edit_, EM_REPLACESEL, FALSE, (LPARAM)w.c_str());
+}
+
+bool DebugWindow::log_contains(const std::string& text) {
+    flush_log();  // IPC calls arrive as sent messages, ahead of the posted flush
+    std::wstring all(GetWindowTextLengthW(log_edit_), L'\0');
+    GetWindowTextW(log_edit_, all.data(), (int)all.size() + 1);
+    return narrow(all).find(text) != std::string::npos;
+}
+
+bool DebugWindow::control_text(const std::string& key, std::string& out) const {
+    HWND h = key == "font" ? font_combo_ : nullptr;
+    for (auto& c : ints_)
+        if (key == c.field->key) h = c.edit;
+    for (auto& c : colors_) {
+        if (key != c.field->key) continue;
+        out = color::format(style_.*c.field->field);
+        return true;
+    }
+    if (!h) return false;
+    std::wstring text(GetWindowTextLengthW(h), L'\0');
+    GetWindowTextW(h, text.data(), (int)text.size() + 1);
+    out = narrow(text);
+    return true;
+}
+
+bool DebugWindow::set_control_text(const std::string& key, const std::string& text) {
+    if (key == "font") {
+        int sel = (int)SendMessageW(font_combo_, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)widen(text).c_str());
+        if (sel < 0) return false;
+        SendMessageW(font_combo_, CB_SETCURSEL, sel, 0);
+        on_command(CBN_SELCHANGE, font_combo_);  // CB_SETCURSEL doesn't notify, a user's pick does
+        return true;
+    }
+    for (auto& c : ints_) {
+        if (key != c.field->key) continue;
+        SetWindowTextW(c.edit, widen(text).c_str());  // sends EN_CHANGE, as typing would
+        return true;
+    }
+    for (auto& c : colors_) {
+        color::Rgba color;
+        if (key != c.field->key) continue;
+        if (!color::parse(text, color)) return false;
+        apply_color(c, color, true);  // what the picker does when the user clicks OK
+        return true;
+    }
+    return false;
+}
+
+LRESULT CALLBACK DebugWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCCREATE) {
+        auto* self = (DebugWindow*)((CREATESTRUCTW*)lp)->lpCreateParams;
+        self->wnd_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)self);
+    }
+    auto* self = (DebugWindow*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    return self ? self->handle(msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// Pages pass their children's notifications up to the main window.
+LRESULT CALLBACK DebugWindow::page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_COMMAND || msg == WM_NOTIFY || msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLOREDIT ||
+        msg == WM_CTLCOLORLISTBOX || msg == WM_DRAWITEM)
+        return SendMessageW(GetParent(hwnd), msg, wp, lp);
+    if (msg == WM_ERASEBKGND && s_instance) {
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        FillRect((HDC)wp, &rc, s_instance->bg_brush_);
+        return 1;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT DebugWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_LOG_FLUSH:
+        flush_log();
+        return 0;
+    case WM_PICKER_DONE:  // posted by the picker's own buttons; IPC ok/cancel already closed it
+        if ((int)lp != picker_id_ || !picker_) return 0;
+        if (wp) LOG_INFO(log_, "style %s = %s", picker_target_->field->key,
+                         color::format(style_.*picker_target_->field->field).c_str());
+        picker_.reset();
+        return 0;
+    case WM_DRAWITEM: {  // the color swatches
+        auto* d = (DRAWITEMSTRUCT*)lp;
+        for (auto& c : colors_)
+            if (d->hwndItem == c.swatch) paint_swatch(d->hDC, d->rcItem, style_.*c.field->field, theme());
+        return TRUE;
+    }
+    case WM_SIZE:
+        if (tabs_) layout();
+        return 0;
+    case WM_NOTIFY:
+        if (((NMHDR*)lp)->hwndFrom == tabs_ && ((NMHDR*)lp)->code == TCN_SELCHANGE) {
+            show_page(TabCtrl_GetCurSel(tabs_));
+            InvalidateRect(tabs_, nullptr, TRUE);
+        }
+        return 0;
+    case WM_COMMAND:
+        on_command(HIWORD(wp), (HWND)lp);
+        return 0;
+    case WM_CTLCOLORSTATIC:  // labels and the read-only log: page background
+        return color_control((HDC)wp, false);
+    case WM_CTLCOLOREDIT:     // number inputs
+    case WM_CTLCOLORLISTBOX:  // the font list when it drops down
+        return color_control((HDC)wp, true);
+    case WM_ERASEBKGND: {
+        RECT rc;
+        GetClientRect(wnd_, &rc);
+        FillRect((HDC)wp, &rc, bg_brush_);
+        return 1;
+    }
+    case WM_SETTINGCHANGE:  // the user switched the Windows app theme
+        if (lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0 && theme_mode_ == "system") apply_theme();
+        return 0;
+    case WM_CLOSE:
+        set_visible(false);
+        return 0;
+    }
+    return DefWindowProcW(wnd_, msg, wp, lp);
+}
+
+}  // namespace rty::app

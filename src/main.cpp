@@ -1,45 +1,107 @@
+#include "color.h"
+#include "debug_window.h"
 #include "ipc.h"
 #include "logging.h"
+#include "render.h"
+#include "screenshot.h"
+#include "utf8.h"
 #include <shellapi.h>
+#include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
+#include <gdiplus.h>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 static const int HOTKEY_ID = 1;
-static const UINT_PTR QUIT_TIMER = 1;
+static const UINT_PTR QUIT_TIMER = 1, EXIT_PROMPT_TIMER = 2;
+static const UINT EXIT_PROMPT_MS = 3000;  // how long a first Esc waits for the second
+static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";
+static bool g_exit_prompt = false;  // a first Esc was pressed: the subtitle asks to confirm
 static std::wstring g_text = L"hello world";
 static const rty::logging::Logger g_log("App");
+static rty::render::Style g_style;
+static rty::app::DebugWindow* g_debug = nullptr;
+static rty::render::Image g_image;  // what the subtitle window shows now
+using rty::narrow;
+using rty::widen;
 
-static std::wstring widen(const std::string& s) {
-    std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), (int)w.size());
-    return w;
-}
-
-static std::string narrow(const std::wstring& w) {
-    std::string s(WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr);
-    return s;
-}
-
-static const char* console_state() {
-    HWND con = GetConsoleWindow();
-    return !con ? "none" : IsWindowVisible(con) ? "visible" : "hidden";
-}
-
-static void toggle_console() {
-    HWND con = GetConsoleWindow();
-    if (!con) {
-        AllocConsole();
-        SetConsoleOutputCP(CP_UTF8);
-        freopen("CONOUT$", "w", stdout);
-        setvbuf(stdout, nullptr, _IONBF, 0);
-        // Closing a console window kills the whole process, so remove its close button.
-        DeleteMenu(GetSystemMenu(GetConsoleWindow(), FALSE), SC_CLOSE, MF_BYCOMMAND);
-        LOG_INFO(g_log, "console open (Ctrl+Alt+U hides it, Esc on the subtitle quits), log level: %s",
-                 rty::logging::level_name(rty::logging::level()));
+// Redraws the subtitle with per-pixel transparency. The box height fits the text and changes upward:
+// the bottom edge stays put.
+static void relayout(HWND hwnd) {
+    RECT r;
+    GetWindowRect(hwnd, &r);
+    rty::render::Image image = rty::render::draw(g_exit_prompt ? EXIT_PROMPT : g_text, r.right - r.left, g_style);
+    if (!image.bitmap) {
+        LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
     }
-    ShowWindow(con, IsWindowVisible(con) ? SW_HIDE : SW_SHOW);
+    DeleteObject(g_image.bitmap);
+    g_image = image;
+
+    POINT pos{r.left, r.bottom - image.height}, origin{0, 0};
+    SIZE size{image.width, image.height};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    HDC screen = GetDC(nullptr);
+    HDC mem = CreateCompatibleDC(screen);
+    HGDIOBJ old = SelectObject(mem, image.bitmap);
+    if (!UpdateLayeredWindow(hwnd, screen, &pos, &size, mem, &origin, 0, &blend, ULW_ALPHA))
+        LOG_ERROR(g_log, "UpdateLayeredWindow failed: %lu", GetLastError());
+    SelectObject(mem, old);
+    DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
+}
+
+// `get <key>` / `set <key> <value>` for the subtitle style.
+static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
+    size_t sp = arg.find(' ');
+    std::string key = arg.substr(0, sp);
+    std::string value = sp == std::string::npos ? "" : arg.substr(sp + 1);
+    if (set && value.empty()) return "err usage: set <key> <value>";
+
+    const rty::render::ColorField* color = nullptr;
+    for (auto& candidate : rty::render::COLOR_FIELDS)
+        if (key == candidate.key) color = &candidate;
+
+    if (key == "font") {
+        if (set) g_style.font = widen(value);
+    } else if (color) {
+        rty::color::Rgba c;
+        if (set && !rty::color::parse(value, c)) return "err " + key + " must be #RRGGBB or #RRGGBBAA";
+        if (set) g_style.*color->field = c;
+        value = rty::color::format(g_style.*color->field);
+    } else {
+        const rty::render::IntField* f = nullptr;
+        for (auto& candidate : rty::render::INT_FIELDS)
+            if (key == candidate.key) f = &candidate;
+        if (!f) return "err unknown setting: " + key;
+        if (set) {
+            char* end;
+            long v = std::strtol(value.c_str(), &end, 10);
+            if (*end || v < f->min || v > f->max)
+                return "err " + key + " must be " + std::to_string(f->min) + "-" + std::to_string(f->max);
+            g_style.*f->field = (int)v;
+        }
+        value = std::to_string(g_style.*f->field);
+    }
+    if (key == "font") value = narrow(g_style.font);
+    if (set) {
+        relayout(hwnd);
+        g_debug->sync_settings();
+        LOG_INFO(g_log, "style %s = %s", key.c_str(), value.c_str());
+    }
+    return "ok " + key + "=" + value;
+}
+
+// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits.
+static void on_escape(HWND hwnd) {
+    if (g_exit_prompt) {
+        LOG_INFO(g_log, "exit confirmed with Esc");
+        SetTimer(hwnd, QUIT_TIMER, 200, nullptr);  // same path as `quit`: an IPC reply still gets out
+        return;
+    }
+    g_exit_prompt = true;
+    SetTimer(hwnd, EXIT_PROMPT_TIMER, EXIT_PROMPT_MS, nullptr);
+    relayout(hwnd);
 }
 
 // Handles one IPC command on the UI thread. Returns the reply line.
@@ -49,23 +111,57 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
     if (name == "ping") return "ok pong";
-    if (name == "text") {
+    if (name == "text") {  // "\n" in the argument starts a new paragraph
+        for (size_t i; (i = arg.find("\\n")) != std::string::npos;) arg.replace(i, 2, "\n");
         g_text = widen(arg);
-        InvalidateRect(hwnd, nullptr, TRUE);
+        relayout(hwnd);
         return "ok";
     }
-    if (name == "console") {
-        toggle_console();
-        return std::string("ok console=") + console_state();
+    if (name == "get" || name == "set") return style_command(hwnd, name == "set", arg);
+    if (name == "debug") {  // no argument: toggle, like Ctrl+Alt+U
+        if (arg != "" && arg != "show" && arg != "hide") return "err usage: debug [show|hide]";
+        g_debug->set_visible(arg == "" ? !g_debug->visible() : arg == "show");
+        return std::string("ok debug=") + (g_debug->visible() ? "visible" : "hidden");
+    }
+    if (name == "debug-tab") {  // no argument: report the current tab
+        if (!arg.empty() && !g_debug->select_tab(arg)) return "err unknown tab: " + arg;
+        return "ok tab=" + g_debug->tab();
+    }
+    if (name == "screenshot") {  // `screenshot <subtitle|debug> <png path, as Windows sees it>`
+        size_t sp2 = arg.find(' ');
+        std::string which = arg.substr(0, sp2);
+        HWND target = which == "subtitle" ? hwnd : which == "debug" ? g_debug->hwnd()
+                      : which == "picker"   ? g_debug->picker_hwnd() : nullptr;
+        if (!target || sp2 == std::string::npos) return "err usage: screenshot <subtitle|debug|picker> <path.png>";
+        if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
+        std::wstring path = widen(arg.substr(sp2 + 1));
+        // The subtitle is saved from its own image, so the PNG keeps its transparency.
+        bool saved = target == hwnd ? rty::save_dib_png(g_image.bitmap, path) : rty::save_screenshot(target, path);
+        return saved ? "ok" : "err can't save the screenshot";
+    }
+    if (name == "theme") {  // no argument: report; `theme system|dark|light` sets the mode
+        if (!arg.empty() && !g_debug->set_theme_mode(arg)) return "err usage: theme [system|dark|light]";
+        return std::string("ok theme=") + (g_debug->dark() ? "dark" : "light") + " mode=" + g_debug->theme_mode();
+    }
+    if (name == "picker") return g_debug->picker_command(arg);
+    if (name == "debug-log-has") return g_debug->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
+    if (name == "debug-control") {  // `debug-control <key>` reads a Settings control, `... <key> <value>` types into it
+        size_t sp2 = arg.find(' ');
+        std::string key = arg.substr(0, sp2), text;
+        if (sp2 != std::string::npos && !g_debug->set_control_text(key, arg.substr(sp2 + 1)))
+            return "err can't set control " + key + " to " + arg.substr(sp2 + 1);
+        if (!g_debug->control_text(key, text)) return "err unknown control: " + key;
+        return "ok " + key + "=" + text;
     }
     if (name == "state") {
         RECT r;
         GetWindowRect(hwnd, &r);
         bool topmost = GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST;
         char buf[160];
-        std::snprintf(buf, sizeof buf, "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld console=%s text=",
+        std::snprintf(buf, sizeof buf,
+                      "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld debug=%s exit_prompt=%d text=",
                       (int)IsWindowVisible(hwnd), (int)topmost, r.left, r.top, r.right - r.left,
-                      r.bottom - r.top, console_state());
+                      r.bottom - r.top, g_debug->visible() ? "visible" : "hidden", (int)g_exit_prompt);
         return buf + narrow(g_text);  // text last: it may contain spaces
     }
     if (name == "log-level") {  // no argument: report the current level
@@ -84,6 +180,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         return "ok verbosity=" + std::to_string(rty::logging::verbosity());
     }
+    if (name == "key") {  // `key esc`: as if pressed on the subtitle
+        if (arg != "esc") return "err usage: key esc";
+        on_escape(hwnd);
+        return "ok";
+    }
     if (name == "quit") {
         // shortcut: quit after 200 ms so the reply gets sent first; fine for a local socket.
         SetTimer(hwnd, QUIT_TIMER, 200, nullptr);
@@ -100,30 +201,19 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_HOTKEY:
-        if (wp == HOTKEY_ID) toggle_console();
+        if (wp == HOTKEY_ID) g_debug->set_visible(!g_debug->visible());
         return 0;
     case WM_TIMER:
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
+        if (wp == EXIT_PROMPT_TIMER) {  // no second Esc in time: back to the subtitle
+            KillTimer(hwnd, EXIT_PROMPT_TIMER);
+            g_exit_prompt = false;
+            relayout(hwnd);
+        }
         return 0;
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) DestroyWindow(hwnd);
+        if (wp == VK_ESCAPE) on_escape(hwnd);
         return 0;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
-        RECT rc;
-        GetClientRect(hwnd, &rc);
-        FillRect(dc, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
-        HFONT font = CreateFontW(36, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                                 CLEARTYPE_QUALITY, 0, L"Segoe UI");
-        HGDIOBJ old = SelectObject(dc, font);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        DrawTextW(dc, g_text.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        DeleteObject(SelectObject(dc, old));
-        EndPaint(hwnd, &ps);
-        return 0;
-    }
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -149,6 +239,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argc >= 3 && std::wstring(argv[1]) == L"--send") return send_mode(argc, argv);
 
+    ULONG_PTR gdiplus;
+    Gdiplus::GdiplusStartupInput gdiplus_input;
+    if (Gdiplus::GdiplusStartup(&gdiplus, &gdiplus_input, nullptr) != Gdiplus::Ok) return 1;
+
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
@@ -164,8 +258,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                                 (sw - w) / 2, sh - h - sh / 10, w, h,
                                 nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
-    SetLayeredWindowAttributes(hwnd, 0, 200, LWA_ALPHA);  // semi-transparent box
+    relayout(hwnd);
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+
+    // Before the IPC server starts: commands use it.
+    rty::app::DebugWindow debug(inst, g_style, [hwnd] { relayout(hwnd); }, g_log);
+    g_debug = &debug;
 
     if (!ipc_serve(hwnd, g_log)) return 3;  // port taken: another instance is already running
 
@@ -190,5 +288,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     UnregisterHotKey(hwnd, HOTKEY_ID);
     LOG_INFO(g_log, "exiting");
+    DeleteObject(g_image.bitmap);
+    Gdiplus::GdiplusShutdown(gdiplus);
     return 0;
 }

@@ -21,11 +21,86 @@ expect "ok visible=1 topmost=1"          state
 expect "ok"                              text "héllo wörld, 你好"
 expect "ok"                              state   # prints the rect for the log
 [[ "$(send state)" == *"text=héllo wörld, 你好" ]] && echo "pass: UTF-8 text round-trips" || { echo "FAIL: text round-trip"; fail=1; }
-expect "ok console=visible"              console
-expect "ok console=hidden"               console
+h1=$(send state | sed -E 's/.*rect=[0-9-]+,[0-9-]+,[0-9]+,([0-9]+).*/\1/')
+expect "ok font_size=28"                 get font_size
+expect "ok font_size=40"                 set font_size 40
+expect "err font_size must be 8-144"     set font_size 999
+expect "err font_size must be 8-144"     set font_size 12abc
+expect "err unknown setting: colour"     get colour
+expect "ok font=Consolas"                set font Consolas
+expect "ok line_spacing=150"             set line_spacing 150
+expect "ok paragraph_spacing=30"         set paragraph_spacing 30
+h2=$(send state | sed -E 's/.*rect=[0-9-]+,[0-9-]+,[0-9]+,([0-9]+).*/\1/')
+(( h2 > h1 )) && echo "pass: bigger font grows the box ($h1 -> $h2 px)" || { echo "FAIL: box height $h1 -> $h2"; fail=1; }
+expect "ok"                              text "first paragraph\nsecond paragraph"
+h3=$(send state | sed -E 's/.*rect=[0-9-]+,[0-9-]+,[0-9]+,([0-9]+).*/\1/')
+(( h3 > h2 )) && echo "pass: a second paragraph grows the box ($h2 -> $h3 px)" || { echo "FAIL: box height $h2 -> $h3"; fail=1; }
+expect "ok debug=visible"                debug
+expect "ok tab=log"                      debug-tab
+expect "ok tab=settings"                 debug-tab settings
+expect "err unknown tab: foo"            debug-tab foo
+expect "ok font_size=40"                 debug-control font_size     # IPC `set` reached the Settings page
+expect "ok font=Consolas"                debug-control font
+expect "ok font_size=32"                 debug-control font_size 32  # typing into the Settings page...
+expect "ok font_size=32"                 get font_size               # ...changes the style
+expect "ok font=Arial"                   debug-control font Arial
+expect "ok font=Arial"                   get font
+expect "ok font_size=999"                debug-control font_size 999 # out of range: control shows it...
+expect "ok font_size=32"                 get font_size               # ...style keeps the last valid value
+expect "err unknown control: colour"     debug-control colour
+expect "ok text_color=#FFFFFFFF"         get text_color
+expect "ok background_color=#000000C8"   get background_color
+expect "ok text_color=#FFD700FF"         set text_color "#ffd700"
+expect "err text_color must be #RRGGBB or #RRGGBBAA" set text_color gold
+expect "ok text_color=#FFD700FF"         debug-control text_color             # IPC `set` reached the swatch
+expect "ok background_color=#10203080"   debug-control background_color "#10203080" # as if picked in the dialog...
+expect "ok background_color=#10203080"   get background_color                  # ...changes the style
+expect "err can't set control background_color to blue" debug-control background_color blue
+expect "ok"                              debug-log-has "background_color = #10203080"
+expect "err no picker open"              picker state
+expect "ok picker=text_color"            picker open text_color
+expect "ok mode=hsv color=#FFD700FF"     picker state
+expect "ok mode=hsv color=#FF0000FF h=0 s=100 v=100 a=100" picker type hex "#FF0000"
+expect "ok mode=hsv color=#800000FF h=0 s=100 v=50" picker type v 50
+expect "ok mode=hsl"                     picker mode hsl
+expect "ok mode=hsl color=#800000FF h=0 s=100 l=25" picker state
+expect "ok mode=hsl color=#000000FF h=0 s=100 l=0"  picker type l 0    # black, but HSL keeps its saturation...
+expect "ok mode=hsl color=#FF0000FF h=0 s=100 l=50" picker type l 50   # ...so red comes back
+expect "ok mode=rgb"                     picker mode rgb
+expect "ok mode=rgb color=#FFFF00FF r=255 g=255 b=0" picker type g 255
+expect "ok mode=rgb color=#FFFF0080 r=255 g=255 b=0 a=50" picker type a 50
+expect "ok text_color=#FFFF0080"         get text_color        # live preview while the picker is open
+expect "ok mode=rgb color=#FFFFFF80"     picker click 150 170  # centre of the circle: no saturation
+expect "ok mode=rgb color=#FF000080"     picker click 270 170  # right edge: hue 0, full saturation
+expect "ok mode=rgb color=#FF000080"     picker type hex nope  # not a color yet: ignored
+expect "err usage: picker type"          picker type h 10      # no H box in RGB mode
+rm -f "$(dirname "$exe")/tmp/smoke-picker.png"
+expect "ok"                              screenshot picker "$(wslpath -w "$(dirname "$exe")/tmp/smoke-picker.png")"
+expect "ok text_color=#FFD700FF"         picker cancel         # back to where it started
+expect "ok text_color=#FFD700FF"         get text_color
+expect "err no picker open"              picker state
+expect "ok picker=background_color"      picker open background_color
+expect "ok mode=hsv color=#00FF0040"     picker type hex "#00ff0040"
+expect "ok background_color=#00FF0040"   picker ok
+expect "ok background_color=#00FF0040"   get background_color
+expect "ok"                              debug-log-has "background_color = #00FF0040"
+expect "ok"                              debug-log-has "[DebugWindow][App]"
+shot="$(dirname "$exe")/tmp/smoke-debug.png"; mkdir -p "$(dirname "$shot")"; rm -f "$shot"
+expect "ok"                              screenshot debug "$(wslpath -w "$shot")"
+[[ "$(head -c 8 "$shot" | od -An -tx1 | tr -d ' ')" == 89504e470d0a1a0a ]] && echo "pass: screenshot is a PNG" || { echo "FAIL: screenshot is not a PNG"; fail=1; }
+want_theme=$([[ "$(cd /mnt/c && reg.exe query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme | tr -d '\r')" == *0x0* ]] && echo dark || echo light)
+expect "ok theme=$want_theme mode=system" theme                        # follows the Windows app mode
+expect "ok theme=light mode=light"       theme light
+expect "ok theme=dark mode=dark"         theme dark
+expect "err usage: theme [system|dark|light]" theme purple
+expect "ok theme=$want_theme mode=system" theme system
+expect "ok debug=hidden"                 debug hide
+expect "err the debug window is hidden"  screenshot debug "$(wslpath -w "$shot")"
 expect "err unknown command: bogus"      bogus
 expect "ok log-level=info"               log-level
 expect "ok log-level=debug"              log-level debug
+expect "ok"                              debug-log-has "[Ipc][App]"
+expect "err not in the Log page: zzz"    debug-log-has zzz
 expect "err unknown log level: loud"     log-level loud
 expect "ok log-level=debug"              log-level
 expect "ok verbosity=3"                  verbosity
@@ -39,7 +114,17 @@ check_log() {  # check_log <description> <grep -E pattern>
 check_log "kept by the second instance"  'info  \[App\] main\.cpp:[0-9]+  started'
 check_log "has nested tags"              'debug \[Ipc\]\[App\] ipc\.cpp:[0-9]+  log-level  ->  ok log-level=debug'
 check_log "honours verbosity 2"          '^[0-9:.]+ debug \[Ipc\]\[App\] verbosity 2  ->  ok verbosity=2'
-expect "ok"                              quit
-
-wait "$pid"; echo "app exit code: $?"
+expect "ok visible=1 topmost=1"          state
+expect "ok"                              key esc                   # first Esc only asks...
+[[ "$(send state)" == *"exit_prompt=1 text="* ]] && echo "pass: first Esc shows the exit prompt" || { echo "FAIL: no exit prompt"; fail=1; }
+expect "ok pong"                         ping                      # ...and the app keeps running
+sleep 3.5
+[[ "$(send state)" == *"exit_prompt=0 text="* ]] && echo "pass: the prompt times out" || { echo "FAIL: prompt didn't time out"; fail=1; }
+expect "ok"                              key esc
+expect "ok"                              key esc                   # second Esc within 3 s exits
+wait "$pid"; code=$?
+[[ $code == 0 ]] && echo "pass: Esc Esc exits cleanly" || { echo "FAIL: app exit code $code"; fail=1; }
+expect "err no running instance"         ping
+check_log "records the confirmed exit"   'exit confirmed with Esc'
 exit $fail
+

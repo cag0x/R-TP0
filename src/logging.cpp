@@ -13,6 +13,7 @@ static std::atomic<Level> g_level{Level::Info};
 static std::atomic<int> g_verbosity{MAX_VERBOSITY};
 static std::mutex g_mutex;  // guards g_file and keeps whole lines together across threads
 static FILE* g_file = nullptr;
+static Sink g_sink = nullptr;
 static const char* const NAMES[] = {"debug", "info", "warn", "error", "off"};
 
 bool open_file(const std::wstring& path) {
@@ -20,6 +21,11 @@ bool open_file(const std::wstring& path) {
     if (g_file) fclose(g_file);
     g_file = _wfopen(path.c_str(), L"w");
     return g_file != nullptr;
+}
+
+void set_sink(Sink sink) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_sink = sink;
 }
 
 void set_level(Level level) { g_level = level; }
@@ -69,7 +75,7 @@ void Logger::write(Level level, const char* file, int line, const char* fmt, ...
         fputs(out.c_str(), g_file);
         fflush(g_file);  // keep the last lines if the app crashes
     }
-    if (GetConsoleWindow()) fputs(out.c_str(), stdout);  // stdout is only valid once the console exists
+    if (g_sink) g_sink(out);
 }
 
 }  // namespace rty::logging

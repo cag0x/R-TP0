@@ -16,6 +16,11 @@ Level level();
 void set_verbosity(int verbosity);  // clamped to 0..MAX_VERBOSITY
 int verbosity();
 
+// Receives every formatted line (ending in '\n'), from whichever thread logged it, while the log lock is held:
+// it must be quick and must not log. nullptr removes it.
+using Sink = void (*)(const std::string& line);
+void set_sink(Sink sink);
+
 bool level_from_name(const std::string& name, Level& out);  // "debug" / "info" / "warn" / "error" / "off"
 const char* level_name(Level level);
 
