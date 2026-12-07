@@ -45,6 +45,20 @@ bool level_from_name(const std::string& name, Level& out) {
 
 const char* level_name(Level level) { return NAMES[(int)level]; }
 
+static void emit(const std::string& line) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_file) {
+        fputs(line.c_str(), g_file);
+        fflush(g_file);  // keep the last lines if the app crashes
+    }
+    if (g_sink) g_sink(line);
+}
+
+const Backend* backend() {
+    static const Backend b{level, verbosity, emit};
+    return &b;
+}
+
 void Logger::write(Level level, const char* file, int line, const char* fmt, ...) const {
     char msg[1024];
     va_list ap;
@@ -52,7 +66,7 @@ void Logger::write(Level level, const char* file, int line, const char* fmt, ...
     vsnprintf(msg, sizeof msg, fmt, ap);  // long messages get truncated
     va_end(ap);
 
-    int v = g_verbosity;
+    int v = backend_->verbosity();
     std::string out;
     if (v >= 1) {
         SYSTEMTIME t;
@@ -69,13 +83,7 @@ void Logger::write(Level level, const char* file, int line, const char* fmt, ...
     }
     out += msg;
     out += '\n';
-
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_file) {
-        fputs(out.c_str(), g_file);
-        fflush(g_file);  // keep the last lines if the app crashes
-    }
-    if (g_sink) g_sink(out);
+    backend_->emit(out);
 }
 
 }  // namespace rty::logging

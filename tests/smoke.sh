@@ -13,11 +13,25 @@ expect() {  # expect <reply prefix> <command...>
 
 expect "err no running instance" ping
 
-"$exe" & pid=$!
+plugin_dir="$(dirname "$exe")/test-plugins"
+"$exe" --plugin-dir "$(wslpath -w "$plugin_dir")" & pid=$!
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 
 expect "ok pong"                         ping
 expect "ok visible=1 topmost=1"          state
+for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
+plugins="$(send plugins)"
+for want in "echo-engine engine 1.0" "echo-output output 1.0" \
+            "bad-magic.dll REJECTED not an rty-translate plugin (wrong magic)" \
+            "bad-abi.dll REJECTED built for plugin ABI 2, this app needs 1" \
+            'bad-compiler.dll REJECTED built with compiler "some other compiler"' \
+            "no-export.dll REJECTED not an rty-translate plugin (no rty_plugin_info export)" \
+            "not-a-dll.dll REJECTED can't load it"; do
+    [[ "$plugins" == *"$want"* ]] && echo "pass: plugins lists: $want" || { echo "FAIL: plugins lacks: $want"; fail=1; }
+done
+expect "ok results=1 flags=2 language=en text=echo 16000 samples" plugin-test echo-engine
+expect "ok output ran"                   plugin-test echo-output
+expect "err no loaded plugin named bad-magic" plugin-test bad-magic
 expect "ok"                              text "héllo wörld, 你好"
 expect "ok"                              state   # prints the rect for the log
 [[ "$(send state)" == *"text=héllo wörld, 你好" ]] && echo "pass: UTF-8 text round-trips" || { echo "FAIL: text round-trip"; fail=1; }
@@ -126,5 +140,8 @@ wait "$pid"; code=$?
 [[ $code == 0 ]] && echo "pass: Esc Esc exits cleanly" || { echo "FAIL: app exit code $code"; fail=1; }
 expect "err no running instance"         ping
 check_log "records the confirmed exit"   'exit confirmed with Esc'
+check_log "has the engine plugin's lines" '\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:[0-9]+  created'
+check_log "has the output plugin's child logger" '\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:[0-9]+  got "hello from the app" flags=2'
+check_log "lists rejections"             'rejected .*bad-magic\.dll: not an rty-translate plugin'
 exit $fail
 

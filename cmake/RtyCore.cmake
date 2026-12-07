@@ -1,0 +1,15 @@
+# Settings and the rty_core library shared by the app, tests and plugins. Included once per build.
+include_guard(GLOBAL)
+get_filename_component(RTY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+# Static runtime: nothing we build may need MinGW DLLs next to it.
+add_link_options(-static)
+
+# Logging, colors, subtitle rendering.
+add_library(rty_core STATIC ${RTY_ROOT}/src/core/logging.cpp ${RTY_ROOT}/src/core/render.cpp
+                            ${RTY_ROOT}/src/core/color.cpp)
+target_include_directories(rty_core PUBLIC ${RTY_ROOT}/src)
+target_link_libraries(rty_core PUBLIC gdi32 gdiplus)

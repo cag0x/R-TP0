@@ -24,11 +24,25 @@ void set_sink(Sink sink);
 bool level_from_name(const std::string& name, Level& out);  // "debug" / "info" / "warn" / "error" / "off"
 const char* level_name(Level level);
 
+// Where a Logger's lines go: the level, verbosity and output of one module (the app, or a plugin DLL).
+// Each DLL links its own copy of this library, whose state is empty, so a plugin must log through loggers derived
+// from the one its Host gives it: those carry the app's backend across the DLL boundary.
+struct Backend {
+    Level (*level)();
+    int (*verbosity)();
+    void (*emit)(const std::string& line);
+};
+const Backend* backend();  // this module's
+
 // Tags trace the ownership chain: Logger("ClassB", class_a_logger) prints [ClassB][ClassA].
+// A child also inherits its parent's backend.
 class Logger {
 public:
-    explicit Logger(const std::string& tag) : tags_("[" + tag + "]") {}
-    Logger(const std::string& tag, const Logger& parent) : tags_("[" + tag + "]" + parent.tags_) {}
+    explicit Logger(const std::string& tag) : tags_("[" + tag + "]"), backend_(backend()) {}
+    Logger(const std::string& tag, const Logger& parent)
+        : tags_("[" + tag + "]" + parent.tags_), backend_(parent.backend_) {}
+
+    bool enabled(Level level) const { return level >= backend_->level(); }
 
     // Use the LOG_* macros, which fill in file and line and skip formatting below the level.
     void write(Level level, const char* file, int line, const char* fmt, ...) const
@@ -38,12 +52,13 @@ public:
 
 private:
     std::string tags_;
+    const Backend* backend_;
 };
 
 }  // namespace rty::logging
 
 #define RTY_LOG_AT(logger, lvl, ...) \
-    do { if ((lvl) >= ::rty::logging::level()) (logger).write((lvl), __FILE__, __LINE__, __VA_ARGS__); } while (0)
+    do { if ((logger).enabled(lvl)) (logger).write((lvl), __FILE__, __LINE__, __VA_ARGS__); } while (0)
 #define LOG_DEBUG(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Debug, __VA_ARGS__)
 #define LOG_INFO(logger, ...)  RTY_LOG_AT(logger, ::rty::logging::Level::Info, __VA_ARGS__)
 #define LOG_WARN(logger, ...)  RTY_LOG_AT(logger, ::rty::logging::Level::Warn, __VA_ARGS__)

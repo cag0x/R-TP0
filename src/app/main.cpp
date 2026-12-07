@@ -4,6 +4,7 @@
 #include "core/logging.h"
 #include "core/render.h"
 #include "app/screenshot.h"
+#include "plugins/loader.h"
 #include "core/utf8.h"
 #include <shellapi.h>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
@@ -22,6 +23,7 @@ static const rty::logging::Logger g_log("App");
 static rty::render::Style g_style;
 static rty::app::DebugWindow* g_debug = nullptr;
 static rty::render::Image g_image;  // what the subtitle window shows now
+static rty::plugins::Loader* g_plugins = nullptr;
 using rty::narrow;
 using rty::widen;
 
@@ -144,6 +146,39 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return std::string("ok theme=") + (g_debug->dark() ? "dark" : "light") + " mode=" + g_debug->theme_mode();
     }
     if (name == "picker") return g_debug->picker_command(arg);
+    if ((name == "plugins" || name == "plugin-test") && !g_plugins) return "err still starting";
+    if (name == "plugins") {  // every plugin found: loaded ones with kind and version, rejected ones with the reason
+        std::string out = "ok";
+        for (auto& p : g_plugins->plugins()) {
+            out += out == "ok" ? " " : " | ";
+            out += p.info ? p.name + " " + (p.info->kind == rty::plugins::Kind::Engine ? "engine " : "output ") +
+                                p.info->version
+                          : p.name + " REJECTED " + p.error;
+        }
+        return out;
+    }
+    if (name == "plugin-test") {  // makes an instance, drives it once, frees it: proves the whole ABI round trip
+        const rty::plugins::Plugin* p = g_plugins->find(arg);
+        if (!p) return "err no loaded plugin named " + arg;
+        if (p->info->kind == rty::plugins::Kind::Engine) {
+            auto engine = g_plugins->create<rty::models::Engine>(*p);
+            std::vector<rty::models::Result> results;
+            std::vector<float> second(16000, 0.0f);
+            if (!engine.object->load(L"")) return "err load failed";
+            engine.object->process(second.data(), second.size(), results);
+            if (results.empty()) return "err no results";
+            return "ok results=" + std::to_string(results.size()) + " flags=" + std::to_string(results[0].flags) +
+                   " language=" + results[0].language + " text=" + results[0].text;
+        }
+        auto output = g_plugins->create<rty::outputs::Output>(*p);
+        if (!output.object->start()) return "err start failed";
+        rty::models::Result r;
+        r.text = "hello from the app";
+        r.flags = rty::models::RESULT_FINAL;
+        output.object->on_result(r);
+        output.object->stop();
+        return "ok output ran";
+    }
     if (name == "debug-log-has") return g_debug->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
     if (name == "debug-control") {  // `debug-control <key>` reads a Settings control, `... <key> <value>` types into it
         size_t sp2 = arg.find(' ');
@@ -275,6 +310,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"rty-translate", MB_ICONWARNING);
     }
     LOG_INFO(g_log, "started, IPC on 127.0.0.1:%d", IPC_PORT);
+
+    // Plugins: shipped ones next to the .exe, then the user's in ProgramData. `--plugin-dir <dir>` replaces both.
+    rty::plugins::Loader plugins(g_log);
+    g_plugins = &plugins;
+    std::wstring plugin_dir;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--plugin-dir") plugin_dir = argv[i + 1];
+    if (!plugin_dir.empty()) {
+        plugins.load_dir(plugin_dir);
+    } else {
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring exe_dir(exe);
+        plugins.load_dir(exe_dir.substr(0, exe_dir.find_last_of(L'\\')) + L"\\plugins");
+        const wchar_t* data = _wgetenv(L"ProgramData");
+        if (data) plugins.load_dir(std::wstring(data) + L"\\rty-translate\\plugins");
+    }
 
     if (!RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'U')) {
         LOG_WARN(g_log, "Ctrl+Alt+U is already taken by another app");
