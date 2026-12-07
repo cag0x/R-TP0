@@ -8,6 +8,8 @@
 // - Bounded jobs: at most MAX_SECONDS of audio per process() call, so each GPU job is short.
 // - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
 #include <windows.h>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 #include <mutex>
@@ -95,7 +97,7 @@ public:
             run_on_field(),
             {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384},
             {"threads", "CPU threads", Field::Type::Int, "4", 1, 32},
-            {"no_speech_percent", "Drop if no-speech chance above (%)", Field::Type::Int, "60", 1, 100},
+            {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100},
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -191,15 +193,35 @@ public:
             r.text = whisper_full_get_segment_text(ctx_, i);
             size_t first = r.text.find_first_not_of(' ');
             r.text.erase(0, first == std::string::npos ? r.text.size() : first);
-            // Not speech: whisper's own no-speech estimate, or only a sound tag like [BLANK_AUDIO] or (laughing).
+            // Not speech: only a sound tag like [BLANK_AUDIO] or (laughing), or OpenAI whisper's own rule: a high
+            // no-speech chance *and* unsure words (mean token log-probability below -1). The chance alone is high
+            // for real speech in short clips.
             float no_speech = whisper_full_get_segment_no_speech_prob(ctx_, i);
+            if (log_.enabled(rty::logging::Level::Trace)) {
+                std::string tokens;
+                for (int t = 0; t < whisper_full_n_tokens(ctx_, i); ++t) {
+                    char tok[96];
+                    std::snprintf(tok, sizeof tok, " [%s %.2f]", whisper_full_get_token_text(ctx_, i, t),
+                                  whisper_full_get_token_p(ctx_, i, t));
+                    tokens += tok;
+                }
+                LOG_TRACE(log_, "segment %d %lld..%lld ms (%s): \"%s\" tokens:%s", i,
+                          (long long)whisper_full_get_segment_t0(ctx_, i) * 10,
+                          (long long)whisper_full_get_segment_t1(ctx_, i) * 10, lang, r.text.c_str(), tokens.c_str());
+            }
+            double logprob = 0;
+            int n_tokens = whisper_full_n_tokens(ctx_, i);
+            for (int t = 0; t < n_tokens; ++t) logprob += std::log(std::max(whisper_full_get_token_p(ctx_, i, t), 1e-6f));
+            logprob = n_tokens ? logprob / n_tokens : -10;
             bool tag = !r.text.empty() && (r.text.front() == '[' || r.text.front() == '(') &&
                        (r.text.back() == ']' || r.text.back() == ')') &&
                        r.text.find_first_of("])") == r.text.size() - 1;
-            if (r.text.empty() || tag || no_speech > no_speech_) {
-                LOG_DEBUG(log_, "dropped \"%s\" (no-speech %.0f%%)", r.text.c_str(), no_speech * 100);
+            if (r.text.empty() || tag || (no_speech > no_speech_ && logprob < -1.0)) {
+                LOG_DEBUG(log_, "dropped \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100,
+                          logprob);
                 continue;
             }
+            LOG_DEBUG(log_, "kept \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100, logprob);
             r.flags = rty::models::RESULT_FINAL;
             r.language = lang ? lang : "";
             r.start_ms = whisper_full_get_segment_t0(ctx_, i) * 10;

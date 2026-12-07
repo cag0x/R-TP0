@@ -4,6 +4,8 @@
 #include "core/logging.h"
 #include "core/render.h"
 #include "app/crash.h"
+#include "app/pipeline.h"
+#include "core/audio_play.h"
 #include "app/screenshot.h"
 #include "core/audio_capture.h"
 #include "core/audio_file.h"
@@ -37,6 +39,10 @@ static rty::plugins::Loader* g_plugins = nullptr;
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
 static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;
 static rty::outputs::Router* g_router = nullptr;
+static rty::app::Pipeline* g_pipeline = nullptr;
+static rty::outputs::OnScreenOutput* g_on_screen = nullptr;
+static const UINT_PTR LINGER_TIMER = 40;  // drives the subtitle's linger time-out
+static const UINT WM_PIPELINE_RESULT = WM_APP + 10;  // lParam: a models::Result* from the pipeline thread
 
 
 // `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
@@ -95,6 +101,7 @@ static rty::plugins::SettingsPage listening_page() {
         num("post_ms", "Post-recording (ms)", d.post_ms, 0, 5000),
         num("max_ms", "Longest clip (ms)", d.max_ms, 500, 30000),
         num("min_speech_ms", "Shortest speech (ms)", d.min_speech_ms, 0, 5000),
+        num("overlap_ms", "Overlap between clips (ms)", d.overlap_ms, 0, 3000),
     };
     page.on_change = [](const std::string& key, const std::string& value) {
         std::lock_guard<std::mutex> lock(g_listen_mutex);
@@ -111,9 +118,10 @@ static rty::plugins::SettingsPage listening_page() {
                                     {"guard_cells", &c.guard_cells}, {"pfa_exponent", &c.pfa_exponent},
                                     {"os_rank_percent", &c.os_rank_percent}, {"min_level_db", &c.min_level_db},
                                     {"backlog_ms", &c.backlog_ms}, {"post_ms", &c.post_ms}, {"max_ms", &c.max_ms},
-                                    {"min_speech_ms", &c.min_speech_ms}})
+                                    {"min_speech_ms", &c.min_speech_ms}, {"overlap_ms", &c.overlap_ms}})
                 if (key == k) *field = v;
         }
+        if (g_pipeline) g_pipeline->set_config(c);  // live: the detector restarts with the new settings
     };
     return page;
 }
@@ -272,11 +280,34 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe" || name == "capture" || name == "detect") &&
+         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
     if (name == "detect") return detect_command(arg);
+    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`
+        std::string why;
+        if (arg.rfind("start ", 0) == 0) {
+            auto* engine = instance(g_engines, arg.substr(6));
+            if (!engine) return "err no engine plugin named " + arg.substr(6);
+            rty::audio::CfarConfig config;
+            {
+                std::lock_guard<std::mutex> lock(g_listen_mutex);
+                config = g_listen;
+            }
+            if (!g_pipeline->start(engine, config, why)) return "err " + why;
+            return "ok " + g_pipeline->state();
+        }
+        if (arg == "stop") g_pipeline->stop();
+        else if (arg != "state") return "err usage: live start <engine>|stop|state";
+        return "ok " + g_pipeline->state();
+    }
+    if (name == "play") {  // `play <audio file>` on the default output, `play stop`
+        std::string why;
+        if (arg == "stop") rty::audio::stop_playing();
+        else if (!rty::audio::play_file(widen(arg), why)) return "err " + why;
+        return std::string("ok playing=") + (rty::audio::playing() ? "1" : "0");
+    }
     if (name == "output") return g_debug->output_command(arg);
     if (name == "outputs") {  // every output: name, version, status
         std::string out = "ok";
@@ -418,11 +449,17 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         cmd->reply = handle_command(hwnd, cmd->line);
         return 0;
     }
+    case WM_PIPELINE_RESULT: {
+        std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
+        if (g_router) g_router->send(*r);
+        return 0;
+    }
     case WM_HOTKEY:
         if (wp == HOTKEY_ID) g_debug->set_visible(!g_debug->visible());
         return 0;
     case WM_TIMER:
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
+        if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
         if (wp == EXIT_PROMPT_TIMER) {  // no second Esc in time: back to the subtitle
             KillTimer(hwnd, EXIT_PROMPT_TIMER);
             g_exit_prompt = false;
@@ -527,13 +564,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
     rty::outputs::OnScreenOutput on_screen([hwnd](const std::string& text) { g_text = widen(text); relayout(hwnd); },
-                                           [hwnd](bool visible) { ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE); });
+                                           [hwnd](bool visible) { ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE); },
+                                           g_style);
+    g_on_screen = &on_screen;
+    SetTimer(hwnd, LINGER_TIMER, 250, nullptr);
     rty::outputs::Router router(g_log);
     router.add("on-screen", "built-in", &on_screen);
     for (auto& o : g_outputs) router.add(o.host->name(), plugins.find(o.host->name())->info->version, o.object.get());
     router.set_enabled("on-screen", true);
     g_router = &router;
     debug.set_outputs(&router);
+    rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
+    g_pipeline = &pipeline;
     debug.add_plugin_page("listening", listening_page());
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
@@ -549,6 +591,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     UnregisterHotKey(hwnd, HOTKEY_ID);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
+    KillTimer(hwnd, LINGER_TIMER);
+    g_on_screen = nullptr;
+    pipeline.stop();  // it calls into the engine plugin
+    g_pipeline = nullptr;
     debug.set_outputs(nullptr);
     router.stop_all();
     g_router = nullptr;

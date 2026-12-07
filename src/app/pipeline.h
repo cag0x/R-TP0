@@ -1,0 +1,49 @@
+#pragma once
+#include <windows.h>
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <thread>
+#include "core/audio_capture.h"
+#include "core/cfar.h"
+#include "core/logging.h"
+#include "models/engine.h"
+
+namespace rty::app {
+
+// Live: loopback capture -> CFAR speech detection -> engine -> overlap glue, on its own thread. Each result is
+// posted to `notify` as `message` with a new models::Result* in lParam, which the receiver deletes.
+class Pipeline {
+public:
+    // At trace level each clip is saved as clip_dir\\clip-NNN.wav (NNN wraps at 1000) for replaying with `transcribe`.
+    Pipeline(HWND notify, UINT message, const logging::Logger& parent, std::wstring clip_dir)
+        : log_("Pipeline", parent), notify_(notify), message_(message), clip_dir_(std::move(clip_dir)) {}
+    ~Pipeline() { stop(); }
+    Pipeline(const Pipeline&) = delete;
+    Pipeline& operator=(const Pipeline&) = delete;
+
+    bool start(models::Engine* engine, const audio::CfarConfig& config, std::string& why);
+    void stop();
+    bool running() const { return thread_.joinable(); }
+    void set_config(const audio::CfarConfig& config);  // takes effect at the next audio block (detector restarts)
+    std::string state();                                // for IPC: device, detector stats, clips, results
+
+private:
+    void run();
+
+    logging::Logger log_;
+    HWND notify_;
+    UINT message_;
+    std::wstring clip_dir_;
+    audio::Capture capture_;
+    models::Engine* engine_ = nullptr;
+    std::thread thread_;
+    std::atomic<bool> quit_{false};
+    std::mutex mutex_;  // guards config_, config_changed_, stats_
+    audio::CfarConfig config_;
+    bool config_changed_ = false;
+    audio::CfarStats stats_;
+    std::atomic<long long> clips_{0}, results_{0};
+};
+
+}  // namespace rty::app

@@ -5,7 +5,7 @@ include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
 
 add_executable(rty-translate WIN32
-    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp src/app/crash.cpp src/app/plugin_page.cpp
+    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp src/app/crash.cpp src/app/plugin_page.cpp src/app/pipeline.cpp
     src/plugins/loader.cpp src/plugins/fields.cpp
     src/outputs/on_screen.cpp src/outputs/router.cpp
     src/app/app.rc)
@@ -19,7 +19,7 @@ if(RTY_WHISPER)
 endif()
 
 enable_testing()
-foreach(name render color fields outputs audio_file cfar)
+foreach(name render color fields outputs audio_file cfar glue)
     add_executable(test_${name} tests/test_${name}.cpp)
     target_link_libraries(test_${name} PRIVATE rty_core)
     add_test(NAME ${name} COMMAND test_${name})

@@ -3,7 +3,7 @@
 
 namespace rty::logging {
 
-enum class Level { Debug, Info, Warn, Error, Off };
+enum class Level { Trace, Debug, Info, Warn, Error, Off };  // trace: per-clip audio and token detail
 
 // How much each line shows: 0 message, 1 + time and level, 2 + [tags], 3 + file:line.
 constexpr int MAX_VERBOSITY = 3;
@@ -21,7 +21,7 @@ int verbosity();
 using Sink = void (*)(const std::string& line);
 void set_sink(Sink sink);
 
-bool level_from_name(const std::string& name, Level& out);  // "debug" / "info" / "warn" / "error" / "off"
+bool level_from_name(const std::string& name, Level& out);  // "trace" / "debug" / "info" / "warn" / "error" / "off"
 const char* level_name(Level level);
 
 // Where a Logger's lines go: the level, verbosity and output of one module (the app, or a plugin DLL).
@@ -59,6 +59,7 @@ private:
 
 #define RTY_LOG_AT(logger, lvl, ...) \
     do { if ((logger).enabled(lvl)) (logger).write((lvl), __FILE__, __LINE__, __VA_ARGS__); } while (0)
+#define LOG_TRACE(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Trace, __VA_ARGS__)
 #define LOG_DEBUG(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Debug, __VA_ARGS__)
 #define LOG_INFO(logger, ...)  RTY_LOG_AT(logger, ::rty::logging::Level::Info, __VA_ARGS__)
 #define LOG_WARN(logger, ...)  RTY_LOG_AT(logger, ::rty::logging::Level::Warn, __VA_ARGS__)

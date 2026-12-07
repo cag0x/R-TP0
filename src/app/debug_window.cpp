@@ -150,7 +150,8 @@ void DebugWindow::build_settings_page(HINSTANCE inst) {
     ReleaseDC(nullptr, dc);
     for (auto& f : fonts) SendMessageW(font_combo_, CB_ADDSTRING, 0, (LPARAM)f.c_str());
 
-    const wchar_t* const labels[] = {L"Font size (pt)", L"Line spacing (%)", L"Paragraph spacing (px)"};
+    const wchar_t* const labels[] = {L"Font size (pt)", L"Line spacing (%)", L"Paragraph spacing (px)",
+                                     L"Sentences kept", L"Linger (ms, 0 = never)"};
     static_assert(std::size(labels) == std::size(render::INT_FIELDS));
     for (size_t i = 0; i < std::size(render::INT_FIELDS); ++i) {
         int row = (int)i + 1;

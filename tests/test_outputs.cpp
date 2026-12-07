@@ -29,27 +29,73 @@ struct FakeOutput : outputs::Output {
 };
 
 int main() {
-    outputs::SubtitleText t;
+    outputs::SubtitleText t(2);
     t.apply(res(RESULT_PARTIAL, "hel"));
     check("partial shows", t.text() == "hel");
     t.apply(res(RESULT_PARTIAL, "hello wor"));
     check("partial replaces partial", t.text() == "hello wor");
-    t.apply(res(RESULT_FINAL, "hello world."));
-    check("final commits", t.text() == "hello world.");
-    t.apply(res(RESULT_PARTIAL, "how"));
-    check("partial follows committed", t.text() == "hello world. how");
-    t.apply(res(RESULT_FINAL | RESULT_NEW_PARAGRAPH, "New topic."));
-    check("new paragraph", t.text() == "hello world.\nNew topic.");
-    t.apply(res(RESULT_NEW_PARAGRAPH | RESULT_FINAL, "Third."));
-    check("keeps the last two paragraphs", t.text() == "New topic.\nThird.");
-    check("no change reported", !t.apply(res(RESULT_PARTIAL, "")));
-    t.apply(res(RESULT_CLEAR, ""));
-    check("clear", t.text().empty());
-    t.apply(res(0, "no flags"));
-    check("no flags = final", t.text() == "no flags");
-    for (int i = 0; i < 100; ++i) t.apply(res(RESULT_FINAL, "wörd"));
-    check("trimmed to the limit", t.text().size() <= outputs::SubtitleText::MAX_BYTES);
-    check("trimmed at a word", t.text().rfind("wörd", 0) == 0);
+    t.apply(res(RESULT_FINAL, "Hello world."));
+    check("final commits", t.text() == "Hello world.");
+    t.apply(res(RESULT_FINAL, "How are you? Fine."));
+    check("keeps the newest 2 whole sentences", t.text() == "How are you? Fine.");
+
+    outputs::SubtitleText open(2);
+    open.apply(res(RESULT_FINAL, "And so my fellow"));
+    open.apply(res(RESULT_FINAL, "Americans. Ask not"));
+    check("an open sentence is continued by the next clip", open.text() == "And so my fellow Americans. Ask not");
+    open.apply(res(RESULT_FINAL, "what your country can do for you."));
+    check("dropped whole: the oldest sentence, never part of one",
+          open.text() == "And so my fellow Americans. Ask not what your country can do for you.");
+    open.apply(res(RESULT_FINAL, "Thanks!"));
+    check("one sentence in, the oldest out", open.text() == "Ask not what your country can do for you. Thanks!");
+
+    outputs::SubtitleText one(1);
+    std::string long_sentence(300, 'a');
+    one.apply(res(RESULT_FINAL, long_sentence + "."));
+    check("a long sentence stays whole", one.text() == long_sentence + ".");
+    one.apply(res(RESULT_FINAL, "It costs 3.5 dollars, e.g.x today."));
+    check("3.5 and e.g.x aren't sentence ends", one.text() == "It costs 3.5 dollars, e.g.x today.");
+    one.apply(res(RESULT_FINAL, "Wait\xE2\x80\xA6 what?!"));
+    check("\xE2\x80\xA6 and ?! end sentences", one.text() == "what?!");
+
+    outputs::SubtitleText p(3);
+    p.apply(res(RESULT_FINAL, "One."));
+    p.apply(res(RESULT_FINAL | RESULT_NEW_PARAGRAPH, "Two."));
+    check("new paragraph", p.text() == "One.\nTwo.");
+    check("drop_oldest removes a sentence", p.drop_oldest() && p.text() == "Two.");
+    check("drop_oldest to empty", p.drop_oldest() && p.text().empty() && !p.drop_oldest());
+    check("no change reported", !p.apply(res(RESULT_PARTIAL, "")));
+    p.apply(res(RESULT_FINAL, "x."));
+    p.apply(res(RESULT_CLEAR, ""));
+    check("clear", p.text().empty());
+    p.apply(res(0, "no flags"));
+    check("no flags = final", p.text() == "no flags");
+
+    // Linger: with no new text, one sentence goes per linger time.
+    render::Style style;
+    style.sentences = 2;
+    style.linger_ms = 3000;
+    int64_t now = 0;
+    std::string shown;
+    outputs::OnScreenOutput screen([&](const std::string& s) { shown = s; }, [](bool) {}, style, [&] { return now; });
+    screen.on_result(res(RESULT_FINAL, "First. Second."));
+    now = 2999;
+    screen.tick();
+    check("still there before the linger time", shown == "First. Second.");
+    now = 3000;
+    screen.tick();
+    check("oldest sentence goes after linger_ms", shown == "Second.");
+    now = 4000;
+    screen.tick();
+    check("the next one waits its own linger time", shown == "Second.");
+    now = 6000;
+    screen.tick();
+    check("then it goes too", shown.empty());
+    style.linger_ms = 0;
+    screen.on_result(res(RESULT_FINAL, "Stays."));
+    now = 100000;
+    screen.tick();
+    check("linger 0: never times out", shown == "Stays.");
 
     logging::set_level(logging::Level::Off);
     outputs::Router router(logging::Logger("Test"));

@@ -1,48 +1,94 @@
 #include "outputs/on_screen.h"
+#include <chrono>
+#include <utility>
 
 namespace rty::outputs {
 
 using namespace models;
 
+// Splits text into sentences: (text, ended). Only the last piece can be unended.
+static std::vector<std::pair<std::string, bool>> split_sentences(const std::string& s) {
+    std::vector<std::pair<std::string, bool>> out;
+    std::string cur;
+    auto flush = [&](bool ended) {
+        size_t a = cur.find_first_not_of(' '), b = cur.find_last_not_of(' ');
+        if (a != std::string::npos) out.push_back({cur.substr(a, b - a + 1), ended});
+        cur.clear();
+    };
+    for (size_t i = 0; i < s.size();) {
+        bool end = s[i] == '.' || s[i] == '!' || s[i] == '?';
+        size_t len = 1;
+        if (s.compare(i, 3, "\xE2\x80\xA6") == 0) end = true, len = 3;  // …
+        cur.append(s, i, len);
+        i += len;
+        if (!end) continue;
+        while (i < s.size() && (s[i] == '.' || s[i] == '!' || s[i] == '?' || s[i] == '"' || s[i] == ')' ||
+                                s[i] == '\'' || s[i] == ']'))
+            cur += s[i++];
+        if (i == s.size() || s[i] == ' ' || s[i] == '\n') flush(true);  // "3.5" or "e.g.x" isn't an end
+    }
+    flush(false);
+    return out;
+}
+
 bool SubtitleText::apply(const Result& r) {
     std::string before = text();
     if (r.flags & RESULT_CLEAR) {
-        committed_.clear();
+        sentences_.clear();
         partial_.clear();
         paragraph_pending_ = false;
     }
-    if (r.flags & RESULT_NEW_PARAGRAPH) paragraph_pending_ = !committed_.empty();
+    if (r.flags & RESULT_NEW_PARAGRAPH) {
+        paragraph_pending_ = !sentences_.empty();
+        if (!sentences_.empty()) sentences_.back().open = false;
+    }
     if (r.flags & RESULT_PARTIAL) {
         partial_ = r.text;
     } else if (!r.text.empty()) {  // final, or no flag: settled
-        if (paragraph_pending_) committed_ += '\n';
-        else if (!committed_.empty()) committed_ += ' ';
-        committed_ += r.text;
+        for (auto& [piece, ended] : split_sentences(r.text)) {
+            if (!sentences_.empty() && sentences_.back().open && !paragraph_pending_) {
+                sentences_.back().text += " " + piece;
+                sentences_.back().open = !ended;
+            } else {
+                sentences_.push_back({piece, !ended, paragraph_pending_});
+                paragraph_pending_ = false;
+            }
+        }
         partial_.clear();
-        paragraph_pending_ = false;
-        trim();
+        while ((int)sentences_.size() > keep_) sentences_.erase(sentences_.begin());
     }
     return text() != before;
 }
 
-std::string SubtitleText::text() const {
-    if (partial_.empty()) return committed_;
-    if (committed_.empty()) return partial_;
-    return committed_ + (paragraph_pending_ ? '\n' : ' ') + partial_;
+bool SubtitleText::drop_oldest() {
+    if (!sentences_.empty()) {
+        sentences_.erase(sentences_.begin());
+        if (!sentences_.empty()) sentences_.front().paragraph = false;
+        return true;
+    }
+    if (partial_.empty()) return false;
+    partial_.clear();
+    return true;
 }
 
-void SubtitleText::trim() {
-    int paragraphs = 1;
-    for (size_t i = committed_.size(); i-- > 0;)
-        if (committed_[i] == '\n' && ++paragraphs > MAX_PARAGRAPHS) {
-            committed_.erase(0, i + 1);
-            break;
-        }
-    if (committed_.size() <= MAX_BYTES) return;
-    size_t cut = committed_.size() - MAX_BYTES;
-    size_t space = committed_.find_first_of(" \n", cut);  // whole words, and never inside a UTF-8 character
-    committed_.erase(0, space == std::string::npos ? committed_.size() : space + 1);
+std::string SubtitleText::text() const {
+    std::string out;
+    for (size_t i = 0; i < sentences_.size(); ++i) {
+        if (i > 0) out += sentences_[i].paragraph ? '\n' : ' ';
+        out += sentences_[i].text;
+    }
+    if (!partial_.empty()) out += (out.empty() ? "" : paragraph_pending_ ? "\n" : " ") + partial_;
+    return out;
 }
+
+OnScreenOutput::OnScreenOutput(std::function<void(const std::string&)> show, std::function<void(bool)> set_visible,
+                               const render::Style& style, Clock now)
+    : text_(style.sentences), show_(std::move(show)), set_visible_(std::move(set_visible)), style_(style),
+      now_(now ? std::move(now) : [] {
+          return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now().time_since_epoch())
+              .count();
+      }) {}
 
 bool OnScreenOutput::start() {
     set_visible_(true);
@@ -50,7 +96,15 @@ bool OnScreenOutput::start() {
 }
 
 void OnScreenOutput::on_result(const Result& r) {
+    text_.set_keep(style_.sentences);
     if (text_.apply(r)) show_(text_.text());
+    last_change_ = now_();
+}
+
+void OnScreenOutput::tick() {
+    if (style_.linger_ms <= 0 || text_.empty() || now_() - last_change_ < style_.linger_ms) return;
+    if (text_.drop_oldest()) show_(text_.text());
+    last_change_ = now_();  // the next sentence gets its own linger time
 }
 
 void OnScreenOutput::stop() { set_visible_(false); }

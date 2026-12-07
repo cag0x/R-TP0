@@ -12,6 +12,8 @@ struct Style {
     int font_size = 28;          // points
     int line_spacing = 100;      // percent of the font's line height
     int paragraph_spacing = 12;  // extra pixels between paragraphs
+    int sentences = 2;           // newest whole sentences kept on screen
+    int linger_ms = 3000;        // with no new text, the oldest sentence goes after this; 0: never
     color::Rgba text_color{255, 255, 255, 255};
     color::Rgba background_color{0, 0, 0, 200};
 };
@@ -26,6 +28,8 @@ inline const IntField INT_FIELDS[] = {
     {"font_size", &Style::font_size, 8, 144},
     {"line_spacing", &Style::line_spacing, 50, 300},
     {"paragraph_spacing", &Style::paragraph_spacing, 0, 200},
+    {"sentences", &Style::sentences, 1, 10},
+    {"linger_ms", &Style::linger_ms, 0, 60000},
 };
 
 struct ColorField {

@@ -1,40 +1,55 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
+#include "core/render.h"
 #include "outputs/output.h"
 
 namespace rty::outputs {
 
-// What the subtitle shows, built from engine results: settled text, then the line still being heard.
+// What the subtitle shows: the newest whole sentences, then the line still being heard. Text is only ever removed
+// a whole sentence at a time. A sentence ends at . ! ? or …; text after the last end stays open, and the next
+// final result continues it.
 class SubtitleText {
 public:
-    // Applies a result's flags and text; true if the text changed.
-    bool apply(const models::Result& r);
+    explicit SubtitleText(int keep = 2) : keep_(keep) {}
+    void set_keep(int keep) { keep_ = keep; }  // applied at the next result
+    bool apply(const models::Result& r);       // true if the text changed
+    bool drop_oldest();                        // removes the oldest sentence; true if anything went
+    bool empty() const { return sentences_.empty() && partial_.empty(); }
     std::string text() const;  // UTF-8; '\n' starts a paragraph
 
-    // shortcut: trims by bytes and paragraphs, not by what fits on screen; measure with the renderer if it shows.
-    static constexpr size_t MAX_BYTES = 240;
-    static constexpr int MAX_PARAGRAPHS = 2;
-
 private:
-    void trim();
-    std::string committed_, partial_;
+    struct Sentence {
+        std::string text;
+        bool open;       // no end punctuation yet: the next final text continues it
+        bool paragraph;  // starts a new paragraph
+    };
+    std::vector<Sentence> sentences_;
+    std::string partial_;
     bool paragraph_pending_ = false;
+    int keep_;
 };
 
-// The built-in output: the subtitle window.
+// The built-in output: the subtitle window. Call tick() regularly (UI thread) for the linger time-out.
 class OnScreenOutput : public Output {
 public:
-    OnScreenOutput(std::function<void(const std::string& text)> show, std::function<void(bool)> set_visible)
-        : show_(std::move(show)), set_visible_(std::move(set_visible)) {}
+    using Clock = std::function<int64_t()>;  // milliseconds; steady
+    OnScreenOutput(std::function<void(const std::string& text)> show, std::function<void(bool)> set_visible,
+                   const render::Style& style, Clock now = nullptr);
     bool start() override;
     void on_result(const models::Result& r) override;
     void stop() override;
+    void tick();
 
 private:
     SubtitleText text_;
     std::function<void(const std::string&)> show_;
     std::function<void(bool)> set_visible_;
+    const render::Style& style_;
+    Clock now_;
+    int64_t last_change_ = 0;
 };
 
 }  // namespace rty::outputs

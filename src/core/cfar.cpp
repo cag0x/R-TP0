@@ -53,6 +53,7 @@ struct SpeechDetector::Impl {
     Clip clip;
     int clip_cells = 0, quiet_cells = 0;
     long long decided = 0;  // cells decided so far: the CUT's index
+    int tail_in_backlog = 0;  // cells at the front of the backlog that end the previous clip
     CfarStats stats;
 
     explicit Impl(const CfarConfig& config) : c(config) {
@@ -117,10 +118,18 @@ struct SpeechDetector::Impl {
         stats.in_clip = active;
     }
 
-    void finish(std::vector<Clip>& out) {
-        if (clip.speech_ms >= c.min_speech_ms) out.push_back(std::move(clip));
+    // Sends the clip (unless it's too little speech) and returns its last overlap_ms, as cells, for the next one.
+    std::deque<std::vector<float>> finish(std::vector<Clip>& out) {
+        std::deque<std::vector<float>> tail;
+        if (clip.speech_ms >= c.min_speech_ms) {
+            size_t keep = std::min(clip.samples.size(), (size_t)(c.overlap_ms / c.cell_ms) * cell_samples);
+            for (size_t at = clip.samples.size() - keep; at < clip.samples.size(); at += cell_samples)
+                tail.emplace_back(clip.samples.begin() + at, clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
+            out.push_back(std::move(clip));
+        }
         clip = Clip();
         clip_cells = quiet_cells = 0;
+        return tail;
     }
 
     // One decided cell: the clip rules (backlog, post, max, min speech).
@@ -128,15 +137,19 @@ struct SpeechDetector::Impl {
         if (!active) {
             if (!alarm) {
                 backlog.push_back(std::move(audio));
-                while ((int)backlog.size() * c.cell_ms > c.backlog_ms) backlog.pop_front();
+                while ((int)backlog.size() * c.cell_ms > c.backlog_ms) {
+                    backlog.pop_front();
+                    if (tail_in_backlog > 0) --tail_in_backlog;  // a long gap: the old clip's end falls out
+                }
                 return;
             }
             active = true;
             clip.start_ms = (decided - (long long)backlog.size()) * c.cell_ms;
+            clip.overlapped = tail_in_backlog > 0;
             for (auto& b : backlog) clip.samples.insert(clip.samples.end(), b.begin(), b.end());
             backlog.clear();
+            tail_in_backlog = 0;
         }
-        if (clip.samples.empty()) clip.start_ms = decided * c.cell_ms;  // a continued clip
         clip.samples.insert(clip.samples.end(), audio.begin(), audio.end());
         ++clip_cells;
         if (alarm) {
@@ -147,10 +160,14 @@ struct SpeechDetector::Impl {
         }
         if (quiet_cells * c.cell_ms >= c.post_ms) {
             active = false;
-            finish(out);
+            backlog = finish(out);  // the end of this clip starts the next, if it comes before the backlog moves on
+            tail_in_backlog = (int)backlog.size();
         } else if (clip_cells * c.cell_ms >= c.max_ms) {
             clip.talk_continues = true;
-            finish(out);  // still active: the talk goes on in a new clip, without a backlog
+            auto tail = finish(out);  // still active: the talk goes on in a new clip, starting with this one's end
+            clip.start_ms = (decided + 1 - (long long)tail.size()) * c.cell_ms;
+            clip.overlapped = !tail.empty();
+            for (auto& t : tail) clip.samples.insert(clip.samples.end(), t.begin(), t.end());
         }
     }
 };

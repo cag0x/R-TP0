@@ -14,7 +14,7 @@ static std::atomic<int> g_verbosity{MAX_VERBOSITY};
 static std::mutex g_mutex;  // guards g_file and keeps whole lines together across threads
 static FILE* g_file = nullptr;
 static Sink g_sink = nullptr;
-static const char* const NAMES[] = {"debug", "info", "warn", "error", "off"};
+static const char* const NAMES[] = {"trace", "debug", "info", "warn", "error", "off"};
 
 bool open_file(const std::wstring& path) {
     std::lock_guard<std::mutex> lock(g_mutex);

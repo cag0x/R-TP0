@@ -1,6 +1,7 @@
 // Unit test for the CFAR speech detector, on generated audio: noise, syllable-like tone bursts, clicks, steps.
 #include "core/cfar.h"
 #include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -126,6 +127,33 @@ int main() {
         std::printf("  %s12 s of talk -> %s\n", m.c_str(), describe(clips).c_str());
         expect(m + "12 s of talk cut at max_ms into continued clips",
               clips.size() >= 3 && clips[0].talk_continues && !clips.back().talk_continues);
+        if (is_default && clips.size() >= 2) {
+            // The second clip starts with the first one's last 500 ms.
+            auto& a = clips[0].samples;
+            auto& b = clips[1].samples;
+            bool same = b.size() >= 8000 && std::equal(a.end() - 8000, a.end(), b.begin());
+            check(m + "a continued clip starts with the previous clip's last overlap_ms", same && clips[1].overlapped);
+            check(m + "the first clip doesn't overlap anything", !clips[0].overlapped);
+        }
+
+        Signal two;  // two talks 300 ms apart (post 200): separate clips, the second overlapping the first
+        two.add_noise(3, -40);
+        two.add_talk(1.2, -15, -40);
+        two.add_noise(0.6, -40);
+        two.add_talk(1.2, -15, -40);
+        two.add_noise(3, -40);
+        clips = run(c, two);
+        std::printf("  %stwo talks -> %s\n", m.c_str(), describe(clips).c_str());
+        if (is_default) check(m + "talk after a short gap overlaps the last clip", clips.size() == 2 && clips[1].overlapped);
+
+        Signal apart;  // two talks 3 s apart: no overlap (the old end left the 1 s backlog)
+        apart.add_noise(3, -40);
+        apart.add_talk(1.2, -15, -40);
+        apart.add_noise(3, -40);
+        apart.add_talk(1.2, -15, -40);
+        apart.add_noise(3, -40);
+        clips = run(c, apart);
+        if (is_default) check(m + "talk after a long gap doesn't overlap", clips.size() == 2 && !clips[1].overlapped);
     }
     return g_fail;
 }

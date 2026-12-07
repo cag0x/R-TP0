@@ -19,9 +19,10 @@ struct CfarConfig {
     int min_level_db = -50;      // dBFS a cell must also exceed
     bool band_filter = true;     // 300-3400 Hz before measuring power
     int backlog_ms = 1000;       // audio before the first alarm, put at the start of a clip
-    int post_ms = 200;           // audio after the last alarm; an alarm within it continues the clip
+    int post_ms = 500;           // audio after the last alarm; an alarm within it continues the clip (user: 500)
     int max_ms = 5000;           // longest clip, backlog not counted; talk goes on in the next clip
     int min_speech_ms = 300;     // clips with less alarm time are dropped
+    int overlap_ms = 500;        // a clip's end, kept to start the next one when the audio runs on (for gluing)
 
     int delay_ms() const { return (guard_cells + reference_cells) * cell_ms; }
 };
@@ -38,6 +39,7 @@ struct Clip {
     int speech_ms = 0;           // time in alarm
     long long start_ms = 0;      // where it starts in the audio fed so far
     bool talk_continues = false; // cut at max_ms: the next clip carries on the same talk
+    bool overlapped = false;     // starts with the end of the previous clip: its text may repeat words
 };
 
 struct CfarStats {
