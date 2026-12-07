@@ -5,6 +5,7 @@
 #include "core/render.h"
 #include "app/crash.h"
 #include "app/screenshot.h"
+#include "core/audio_file.h"
 #include "outputs/on_screen.h"
 #include "outputs/router.h"
 #include "plugins/loader.h"
@@ -182,7 +183,8 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return std::string("ok theme=") + (g_debug->dark() ? "dark" : "light") + " mode=" + g_debug->theme_mode();
     }
     if (name == "picker") return g_debug->picker_command(arg);
-    if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result") &&
+    if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
+         name == "model" || name == "transcribe") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
@@ -214,6 +216,23 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                    " language=" + results[0].language + " text=" + results[0].text;
         }
         return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";
+    }
+    if (name == "model" || name == "transcribe") {  // `model <engine> <model path>`, `transcribe <engine> <audio file>`
+        size_t sp2 = arg.find(' ');
+        auto* engine = instance(g_engines, arg.substr(0, sp2));
+        if (!engine || sp2 == std::string::npos) return "err usage: " + name + " <engine plugin> <path>";
+        std::wstring path = widen(arg.substr(sp2 + 1));
+        if (name == "model") return engine->load(path) ? "ok loaded" : "err not loaded, see the log";
+        std::vector<float> samples;
+        std::string why;
+        if (!rty::audio::read_file(path, samples, why)) return "err " + why;
+        std::vector<rty::models::Result> results;
+        engine->process(samples.data(), samples.size(), results);
+        if (results.empty()) return "err no text, see the log";
+        std::string out = "ok language=" + results[0].language + " text=";
+        for (auto& r : results) out += r.text + " ";
+        out.pop_back();
+        return out;
     }
     if (name == "debug-log-has") return g_debug->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
     if (name == "debug-control") {  // `debug-control <key>` reads a Settings control, `... <key> <value>` types into it

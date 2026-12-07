@@ -32,5 +32,8 @@ fi
 [[ -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
     echo "warning: vulkan-1.dll not found on Windows; install or update the GPU driver" >&2
 
+# Pinned third-party sources (whisper.cpp, miniaudio) are git submodules.
+git -C "$(dirname "$0")" submodule update --init
+
 cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
 echo "configured. build with: cmake --build build"

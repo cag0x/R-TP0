@@ -1,0 +1,305 @@
+// The whisper engine plugin: speech in any language -> English text, with whisper.cpp on the GPU (Vulkan).
+//
+// GPU safety: the card and its driver enforce their own thermal and power limits, and nothing here touches clocks,
+// voltages or fans. What this plugin does control, it keeps conservative:
+// - VRAM: the GPU is used only if the model fits in free VRAM with `vram_reserve_mb` to spare (for games and the
+//   desktop); otherwise the load is refused with the reason, rather than starving other apps or the driver.
+// - One job at a time: a mutex serialises loads and transcriptions, so GPU work never stacks up.
+// - Bounded jobs: at most MAX_SECONDS of audio per process() call, so each GPU job is short.
+// - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
+#include <windows.h>
+#include <cstdio>
+#include <iterator>
+#include <mutex>
+#include "ggml-backend.h"
+#include "plugins/plugin_api.h"
+#include "whisper.h"
+
+namespace {
+
+using rty::plugins::Field;
+
+constexpr size_t SAMPLE_RATE = 16000;
+constexpr size_t MAX_SECONDS = 30;  // whisper's own window; also caps each GPU job
+constexpr uint64_t MiB = 1024 * 1024;
+
+// whisper.cpp and ggml log through one global callback. They write lines in pieces, so pieces are joined first.
+std::mutex g_log_mutex;
+const rty::logging::Logger* g_log = nullptr;
+std::string g_log_line;
+
+void whisper_log(ggml_log_level level, const char* text, void*) {
+    std::lock_guard<std::mutex> lock(g_log_mutex);
+    if (!g_log) return;
+    g_log_line += text;
+    if (g_log_line.empty() || g_log_line.back() != '\n') return;
+    g_log_line.pop_back();
+    if (level == GGML_LOG_LEVEL_ERROR) LOG_ERROR(*g_log, "%s", g_log_line.c_str());
+    else if (level == GGML_LOG_LEVEL_WARN) LOG_WARN(*g_log, "%s", g_log_line.c_str());
+    else LOG_DEBUG(*g_log, "%s", g_log_line.c_str());  // whisper is chatty: debug level only
+    g_log_line.clear();
+}
+
+std::string utf8(const std::wstring& w) {
+    std::string out;
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    out.resize(n);
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+// The model file, read through _wfopen so any Unicode path works.
+size_t file_read(void* f, void* out, size_t n) { return fread(out, 1, n, (FILE*)f); }
+bool file_eof(void* f) { return feof((FILE*)f) != 0; }
+void file_close(void* f) { fclose((FILE*)f); }
+
+}  // namespace
+
+// Multilingual models only: every one is used to translate into English. large-v3-turbo is left out: it was trained
+// without the translate task. vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
+const rty::models::ModelInfo rty_plugin_models[] = {
+    {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+     "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 250 * MiB},
+    {"base-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 350 * MiB},
+    {"small-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 700 * MiB},
+    {"medium-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
+     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 1400 * MiB},
+    {"large-v2-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v2-q5_0.bin",
+     "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 2400 * MiB},
+    {"large-v3-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
+     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 2400 * MiB},
+};
+const size_t rty_plugin_model_count = std::size(rty_plugin_models);
+
+namespace {
+
+class WhisperEngine : public rty::models::Engine {
+public:
+    explicit WhisperEngine(rty::plugins::Host& host) : log_(host.log()) {
+        {
+            std::lock_guard<std::mutex> lock(g_log_mutex);
+            if (!g_log) g_log = &log_;
+        }
+        whisper_log_set(whisper_log, nullptr);
+
+        rty::plugins::SettingsPage page;
+        page.title = "Whisper";
+        Field language{"language", "Spoken language", Field::Type::Choice, "auto"};
+        language.choices.push_back("auto");
+        for (int i = 0; i <= whisper_lang_max_id(); ++i) language.choices.push_back(whisper_lang_str(i));
+        page.fields = {
+            language,
+            {"translate", "Translate to English", Field::Type::Bool, "true"},
+            run_on_field(),
+            {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384},
+            {"threads", "CPU threads", Field::Type::Int, "4", 1, 32},
+        };
+        page.on_change = [this](const std::string& key, const std::string& value) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (key == "language") language_ = value;
+            if (key == "translate") translate_ = value == "true";
+            if (key == "device") device_ = value;
+            if (key == "vram_reserve_mb") vram_reserve_ = std::stoull(value) * MiB;
+            if (key == "threads") threads_ = std::stoi(value);
+        };
+        host.register_settings_page(page);
+    }
+
+    ~WhisperEngine() override {
+        unload();
+        std::lock_guard<std::mutex> lock(g_log_mutex);
+        if (g_log == &log_) {
+            g_log = nullptr;
+            whisper_log_set(nullptr, nullptr);  // whisper's default: stderr, which a GUI app doesn't have
+        }
+    }
+
+    bool load(const std::wstring& model_path) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        free_model();
+        if (model_path.empty()) {
+            LOG_ERROR(log_, "no model path");
+            return false;
+        }
+        FILE* f = _wfopen(model_path.c_str(), L"rb");
+        if (!f) {
+            LOG_ERROR(log_, "can't open the model %s", utf8(model_path).c_str());
+            return false;
+        }
+        _fseeki64(f, 0, SEEK_END);
+        uint64_t file_bytes = _ftelli64(f);
+        _fseeki64(f, 0, SEEK_SET);
+
+        if (!IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE)) {
+            fclose(f);
+            LOG_ERROR(log_, "this CPU lacks AVX2, which this build of whisper needs");
+            return false;
+        }
+        whisper_context_params params = whisper_context_default_params();
+        ggml_backend_dev_t gpu = nullptr;
+        params.use_gpu = device_ != "cpu";
+        if (params.use_gpu && !(gpu = pick_gpu(model_path, file_bytes, params.gpu_device))) {
+            fclose(f);
+            return false;  // pick_gpu logged why; the user picks a smaller model or turns the GPU off
+        }
+        size_t free_before = 0, free_after = 0, total = 0;
+        if (gpu) ggml_backend_dev_memory(gpu, &free_before, &total);
+        whisper_model_loader loader{f, file_read, file_eof, file_close};  // whisper closes it
+        ctx_ = whisper_init_with_params(&loader, params);
+        if (!ctx_) {
+            LOG_ERROR(log_, "whisper couldn't load %s", utf8(model_path).c_str());
+            return false;
+        }
+        LOG_INFO(log_, "loaded %s on the %s", utf8(model_path).c_str(), gpu ? "GPU" : "CPU");
+        if (gpu) {
+            ggml_backend_dev_memory(gpu, &free_after, &total);
+            LOG_INFO(log_, "VRAM used by the model: %lld MB, %zu MB left free",
+                     ((long long)free_before - (long long)free_after) / (long long)MiB, free_after / MiB);
+        }
+        return true;
+    }
+
+    void process(const float* samples, size_t count, std::vector<rty::models::Result>& out) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!ctx_) {
+            LOG_ERROR(log_, "process() without a loaded model");
+            return;
+        }
+        if (count > MAX_SECONDS * SAMPLE_RATE) {
+            LOG_WARN(log_, "%zu s of audio in one call: only the last %zu s are used", count / SAMPLE_RATE,
+                     MAX_SECONDS);
+            samples += count - MAX_SECONDS * SAMPLE_RATE;
+            count = MAX_SECONDS * SAMPLE_RATE;
+        }
+        whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+        p.language = language_.c_str();
+        p.translate = translate_;
+        p.n_threads = threads_;
+        p.no_context = true;
+        p.print_progress = p.print_realtime = p.print_timestamps = p.print_special = false;
+        if (whisper_full(ctx_, p, samples, (int)count) != 0) {
+            LOG_ERROR(log_, "whisper_full failed");
+            return;
+        }
+        const char* lang = whisper_lang_str(whisper_full_lang_id(ctx_));
+        for (int i = 0; i < whisper_full_n_segments(ctx_); ++i) {
+            rty::models::Result r;
+            r.text = whisper_full_get_segment_text(ctx_, i);
+            size_t first = r.text.find_first_not_of(' ');
+            r.text.erase(0, first == std::string::npos ? r.text.size() : first);
+            if (r.text.empty()) continue;
+            r.flags = rty::models::RESULT_FINAL;
+            r.language = lang ? lang : "";
+            r.start_ms = whisper_full_get_segment_t0(ctx_, i) * 10;
+            r.end_ms = whisper_full_get_segment_t1(ctx_, i) * 10;
+            float sum = 0;
+            int tokens = whisper_full_n_tokens(ctx_, i);
+            for (int t = 0; t < tokens; ++t) sum += whisper_full_get_token_p(ctx_, i, t);
+            r.confidence = tokens ? sum / tokens : -1;
+            out.push_back(r);
+        }
+    }
+
+private:
+    void unload() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        free_model();
+    }
+
+    void free_model() {
+        if (!ctx_) return;
+        whisper_free(ctx_);
+        ctx_ = nullptr;
+        LOG_INFO(log_, "model unloaded, its memory freed");
+    }
+
+    static bool is_gpu(ggml_backend_dev_t d) {
+        auto type = ggml_backend_dev_type(d);
+        return type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU;
+    }
+    static std::string label(ggml_backend_dev_t d) {
+        return std::string(ggml_backend_dev_name(d)) + ": " + ggml_backend_dev_description(d);
+    }
+
+    // "Run on": the user's choice of device, listing this PC's GPUs. Used at the next model load.
+    static Field run_on_field() {
+        Field f{"device", "Run on (next load)", Field::Type::Choice, "auto"};
+        f.choices = {"auto", "cpu"};
+        for (size_t i = 0; i < ggml_backend_dev_count(); ++i)
+            if (is_gpu(ggml_backend_dev_get(i))) f.choices.push_back(label(ggml_backend_dev_get(i)));
+        return f;
+    }
+
+    // The GPU to use: the one the user chose, or for "auto" the first discrete one, else the first integrated one;
+    // only if it has room for the model plus the reserve. Sets index to its place among GPUs, as whisper's
+    // gpu_device counts. Logs every device and the decision.
+    ggml_backend_dev_t pick_gpu(const std::wstring& path, uint64_t file_bytes, int& index) {
+        uint64_t need = file_bytes + file_bytes / 4 + 300 * MiB;  // unknown model: file + buffers, roughly
+        std::string name = utf8(path.substr(path.find_last_of(L"\\/") + 1));
+        for (auto& m : rty_plugin_models)
+            if (name == std::string("ggml-") + m.name + ".bin") need = m.vram_bytes;
+        ggml_backend_dev_t gpu = nullptr;
+        int gpus = 0;
+        for (int pass = 0; pass < 2 && !gpu; ++pass) {  // pass 0: discrete GPUs, pass 1: integrated
+            gpus = 0;
+            for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+                ggml_backend_dev_t d = ggml_backend_dev_get(i);
+                auto type = ggml_backend_dev_type(d);
+                if (pass == 0) {
+                    size_t free_bytes = 0, total = 0;
+                    ggml_backend_dev_memory(d, &free_bytes, &total);
+                    LOG_INFO(log_, "device %s: %s, %s, %zu MB free of %zu MB", ggml_backend_dev_name(d),
+                             ggml_backend_dev_description(d),
+                             type == GGML_BACKEND_DEVICE_TYPE_GPU    ? "discrete GPU"
+                             : type == GGML_BACKEND_DEVICE_TYPE_IGPU ? "integrated GPU"
+                                                                     : "other",
+                             free_bytes / MiB, total / MiB);
+                }
+                if (!is_gpu(d)) continue;
+                bool wanted = device_ == "auto"
+                                  ? type == (pass == 0 ? GGML_BACKEND_DEVICE_TYPE_GPU : GGML_BACKEND_DEVICE_TYPE_IGPU)
+                                  : label(d) == device_;
+                if (!gpu && wanted) {
+                    gpu = d;
+                    index = gpus;
+                }
+                ++gpus;
+            }
+        }
+        if (!gpu) {
+            LOG_ERROR(log_, "no GPU %s: choose another device in \"Run on\", or the CPU",
+                      device_ == "auto" ? "found" : ("named " + device_).c_str());
+            return nullptr;
+        }
+        size_t free_bytes = 0, total = 0;
+        ggml_backend_dev_memory(gpu, &free_bytes, &total);
+        if (free_bytes < need + vram_reserve_) {
+            LOG_ERROR(log_, "not loading on %s: needs ~%llu MB + %llu MB kept free, only %zu MB free. "
+                            "Pick a smaller model, close other GPU apps, or choose another device in \"Run on\"",
+                      ggml_backend_dev_description(gpu), (unsigned long long)(need / MiB),
+                      (unsigned long long)(vram_reserve_ / MiB), free_bytes / MiB);
+            return nullptr;
+        }
+        LOG_INFO(log_, "using %s: needs ~%llu MB, %zu MB free", ggml_backend_dev_description(gpu),
+                 (unsigned long long)(need / MiB), free_bytes / MiB);
+        return gpu;
+    }
+
+    rty::logging::Logger log_;
+    std::mutex mutex_;  // one load or transcription at a time; also guards the settings
+    whisper_context* ctx_ = nullptr;
+    std::string language_ = "auto";
+    bool translate_ = true;
+    std::string device_ = "auto";  // "auto", "cpu", or a GPU's label
+    uint64_t vram_reserve_ = 1024 * MiB;
+    int threads_ = 4;
+};
+
+}  // namespace
+
+void* rty_plugin_create(rty::plugins::Host& host) {
+    return static_cast<rty::models::Engine*>(new WhisperEngine(host));
+}
+void rty_plugin_destroy(void* object) { delete static_cast<rty::models::Engine*>(object); }
