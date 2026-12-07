@@ -43,6 +43,7 @@ check_log "measures its VRAM"           'VRAM used by the model: [0-9]+ MB'
 check_log "loaded on the GPU"            'loaded .*ggml-small-q5_1\.bin on the GPU'
 start=$(date +%s%N)
 jfk_ok "GPU transcript" "$(send transcribe whisper-engine "$wjfk")"
+check_log "tracks the language"          "language: clip says en [0-9]+%, tracked en [0-9]+% -> en"
 echo "GPU: $(( ($(date +%s%N) - start) / 1000000 )) ms for 11 s of audio"
 jfk_ok "MP3, decoded and resampled by miniaudio" "$(send transcribe whisper-engine "$(wslpath -w "$root/plugins/whisper/whisper.cpp/samples/jfk.mp3")")"
 # The detector's mechanism; 800 ms post keeps JFK's phrases together (200 ms splits them).

@@ -9,6 +9,7 @@
 // - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
 #include <windows.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <iterator>
@@ -57,8 +58,8 @@ void file_close(void* f) { fclose((FILE*)f); }
 
 }  // namespace
 
-// Multilingual models only: every one is used to translate into English. large-v3-turbo is left out: it was trained
-// without the translate task. vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
+// Multilingual models only: every one is used to translate into English. large-v3-turbo is in on request (user,
+// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating. vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
 const rty::models::ModelInfo rty_plugin_models[] = {
     {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
      "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 250 * MiB},
@@ -72,6 +73,9 @@ const rty::models::ModelInfo rty_plugin_models[] = {
      "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 2400 * MiB},
     {"large-v3-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
      "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 2400 * MiB},
+    // Turbo: large-v3 with 4 decoder layers, much faster; tuned for transcription, weak at translating to English.
+    {"large-v3-turbo-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "MIT", 574041195, 1600 * MiB},
 };
 const size_t rty_plugin_model_count = std::size(rty_plugin_models);
 
@@ -98,6 +102,8 @@ public:
             {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384},
             {"threads", "CPU threads", Field::Type::Int, "4", 1, 32},
             {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100},
+            {"keep_language", "Keep a confident language (auto)", Field::Type::Bool, "true"},
+            {"language_confidence", "Language confidence (%)", Field::Type::Int, "70", 1, 100},
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -107,6 +113,9 @@ public:
             if (key == "vram_reserve_mb") vram_reserve_ = std::stoull(value) * MiB;
             if (key == "threads") threads_ = std::stoi(value);
             if (key == "no_speech_percent") no_speech_ = std::stoi(value) / 100.0f;
+            if (key == "keep_language") keep_language_ = value == "true";
+            if (key == "language_confidence") language_confidence_ = std::stoi(value) / 100.0f;
+            if (key == "language" || key == "keep_language") tracked_.clear();
         };
         host.register_settings_page(page);
     }
@@ -165,6 +174,27 @@ public:
         return true;
     }
 
+    // With language "auto": short clips are often unsure of their language, so a clip that is at least
+    // language_confidence_ sure uses its own detection, and an unsure one the language a running average of the
+    // detections favours. Called with mutex_ held.
+    std::string pick_language(const float* samples, size_t count) {
+        std::vector<float> probs(whisper_lang_max_id() + 1);
+        if (whisper_pcm_to_mel(ctx_, samples, (int)count, threads_) != 0 ||
+            whisper_lang_auto_detect(ctx_, 0, threads_, probs.data()) < 0) {
+            LOG_WARN(log_, "language detection failed: whisper detects it itself");
+            return "auto";
+        }
+        if (tracked_.size() != probs.size()) tracked_.assign(probs.size(), 0.0f);
+        // shortcut: equal weight for the newest clip and all before it; make it a setting if switches feel slow.
+        for (size_t i = 0; i < probs.size(); ++i) tracked_[i] = 0.5f * tracked_[i] + 0.5f * probs[i];
+        int top = (int)(std::max_element(probs.begin(), probs.end()) - probs.begin());
+        int kept = (int)(std::max_element(tracked_.begin(), tracked_.end()) - tracked_.begin());
+        int use = probs[top] >= language_confidence_ ? top : kept;
+        LOG_DEBUG(log_, "language: clip says %s %.0f%%, tracked %s %.0f%% -> %s", whisper_lang_str(top), probs[top] * 100,
+                  whisper_lang_str(kept), tracked_[kept] * 100, whisper_lang_str(use));
+        return whisper_lang_str(use);
+    }
+
     void process(const float* samples, size_t count, std::vector<rty::models::Result>& out) override {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!ctx_) {
@@ -178,7 +208,8 @@ public:
             count = MAX_SECONDS * SAMPLE_RATE;
         }
         whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-        p.language = language_.c_str();
+        std::string language = language_ == "auto" && keep_language_ ? pick_language(samples, count) : language_;
+        p.language = language.c_str();
         p.translate = translate_;
         p.n_threads = threads_;
         p.no_context = true;
@@ -213,9 +244,14 @@ public:
             int n_tokens = whisper_full_n_tokens(ctx_, i);
             for (int t = 0; t < n_tokens; ++t) logprob += std::log(std::max(whisper_full_get_token_p(ctx_, i, t), 1e-6f));
             logprob = n_tokens ? logprob / n_tokens : -10;
-            bool tag = !r.text.empty() && (r.text.front() == '[' || r.text.front() == '(') &&
-                       (r.text.back() == ']' || r.text.back() == ')') &&
-                       r.text.find_first_of("])") == r.text.size() - 1;
+            // A sound tag ([BLANK_AUDIO], (laughing), *laughs*), or no word at all ("-", "..."): not speech.
+            bool tag = r.text.size() >= 2 &&
+                       ((r.text.front() == '[' || r.text.front() == '(') && (r.text.back() == ']' || r.text.back() == ')') &&
+                            r.text.find_first_of("])") == r.text.size() - 1 ||
+                        r.text.front() == '*' && r.text.back() == '*' && r.text.find('*', 1) == r.text.size() - 1);
+            tag = tag || std::none_of(r.text.begin(), r.text.end(), [](char c) {
+                      return std::isalnum((unsigned char)c) || (unsigned char)c >= 0x80;  // UTF-8 letters count
+                  });
             if (r.text.empty() || tag || (no_speech > no_speech_ && logprob < -1.0)) {
                 LOG_DEBUG(log_, "dropped \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100,
                           logprob);
@@ -244,6 +280,7 @@ private:
         if (!ctx_) return;
         whisper_free(ctx_);
         ctx_ = nullptr;
+        tracked_.clear();  // another model detects differently
         LOG_INFO(log_, "model unloaded, its memory freed");
     }
 
@@ -328,6 +365,9 @@ private:
     uint64_t vram_reserve_ = 1024 * MiB;
     int threads_ = 4;
     float no_speech_ = 0.6f;
+    bool keep_language_ = true;
+    float language_confidence_ = 0.7f;
+    std::vector<float> tracked_;  // running average of language probabilities, by whisper language id
 };
 
 }  // namespace
