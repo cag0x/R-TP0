@@ -11,9 +11,10 @@ namespace rty::app {
 
 static const UINT WM_LOG_FLUSH = WM_APP + 2;
 static const UINT WM_PICKER_DONE = WM_APP + 3;  // wParam: OK pressed, lParam: picker id
+static const UINT WM_OUTPUTS_REFRESH = WM_APP + 4;
 static const int FONT_COMBO_ID = 100, INT_EDIT_ID = 200, COLOR_BUTTON_ID = 300;  // + index into the field table
 static const int LOG_TRIM_CHARS = 1'000'000;
-static const wchar_t* const TAB_NAMES[] = {L"Log", L"Settings"};  // then one tab per plugin page
+static const wchar_t* const TAB_NAMES[] = {L"Log", L"Settings", L"Outputs"};  // then one tab per plugin page
 static DebugWindow* s_instance = nullptr;
 static const DWORD DWMWA_DARK_MODE = 20;  // DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the name
 
@@ -48,7 +49,7 @@ static std::string tab_text(HWND tabs, int i) {
 DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<void()> on_style_changed,
                          const logging::Logger& parent)
     : log_("DebugWindow", parent), inst_(inst), style_(style), on_style_changed_(std::move(on_style_changed)) {
-    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_TAB_CLASSES | ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES};
+    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_TAB_CLASSES | ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&icc);
 
     WNDCLASSW wc{};
@@ -74,7 +75,7 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     tabs_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, wnd_, nullptr,
                             inst, nullptr);
     SendMessageW(tabs_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < (int)std::size(TAB_NAMES); ++i) {
         TCITEMW item{};
         item.mask = TCIF_TEXT;
         item.pszText = (LPWSTR)TAB_NAMES[i];
@@ -83,6 +84,20 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     // Pages are siblings of the tab control, on top of its display area, so their notifications reach wnd_proc.
     log_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
     settings_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
+    outputs_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
+    outputs_list_ = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
+                                        LVS_SHOWSELALWAYS, 0, 0, 0, 0, outputs_page_, nullptr, inst, nullptr);
+    SendMessageW(outputs_list_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+    ListView_SetExtendedListViewStyle(outputs_list_, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    const wchar_t* const columns[] = {L"Output", L"Version", L"Status"};
+    const int widths[] = {220, 120, 300};
+    for (int i = 0; i < 3; ++i) {
+        LVCOLUMNW col{};
+        col.mask = LVCF_TEXT | LVCF_WIDTH;
+        col.pszText = (LPWSTR)columns[i];
+        col.cx = widths[i];
+        ListView_InsertColumn(outputs_list_, i, &col);
+    }
 
     log_edit_ = CreateWindowExW(0, L"EDIT", L"",
                                 WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_READONLY |
@@ -92,6 +107,7 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     SendMessageW(log_edit_, EM_SETLIMITTEXT, 0, 0);  // 0: no 32 KB default limit
 
     SetWindowSubclass(tabs_, tab_proc, 0, (DWORD_PTR)this);
+    SetWindowSubclass(outputs_list_, list_proc, 0, (DWORD_PTR)this);
     build_settings_page(inst);
     apply_theme();
     sync_settings();
@@ -227,8 +243,44 @@ void DebugWindow::clear_plugin_pages() {
         picker_.reset();
     }
     while (TabCtrl_GetItemCount(tabs_) > (int)std::size(TAB_NAMES)) TabCtrl_DeleteItem(tabs_, std::size(TAB_NAMES));
-    if (TabCtrl_GetCurSel(tabs_) < 0) select_tab("log");
+    if (TabCtrl_GetCurSel(tabs_) >= (int)std::size(TAB_NAMES) || TabCtrl_GetCurSel(tabs_) < 0) select_tab("log");
     plugin_pages_.clear();
+}
+
+void DebugWindow::set_outputs(outputs::Router* router) {
+    outputs_ = router;
+    refresh_outputs();
+}
+
+void DebugWindow::refresh_outputs() {
+    syncing_ = true;  // checkbox changes made here aren't the user's
+    ListView_DeleteAllItems(outputs_list_);
+    for (size_t i = 0; outputs_ && i < outputs_->rows().size(); ++i) {
+        const auto& row = outputs_->rows()[i];
+        std::wstring name = widen(row.name), version = widen(row.version), status = widen(row.status);
+        LVITEMW item{};
+        item.mask = LVIF_TEXT;
+        item.iItem = (int)i;
+        item.pszText = name.data();
+        ListView_InsertItem(outputs_list_, &item);
+        ListView_SetItemText(outputs_list_, (int)i, 1, version.data());
+        ListView_SetItemText(outputs_list_, (int)i, 2, status.data());
+        ListView_SetCheckState(outputs_list_, (int)i, row.running);
+    }
+    syncing_ = false;
+}
+
+std::string DebugWindow::output_command(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    std::string name = arg.substr(0, sp), state = sp == std::string::npos ? "" : arg.substr(sp + 1);
+    if (!outputs_ || (state != "on" && state != "off")) return "err usage: output <name> on|off";
+    for (size_t i = 0; i < outputs_->rows().size(); ++i) {
+        if (outputs_->rows()[i].name != name) continue;
+        ListView_SetCheckState(outputs_list_, (int)i, state == "on");  // notifies, as the user's click does
+        const auto& row = outputs_->rows()[i];
+        return std::string(row.running == (state == "on") ? "ok " : "err ") + name + " " + row.status;
+    }
+    return "err no output named " + name;
 }
 
 std::string DebugWindow::plugin_setting(const std::string& arg) {
@@ -346,6 +398,11 @@ void DebugWindow::apply_theme() {
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(log_edit_, explorer, nullptr);  // scrollbars
+    SetWindowTheme(outputs_list_, explorer, nullptr);
+    SetWindowTheme(ListView_GetHeader(outputs_list_), dark_ ? L"DarkMode_ItemsView" : nullptr, nullptr);
+    ListView_SetBkColor(outputs_list_, bg_rgb_);
+    ListView_SetTextBkColor(outputs_list_, bg_rgb_);
+    ListView_SetTextColor(outputs_list_, text_rgb_);
     SetWindowTheme(font_combo_, cfd, nullptr);
     for (auto& c : ints_) {
         SetWindowTheme(c.edit, cfd, nullptr);
@@ -373,6 +430,20 @@ LRESULT CALLBACK DebugWindow::tab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     if (self->dark_ && msg == WM_PAINT) {
         self->paint_tabs();
         return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+// The list's header reports its drawing to the list, not to us: its dark style keeps dark text unless set here.
+LRESULT CALLBACK DebugWindow::list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+    auto* self = (DebugWindow*)ref;
+    if (msg == WM_NOTIFY && ((NMHDR*)lp)->code == NM_CUSTOMDRAW && self->dark_) {
+        auto* draw = (NMCUSTOMDRAW*)lp;
+        if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+        if (draw->dwDrawStage == CDDS_ITEMPREPAINT) {
+            SetTextColor(draw->hdc, self->text_rgb_);
+            return CDRF_DODEFAULT;
+        }
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
@@ -405,10 +476,11 @@ void DebugWindow::layout() {
     for (HWND page : pages())
         SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0);
     MoveWindow(log_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+    MoveWindow(outputs_list_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
 }
 
 std::vector<HWND> DebugWindow::pages() const {
-    std::vector<HWND> out{log_page_, settings_page_};
+    std::vector<HWND> out{log_page_, settings_page_, outputs_page_};
     for (auto& p : plugin_pages_) out.push_back(p->hwnd());
     return out;
 }
@@ -546,6 +618,9 @@ LRESULT DebugWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LOG_FLUSH:
         flush_log();
         return 0;
+    case WM_OUTPUTS_REFRESH:
+        refresh_outputs();
+        return 0;
     case WM_PICKER_DONE:  // posted by the picker's own buttons; IPC ok/cancel already closed it
         if ((int)lp != picker_id_ || !picker_) return 0;
         picker_.reset();
@@ -563,6 +638,18 @@ LRESULT DebugWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (tabs_) layout();
         return 0;
     case WM_NOTIFY:
+        if (((NMHDR*)lp)->hwndFrom == outputs_list_ && ((NMHDR*)lp)->code == LVN_ITEMCHANGED) {
+            auto* change = (NMLISTVIEW*)lp;
+            bool check_changed = (change->uChanged & LVIF_STATE) &&
+                                 ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK);
+            if (syncing_ || !outputs_ || !check_changed || change->iItem < 0 ||
+                change->iItem >= (int)outputs_->rows().size())
+                return 0;
+            bool on = ListView_GetCheckState(outputs_list_, change->iItem);
+            outputs_->set_enabled(outputs_->rows()[change->iItem].name, on);
+            PostMessageW(wnd_, WM_OUTPUTS_REFRESH, 0, 0);  // not now: we're inside the list's notification
+            return 0;
+        }
         if (((NMHDR*)lp)->hwndFrom == tabs_ && ((NMHDR*)lp)->code == TCN_SELCHANGE) {
             show_page(TabCtrl_GetCurSel(tabs_));
             InvalidateRect(tabs_, nullptr, TRUE);

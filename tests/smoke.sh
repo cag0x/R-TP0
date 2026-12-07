@@ -30,8 +30,31 @@ for want in "echo-engine engine 1.0" "echo-output output 1.0" \
     [[ "$plugins" == *"$want"* ]] && echo "pass: plugins lists: $want" || { echo "FAIL: plugins lacks: $want"; fail=1; }
 done
 expect "ok results=1 flags=2 language=en text=echo 16000 samples" plugin-test echo-engine
-expect "ok output ran"                   plugin-test echo-output
-expect "err no loaded plugin named bad-magic" plugin-test bad-magic
+expect "err no loaded engine plugin named bad-magic" plugin-test bad-magic
+# Outputs: the subtitle is on by default, plugins are off; results go to every running output.
+expect "ok on-screen built-in running | echo-output 1.0 off" outputs
+expect "ok"                              result final hello from the app
+[[ "$(send state)" == *"text=hello from the app" ]] && echo "pass: a result reaches the subtitle" || { echo "FAIL: result on screen"; fail=1; }
+expect "ok echo-output running"          output echo-output on
+expect "ok"                              result final hello from the app
+expect "ok"                              result partial and more
+[[ "$(send state)" == *"text=hello from the app hello from the app and more" ]] && echo "pass: partial follows final" || { echo "FAIL: partial on screen: $(send state)"; fail=1; }
+expect "ok"                              result clear+final+paragraph fresh
+[[ "$(send state)" == *"text=fresh" ]] && echo "pass: clear" || { echo "FAIL: clear: $(send state)"; fail=1; }
+expect "err usage: result"               result loud nope
+expect "ok on-screen off"                output on-screen off
+expect "ok visible=0"                    state
+expect "ok on-screen running"            output on-screen on
+expect "ok visible=1"                    state
+expect "err no output named nope"        output nope on
+expect "err usage: output <name> on|off" output on-screen maybe
+expect "ok tab=outputs"                  debug-tab outputs
+expect "ok debug=visible"                debug show
+expect "ok"                              theme dark
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-outputs-dark.png")"
+expect "ok"                              theme system
+expect "ok debug=hidden"                 debug hide
+expect "ok tab=log"                      debug-tab log
 expect "ok"                              text "héllo wörld, 你好"
 expect "ok"                              state   # prints the rect for the log
 [[ "$(send state)" == *"text=héllo wörld, 你好" ]] && echo "pass: UTF-8 text round-trips" || { echo "FAIL: text round-trip"; fail=1; }
@@ -124,8 +147,9 @@ expect "err no field nope"               plugin-setting echo-output nope 1
 expect "err no settings page for plugin echo-engine" plugin-setting echo-engine x
 expect "ok"                              debug-log-has "[echo-output][DebugWindow][App]"
 expect "ok"                              debug-log-has "setting repeat = 3"
-expect "ok output ran"                   plugin-test echo-output
+expect "ok"                              result final hello from the app
 expect "ok"                              debug-log-has "hi there: got"
+expect "ok echo-output off"              output echo-output off
 expect "ok"                              theme dark
 expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-plugin-page-dark.png")"
 expect "ok"                              theme light

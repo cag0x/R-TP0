@@ -5,6 +5,8 @@
 #include "core/render.h"
 #include "app/crash.h"
 #include "app/screenshot.h"
+#include "outputs/on_screen.h"
+#include "outputs/router.h"
 #include "plugins/loader.h"
 #include "core/utf8.h"
 #include <shellapi.h>
@@ -29,6 +31,28 @@ static rty::plugins::Loader* g_plugins = nullptr;
 // One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
 static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;
+static rty::outputs::Router* g_router = nullptr;
+
+// `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
+static std::string result_command(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    std::string flags = arg.substr(0, sp);
+    rty::models::Result r;
+    r.text = sp == std::string::npos ? "" : arg.substr(sp + 1);
+    for (size_t start = 0; start <= flags.size();) {
+        size_t end = flags.find('+', start);
+        std::string f = flags.substr(start, end - start);
+        if (f == "partial") r.flags |= rty::models::RESULT_PARTIAL;
+        else if (f == "final") r.flags |= rty::models::RESULT_FINAL;
+        else if (f == "clear") r.flags |= rty::models::RESULT_CLEAR;
+        else if (f == "paragraph") r.flags |= rty::models::RESULT_NEW_PARAGRAPH;
+        else return "err usage: result <partial|final|clear|paragraph, joined by +> [text]";
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    g_router->send(r);
+    return "ok";
+}
 
 template <class T>
 static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::string& name) {
@@ -158,7 +182,16 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return std::string("ok theme=") + (g_debug->dark() ? "dark" : "light") + " mode=" + g_debug->theme_mode();
     }
     if (name == "picker") return g_debug->picker_command(arg);
-    if ((name == "plugins" || name == "plugin-test") && !g_plugins) return "err still starting";
+    if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result") &&
+        !g_plugins)
+        return "err still starting";
+    if (name == "result") return result_command(arg);
+    if (name == "output") return g_debug->output_command(arg);
+    if (name == "outputs") {  // every output: name, version, status
+        std::string out = "ok";
+        for (auto& row : g_router->rows()) out += (out == "ok" ? " " : " | ") + row.name + " " + row.version + " " + row.status;
+        return out;
+    }
     if (name == "plugins") {  // every plugin found: loaded ones with kind and version, rejected ones with the reason
         std::string out = "ok";
         for (auto& p : g_plugins->plugins()) {
@@ -180,15 +213,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             return "ok results=" + std::to_string(results.size()) + " flags=" + std::to_string(results[0].flags) +
                    " language=" + results[0].language + " text=" + results[0].text;
         }
-        auto* output = instance(g_outputs, arg);
-        if (!output) return "err no loaded plugin named " + arg;
-        if (!output->start()) return "err start failed";
-        rty::models::Result r;
-        r.text = "hello from the app";
-        r.flags = rty::models::RESULT_FINAL;
-        output->on_result(r);
-        output->stop();
-        return "ok output ran";
+        return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";
     }
     if (name == "debug-log-has") return g_debug->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
     if (name == "debug-control") {  // `debug-control <key>` reads a Settings control, `... <key> <value>` types into it
@@ -357,7 +382,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (!host) LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
         else if (host->page()) debug.add_plugin_page(p.name, *host->page());
     }
-    g_plugins = &plugins;  // only now: IPC may use the plugins
+    // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
+    rty::outputs::OnScreenOutput on_screen([hwnd](const std::string& text) { g_text = widen(text); relayout(hwnd); },
+                                           [hwnd](bool visible) { ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE); });
+    rty::outputs::Router router(g_log);
+    router.add("on-screen", "built-in", &on_screen);
+    for (auto& o : g_outputs) router.add(o.host->name(), plugins.find(o.host->name())->info->version, o.object.get());
+    router.set_enabled("on-screen", true);
+    g_router = &router;
+    debug.set_outputs(&router);
+    g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     if (!RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'U')) {
         LOG_WARN(g_log, "Ctrl+Alt+U is already taken by another app");
@@ -371,6 +405,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     UnregisterHotKey(hwnd, HOTKEY_ID);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
+    debug.set_outputs(nullptr);
+    router.stop_all();
+    g_router = nullptr;
     debug.clear_plugin_pages();
     g_outputs.clear();
     g_engines.clear();

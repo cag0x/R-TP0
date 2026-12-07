@@ -9,6 +9,7 @@
 #include "app/color_picker.h"
 #include "core/logging.h"
 #include "core/render.h"
+#include "outputs/router.h"
 
 namespace rty::app {
 
@@ -29,6 +30,12 @@ public:
     std::string tab() const;                   // lower case
 
     // A plugin's registered page becomes a tab after the app's own. Pages must be cleared before the plugins go.
+    // The Outputs page lists router's outputs; its checkboxes turn them on and off. nullptr empties it.
+    void set_outputs(outputs::Router* router);
+    void refresh_outputs();  // after the router changed elsewhere
+    // IPC `output <name> on|off`: clicks the output's checkbox. Returns the reply.
+    std::string output_command(const std::string& arg);
+
     void add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page);
     void clear_plugin_pages();
     // IPC `plugin-setting <plugin> <key> [value]`: reads, or sets as the user would. Returns the reply.
@@ -64,6 +71,7 @@ private:
     static LRESULT CALLBACK wnd_proc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK page_proc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK tab_proc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+    static LRESULT CALLBACK list_proc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     void paint_tabs();
     void apply_theme();
     LRESULT color_control(HDC dc, bool field);
@@ -87,6 +95,8 @@ private:
     std::function<void()> on_style_changed_;
     HWND wnd_ = nullptr, tabs_ = nullptr, log_page_ = nullptr, settings_page_ = nullptr;
     HWND log_edit_ = nullptr, font_combo_ = nullptr;
+    HWND outputs_page_ = nullptr, outputs_list_ = nullptr;
+    outputs::Router* outputs_ = nullptr;
     IntControl ints_[std::size(render::INT_FIELDS)]{};
     ColorControl colors_[std::size(render::COLOR_FIELDS)]{};
     HFONT ui_font_ = nullptr, mono_font_ = nullptr;
