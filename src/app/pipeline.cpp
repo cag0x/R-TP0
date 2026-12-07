@@ -6,9 +6,10 @@
 
 namespace rty::app {
 
-bool Pipeline::start(models::Engine* engine, const audio::CfarConfig& config, std::string& why) {
+bool Pipeline::start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config,
+                     std::string& why) {
     stop();
-    if (!capture_.start_loopback(why)) return false;
+    if (!capture_.start(device, why)) return false;
     engine_ = engine;
     config_ = config;
     quit_ = false;

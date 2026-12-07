@@ -42,6 +42,21 @@ sleep 1
 expect "ok seconds=1"                    capture save "$(wslpath -w "$(dirname "$exe")/tmp/smoke-capture.wav")"
 expect "ok stopped"                      capture stop
 expect "err usage: capture"              capture sideways
+# Input page: pick a source and switch listening on and off, as the user does.
+expect "ok |"                            devices
+expect "ok source=Default output"        plugin-setting input source
+expect "ok engine=echo-engine"           plugin-setting input engine
+expect "ok listen=false"                 plugin-setting input listen
+if compgen -G "$(dirname "$exe")/../models/*.bin" >/dev/null; then  # listening needs a model file
+    expect "ok listen=true"                  plugin-setting input listen true
+    sleep 0.5
+    expect "ok running=1"                    live state
+    expect "ok listen=false"                 plugin-setting input listen false
+    sleep 0.5
+    expect "ok running=0"                    live state
+else
+    echo "skip: listening (no model in models/)"
+fi
 # Outputs: the subtitle is on by default, plugins are off; results go to every running output.
 expect "ok on-screen built-in running | echo-output 1.0 off" outputs
 expect "ok"                              result final hello from the app

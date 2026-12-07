@@ -24,22 +24,54 @@ struct Capture::Impl {
 Capture::Capture() : impl_(std::make_unique<Impl>()) {}
 Capture::~Capture() { stop(); }
 
-bool Capture::start_loopback(std::string& why) {
+static ma_context* context(std::string& why) {
+    ma_backend wasapi = ma_backend_wasapi;  // loopback exists only on WASAPI
+    ma_context_config context_config = ma_context_config_init();
+    static ma_context ctx;  // shared by every capture for the app's lifetime
+    static bool ok = ma_context_init(&wasapi, 1, &context_config, &ctx) == MA_SUCCESS;
+    if (!ok) why = "can't start WASAPI";
+    return ok ? &ctx : nullptr;
+}
+
+std::vector<Device> list_devices(std::string& why) {
+    std::vector<Device> out;
+    ma_context* ctx = context(why);
+    ma_device_info *outputs, *inputs;
+    ma_uint32 n_outputs, n_inputs;
+    if (!ctx || ma_context_get_devices(ctx, &outputs, &n_outputs, &inputs, &n_inputs) != MA_SUCCESS) {
+        if (why.empty()) why = "can't list the audio devices";
+        return out;
+    }
+    for (ma_uint32 i = 0; i < n_outputs; ++i) out.push_back({outputs[i].name, true});
+    for (ma_uint32 i = 0; i < n_inputs; ++i) out.push_back({inputs[i].name, false});
+    return out;
+}
+
+bool Capture::start(const Device* device, std::string& why) {
     stop();
-    ma_device_config config = ma_device_config_init(ma_device_type_loopback);
-    config.capture.pDeviceID = nullptr;  // default playback device
+    ma_context* ctx = context(why);
+    if (!ctx) return false;
+    ma_device_id id;
+    if (device) {  // found by name: ids aren't kept across listings
+        ma_device_info *outputs, *inputs;
+        ma_uint32 n_outputs, n_inputs;
+        if (ma_context_get_devices(ctx, &outputs, &n_outputs, &inputs, &n_inputs) != MA_SUCCESS)
+            return why = "can't list the audio devices", false;
+        ma_device_info* list = device->output ? outputs : inputs;
+        ma_uint32 n = device->output ? n_outputs : n_inputs, i = 0;
+        while (i < n && device->name != list[i].name) ++i;
+        if (i == n) return why = "no audio device named " + device->name, false;
+        id = list[i].id;
+    }
+    ma_device_config config = ma_device_config_init(!device || device->output ? ma_device_type_loopback : ma_device_type_capture);
+    config.capture.pDeviceID = device ? &id : nullptr;  // nullptr: the default output
     config.capture.format = ma_format_f32;
     config.capture.channels = 1;  // miniaudio mixes down and resamples for us
     config.sampleRate = SAMPLE_RATE;
     config.dataCallback = Impl::on_data;
     config.pUserData = impl_.get();
-    ma_backend wasapi = ma_backend_wasapi;  // loopback exists only on WASAPI
-    ma_context_config context_config = ma_context_config_init();
-    static ma_context context;  // shared by every capture for the app's lifetime
-    static bool context_ok = ma_context_init(&wasapi, 1, &context_config, &context) == MA_SUCCESS;
-    if (!context_ok) return why = "can't start WASAPI", false;
-    ma_result r = ma_device_init(&context, &config, &impl_->device);
-    if (r != MA_SUCCESS) return why = std::string("can't open the default output: ") + ma_result_description(r), false;
+    ma_result r = ma_device_init(ctx, &config, &impl_->device);
+    if (r != MA_SUCCESS) return why = std::string("can't open the device: ") + ma_result_description(r), false;
     r = ma_device_start(&impl_->device);
     if (r != MA_SUCCESS) {
         ma_device_uninit(&impl_->device);

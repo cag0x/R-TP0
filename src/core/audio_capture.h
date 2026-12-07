@@ -5,7 +5,14 @@
 
 namespace rty::audio {
 
-// Records what the default playback device plays (WASAPI loopback, through miniaudio), as 16 kHz mono samples.
+// An audio device: an output, recorded as what it plays (WASAPI loopback), or an input such as a microphone.
+struct Device {
+    std::string name;
+    bool output = true;
+};
+std::vector<Device> list_devices(std::string& why);  // outputs first
+
+// Records a device as 16 kHz mono samples (through miniaudio).
 class Capture {
 public:
     static constexpr unsigned MAX_SECONDS = 60;  // older audio is dropped if nobody takes it
@@ -15,7 +22,8 @@ public:
     Capture(const Capture&) = delete;
     Capture& operator=(const Capture&) = delete;
 
-    bool start_loopback(std::string& why);  // the system's default output device
+    bool start_loopback(std::string& why) { return start(nullptr, why); }  // the system's default output
+    bool start(const Device* device, std::string& why);                    // nullptr: the default output
     void stop();
     bool running() const;
     std::string device_name() const;

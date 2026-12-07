@@ -22,7 +22,8 @@ public:
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
 
-    bool start(models::Engine* engine, const audio::CfarConfig& config, std::string& why);
+    // device: nullptr for the default output.
+    bool start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config, std::string& why);
     void stop();
     bool running() const { return thread_.joinable(); }
     void set_config(const audio::CfarConfig& config);  // takes effect at the next audio block (detector restarts)

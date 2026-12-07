@@ -43,6 +43,22 @@ static rty::app::Pipeline* g_pipeline = nullptr;
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;
 static const UINT_PTR LINGER_TIMER = 40;  // drives the subtitle's linger time-out
 static const UINT WM_PIPELINE_RESULT = WM_APP + 10;  // lParam: a models::Result* from the pipeline thread
+static const UINT WM_INPUT_APPLY = WM_APP + 11;      // the Input page changed: start, stop or restart listening
+
+// The Input page: what to listen to, with which engine and model, and whether to listen now.
+struct InputChoice {
+    std::string source, engine, model;
+    bool listen = false;
+    bool operator==(const InputChoice& o) const {
+        return source == o.source && engine == o.engine && model == o.model && listen == o.listen;
+    }
+};
+static InputChoice g_input, g_input_applied;
+static std::string g_loaded_model;  // "<engine>|<path>" last loaded, so a restart doesn't reload it
+static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;  // choice label -> device
+static std::vector<std::pair<std::string, std::wstring>> g_models;        // choice label -> model file
+static const char* const DEFAULT_SOURCE = "Default output (what you hear)";
+static const char* const NO_MODEL = "(no model files found)";
 
 
 // `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
@@ -124,6 +140,91 @@ static rty::plugins::SettingsPage listening_page() {
         if (g_pipeline) g_pipeline->set_config(c);  // live: the detector restarts with the new settings
     };
     return page;
+}
+
+// shortcut: devices and models are listed once at startup; restart the app after plugging in a device.
+static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir) {
+    using F = rty::plugins::Field;
+    std::string why;
+    for (auto& d : rty::audio::list_devices(why))
+        g_sources.push_back({(d.output ? "Output: " : "Microphone: ") + d.name, d});
+    if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
+    // Models: next to the .exe, its parent (a build folder in the source tree), then ProgramData.
+    std::vector<std::wstring> dirs = {exe_dir + L"\\models", exe_dir + L"\\..\\models"};
+    if (const wchar_t* data = _wgetenv(L"ProgramData")) dirs.push_back(std::wstring(data) + L"\\rty-translate\\models");
+    for (auto& dir : dirs) {
+        WIN32_FIND_DATAW f;
+        HANDLE h = FindFirstFileW((dir + L"\\*.bin").c_str(), &f);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            std::string label = rty::narrow(f.cFileName);
+            bool seen = false;
+            for (auto& m : g_models) seen = seen || m.first == label;
+            if (!seen) g_models.push_back({label, dir + L"\\" + f.cFileName});
+        } while (FindNextFileW(h, &f));
+        FindClose(h);
+    }
+    F source{"source", "Listen to", F::Type::Choice, DEFAULT_SOURCE};
+    source.choices.push_back(DEFAULT_SOURCE);
+    for (auto& s : g_sources) source.choices.push_back(s.first);
+    F engine{"engine", "Engine", F::Type::Choice, g_engines.empty() ? "(none)" : g_engines[0].host->name()};
+    for (auto& e : g_engines) engine.choices.push_back(e.host->name());
+    if (g_engines.empty()) engine.choices.push_back("(none)");
+    F model{"model", "Model", F::Type::Choice, NO_MODEL};
+    for (auto& m : g_models) model.choices.push_back(m.first);
+    if (g_models.empty()) model.choices.push_back(NO_MODEL);
+    else model.default_value = g_models[0].first;
+    for (auto& m : g_models)  // prefer small: fast and good enough to start with
+        if (m.first.find("small") != std::string::npos) model.default_value = m.first;
+    rty::plugins::SettingsPage page;
+    page.title = "Input";
+    page.fields = {source, engine, model, F{"listen", "Listening", F::Type::Bool, "false"}};
+    page.on_change = [hwnd](const std::string& key, const std::string& value) {
+        if (key == "source") g_input.source = value;
+        else if (key == "engine") g_input.engine = value;
+        else if (key == "model") g_input.model = value;
+        else if (key == "listen") g_input.listen = value == "true";
+        PostMessageW(hwnd, WM_INPUT_APPLY, 0, 0);  // starting can take seconds (model load): not inside the page
+    };
+    return page;
+}
+
+// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
+static void apply_input(HWND hwnd) {
+    if (g_input == g_input_applied) return;
+    g_input_applied = g_input;
+    g_pipeline->stop();
+    if (!g_input.listen) return;
+    std::string why;
+    auto* engine = instance(g_engines, g_input.engine);
+    const std::wstring* model = nullptr;
+    for (auto& m : g_models)
+        if (m.first == g_input.model) model = &m.second;
+    const rty::audio::Device* device = nullptr;
+    for (auto& s : g_sources)
+        if (s.first == g_input.source) device = &s.second;
+    std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
+    if (!engine) why = "No engine plugin is loaded.";
+    else if (!model) why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
+    else if (g_loaded_model != loaded) {
+        // shortcut: loads on the UI thread (a few seconds for big models); move to the pipeline thread if it bothers.
+        if (engine->load(*model)) g_loaded_model = loaded;
+        else why = "The model didn't load; the log says why.";
+    }
+    if (why.empty() && g_input.source != DEFAULT_SOURCE && !device) why = "That audio device is gone.";
+    if (why.empty()) {
+        rty::audio::CfarConfig config;
+        {
+            std::lock_guard<std::mutex> lock(g_listen_mutex);
+            config = g_listen;
+        }
+        if (g_pipeline->start(engine, device, config, why)) return;
+        why = "Can't listen: " + why;
+    }
+    LOG_WARN(g_log, "not listening: %s", why.c_str());
+    g_input.listen = g_input_applied.listen = false;
+    g_debug->plugin_setting("input listen false");
+    MessageBoxW(hwnd, widen(why).c_str(), L"rty-translate", MB_ICONWARNING);
 }
 
 // `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
@@ -280,11 +381,17 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live") &&
+         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" || name == "devices") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
     if (name == "detect") return detect_command(arg);
+    if (name == "devices") {  // the Input page's sources and models
+        std::string out = "ok";
+        for (auto& s : g_sources) out += " | " + s.first;
+        for (auto& m : g_models) out += " | model: " + m.first;
+        return out;
+    }
     if (name == "live") {  // `live start <engine>`, `live stop`, `live state`
         std::string why;
         if (arg.rfind("start ", 0) == 0) {
@@ -295,7 +402,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                 std::lock_guard<std::mutex> lock(g_listen_mutex);
                 config = g_listen;
             }
-            if (!g_pipeline->start(engine, config, why)) return "err " + why;
+            if (!g_pipeline->start(engine, nullptr, config, why)) return "err " + why;
             return "ok " + g_pipeline->state();
         }
         if (arg == "stop") g_pipeline->stop();
@@ -377,7 +484,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         auto* engine = instance(g_engines, arg.substr(0, sp2));
         if (!engine || sp2 == std::string::npos) return "err usage: " + name + " <engine plugin> <path>";
         std::wstring path = widen(arg.substr(sp2 + 1));
-        if (name == "model") return engine->load(path) ? "ok loaded" : "err not loaded, see the log";
+        if (name == "model") {
+            if (!engine->load(path)) return "err not loaded, see the log";
+            g_loaded_model = arg.substr(0, sp2) + "|" + rty::narrow(path);
+            return "ok loaded";
+        }
         std::vector<float> samples;
         std::string why;
         if (!rty::audio::read_file(path, samples, why)) return "err " + why;
@@ -449,6 +560,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         cmd->reply = handle_command(hwnd, cmd->line);
         return 0;
     }
+    case WM_INPUT_APPLY:
+        if (g_pipeline) apply_input(hwnd);
+        return 0;
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
         if (g_router) g_router->send(*r);
@@ -576,6 +690,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     debug.set_outputs(&router);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
     g_pipeline = &pipeline;
+    {
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring exe_dir(exe);
+        debug.add_plugin_page("input", input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\'))));
+    }
     debug.add_plugin_page("listening", listening_page());
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
