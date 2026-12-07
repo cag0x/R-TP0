@@ -17,7 +17,8 @@ expect() {
 check_log() { grep -qE "$2" "$log" && echo "pass: run.log $1" || { echo "FAIL: run.log $1 (pattern: $2)"; fail=1; }; }
 jfk_ok() {  # jfk_ok <description> <reply>
     shopt -s nocasematch
-    [[ "$2" == *"ask not what your country can do for you"* ]] && echo "pass: $1: ${2#ok }" || { echo "FAIL: $1: $2"; fail=1; }
+    local words; words="$(tr -d '[:punct:]' <<<"$2")"  # clip boundaries add punctuation: compare words
+    [[ "$words" == *"ask not what your country can do for you"* ]] && echo "pass: $1: ${2#ok }" || { echo "FAIL: $1: $2"; fail=1; }
     shopt -u nocasematch
 }
 
@@ -43,6 +44,11 @@ start=$(date +%s%N)
 jfk_ok "GPU transcript" "$(send transcribe whisper-engine "$wjfk")"
 echo "GPU: $(( ($(date +%s%N) - start) / 1000000 )) ms for 11 s of audio"
 jfk_ok "MP3, decoded and resampled by miniaudio" "$(send transcribe whisper-engine "$(wslpath -w "$root/plugins/whisper/whisper.cpp/samples/jfk.mp3")")"
+# The detector's mechanism; 800 ms post keeps JFK's phrases together (200 ms, the default, splits them).
+expect "ok post_ms=800"                  plugin-setting listening post_ms 800
+jfk_ok "CFAR clips (OS 25%, post 800 ms) transcribed" \
+    "$(send detect whisper-engine "$wjfk" | sed -E 's/ \| [0-9.]+s \+[0-9.]+s speech=[0-9]+ms( cont)?://g')"
+expect "ok post_ms=200"                  plugin-setting listening post_ms 200
 expect "err can't decode it"             transcribe whisper-engine "$(wslpath -w "$root/CMakeLists.txt")"
 
 # The user's choice of device: the second GPU, if this PC has one.

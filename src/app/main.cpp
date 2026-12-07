@@ -7,6 +7,8 @@
 #include "app/screenshot.h"
 #include "core/audio_capture.h"
 #include "core/audio_file.h"
+#include "core/cfar.h"
+#include <mutex>
 #include <cmath>
 #include "outputs/on_screen.h"
 #include "outputs/router.h"
@@ -35,6 +37,7 @@ static rty::plugins::Loader* g_plugins = nullptr;
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
 static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;
 static rty::outputs::Router* g_router = nullptr;
+
 
 // `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
 static std::string result_command(const std::string& arg) {
@@ -65,6 +68,89 @@ static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::strin
 }
 using rty::narrow;
 using rty::widen;
+
+// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
+static std::mutex g_listen_mutex;
+static rty::audio::CfarConfig g_listen;
+
+static rty::plugins::SettingsPage listening_page() {
+    using F = rty::plugins::Field;
+    rty::audio::CfarConfig d;  // defaults
+    auto num = [](const char* key, const char* label, int value, int min, int max) {
+        return F{key, label, F::Type::Int, std::to_string(value), min, max};
+    };
+    rty::plugins::SettingsPage page;
+    page.title = "Listening";
+    F method{"method", "CFAR method", F::Type::Choice, "OS", 0, 0, {"CA", "GO", "SO", "OS"}};
+    page.fields = {
+        method,
+        num("cell_ms", "Cell width (ms)", d.cell_ms, 5, 100),
+        num("reference_cells", "Reference cells per side", d.reference_cells, 1, 200),
+        num("guard_cells", "Guard cells per side", d.guard_cells, 0, 50),
+        num("pfa_exponent", "Pfa = 10^-x, x", d.pfa_exponent, 1, 12),
+        num("os_rank_percent", "OS rank (%)", d.os_rank_percent, 1, 100),
+        num("min_level_db", "Minimum level (dBFS)", d.min_level_db, -100, 0),
+        F{"band_filter", "Voice band filter", F::Type::Bool, "true"},
+        num("backlog_ms", "Backlog (ms)", d.backlog_ms, 0, 5000),
+        num("post_ms", "Post-recording (ms)", d.post_ms, 0, 5000),
+        num("max_ms", "Longest clip (ms)", d.max_ms, 500, 30000),
+        num("min_speech_ms", "Shortest speech (ms)", d.min_speech_ms, 0, 5000),
+    };
+    page.on_change = [](const std::string& key, const std::string& value) {
+        std::lock_guard<std::mutex> lock(g_listen_mutex);
+        auto& c = g_listen;
+        if (key == "method")
+            c.method = value == "CA" ? rty::audio::CfarConfig::Method::CA
+                       : value == "GO" ? rty::audio::CfarConfig::Method::GO
+                       : value == "SO" ? rty::audio::CfarConfig::Method::SO
+                                       : rty::audio::CfarConfig::Method::OS;
+        else if (key == "band_filter") c.band_filter = value == "true";
+        else {
+            int v = std::stoi(value);  // the page only passes valid numbers
+            for (auto [k, field] : {std::pair{"cell_ms", &c.cell_ms}, {"reference_cells", &c.reference_cells},
+                                    {"guard_cells", &c.guard_cells}, {"pfa_exponent", &c.pfa_exponent},
+                                    {"os_rank_percent", &c.os_rank_percent}, {"min_level_db", &c.min_level_db},
+                                    {"backlog_ms", &c.backlog_ms}, {"post_ms", &c.post_ms}, {"max_ms", &c.max_ms},
+                                    {"min_speech_ms", &c.min_speech_ms}})
+                if (key == k) *field = v;
+        }
+    };
+    return page;
+}
+
+// `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
+static std::string detect_command(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    auto* engine = instance(g_engines, arg.substr(0, sp));
+    if (!engine || sp == std::string::npos) return "err usage: detect <engine plugin> <audio file>";
+    std::vector<float> samples;
+    std::string why;
+    if (!rty::audio::read_file(widen(arg.substr(sp + 1)), samples, why)) return "err " + why;
+    rty::audio::CfarConfig config;
+    {
+        std::lock_guard<std::mutex> lock(g_listen_mutex);
+        config = g_listen;
+    }
+    rty::audio::SpeechDetector detector(config);
+    std::vector<rty::audio::Clip> clips;
+    detector.feed(samples.data(), samples.size(), clips);
+    auto stats = detector.stats();
+    char head[160];
+    std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", clips.size(), stats.alarms,
+                  stats.cells, config.delay_ms());
+    std::string out = head;
+    for (auto& c : clips) {
+        std::vector<rty::models::Result> results;
+        engine->process(c.samples.data(), c.samples.size(), results);
+        char at[96];
+        std::snprintf(at, sizeof at, " | %.1fs +%.1fs speech=%dms%s:", c.start_ms / 1000.0,
+                      c.samples.size() / (double)rty::audio::SAMPLE_RATE, c.speech_ms, c.talk_continues ? " cont" : "");
+        out += at;
+        for (auto& r : results) out += " " + r.text;
+        LOG_INFO(g_log, "detect%s", at);
+    }
+    return out;
+}
 
 // Redraws the subtitle with per-pixel transparency. The box height fits the text and changes upward:
 // the bottom edge stays put.
@@ -186,10 +272,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe" || name == "capture") &&
+         name == "model" || name == "transcribe" || name == "capture" || name == "detect") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
+    if (name == "detect") return detect_command(arg);
     if (name == "output") return g_debug->output_command(arg);
     if (name == "outputs") {  // every output: name, version, status
         std::string out = "ok";
@@ -231,6 +318,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             capture.stop();
             return "ok stopped";
         }
+        if (arg.rfind("save ", 0) == 0) {  // `capture save <wav path>`: what was recorded so far, as a file
+            std::vector<float> samples = capture.take();
+            if (!rty::audio::write_wav(widen(arg.substr(5)), samples, why)) return "err " + why;
+            return "ok seconds=" + std::to_string(samples.size() / rty::audio::SAMPLE_RATE);
+        }
         if (arg.rfind("take ", 0) == 0) {
             auto* engine = instance(g_engines, arg.substr(5));
             if (!engine) return "err no engine plugin named " + arg.substr(5);
@@ -247,7 +339,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             LOG_INFO(g_log, "%s", out.c_str());
             return out;
         }
-        return "err usage: capture start|stop|take <engine>";
+        return "err usage: capture start|stop|take <engine>|save <wav path>";
     }
     if (name == "model" || name == "transcribe") {  // `model <engine> <model path>`, `transcribe <engine> <audio file>`
         size_t sp2 = arg.find(' ');
@@ -442,6 +534,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     router.set_enabled("on-screen", true);
     g_router = &router;
     debug.set_outputs(&router);
+    debug.add_plugin_page("listening", listening_page());
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     if (!RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'U')) {

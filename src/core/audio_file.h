@@ -10,4 +10,7 @@ constexpr unsigned SAMPLE_RATE = 16000;  // what engines take
 // down as needed. On failure `why` says what went wrong.
 bool read_file(const std::wstring& path, std::vector<float>& samples, std::string& why);
 
+// Writes 16 kHz mono samples as a 32-bit float WAV file (miniaudio's encoder).
+bool write_wav(const std::wstring& path, const std::vector<float>& samples, std::string& why);
+
 }  // namespace rty::audio

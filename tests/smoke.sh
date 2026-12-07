@@ -37,6 +37,10 @@ sleep 1
 got="$(send capture take echo-engine)"
 [[ "$got" =~ seconds=(0\.[89]|1\.[0-9]).*text=echo\ 1[0-9]{4}\ samples ]] && echo "pass: capture ~1 s: $got" || { echo "FAIL: capture: $got"; fail=1; }
 expect "ok stopped"                      capture stop
+expect "ok recording"                    capture start
+sleep 1
+expect "ok seconds=1"                    capture save "$(wslpath -w "$(dirname "$exe")/tmp/smoke-capture.wav")"
+expect "ok stopped"                      capture stop
 expect "err usage: capture"              capture sideways
 # Outputs: the subtitle is on by default, plugins are off; results go to every running output.
 expect "ok on-screen built-in running | echo-output 1.0 off" outputs

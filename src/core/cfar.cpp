@@ -1,0 +1,171 @@
+#include "core/cfar.h"
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include "core/audio_file.h"
+#include "miniaudio.h"
+
+namespace rty::audio {
+
+static double pfa_so(int half, double t) {
+    double sum = 0, binom = 1;  // C(half-1+j, j)
+    for (int j = 0; j < half; ++j) {
+        sum += binom * std::pow(2 + t, -j);
+        binom = binom * (half + j) / (j + 1);
+    }
+    return 2 * std::pow(2 + t, -half) * sum;
+}
+
+double cfar_alpha(CfarConfig::Method method, int n, int k, double pfa) {
+    using M = CfarConfig::Method;
+    if (method == M::CA) return n * (std::pow(pfa, -1.0 / n) - 1);
+    int half = n / 2;
+    auto pfa_of = [&](double a) {  // falls as alpha grows
+        if (method == M::SO) return pfa_so(half, a / half);
+        if (method == M::GO) return 2 * std::pow(1 + a / half, -half) - pfa_so(half, a / half);
+        double p = 1;
+        for (int i = 0; i < k; ++i) p *= (n - i) / (n - i + a);
+        return p;
+    };
+    double lo = 0, hi = 1;
+    while (pfa_of(hi) > pfa && hi < 1e12) hi *= 2;
+    for (int i = 0; i < 200; ++i) {  // pfa_of falls as alpha grows: bisect
+        double mid = (lo + hi) / 2;
+        (pfa_of(mid) > pfa ? lo : hi) = mid;
+    }
+    return (lo + hi) / 2;
+}
+
+static double db(double power) { return 10 * std::log10(power + 1e-12); }
+
+struct SpeechDetector::Impl {
+    CfarConfig c;
+    size_t cell_samples;
+    int n, k;
+    double alpha;
+    ma_hpf hpf;
+    ma_lpf lpf;
+    std::vector<float> cell_audio, filtered;
+    std::deque<double> powers;                  // the window: reference, guard, CUT, guard, reference
+    std::deque<std::vector<float>> window_audio;  // the same cells' audio, so clips line up with decisions
+    std::deque<std::vector<float>> backlog;
+    bool active = false;
+    Clip clip;
+    int clip_cells = 0, quiet_cells = 0;
+    long long decided = 0;  // cells decided so far: the CUT's index
+    CfarStats stats;
+
+    explicit Impl(const CfarConfig& config) : c(config) {
+        cell_samples = (size_t)SAMPLE_RATE * c.cell_ms / 1000;
+        n = 2 * c.reference_cells;
+        k = std::clamp((int)std::lround(n * c.os_rank_percent / 100.0), 1, n);
+        alpha = cfar_alpha(c.method, n, k, std::pow(10.0, -c.pfa_exponent));
+        ma_hpf_config h = ma_hpf_config_init(ma_format_f32, 1, SAMPLE_RATE, 300, 2);
+        ma_lpf_config l = ma_lpf_config_init(ma_format_f32, 1, SAMPLE_RATE, 3400, 2);
+        ma_hpf_init(&h, nullptr, &hpf);
+        ma_lpf_init(&l, nullptr, &lpf);
+    }
+    ~Impl() {
+        ma_hpf_uninit(&hpf, nullptr);
+        ma_lpf_uninit(&lpf, nullptr);
+    }
+
+    void cell_done(std::vector<Clip>& out) {
+        filtered.resize(cell_audio.size());
+        const float* measured = cell_audio.data();
+        if (c.band_filter) {
+            ma_hpf_process_pcm_frames(&hpf, filtered.data(), cell_audio.data(), cell_audio.size());
+            ma_lpf_process_pcm_frames(&lpf, filtered.data(), filtered.data(), filtered.size());
+            measured = filtered.data();
+        }
+        double power = 0;
+        for (size_t i = 0; i < cell_audio.size(); ++i) power += (double)measured[i] * measured[i];
+        powers.push_back(power / cell_audio.size());
+        window_audio.push_back(std::move(cell_audio));
+        cell_audio.clear();
+
+        size_t window = 2 * (c.guard_cells + c.reference_cells) + 1;
+        if (powers.size() < window) return;
+        size_t cut = c.guard_cells + c.reference_cells;
+        std::vector<double> ref(powers.begin(), powers.begin() + c.reference_cells);
+        ref.insert(ref.end(), powers.end() - c.reference_cells, powers.end());
+        double z, lead = 0, lag = 0;
+        for (int i = 0; i < c.reference_cells; ++i) lag += ref[i], lead += ref[c.reference_cells + i];
+        lag /= c.reference_cells;
+        lead /= c.reference_cells;
+        if (c.method == CfarConfig::Method::CA) {
+            z = (lead + lag) / 2;
+        } else if (c.method == CfarConfig::Method::GO) {
+            z = std::max(lead, lag);
+        } else if (c.method == CfarConfig::Method::SO) {
+            z = std::min(lead, lag);
+        } else {
+            std::nth_element(ref.begin(), ref.begin() + (k - 1), ref.end());
+            z = ref[k - 1];
+        }
+        double p = powers[cut], threshold = alpha * z;
+        bool alarm = p > threshold && db(p) > c.min_level_db;
+        stats.cut_db = db(p);
+        stats.threshold_db = db(threshold);
+        stats.alarm = alarm;
+        ++stats.cells;
+        stats.alarms += alarm;
+        segment(std::move(window_audio[cut]), alarm, out);
+        ++decided;
+        powers.pop_front();
+        window_audio.pop_front();
+        stats.in_clip = active;
+    }
+
+    void finish(std::vector<Clip>& out) {
+        if (clip.speech_ms >= c.min_speech_ms) out.push_back(std::move(clip));
+        clip = Clip();
+        clip_cells = quiet_cells = 0;
+    }
+
+    // One decided cell: the clip rules (backlog, post, max, min speech).
+    void segment(std::vector<float> audio, bool alarm, std::vector<Clip>& out) {
+        if (!active) {
+            if (!alarm) {
+                backlog.push_back(std::move(audio));
+                while ((int)backlog.size() * c.cell_ms > c.backlog_ms) backlog.pop_front();
+                return;
+            }
+            active = true;
+            clip.start_ms = (decided - (long long)backlog.size()) * c.cell_ms;
+            for (auto& b : backlog) clip.samples.insert(clip.samples.end(), b.begin(), b.end());
+            backlog.clear();
+        }
+        if (clip.samples.empty()) clip.start_ms = decided * c.cell_ms;  // a continued clip
+        clip.samples.insert(clip.samples.end(), audio.begin(), audio.end());
+        ++clip_cells;
+        if (alarm) {
+            clip.speech_ms += c.cell_ms;
+            quiet_cells = 0;
+        } else {
+            ++quiet_cells;
+        }
+        if (quiet_cells * c.cell_ms >= c.post_ms) {
+            active = false;
+            finish(out);
+        } else if (clip_cells * c.cell_ms >= c.max_ms) {
+            clip.talk_continues = true;
+            finish(out);  // still active: the talk goes on in a new clip, without a backlog
+        }
+    }
+};
+
+SpeechDetector::SpeechDetector(const CfarConfig& config) : impl_(std::make_unique<Impl>(config)) {}
+SpeechDetector::~SpeechDetector() = default;
+
+void SpeechDetector::feed(const float* samples, size_t count, std::vector<Clip>& out) {
+    Impl& d = *impl_;
+    for (size_t i = 0; i < count; ++i) {
+        d.cell_audio.push_back(samples[i]);
+        if (d.cell_audio.size() == d.cell_samples) d.cell_done(out);
+    }
+}
+
+CfarStats SpeechDetector::stats() const { return impl_->stats; }
+
+}  // namespace rty::audio

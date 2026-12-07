@@ -95,6 +95,7 @@ public:
             run_on_field(),
             {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384},
             {"threads", "CPU threads", Field::Type::Int, "4", 1, 32},
+            {"no_speech_percent", "Drop if no-speech chance above (%)", Field::Type::Int, "60", 1, 100},
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -103,6 +104,7 @@ public:
             if (key == "device") device_ = value;
             if (key == "vram_reserve_mb") vram_reserve_ = std::stoull(value) * MiB;
             if (key == "threads") threads_ = std::stoi(value);
+            if (key == "no_speech_percent") no_speech_ = std::stoi(value) / 100.0f;
         };
         host.register_settings_page(page);
     }
@@ -189,7 +191,15 @@ public:
             r.text = whisper_full_get_segment_text(ctx_, i);
             size_t first = r.text.find_first_not_of(' ');
             r.text.erase(0, first == std::string::npos ? r.text.size() : first);
-            if (r.text.empty()) continue;
+            // Not speech: whisper's own no-speech estimate, or only a sound tag like [BLANK_AUDIO] or (laughing).
+            float no_speech = whisper_full_get_segment_no_speech_prob(ctx_, i);
+            bool tag = !r.text.empty() && (r.text.front() == '[' || r.text.front() == '(') &&
+                       (r.text.back() == ']' || r.text.back() == ')') &&
+                       r.text.find_first_of("])") == r.text.size() - 1;
+            if (r.text.empty() || tag || no_speech > no_speech_) {
+                LOG_DEBUG(log_, "dropped \"%s\" (no-speech %.0f%%)", r.text.c_str(), no_speech * 100);
+                continue;
+            }
             r.flags = rty::models::RESULT_FINAL;
             r.language = lang ? lang : "";
             r.start_ms = whisper_full_get_segment_t0(ctx_, i) * 10;
@@ -295,6 +305,7 @@ private:
     std::string device_ = "auto";  // "auto", "cpu", or a GPU's label
     uint64_t vram_reserve_ = 1024 * MiB;
     int threads_ = 4;
+    float no_speech_ = 0.6f;
 };
 
 }  // namespace
