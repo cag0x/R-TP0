@@ -13,6 +13,7 @@ add_link_options(-static)
 # Logging, colors, subtitle rendering, audio file decoding (miniaudio).
 add_library(rty_core STATIC ${RTY_ROOT}/src/core/logging.cpp ${RTY_ROOT}/src/core/render.cpp
                             ${RTY_ROOT}/src/core/color.cpp
-                            ${RTY_ROOT}/src/core/audio_file.cpp ${RTY_ROOT}/src/core/miniaudio_impl.c)
+                            ${RTY_ROOT}/src/core/audio_file.cpp ${RTY_ROOT}/src/core/audio_capture.cpp
+                            ${RTY_ROOT}/src/core/miniaudio_impl.c)
 target_include_directories(rty_core PUBLIC ${RTY_ROOT}/src PRIVATE ${RTY_ROOT}/third_party/miniaudio)
 target_link_libraries(rty_core PUBLIC gdi32 gdiplus)

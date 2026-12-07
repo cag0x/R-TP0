@@ -31,6 +31,13 @@ for want in "echo-engine engine 1.0" "echo-output output 1.0" \
 done
 expect "ok results=1 flags=2 language=en text=echo 16000 samples" plugin-test echo-engine
 expect "err no loaded engine plugin named bad-magic" plugin-test bad-magic
+# Loopback capture of the default output: about a second of samples, silent or not, through the echo engine.
+expect "ok recording"                    capture start
+sleep 1
+got="$(send capture take echo-engine)"
+[[ "$got" =~ seconds=(0\.[89]|1\.[0-9]).*text=echo\ 1[0-9]{4}\ samples ]] && echo "pass: capture ~1 s: $got" || { echo "FAIL: capture: $got"; fail=1; }
+expect "ok stopped"                      capture stop
+expect "err usage: capture"              capture sideways
 # Outputs: the subtitle is on by default, plugins are off; results go to every running output.
 expect "ok on-screen built-in running | echo-output 1.0 off" outputs
 expect "ok"                              result final hello from the app

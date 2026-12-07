@@ -5,7 +5,9 @@
 #include "core/render.h"
 #include "app/crash.h"
 #include "app/screenshot.h"
+#include "core/audio_capture.h"
 #include "core/audio_file.h"
+#include <cmath>
 #include "outputs/on_screen.h"
 #include "outputs/router.h"
 #include "plugins/loader.h"
@@ -184,7 +186,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe") &&
+         name == "model" || name == "transcribe" || name == "capture") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
@@ -216,6 +218,36 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                    " language=" + results[0].language + " text=" + results[0].text;
         }
         return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";
+    }
+    if (name == "capture") {  // `capture start` (default output, loopback), `capture stop`, `capture take <engine>`
+        static rty::audio::Capture capture;
+        std::string why;
+        if (arg == "start") {
+            if (!capture.start_loopback(why)) return "err " + why;
+            LOG_INFO(g_log, "recording %s (loopback)", capture.device_name().c_str());
+            return "ok recording " + capture.device_name();
+        }
+        if (arg == "stop") {
+            capture.stop();
+            return "ok stopped";
+        }
+        if (arg.rfind("take ", 0) == 0) {
+            auto* engine = instance(g_engines, arg.substr(5));
+            if (!engine) return "err no engine plugin named " + arg.substr(5);
+            std::vector<float> samples = capture.take();
+            float peak = 0;
+            for (float v : samples) peak = std::fmax(peak, std::fabs(v));
+            char head[96];
+            std::snprintf(head, sizeof head, "ok seconds=%.1f peak=%.3f text=",
+                          samples.size() / (double)rty::audio::SAMPLE_RATE, peak);
+            std::vector<rty::models::Result> results;
+            if (!samples.empty()) engine->process(samples.data(), samples.size(), results);
+            std::string out = head;
+            for (auto& r : results) out += r.text + " ";
+            LOG_INFO(g_log, "%s", out.c_str());
+            return out;
+        }
+        return "err usage: capture start|stop|take <engine>";
     }
     if (name == "model" || name == "transcribe") {  // `model <engine> <model path>`, `transcribe <engine> <audio file>`
         size_t sp2 = arg.find(' ');
