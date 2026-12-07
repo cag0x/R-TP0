@@ -73,11 +73,10 @@ bool SubtitleText::drop_oldest() {
 
 std::string SubtitleText::text() const {
     std::string out;
-    for (size_t i = 0; i < sentences_.size(); ++i) {
-        if (i > 0) out += sentences_[i].paragraph ? '\n' : ' ';
-        out += sentences_[i].text;
-    }
-    if (!partial_.empty()) out += (out.empty() ? "" : paragraph_pending_ ? "\n" : " ") + partial_;
+    // Every sentence on its own line(s) (user): a new one never re-wraps the lines above it.
+    for (size_t i = 0; i < sentences_.size(); ++i) out += (i > 0 ? "\n" : "") + sentences_[i].text;
+    bool continues = !sentences_.empty() && sentences_.back().open && !paragraph_pending_;
+    if (!partial_.empty()) out += (out.empty() ? "" : continues ? " " : "\n") + partial_;
     return out;
 }
 

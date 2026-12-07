@@ -277,7 +277,7 @@ static void relayout(HWND hwnd) {
     DeleteObject(g_image.bitmap);
     g_image = image;
 
-    POINT pos{r.left, r.bottom - image.height}, origin{0, 0};
+    POINT pos{r.left, r.top}, origin{0, 0};  // the top stays put: new lines go below, so read lines never move (user)
     SIZE size{image.width, image.height};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     HDC screen = GetDC(nullptr);
@@ -290,7 +290,6 @@ static void relayout(HWND hwnd) {
     ReleaseDC(nullptr, screen);
 }
 
-// `get <key>` / `set <key> <value>` for the subtitle style.
 // The Shortcuts page: global hotkeys (they work while a game has focus). The hotkey id is the index + 1.
 struct Shortcut {
     const char* key;
@@ -368,6 +367,7 @@ static void save_style(rty::settings::Store& settings) {
     for (auto& f : rty::render::COLOR_FIELDS) settings.set("style", f.key, rty::color::format(g_style.*f.field));
 }
 
+// `get <key>` / `set <key> <value>` for the subtitle style.
 static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string key = arg.substr(0, sp);
@@ -720,12 +720,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = L"rty-subtitle";
     RegisterClassW(&wc);
 
-    // Subtitle bar: bottom center of the primary monitor.
+    // Subtitle box: centered, its top at 3/4 of the primary monitor's height; it grows downward.
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
     int w = sw * 6 / 10, h = 80;
     HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
                                 wc.lpszClassName, L"rty-translate", WS_POPUP,
-                                (sw - w) / 2, sh - h - sh / 10, w, h,
+                                (sw - w) / 2, sh * 3 / 4, w, h,
                                 nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
     relayout(hwnd);

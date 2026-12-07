@@ -34,20 +34,27 @@ int main() {
     check("partial shows", t.text() == "hel");
     t.apply(res(RESULT_PARTIAL, "hello wor"));
     check("partial replaces partial", t.text() == "hello wor");
+    outputs::SubtitleText lines(3);
+    lines.apply(res(RESULT_FINAL, "Done. Still"));
+    lines.apply(res(RESULT_PARTIAL, "going"));
+    check("a partial continues an open sentence on its line", lines.text() == "Done.\nStill going");
+    lines.apply(res(RESULT_FINAL, "going."));
+    lines.apply(res(RESULT_PARTIAL, "Next"));
+    check("after a full stop, a partial starts a line", lines.text() == "Done.\nStill going.\nNext");
     t.apply(res(RESULT_FINAL, "Hello world."));
     check("final commits", t.text() == "Hello world.");
     t.apply(res(RESULT_FINAL, "How are you? Fine."));
-    check("keeps the newest 2 whole sentences", t.text() == "How are you? Fine.");
+    check("keeps the newest 2 whole sentences", t.text() == "How are you?\nFine.");
 
     outputs::SubtitleText open(2);
     open.apply(res(RESULT_FINAL, "And so my fellow"));
     open.apply(res(RESULT_FINAL, "Americans. Ask not"));
-    check("an open sentence is continued by the next clip", open.text() == "And so my fellow Americans. Ask not");
+    check("an open sentence is continued by the next clip", open.text() == "And so my fellow Americans.\nAsk not");
     open.apply(res(RESULT_FINAL, "what your country can do for you."));
     check("dropped whole: the oldest sentence, never part of one",
-          open.text() == "And so my fellow Americans. Ask not what your country can do for you.");
+          open.text() == "And so my fellow Americans.\nAsk not what your country can do for you.");
     open.apply(res(RESULT_FINAL, "Thanks!"));
-    check("one sentence in, the oldest out", open.text() == "Ask not what your country can do for you. Thanks!");
+    check("one sentence in, the oldest out", open.text() == "Ask not what your country can do for you.\nThanks!");
 
     outputs::SubtitleText one(1);
     std::string long_sentence(300, 'a');
@@ -81,7 +88,7 @@ int main() {
     screen.on_result(res(RESULT_FINAL, "First. Second."));
     now = 2999;
     screen.tick();
-    check("still there before the linger time", shown == "First. Second.");
+    check("still there before the linger time", shown == "First.\nSecond.");
     now = 3000;
     screen.tick();
     check("oldest sentence goes after linger_ms", shown == "Second.");
