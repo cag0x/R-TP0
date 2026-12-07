@@ -1,4 +1,4 @@
-#include "render.h"
+#include "core/render.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cmath>

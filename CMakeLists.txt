@@ -3,21 +3,26 @@ project(rty-translate LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+# Static runtime: nothing we build may need MinGW DLLs next to it.
+add_link_options(-static)
 
-add_executable(rty-translate WIN32 src/main.cpp src/ipc.cpp src/logging.cpp src/render.cpp src/color.cpp src/debug_window.cpp src/color_picker.cpp src/screenshot.cpp
-    src/app.rc)
-target_compile_definitions(rty-translate PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
-target_link_libraries(rty-translate PRIVATE user32 gdi32 shell32 ws2_32 comctl32 gdiplus dwmapi uxtheme advapi32)
-# Static runtime: the .exe must not need MinGW DLLs next to it.
-target_link_options(rty-translate PRIVATE -static -municode)
+# Shared by the app, the unit tests and (later) plugins: logging, colors, subtitle rendering.
+add_library(rty_core STATIC src/core/logging.cpp src/core/render.cpp src/core/color.cpp)
+target_include_directories(rty_core PUBLIC src)
+target_link_libraries(rty_core PUBLIC gdi32 gdiplus)
+
+add_executable(rty-translate WIN32
+    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp
+    src/app/app.rc)
+target_link_libraries(rty-translate PRIVATE rty_core user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32)
+target_link_options(rty-translate PRIVATE -municode)
 
 enable_testing()
-add_executable(test_render tests/test_render.cpp src/render.cpp src/color.cpp)
-target_link_libraries(test_render PRIVATE gdi32 gdiplus)
-target_link_options(test_render PRIVATE -static)
-add_test(NAME render COMMAND test_render)
-add_executable(test_color tests/test_color.cpp src/color.cpp)
-target_link_options(test_color PRIVATE -static)
-add_test(NAME color COMMAND test_color)
+foreach(name render color)
+    add_executable(test_${name} tests/test_${name}.cpp)
+    target_link_libraries(test_${name} PRIVATE rty_core)
+    add_test(NAME ${name} COMMAND test_${name})
+endforeach()
 # Drives the real app over IPC. Runs from WSL: the .exe is launched on the Windows desktop.
 add_test(NAME smoke COMMAND bash ${CMAKE_SOURCE_DIR}/tests/smoke.sh $<TARGET_FILE:rty-translate>)

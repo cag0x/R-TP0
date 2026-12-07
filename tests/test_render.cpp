@@ -1,5 +1,5 @@
 // Unit test for rty::render::wrap. Each character is 10 px wide.
-#include "../src/render.h"
+#include "core/render.h"
 #include <cstdio>
 
 using Paragraphs = std::vector<std::vector<std::wstring>>;

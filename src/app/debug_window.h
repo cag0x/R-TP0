@@ -4,9 +4,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include "color_picker.h"
-#include "logging.h"
-#include "render.h"
+#include "app/color_picker.h"
+#include "core/logging.h"
+#include "core/render.h"
 
 namespace rty::app {
 

@@ -3,8 +3,8 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include "color.h"
-#include "logging.h"
+#include "core/color.h"
+#include "core/logging.h"
 
 namespace Gdiplus {
 class Bitmap;

@@ -1,10 +1,10 @@
-#include "color.h"
-#include "debug_window.h"
-#include "ipc.h"
-#include "logging.h"
-#include "render.h"
-#include "screenshot.h"
-#include "utf8.h"
+#include "core/color.h"
+#include "app/debug_window.h"
+#include "app/ipc.h"
+#include "core/logging.h"
+#include "core/render.h"
+#include "app/screenshot.h"
+#include "core/utf8.h"
 #include <shellapi.h>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>

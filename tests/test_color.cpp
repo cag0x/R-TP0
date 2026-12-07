@@ -1,5 +1,5 @@
 // Unit test for rty::color: conversions and hex parsing.
-#include "../src/color.h"
+#include "core/color.h"
 #include <cmath>
 #include <cstdio>
 

@@ -1,5 +1,5 @@
-#include "color_picker.h"
-#include "utf8.h"
+#include "app/color_picker.h"
+#include "core/utf8.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <dwmapi.h>

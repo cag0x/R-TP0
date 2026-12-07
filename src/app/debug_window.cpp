@@ -1,5 +1,5 @@
-#include "debug_window.h"
-#include "utf8.h"
+#include "app/debug_window.h"
+#include "core/utf8.h"
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
