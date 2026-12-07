@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Checks the build dependencies, optionally installs them, then configures the build.
+# Usage: ./bootstrap.sh [--install]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Keep in sync with the "Dependencies" section of the design doc.
+packages=(
+    cmake ninja-build git g++ curl                                  # build basics
+    mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
+    libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
+    nsis                                                            # Windows installer
+)
+
+missing=()
+for p in "${packages[@]}"; do
+    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || missing+=("$p")
+done
+
+if ((${#missing[@]})); then
+    if [[ ${1:-} == --install ]]; then
+        sudo apt-get update && sudo apt-get install -y "${missing[@]}"
+    else
+        echo "missing packages: ${missing[*]}" >&2
+        echo "install them with: ./bootstrap.sh --install" >&2
+        exit 1
+    fi
+fi
+
+# The GPU backend uses the Vulkan runtime that the Windows graphics driver installs.
+[[ -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
+    echo "warning: vulkan-1.dll not found on Windows; install or update the GPU driver" >&2
+
+cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
+echo "configured. build with: cmake --build build"
