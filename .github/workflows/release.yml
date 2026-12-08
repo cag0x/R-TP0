@@ -61,7 +61,10 @@ jobs:
       - shell: bash
         run: |
           fail=0
-          for t in test_*.exe; do echo "== $t"; ./"$t" || fail=1; done
+          for t in test_*.exe; do
+            case "$t" in test_app.exe|test_whisper.exe) continue;; esac  # they need the app, a desktop, a GPU
+            echo "== $t"; ./"$t" || fail=1
+          done
           exit $fail
 
   release:
