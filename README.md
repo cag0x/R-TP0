@@ -55,8 +55,10 @@ anywhere.
 
 ## Getting started
 
-1. Install it (or build it, see below) and put a model in `%LOCALAPPDATA%\R-TP0\models` (or `models\` next to
-   `r-tp0.exe`).
+1. Install it (or build it, see below). On the Input page, pick a model: ones marked "download" (with their size
+   and license) are fetched into `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on, checked against their
+   SHA-256, and listening starts when they're in. Model files you put there yourself (or in `models\` next to
+   `r-tp0.exe`) are listed too.
 2. Run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box appears in the lower part of the screen.
 3. Press **Ctrl+Alt+U** to open the settings window. On the **Input** tab, choose what to listen to and the model.
 4. Tick **Listening**, or press **Ctrl+Alt+L**.

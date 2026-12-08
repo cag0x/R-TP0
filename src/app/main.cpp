@@ -21,6 +21,10 @@
 #include "outputs/router.h"
 #include "plugins/loader.h"
 #include "core/utf8.h"
+#include "core/download.h"
+#include <atomic>
+#include <filesystem>
+#include <thread>
 #include <shellapi.h>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
@@ -64,6 +68,17 @@ static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;  // ch
 static std::vector<std::pair<std::string, std::wstring>> g_models;        // choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";
 static const char* const NO_MODEL = "(no model files found)";
+// The engines' catalog models not on disk: choice label -> where to get one and where it goes.
+struct CatalogModel {
+    std::string label, name, url, sha256;
+    std::wstring path;  // %LOCALAPPDATA%\R-TP0\models\<file>
+};
+static std::vector<CatalogModel> g_catalog;
+static const UINT WM_FETCH_DONE = WM_APP + 13;  // lParam: a std::string*, why the download failed (empty: it's in)
+static std::thread g_fetch;                     // the model download, one at a time
+static std::atomic<bool> g_fetch_stop{false};
+static std::mutex g_fetch_mutex;
+static std::string g_fetch_state = "idle";      // for IPC `fetch`
 
 
 // `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
@@ -102,7 +117,7 @@ static rty::audio::CfarConfig g_listen;
 
 
 // shortcut: devices and models are listed once at startup; restart the app after plugging in a device.
-static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir) {
+static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir, const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
     std::string why;
     for (auto& d : rty::audio::list_devices(why))
@@ -111,7 +126,8 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
     std::vector<std::wstring> dirs = {exe_dir + L"\\models", exe_dir + L"\\..\\models"};
-    if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) dirs.push_back(std::wstring(local) + L"\\R-TP0\\models");
+    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    if (local) dirs.push_back(std::wstring(local) + L"\\R-TP0\\models");
     for (auto& dir : dirs) {
         WIN32_FIND_DATAW f;
         HANDLE h = FindFirstFileW((dir + L"\\*.bin").c_str(), &f);
@@ -124,6 +140,20 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         } while (FindNextFileW(h, &f));
         FindClose(h);
     }
+    // The engines' catalogs: the models not found above, offered for download, with their size and license.
+    for (auto& p : plugins.plugins()) {
+        if (!local || !p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
+        for (size_t i = 0; i < p.info->model_count; ++i) {
+            const auto& m = p.info->models[i];
+            std::string url = m.url, file = url.substr(url.rfind('/') + 1);
+            bool have = false;
+            for (auto& g : g_models) have = have || g.first == file;
+            if (have) continue;
+            std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
+                                m.license + " license)";
+            g_catalog.push_back({label, m.name, url, m.sha256, std::wstring(local) + L"\\R-TP0\\models\\" + widen(file)});
+        }
+    }
     F source{"source", "Listen to", F::Type::Choice, DEFAULT_SOURCE};
     source.choices.push_back(DEFAULT_SOURCE);
     for (auto& s : g_sources) source.choices.push_back(s.first);
@@ -132,9 +162,13 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     if (g_engines.empty()) engine.choices.push_back("(none)");
     F model{"model", "Model", F::Type::Choice, NO_MODEL};
     for (auto& m : g_models) model.choices.push_back(m.first);
-    if (g_models.empty()) model.choices.push_back(NO_MODEL);
-    else model.default_value = g_models[0].first;
-    for (auto& m : g_models)  // prefer small: fast and good enough to start with
+    for (auto& c : g_catalog) model.choices.push_back(c.label);
+    if (model.choices.empty()) model.choices.push_back(NO_MODEL);
+    else model.default_value = model.choices[0];
+    // Prefer small: fast and good enough to start with. A file on disk over a download.
+    for (auto& c : g_catalog)
+        if (g_models.empty() && c.name.find("small") != std::string::npos) model.default_value = c.label;
+    for (auto& m : g_models)
         if (m.first.find("small") != std::string::npos) model.default_value = m.first;
     rty::plugins::SettingsPage page;
     page.title = "Input";
@@ -149,6 +183,34 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     return page;
 }
 
+// Downloads a catalog model on its own thread, the progress shown as the subtitle. When it's in (WM_FETCH_DONE),
+// the Input page is applied again, so listening starts.
+static void start_fetch(HWND hwnd, const CatalogModel& m) {
+    if (g_fetch.joinable()) return;  // one at a time: when it's done the Input page is applied again
+    LOG_INFO(g_log, "downloading the model %s from %s", m.name.c_str(), m.url.c_str());
+    g_fetch = std::thread([hwnd, m] {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(m.path).parent_path(), ec);
+        int shown = -1;
+        auto progress = [&](uint64_t got, uint64_t total) {
+            int percent = total ? int(got * 100 / total) : 0;
+            if (percent == shown) return;
+            shown = percent;
+            std::string state = m.name + " " + std::to_string(percent) + "% of " + std::to_string(total >> 20) + " MB";
+            {
+                std::lock_guard<std::mutex> lock(g_fetch_mutex);
+                g_fetch_state = "downloading " + state;
+            }
+            PostMessageW(hwnd, WM_PIPELINE_RESULT, 0,
+                         (LPARAM) new rty::models::Result{"Downloading the model " + state, rty::models::RESULT_PARTIAL});
+        };
+        std::string why;
+        rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why);
+        PostMessageW(hwnd, WM_FETCH_DONE, 0,
+                     (LPARAM) new std::string(why.empty() ? "" : "Couldn't download the model " + m.name + ": " + why));
+    });
+}
+
 // Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
 static void apply_input(HWND hwnd) {
     if (g_input == g_input_applied) return;
@@ -160,11 +222,16 @@ static void apply_input(HWND hwnd) {
     const std::wstring* model = nullptr;
     for (auto& m : g_models)
         if (m.first == g_input.model) model = &m.second;
+    const CatalogModel* fetchable = nullptr;
+    for (auto& c : g_catalog)
+        if (c.label == g_input.model) fetchable = &c;
+    if (fetchable && GetFileAttributesW(fetchable->path.c_str()) != INVALID_FILE_ATTRIBUTES) model = &fetchable->path;
     const rty::audio::Device* device = nullptr;
     for (auto& s : g_sources)
         if (s.first == g_input.source) device = &s.second;
     std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
     if (!engine) why = "No engine plugin is loaded.";
+    else if (!model && fetchable) return start_fetch(hwnd, *fetchable);  // listening starts when it's in
     else if (!model) why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
     else if (g_loaded_model != loaded) {
         // shortcut: loads on the UI thread (a few seconds for big models); move to the pipeline thread if it bothers.
@@ -424,7 +491,12 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         std::string out = "ok";
         for (auto& s : g_sources) out += " | " + s.first;
         for (auto& m : g_models) out += " | model: " + m.first;
+        for (auto& c : g_catalog) out += " | download: " + c.label;
         return out;
+    }
+    if (name == "fetch") {  // the model download: idle, downloading <model> <n>% of <MB> MB, done, err <why>
+        std::lock_guard<std::mutex> lock(g_fetch_mutex);
+        return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
     }
     if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard` (text since the last call)
         std::string why;
@@ -598,6 +670,24 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_INPUT_APPLY:
         if (g_pipeline) apply_input(hwnd);
         return 0;
+    case WM_FETCH_DONE: {
+        std::unique_ptr<std::string> why((std::string*)lp);
+        g_fetch.join();
+        {
+            std::lock_guard<std::mutex> lock(g_fetch_mutex);
+            g_fetch_state = why->empty() ? "done" : "err " + *why;
+        }
+        if (g_router) g_router->send({"", rty::models::RESULT_CLEAR});
+        if (!why->empty()) {
+            LOG_WARN(g_log, "%s", why->c_str());
+            g_input.listen = false;
+            g_debug->plugin_setting("input listen false");
+            MessageBoxW(hwnd, widen(*why).c_str(), L"R-TP0", MB_ICONWARNING);
+        }
+        g_input_applied = InputChoice{};  // apply again: listening starts with the new model
+        if (g_pipeline) apply_input(hwnd);
+        return 0;
+    }
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
         if (g_router) g_router->send(*r);
@@ -760,7 +850,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         std::wstring exe_dir(exe);
         // Listening isn't kept: it would load a model onto the GPU at every start.
-        debug.add_plugin_page("input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\'))),
+        debug.add_plugin_page("input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\')), plugins),
                                                                settings, "input", g_log, {"listen"}));
     }
     debug.add_plugin_page("listening", rty::plugins::persisted(rty::pipeline::listening_page([](const rty::audio::CfarConfig& c) {
@@ -782,6 +872,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
     KillTimer(hwnd, LINGER_TIMER);
     g_on_screen = nullptr;
+    g_fetch_stop = true;  // a download in progress gives up; its .part file is removed
+    if (g_fetch.joinable()) g_fetch.join();
     pipeline.stop();  // it calls into the engine plugin
     g_pipeline = nullptr;
     debug.set_outputs(nullptr);

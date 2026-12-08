@@ -36,6 +36,7 @@ endfunction()
 
 rty_unit_test(render)
 rty_unit_test(color)
+rty_unit_test(download)
 rty_unit_test(fields rty_host)
 rty_unit_test(outputs)
 target_sources(test_outputs PRIVATE ${CMAKE_SOURCE_DIR}/src/outputs/on_screen.cpp ${CMAKE_SOURCE_DIR}/src/outputs/router.cpp)
