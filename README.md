@@ -1,0 +1,108 @@
+# rty-translate
+
+Live subtitles for Windows. rty-translate listens to what your PC plays (a game, a call, a video) or to a
+microphone, turns the speech into text, translates it to English and shows it as an always-on-top subtitle.
+
+It was made with VRChat in mind, but works with any audio. Everything runs locally on your own GPU: no audio or
+text leaves your PC, and there is no account, subscription or cloud service.
+
+> **Status: early development.** It works end to end, but expect rough edges. The recognition pipeline is being
+> reworked for lower latency and better accuracy.
+
+## Features
+
+- **Any audio source:** the default output, any output device (WASAPI loopback) or any microphone.
+- **Speech to English:** [Whisper](https://github.com/openai/whisper) via
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on the GPU (Vulkan), from about 99 languages.
+- **Speech detection** with a radar-style CFAR detector, so the GPU only works when someone talks.
+- **Readable subtitles:** whole sentences that fade out one at a time; lines you are reading never move.
+- **Language tracking:** short, uncertain clips keep the language the conversation is in.
+- **Global shortcuts**, also while a game has focus (all changeable):
+
+  | Shortcut | Action |
+  |---|---|
+  | Ctrl+Alt+U | Show/hide the settings window |
+  | Ctrl+Alt+L | Start/stop listening |
+  | Ctrl+Alt+S | Show/hide the subtitle |
+  | Ctrl+Alt+X | Clear the subtitle |
+
+- **Plugins:** speech engines and outputs are DLLs with their own settings pages.
+- **Settings** are kept per user in `%APPDATA%\rty-translate\settings.ini`.
+
+## Requirements
+
+- Windows 10 or 11.
+- A GPU with a Vulkan driver (NVIDIA, AMD or Intel). It runs on the CPU too, but slowly.
+- A Whisper model in ggml format from [ggerganov/whisper.cpp on Hugging Face](https://huggingface.co/ggerganov/whisper.cpp),
+  in a `models` folder next to the app. Good choices:
+
+  | Model | File | Size | Notes |
+  |---|---|---|---|
+  | small | `ggml-small-q5_1.bin` | 190 MB | Fast, fine for clear speech |
+  | medium | `ggml-medium-q5_0.bin` | 539 MB | Recommended: clearly more accurate |
+  | large-v3 | `ggml-large-v3-q5_0.bin` | 1.1 GB | Most accurate, slower |
+
+## Getting started
+
+1. Build it (see below) and put a model in `models\` next to `rty-translate.exe`.
+2. Run `rty-translate.exe`. The subtitle box appears in the lower part of the screen.
+3. Press **Ctrl+Alt+U** to open the settings window. On the **Input** tab, choose what to listen to and the model.
+4. Tick **Listening**, or press **Ctrl+Alt+L**.
+
+Other tabs: **Listening** tunes speech detection, **Whisper** the spoken language and the GPU, **Settings** the
+subtitle's look, **Outputs** where results go, **Shortcuts** the hotkeys.
+
+## Building
+
+The app is cross-compiled from Linux or WSL with MinGW-w64:
+
+```sh
+git clone --recursive https://github.com/cag0x/rty-translate
+cd rty-translate
+./bootstrap.sh --install   # build tools (Debian/Ubuntu), submodules, CMake configure
+cmake --build build
+```
+
+The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` lists every build dependency.
+
+## Development
+
+- `ctest --test-dir build` runs the tests. The GUI tests drive the running app through a local IPC port, from WSL.
+- `rty-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
+- `tools/readdump.py` and `tools/symbolize.sh` read crash dumps (`crash.dmp` next to the log in
+  `%LOCALAPPDATA%\rty-translate`).
+- Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`.
+
+Contributions are welcome. Test data and models are downloaded by scripts and never committed; please keep binary
+files out of pull requests.
+
+## How this project uses AI
+
+Being open about this matters, so here is exactly how AI is involved.
+
+**In the app:** speech recognition and translation are done by OpenAI's Whisper, a machine learning model that runs
+on your own computer. Like any such model it makes mistakes: it can mishear words, translate wrongly, or produce
+text nobody said, especially with noisy or very short audio. Treat the subtitles as a helpful aid, not as an exact
+record of what was said.
+
+**In making it:** most of the code, tests, tools, commit messages and this README were written by
+[Claude](https://www.anthropic.com/claude) (Anthropic's AI model, through Claude Code), working under the direction of
+the maintainer:
+
+- **The maintainer** decides what to build and how: the features, the design (for example the CFAR speech detection
+  and the subtitle behaviour), the licensing, and what is good enough. They review every commit and test the app on
+  their own hardware.
+- **Claude** writes the code and tests to that direction, runs the builds and tests, debugs, researches libraries,
+  datasets and licenses, and proposes designs for the maintainer to accept or change.
+- Commits made with Claude carry a `Co-Authored-By: Claude` line, so the history shows which work involved AI.
+- Claude's working notes (design notes and plans) are kept outside the repository.
+
+AI-written code can contain mistakes that look plausible. The project counts on tests, review and real use to catch
+them; if you find a problem, please open an issue.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
+
+Third-party code (git submodules): whisper.cpp and ggml (MIT), miniaudio (public domain or MIT-0), inih
+(BSD-3-Clause). The Whisper model weights are released by OpenAI under the MIT license.

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Keep in sync with the "Dependencies" section of the design doc.
+# Every build tool and library the build needs; README.md lists them for people.
 packages=(
     cmake ninja-build git g++ curl                                  # build basics
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows

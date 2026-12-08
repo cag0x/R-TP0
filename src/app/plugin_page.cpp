@@ -57,7 +57,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         }
         rows_.push_back(row);
     }
-    // shortcut: starts from the defaults until the settings file (build step 9) keeps values between runs.
+    // Starts from the fields' defaults: the app replaces them with saved values first (plugins::persisted).
     for (auto& row : rows_) {
         row.value = row.field->default_value;
         std::string why;

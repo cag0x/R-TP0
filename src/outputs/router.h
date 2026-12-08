@@ -8,7 +8,7 @@
 namespace rty::outputs {
 
 // Every output the app knows (built-in and plugins), which are on, and where results go.
-// shortcut: UI thread only; the live pipeline (build step "Inputs page") must post results to the UI thread.
+// UI thread only: the live pipeline posts its results to the UI thread.
 class Router {
 public:
     struct Row {

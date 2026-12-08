@@ -5,7 +5,8 @@
 namespace rty::audio {
 
 // Speech detection with a radar-style CFAR detector over fixed-width cells of audio power, and the clips it makes.
-// See the design doc, "Live pipeline: speech detection".
+// Around the cell under test: guard_cells on each side, then reference_cells on each side whose powers estimate the
+// noise; the cell is speech when its power exceeds alpha times that estimate, alpha set by the false-alarm rate.
 struct CfarConfig {
     // CA: cell averaging (mean of both sides). GO / SO: greatest-of / smallest-of the two sides' means.
     // OS: ordered statistic, the k-th smallest reference cell.

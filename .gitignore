@@ -30,3 +30,7 @@ dist/
 Thumbs.db
 Zone.Identifier
 *:Zone.Identifier
+
+# Claude Code's working files: design notes, temp files, its instructions (kept local)
+claude/
+CLAUDE.md
