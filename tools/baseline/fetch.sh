@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the baseline test's source data into build/tmp/baseline/download and unpacks it into .../data.
 # Every file is checked against its pinned SHA-256. A file without one yet is checked against the MD5 its source
-# publishes, and its SHA-256 is printed to pin here. All data is CC-BY-4.0 (see tools/baseline/README.md).
+# publishes, and its SHA-256 is printed to pin here. All data is CC-BY-4.0 (see the README).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 dl="$root/build/tmp/baseline/download" data="$root/build/tmp/baseline/data"

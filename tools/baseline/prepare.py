@@ -8,10 +8,12 @@ Each set is a folder under build/tmp/baseline/sets/ with 16 kHz mono WAV files a
   ami_close          several speakers, high SNR: AMI meetings, headset mix, 3-minute windows
   ami_far            several speakers, low SNR: the same windows from a far-field room microphone
   fleurs_af          Afrikaans speech, English references (and refs_src.tsv: the Afrikaans), for translation
+  tts_baseline       two voices in turn (Windows' built-in Hazel and Zira) speaking tts_script.tsv; exact references
 
 SNR is speech power (over the speech only, not the gaps) against noise power.
 """
 import csv
+import subprocess
 import random
 import shutil
 import sys
@@ -155,6 +157,18 @@ def fleurs():
     write_set("fleurs_af", items, refs, src)
 
 
+def tts():
+    script = Path(__file__).with_name("tts_script.tsv")
+    wav = BASE / "tts_baseline.wav"
+    win = lambda p: subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    win(Path(__file__).with_name("tts.ps1")), win(script), win(wav)], check=True)
+    audio, rate = sf.read(wav, dtype="float32")
+    assert rate == RATE
+    lines = [row.split("\t", 1)[1] for row in script.read_text(encoding="utf-8").splitlines() if row]
+    write_set("tts_baseline", [("tts-baseline", audio)], {"tts-baseline": " ".join(lines)})
+
+
 def main():
     if not (DATA / "LibriSpeech").is_dir():
         sys.exit("no data: run tools/baseline/fetch.sh first")
@@ -163,6 +177,7 @@ def main():
     librispeech(rng)
     ami()
     fleurs()
+    tts()
 
 
 if __name__ == "__main__":
