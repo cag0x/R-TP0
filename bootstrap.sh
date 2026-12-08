@@ -21,7 +21,9 @@ done
 
 if ((${#missing[@]})); then
     if [[ ${1:-} == --install ]]; then
-        sudo apt-get update && sudo apt-get install -y "${missing[@]}"
+        sudo=sudo
+        [[ $(id -u) == 0 ]] && sudo=""  # root, e.g. in CI's container: no sudo there
+        $sudo apt-get update && $sudo apt-get install -y "${missing[@]}"
     else
         echo "missing packages: ${missing[*]}" >&2
         echo "install them with: ./bootstrap.sh --install" >&2
@@ -29,8 +31,8 @@ if ((${#missing[@]})); then
     fi
 fi
 
-# The GPU backend uses the Vulkan runtime that the Windows graphics driver installs.
-[[ -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
+# The GPU backend uses the Vulkan runtime that the Windows graphics driver installs (checked under WSL only).
+[[ -z "${WSL_DISTRO_NAME:-}" || -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
     echo "warning: vulkan-1.dll not found on Windows; install or update the GPU driver" >&2
 
 # Pinned third-party sources (whisper.cpp, miniaudio) are git submodules.

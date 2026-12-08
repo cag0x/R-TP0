@@ -1,0 +1,43 @@
+# Every push and pull request: build on Debian with the same toolchain as ./bootstrap.sh, then run the unit tests on
+# Windows (they are Windows programs). Tests that start the app or need a GPU run on developers' machines only.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - run: apt-get update && apt-get install -y git
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: ./bootstrap.sh --install
+      - run: cmake --build build
+      - run: cmake --build build --target package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unit-tests
+          path: build/tests/test_*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: build/rty-translate-*-win64.zip
+
+  unit-tests:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unit-tests
+      - name: Run every unit test program
+        shell: bash
+        run: |
+          fail=0
+          for t in test_*.exe; do echo "== $t"; ./"$t" || fail=1; done
+          exit $fail

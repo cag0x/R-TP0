@@ -87,6 +87,17 @@ The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` li
 Contributions are welcome. Test data and models are downloaded by scripts and never committed; please keep binary
 files out of pull requests.
 
+## Releases
+
+`cmake --build build --target package` makes `build/rty-translate-<version>-win64.zip`: the app, `rty-bench`, the
+plugins, `LICENSE`, this README and `THIRD_PARTY_NOTICES.txt` (the licenses of the libraries built in). Models are
+downloaded separately.
+
+A release is a tag `release/v<version>` on `main`, matching the version in `CMakeLists.txt`. GitHub Actions then
+builds, runs the unit tests on Windows and drafts a GitHub release with the zip and the unstripped binaries (for
+reading crash dumps); a maintainer checks the draft and publishes it. Every push to `main` and every pull request
+is built and unit-tested the same way.
+
 ## How this project uses AI
 
 Being open about this matters, so here is exactly how AI is involved.
