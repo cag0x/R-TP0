@@ -21,6 +21,13 @@ start
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 
 expect "ok pong"                         ping
+# Only a client with this run's token gets through (the file is in the user's own AppData).
+token_file="$(dirname "$log")/ipc-token"
+[[ "$(wc -c < "$token_file")" == 64 ]] && echo "pass: a 64-digit token is written" || { echo "FAIL: token file"; fail=1; }
+cp "$token_file" "$token_file.keep" && echo wrong > "$token_file"
+expect "err bad token"                   ping
+mv "$token_file.keep" "$token_file"
+expect "ok pong"                         ping
 expect "ok $(sed -nE 's/^project\(r-tp0 VERSION ([0-9.]+) .*/\1/p' "$(dirname "$0")/../CMakeLists.txt")" version
 expect "ok visible=1 topmost=1"          state
 for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done

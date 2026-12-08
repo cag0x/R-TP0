@@ -3,8 +3,10 @@
 #include "core/logging.h"
 #include <string>
 
-// Line-based text protocol over TCP on 127.0.0.1: one command per line, one reply line back.
-// shortcut: fixed port and no auth; any local process can send commands. Add a token if this ships to others.
+// Line-based text protocol over TCP on 127.0.0.1: one command per line, one reply line back. A connection starts with
+// "token <hex>": the token the running app wrote to %LOCALAPPDATA%\R-TP0\ipc-token (only this Windows user can read
+// it), so other users' programs and web pages can't drive the app. A wrong token gets "err bad token" and the
+// connection is closed.
 constexpr unsigned short IPC_PORT = 47800;
 
 // Message the server sends (with SendMessage) to the UI window for each command.

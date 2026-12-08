@@ -1,6 +1,39 @@
 #include "app/ipc.h"
 #include <winsock2.h>
+#include <bcrypt.h>
+#include <cstdio>
 #include <thread>
+
+static std::wstring token_path() {
+    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\ipc-token";
+}
+
+static std::string read_token() {
+    char buf[80] = "";
+    if (FILE* f = _wfopen(token_path().c_str(), L"rb")) {
+        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        fclose(f);
+    }
+    return buf;
+}
+
+// A new random token for this run, written where only this user can read it.
+static std::string new_token() {
+    unsigned char bytes[32];
+    BCryptGenRandom(nullptr, bytes, sizeof bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    std::string hex;
+    char b[3];
+    for (unsigned char c : bytes) std::snprintf(b, sizeof b, "%02x", c), hex += b;
+    if (FILE* f = _wfopen(token_path().c_str(), L"wb")) {
+        fwrite(hex.data(), 1, hex.size(), f);
+        fclose(f);
+    }
+    return hex;
+}
 
 static sockaddr_in loopback() {
     sockaddr_in a{};
@@ -43,11 +76,18 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent) {
         return false;
     }
     rty::logging::Logger log("Ipc", parent);
-    std::thread([ls, ui, log] {
+    std::string token = new_token();  // only now: we're the running instance
+    std::thread([ls, ui, log, token] {
         for (;;) {
             SOCKET c = accept(ls, nullptr, nullptr);
             if (c == INVALID_SOCKET) continue;
             IpcCommand cmd;
+            if (!read_line(c, cmd.line) || cmd.line != "token " + token) {
+                LOG_WARN(log, "a connection without the right token was refused");
+                send_all(c, "err bad token\n");
+                closesocket(c);
+                continue;
+            }
             while (read_line(c, cmd.line)) {
                 cmd.reply = "err app is closing";
                 SendMessageW(ui, WM_IPC_COMMAND, 0, (LPARAM)&cmd);  // runs on the UI thread, blocks until handled
@@ -66,7 +106,7 @@ bool ipc_send(const std::string& line, std::string& reply) {
     sockaddr_in a = loopback();
     bool ok = s != INVALID_SOCKET && connect(s, (sockaddr*)&a, sizeof a) == 0;
     if (ok) {
-        send_all(s, line + "\n");
+        send_all(s, "token " + read_token() + "\n" + line + "\n");
         ok = read_line(s, reply);
     }
     closesocket(s);
