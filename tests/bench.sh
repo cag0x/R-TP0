@@ -30,6 +30,15 @@ last = r["clips"][-1]
 assert last["speech_end_ms"] > 10000, last  # the talk running to the end of the file still closes its clip
 ' "$out" && check "JSON: clips, times, the last words kept" 0 || check "JSON: clips, times, the last words kept" 1 "$out"
 
+rm -rf "$build/tmp/bench-trace" && mkdir -p "$build/tmp/bench-trace"
+run --plugin-dir "$echo_dir" --engine echo-engine --model none --trace "$(win "$build/tmp/bench-trace")" "$jfk" >/dev/null
+python3 -I -c '
+import glob, json, sys
+t = json.load(open(glob.glob(sys.argv[1] + "/*.trace.json")[0]))
+assert t["cell_ms"] == 20 and len(t["cells"]) == 550, len(t["cells"])  # 11 s, every cell decided
+assert any(c[2] for c in t["cells"]) and len(t["clips"]) >= 3, t["clips"]
+' "$build/tmp/bench-trace" && check "--trace: every cell and the clips" 0 || check "--trace: every cell and the clips" 1
+
 out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --set listening.post_ms=900 --set echo-engine.x=1 "$jfk")"; code=$?
 [[ $code == 2 && "$out" == *"no setting echo-engine.x"* ]]; check "unknown setting refused" $? "$out"
 out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --set listening.post_ms=99999 "$jfk")"; code=$?

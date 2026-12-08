@@ -1,0 +1,4 @@
+# The detector viewer (tools/viewer/view.py; not shipped with the app). bootstrap.sh installs it into build/venv.
+-r ../baseline/requirements.txt
+matplotlib==3.11.2         # matplotlib license (PSF-style, BSD-compatible): the plots
+sounddevice==0.5.6         # MIT: playback, through PortAudio (libportaudio2)

@@ -2,8 +2,11 @@
 // files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
 //
 //   rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
-//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--list <file>]
-//             [<audio file>...]
+//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
+//             [--list <file>] [<audio file>...]
+//
+// --trace writes <dir>\<id>.trace.json per file: the detector's every cell ([power dB, threshold dB, alarm]) and
+// the clips, for tools/viewer/view.py.
 //
 // --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
 // include the contention, and the wall time goes to stderr.
@@ -15,7 +18,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -65,7 +70,7 @@ static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::str
 static int usage(const char* why) {
     std::fprintf(stderr, "rty-bench: %s\nusage: rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
                          "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
-                         "[--parallel <n>] [--list <file>] [<audio file>...]\n", why);
+                         "[--parallel <n>] [--trace <dir>] [--list <file>] [<audio file>...]\n", why);
     return 2;
 }
 
@@ -79,6 +84,7 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring plugin_dir = exe_dir + L"\\plugins", settings_dir = exe_dir + L"\\bench-settings", log_path, model;
     std::string engine_name, level = "info";
     int parallel = 1;
+    std::wstring trace_dir;
     std::map<std::string, std::string> overrides;
     std::vector<std::pair<std::string, std::wstring>> files;  // id, path
     for (int i = 1; i < argc; ++i) {
@@ -90,6 +96,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--model") model = argv[++i];
         else if (a == L"--settings-dir") settings_dir = argv[++i];
         else if (a == L"--log") log_path = argv[++i];
+        else if (a == L"--trace") trace_dir = argv[++i];
         else if (a == L"--parallel") parallel = std::max(1, _wtoi(argv[++i]));
         else if (a == L"--log-level") level = narrow(argv[++i]);
         else if (a == L"--set") {
@@ -180,6 +187,25 @@ int wmain(int argc, wchar_t** argv) {
                           c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
             clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
                      ",\"glued\":" + json(c.glued) + "}";
+        }
+        if (!trace_dir.empty()) {
+            std::string name;  // the id as a file name
+            for (char ch : id) name += std::isalnum((unsigned char)ch) || ch == '-' || ch == '.' ? ch : '_';
+            if (name.size() > 80) name = name.substr(name.size() - 80);
+            std::string cells;
+            char cell[64];
+            for (auto& t : run.cells) {
+                std::snprintf(cell, sizeof cell, "%s[%.1f,%.1f,%d]", cells.empty() ? "" : ",", t.power_db,
+                              t.threshold_db, t.alarm ? 1 : 0);
+                cells += cell;
+            }
+            std::ofstream f(std::filesystem::path(trace_dir) / (widen(name) + L".trace.json"), std::ios::binary);
+            f << "{\"id\":" << json(id) << ",\"file\":" << json(narrow(path)) << ",\"cell_ms\":" << config.cell_ms
+              << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "]}\n";
+            if (!f) {
+                std::lock_guard<std::mutex> lock(print);
+                std::fprintf(stderr, "rty-bench: can't write the trace for %s\n", id.c_str());
+            }
         }
         std::lock_guard<std::mutex> lock(print);
         std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n", json(id).c_str(),

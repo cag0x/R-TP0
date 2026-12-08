@@ -55,7 +55,8 @@ struct SpeechDetector::Impl {
     int clip_cells = 0, quiet_cells = 0;
     long long decided = 0;  // the CUT's index in the stream
     size_t cut = 0;         // the CUT's place in powers: grows until the window behind it is full
-    std::map<int, double> partial_alpha;  // alpha for the smaller N at the start of a stream
+    std::map<int, double> partial_alpha;
+    std::vector<CellTrace>* trace = nullptr;  // alpha for the smaller N at the start of a stream
     int tail_in_backlog = 0;  // cells at the front of the backlog that end the previous clip
     CfarStats stats;
 
@@ -99,6 +100,7 @@ struct SpeechDetector::Impl {
         ref.insert(ref.end(), powers.begin() + cut + 1 + c.lead_guard(), powers.begin() + cut + 1 + c.lead_cells());
         int n_now = (int)ref.size();
         if (n_now == 0) {  // nothing to compare with yet (no look-ahead, first cell)
+            if (trace) trace->push_back({(float)db(powers[cut]), -120.0f, false});
             segment(std::move(window_audio[cut]), false, out);
             advance();
             return;
@@ -127,6 +129,7 @@ struct SpeechDetector::Impl {
         stats.cut_db = db(p);
         stats.threshold_db = db(threshold);
         stats.alarm = alarm;
+        if (trace) trace->push_back({(float)stats.cut_db, (float)stats.threshold_db, alarm});
         ++stats.cells;
         stats.alarms += alarm;
         segment(std::move(window_audio[cut]), alarm, out);
@@ -222,5 +225,6 @@ void SpeechDetector::feed(const float* samples, size_t count, std::vector<Clip>&
 }
 
 CfarStats SpeechDetector::stats() const { return impl_->stats; }
+void SpeechDetector::set_trace(std::vector<CellTrace>* cells) { impl_->trace = cells; }
 
 }  // namespace rty::audio

@@ -21,6 +21,7 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
     std::vector<float> audio = samples;
     audio.resize(samples.size() + (size_t)(config.delay_ms() + config.post_ms + 2 * config.cell_ms) * audio::SAMPLE_RATE / 1000);
     audio::SpeechDetector detector(config);
+    detector.set_trace(&run.cells);
     text::Gluer glue;
     double now = 0;
     const size_t block = audio::SAMPLE_RATE / 20;  // 50 ms, as the live loop takes it
@@ -50,6 +51,7 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
         }
     }
     run.stats = detector.stats();
+    run.cells.resize(std::min(run.cells.size(), (size_t)(run.audio_ms / config.cell_ms)));  // not the added silence
     return run;
 }
 

@@ -59,6 +59,12 @@ struct CfarStats {
     long long cells = 0, alarms = 0;
 };
 
+// One decided cell, for plotting the detector (rty-bench --trace). Cell i covers [i, i+1) x cell_ms of the stream.
+struct CellTrace {
+    float power_db, threshold_db;  // the cell's band power and its threshold (dBFS); -120 when there was none
+    bool alarm;
+};
+
 class SpeechDetector {
 public:
     explicit SpeechDetector(const CfarConfig& config);
@@ -68,6 +74,7 @@ public:
 
     void feed(const float* samples, size_t count, std::vector<Clip>& out);  // 16 kHz mono
     CfarStats stats() const;
+    void set_trace(std::vector<CellTrace>* cells);  // appends every decided cell, in order; nullptr stops
 
 private:
     struct Impl;

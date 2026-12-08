@@ -76,6 +76,9 @@ The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` li
   transcript, no download. `interrogate.py <model>` plays it to the running app through the speakers, one
   exchange at a time, and keeps a running score of what the app heard; below the minimum (`--min`, 80%) the
   interrogator tells it it's not even close to baseline and the test fails.
+- `tools/viewer/view.py` shows what the speech detector did with a file (`rty-bench --trace <dir>`): waveform,
+  spectrogram, band power and threshold per cell, clips and their text on one time axis, with playback (space,
+  arrows, drag, slower and faster).
 - `tools/readdump.py` and `tools/symbolize.sh` read crash dumps (`crash.dmp` next to the log in
   `%LOCALAPPDATA%\rty-translate`).
 - Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`.
