@@ -145,10 +145,15 @@ int wmain(int argc, wchar_t** argv) {
         std::fprintf(stderr, "rty-bench: the model didn't load (see the log)\n");
         return 1;
     }
-    {  // The first call sets up the GPU (seconds): not part of any file's timing.
-        std::vector<float> silence(rty::audio::SAMPLE_RATE);
-        std::vector<rty::models::Result> ignored;
-        engine.object->process(silence.data(), silence.size(), ignored);
+    {  // The first call on each transcription state sets it up (seconds): not part of any file's timing.
+        std::vector<std::thread> warm;
+        for (int t = 0; t < parallel; ++t)
+            warm.emplace_back([&] {
+                std::vector<float> silence(rty::audio::SAMPLE_RATE);
+                std::vector<rty::models::Result> ignored;
+                engine.object->process(silence.data(), silence.size(), ignored);
+            });
+        for (auto& t : warm) t.join();
     }
     std::atomic<int> failed{0};
     std::atomic<size_t> next{0};
@@ -182,6 +187,12 @@ int wmain(int argc, wchar_t** argv) {
         std::fflush(stdout);
       }
     };
+    if (parallel > 1)
+        std::fprintf(stderr,
+                     "rty-bench: warning: %d files at once share the GPU, so each file's compute_ms, emit_ms and delays "
+                     "include their contention and are not one live stream's. The engine must allow %d at once "
+                     "(whisper: --set whisper-engine.parallel_runs=%d) or the files wait for each other.\n",
+                     parallel, parallel, parallel);
     auto start = std::chrono::steady_clock::now();
     std::vector<std::thread> threads;
     for (int t = 0; t < parallel; ++t) threads.emplace_back(worker);

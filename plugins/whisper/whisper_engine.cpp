@@ -119,7 +119,12 @@ public:
             if (key == "no_speech_percent") no_speech_ = std::stoi(value) / 100.0f;
             if (key == "keep_language") keep_language_ = value == "true";
             if (key == "language_confidence") language_confidence_ = std::stoi(value) / 100.0f;
-            if (key == "parallel_runs") parallel_ = std::stoi(value);
+            if (key == "parallel_runs") {
+                parallel_ = std::stoi(value);
+                max_states_ = 1 << 30;  // try again: VRAM may be free now
+                warned_parallel_ = false;
+                free_states_.notify_all();
+            }
             if (key == "language" || key == "keep_language") tracked_.clear();
         };
         host.register_settings_page(page);
@@ -171,6 +176,8 @@ public:
             LOG_ERROR(log_, "whisper couldn't load %s", utf8(model_path).c_str());
             return false;
         }
+        size_t free_model = 0;
+        if (gpu) ggml_backend_dev_memory(gpu, &free_model, &total);
         whisper_state* first = whisper_init_state(ctx_);  // at load, so the first clip doesn't wait and memory is known
         if (!first) {
             LOG_ERROR(log_, "no memory to run %s", utf8(model_path).c_str());
@@ -180,11 +187,15 @@ public:
         }
         idle_.push_back(first);
         states_ = 1;
+        gpu_ = gpu;
+        warned_parallel_ = false;
         LOG_INFO(log_, "loaded %s on the %s", utf8(model_path).c_str(), gpu ? "GPU" : "CPU");
         if (gpu) {
             ggml_backend_dev_memory(gpu, &free_after, &total);
-            LOG_INFO(log_, "VRAM used by the model: %lld MB, %zu MB left free",
-                     ((long long)free_before - (long long)free_after) / (long long)MiB, free_after / MiB);
+            state_bytes_ = free_model > free_after ? free_model - free_after : 0;
+            LOG_INFO(log_, "VRAM used by the model: %lld MB, of which a transcription state %zu MB; %zu MB left free",
+                     ((long long)free_before - (long long)free_after) / (long long)MiB, state_bytes_ / MiB,
+                     free_after / MiB);
         }
         return true;
     }
@@ -224,18 +235,18 @@ public:
             samples += count - MAX_SECONDS * SAMPLE_RATE;
             count = MAX_SECONDS * SAMPLE_RATE;
         }
-        // A free state, or a new one while under parallel_runs; else wait for one.
+        // A free state, or a new one while under parallel_runs and VRAM allows; else wait for one. A clip is never
+        // dropped for lack of a state: it waits, and the pool stops growing.
         whisper_state* state = nullptr;
-        free_states_.wait(lock, [&] { return !idle_.empty() || states_ < parallel_; });
-        if (!idle_.empty()) {
-            state = idle_.back();
-            idle_.pop_back();
-        } else if ((state = whisper_init_state(ctx_))) {
-            ++states_;
-            LOG_INFO(log_, "transcription state %d ready", states_);
-        } else {
-            LOG_ERROR(log_, "no memory for another transcription state");
-            return;
+        for (;;) {
+            free_states_.wait(lock, [&] { return !idle_.empty() || states_ < std::min(parallel_, max_states_); });
+            if (!idle_.empty()) {
+                state = idle_.back();
+                idle_.pop_back();
+                break;
+            }
+            if (state = new_state(); state) break;
+            max_states_ = states_;  // full: later clips wait for a running one
         }
         std::string language_setting = language_;
         bool translate = translate_, keep_language = keep_language_;
@@ -315,6 +326,43 @@ public:
     }
 
 private:
+    // Another transcription state, if it fits with vram_reserve_mb left free. Called with mutex_ held.
+    whisper_state* new_state() {
+        size_t free_before = 0, free_after = 0, total = 0;
+        if (gpu_) {
+            ggml_backend_dev_memory(gpu_, &free_before, &total);
+            if (free_before < state_bytes_ + vram_reserve_) {
+                warn_parallel("it would leave less than the VRAM reserve free");
+                return nullptr;
+            }
+        }
+        whisper_state* state = whisper_init_state(ctx_);
+        if (!state) {
+            warn_parallel("whisper couldn't make another state");
+            return nullptr;
+        }
+        ++states_;
+        if (gpu_) {
+            ggml_backend_dev_memory(gpu_, &free_after, &total);
+            state_bytes_ = free_before > free_after ? free_before - free_after : state_bytes_;
+            LOG_INFO(log_, "transcription state %d ready: %zu MB of VRAM, %zu MB left free", states_,
+                     state_bytes_ / MiB, free_after / MiB);
+            if (free_after < vram_reserve_)
+                LOG_WARN(log_, "less than the VRAM reserve (%llu MB) is free now: games may stutter",
+                         (unsigned long long)(vram_reserve_ / MiB));
+        } else {
+            LOG_INFO(log_, "transcription state %d ready", states_);
+        }
+        return state;
+    }
+
+    void warn_parallel(const char* why) {
+        if (warned_parallel_) return;
+        warned_parallel_ = true;
+        LOG_WARN(log_, "transcriptions at once: %d set, only %d run: %s. Clips wait for a free one, so text comes "
+                       "later; lower the setting or use a smaller model.", parallel_, states_, why);
+    }
+
     void unload() {
         std::unique_lock<std::shared_mutex> model(model_mutex_);
         std::lock_guard<std::mutex> lock(mutex_);
@@ -328,6 +376,8 @@ private:
         states_ = 0;
         whisper_free(ctx_);
         ctx_ = nullptr;
+        gpu_ = nullptr;
+        max_states_ = 1 << 30;
         tracked_.clear();  // another model detects differently
         LOG_INFO(log_, "model unloaded, its memory freed");
     }
@@ -410,6 +460,10 @@ private:
     std::condition_variable free_states_;
     std::vector<whisper_state*> idle_;
     int states_ = 0, parallel_ = 1;
+    int max_states_ = 1 << 30;           // lowered when VRAM runs out
+    ggml_backend_dev_t gpu_ = nullptr;   // the GPU the model is on, or nullptr for the CPU
+    size_t state_bytes_ = 0;             // VRAM of the last state made, to check the next one fits
+    bool warned_parallel_ = false;
     whisper_context* ctx_ = nullptr;
     std::string language_ = "auto";
     bool translate_ = true;
