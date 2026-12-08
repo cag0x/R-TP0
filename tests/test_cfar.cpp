@@ -96,6 +96,11 @@ int main() {
         if (clips.size() == 1) {
             double s = clips[0].samples.size() / 16000.0;
             expect(m + "clip holds backlog + talk + post (2.6..3.6 s)", s > 2.6 && s < 3.6);
+            // Times are in the stream: the talk runs from 3 to 5 s (its last syllable may end a little early).
+            check(m + "the clip's speech ends at the talk's end (4.7..5.1 s)",
+                  clips[0].speech_end_ms > 4700 && clips[0].speech_end_ms <= 5100);
+            check(m + "the clip starts with backlog_ms before the talk",
+                  std::llabs(clips[0].start_ms - (3000 - c.backlog_ms)) <= 200);
         }
 
         Signal click;
@@ -110,9 +115,10 @@ int main() {
         step.add_noise(5, -20);
         clips = run(c, step);
         std::printf("  %sbackground step -> %s\n", m.c_str(), describe(clips).c_str());
-        // OS-CFAR's known edge effect: at a lasting step up, the lagging window is still quiet for a moment.
+        // OS-CFAR's known edge effect: at a lasting step up, the lagging window is still quiet for a moment. With at
+        // most lookahead_ms of the window ahead (user: 200 ms), it takes ~0.6 s of the new level behind the CUT.
         expect(m + "a lasting background step makes at most one short clip",
-               clips.size() <= 1 && (clips.empty() || clips[0].speech_ms <= 400));
+               clips.size() <= 1 && (clips.empty() || clips[0].speech_ms <= 800));
 
         Signal quiet;
         quiet.add_noise(6, -70);  // below min_level_db

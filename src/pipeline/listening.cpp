@@ -17,7 +17,8 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
     page.fields = {
         method,
         num("cell_ms", "Cell width (ms)", d.cell_ms, 5, 100),
-        num("reference_cells", "Reference cells per side", d.reference_cells, 1, 200),
+        num("reference_cells", "Reference cells (x2, both sides)", d.reference_cells, 1, 200),
+        num("lookahead_ms", "Look-ahead (ms): the delay", d.lookahead_ms, 0, 2000),
         num("guard_cells", "Guard cells per side", d.guard_cells, 0, 50),
         num("pfa_exponent", "Pfa = 10^-x, x", d.pfa_exponent, 1, 12),
         num("os_rank_percent", "OS rank (%)", d.os_rank_percent, 1, 100),
@@ -41,6 +42,7 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
         else {
             int v = std::stoi(value);  // the page only passes valid numbers
             for (auto [k, field] : {std::pair{"cell_ms", &c.cell_ms}, {"reference_cells", &c.reference_cells},
+                                    {"lookahead_ms", &c.lookahead_ms},
                                     {"guard_cells", &c.guard_cells}, {"pfa_exponent", &c.pfa_exponent},
                                     {"os_rank_percent", &c.os_rank_percent}, {"min_level_db", &c.min_level_db},
                                     {"backlog_ms", &c.backlog_ms}, {"post_ms", &c.post_ms}, {"max_ms", &c.max_ms},

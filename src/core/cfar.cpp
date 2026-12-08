@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <map>
 #include "core/audio_file.h"
 #include "miniaudio.h"
 
@@ -52,7 +53,9 @@ struct SpeechDetector::Impl {
     bool active = false;
     Clip clip;
     int clip_cells = 0, quiet_cells = 0;
-    long long decided = 0;  // cells decided so far: the CUT's index
+    long long decided = 0;  // the CUT's index in the stream
+    size_t cut = 0;         // the CUT's place in powers: grows until the window behind it is full
+    std::map<int, double> partial_alpha;  // alpha for the smaller N at the start of a stream
     int tail_in_backlog = 0;  // cells at the front of the backlog that end the previous clip
     CfarStats stats;
 
@@ -85,26 +88,41 @@ struct SpeechDetector::Impl {
         window_audio.push_back(std::move(cell_audio));
         cell_audio.clear();
 
-        size_t window = 2 * (c.guard_cells + c.reference_cells) + 1;
-        if (powers.size() < window) return;
-        size_t cut = c.guard_cells + c.reference_cells;
-        std::vector<double> ref(powers.begin(), powers.begin() + c.reference_cells);
-        ref.insert(ref.end(), powers.end() - c.reference_cells, powers.end());
+        // The CUT is decided as soon as the cells ahead of it are in. At the start of a stream the window behind it
+        // is still filling: it uses the cells there are, with alpha for that smaller N, so no audio is skipped.
+        if ((int)powers.size() - 1 - (int)cut < c.lead_cells()) return;
+        int lead_ref = c.lead_reference();
+        int lag_end = std::max(0, (int)cut - c.guard_cells);
+        int lag_ref = std::max(0, lag_end - c.lag_reference());
+        lag_ref = lag_end - lag_ref;  // cells behind the CUT in use
+        std::vector<double> ref(powers.begin() + (lag_end - lag_ref), powers.begin() + lag_end);
+        ref.insert(ref.end(), powers.begin() + cut + 1 + c.lead_guard(), powers.begin() + cut + 1 + c.lead_cells());
+        int n_now = (int)ref.size();
+        if (n_now == 0) {  // nothing to compare with yet (no look-ahead, first cell)
+            segment(std::move(window_audio[cut]), false, out);
+            advance();
+            return;
+        }
         double z, lead = 0, lag = 0;
-        for (int i = 0; i < c.reference_cells; ++i) lag += ref[i], lead += ref[c.reference_cells + i];
-        lag /= c.reference_cells;
-        lead /= c.reference_cells;
+        for (int i = 0; i < lag_ref; ++i) lag += ref[i];
+        for (int i = 0; i < lead_ref; ++i) lead += ref[lag_ref + i];
+        lag = lag_ref ? lag / lag_ref : 0;
+        lead = lead_ref ? lead / lead_ref : lag;  // nothing ahead: both sides are the past
+        if (!lag_ref) lag = lead;
         if (c.method == CfarConfig::Method::CA) {
             z = (lead + lag) / 2;
         } else if (c.method == CfarConfig::Method::GO) {
+            // shortcut: GO/SO's alpha assumes equal sides; with a short lead side their false-alarm rate is only
+            // approximate. OS and CA don't care which side a cell is on.
             z = std::max(lead, lag);
         } else if (c.method == CfarConfig::Method::SO) {
             z = std::min(lead, lag);
         } else {
-            std::nth_element(ref.begin(), ref.begin() + (k - 1), ref.end());
-            z = ref[k - 1];
+            int k_now = n_now == n ? k : std::clamp((int)std::lround(n_now * c.os_rank_percent / 100.0), 1, n_now);
+            std::nth_element(ref.begin(), ref.begin() + (k_now - 1), ref.end());
+            z = ref[k_now - 1];
         }
-        double p = powers[cut], threshold = alpha * z;
+        double p = powers[cut], threshold = alpha_for(n_now) * z;
         bool alarm = p > threshold && db(p) > c.min_level_db;
         stats.cut_db = db(p);
         stats.threshold_db = db(threshold);
@@ -112,10 +130,29 @@ struct SpeechDetector::Impl {
         ++stats.cells;
         stats.alarms += alarm;
         segment(std::move(window_audio[cut]), alarm, out);
-        ++decided;
-        powers.pop_front();
-        window_audio.pop_front();
+        advance();
         stats.in_clip = active;
+    }
+
+    // The next cell becomes the CUT; once the window behind it is full, the oldest cell leaves.
+    void advance() {
+        ++decided;
+        if ((int)cut < c.lag_reference() + c.guard_cells) {
+            ++cut;
+        } else {
+            powers.pop_front();
+            window_audio.pop_front();
+        }
+    }
+
+    double alpha_for(int n_now) {
+        if (n_now == n) return alpha;
+        auto& a = partial_alpha[n_now];
+        if (a == 0) {
+            int k_now = std::clamp((int)std::lround(n_now * c.os_rank_percent / 100.0), 1, n_now);
+            a = cfar_alpha(c.method, n_now, k_now, std::pow(10.0, -c.pfa_exponent));
+        }
+        return a;
     }
 
     // Sends the clip (unless it's too little speech) and returns its last overlap_ms, as cells, for the next one.

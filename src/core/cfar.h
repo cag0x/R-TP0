@@ -1,12 +1,15 @@
 #pragma once
+#include <algorithm>
 #include <memory>
 #include <vector>
 
 namespace rty::audio {
 
 // Speech detection with a radar-style CFAR detector over fixed-width cells of audio power, and the clips it makes.
-// Around the cell under test: guard_cells on each side, then reference_cells on each side whose powers estimate the
-// noise; the cell is speech when its power exceeds alpha times that estimate, alpha set by the false-alarm rate.
+// Around the cell under test (CUT): guard cells, then reference cells whose powers estimate the noise; the cell is
+// speech when its power exceeds alpha times that estimate, alpha set by the false-alarm rate. Cells after the CUT
+// delay every decision, so at most lookahead_ms of the window lies ahead of it (its guard cells first, then reference
+// cells); the rest of the 2 x reference_cells reference cells lie behind it, where they cost no delay.
 struct CfarConfig {
     // CA: cell averaging (mean of both sides). GO / SO: greatest-of / smallest-of the two sides' means.
     // OS: ordered statistic, the k-th smallest reference cell.
@@ -14,7 +17,8 @@ struct CfarConfig {
     Method method = Method::OS;  // the only one that held on syllable-like test audio (test_cfar)
     int cell_ms = 20;            // cell width
     int guard_cells = 3;         // per side of the cell under test
-    int reference_cells = 25;    // per side; N = 2 x this
+    int reference_cells = 25;    // N = 2 x this, split between the two sides by lookahead_ms
+    int lookahead_ms = 200;      // most of the window ahead of the CUT: the detector's delay (user: 200 at most)
     int pfa_exponent = 3;        // Pfa = 10^-pfa_exponent
     int os_rank_percent = 25;    // OS: the k-th smallest reference cell, k = this % of N; low = from the pauses
     int min_level_db = -50;      // dBFS a cell must also exceed
@@ -25,7 +29,12 @@ struct CfarConfig {
     int min_speech_ms = 300;     // clips with less alarm time are dropped
     int overlap_ms = 500;        // a clip's end, kept to start the next one when the audio runs on (for gluing)
 
-    int delay_ms() const { return (guard_cells + reference_cells) * cell_ms; }
+    // The window ahead of the CUT: lead guard cells, then lead reference cells. Behind it: guard_cells, then the rest.
+    int lead_cells() const { return std::min(lookahead_ms / cell_ms, guard_cells + reference_cells); }
+    int lead_guard() const { return std::min(guard_cells, lead_cells()); }
+    int lead_reference() const { return lead_cells() - lead_guard(); }
+    int lag_reference() const { return 2 * reference_cells - lead_reference(); }
+    int delay_ms() const { return lead_cells() * cell_ms; }
 };
 
 // alpha (the threshold over the noise estimate) for N reference cells and false-alarm probability pfa, for noise
