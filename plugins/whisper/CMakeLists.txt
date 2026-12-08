@@ -2,19 +2,32 @@
 #
 # Prerequisites, declared here:
 # - Vulkan headers, SPIR-V headers and glslc from Debian (bootstrap.sh installs them).
-# - A MinGW import library for vulkan-1.dll, generated from the Windows Vulkan runtime that GPU drivers install.
+# - A MinGW import library for vulkan-1.dll, generated from the Windows Vulkan runtime that GPU drivers install, or,
+#   without Windows (CI), from the exports of Debian's Vulkan loader: the same Khronos loader and entry points (the
+#   plugin imports only vkGetInstanceProcAddr and a few others; the rest is looked up at run time).
 # - The models are not built in: the catalog (whisper_engine.cpp) says where `--fetch` gets them.
 
 set(RTY_VULKAN_DLL /mnt/c/Windows/System32/vulkan-1.dll CACHE FILEPATH "Windows' vulkan-1.dll, for its import library")
 set(vulkan_lib ${CMAKE_CURRENT_BINARY_DIR}/libvulkan-1.a)
 if(NOT EXISTS ${vulkan_lib})
-    if(NOT EXISTS ${RTY_VULKAN_DLL})
-        message(FATAL_ERROR "No ${RTY_VULKAN_DLL}: install a GPU driver with Vulkan on Windows, or set RTY_VULKAN_DLL")
-    endif()
-    find_program(RTY_GENDEF gendef REQUIRED)
     find_program(RTY_DLLTOOL x86_64-w64-mingw32-dlltool REQUIRED)
-    execute_process(COMMAND ${RTY_GENDEF} - ${RTY_VULKAN_DLL} OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def
-                    RESULT_VARIABLE failed ERROR_QUIET)
+    if(EXISTS ${RTY_VULKAN_DLL})
+        find_program(RTY_GENDEF gendef REQUIRED)
+        execute_process(COMMAND ${RTY_GENDEF} - ${RTY_VULKAN_DLL} OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def
+                        RESULT_VARIABLE failed ERROR_QUIET)
+    else()
+        set(RTY_LINUX_VULKAN /usr/lib/x86_64-linux-gnu/libvulkan.so.1)  # not find_library: that searches MinGW's root
+        if(NOT EXISTS ${RTY_LINUX_VULKAN})
+            message(FATAL_ERROR "No ${RTY_VULKAN_DLL} and no Debian libvulkan: install a GPU driver with Vulkan on "
+                                "Windows, or run ./bootstrap.sh --install")
+        endif()
+        message(STATUS "Vulkan import library from ${RTY_LINUX_VULKAN}'s exports (no ${RTY_VULKAN_DLL})")
+        execute_process(COMMAND nm -D --defined-only ${RTY_LINUX_VULKAN} OUTPUT_VARIABLE symbols RESULT_VARIABLE failed)
+        string(REGEX MATCHALL " T vk[A-Za-z0-9_]+" exports "${symbols}")
+        list(TRANSFORM exports REPLACE " T " "")
+        list(JOIN exports "\n" exports)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def "LIBRARY vulkan-1.dll\nEXPORTS\n${exports}\n")
+    endif()
     if(NOT failed)
         execute_process(COMMAND ${RTY_DLLTOOL} -d ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def -l ${vulkan_lib}
                         RESULT_VARIABLE failed)
