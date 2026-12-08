@@ -4,7 +4,8 @@
 // voltages or fans. What this plugin does control, it keeps conservative:
 // - VRAM: the GPU is used only if the model fits in free VRAM with `vram_reserve_mb` to spare (for games and the
 //   desktop); otherwise the load is refused with the reason, rather than starving other apps or the driver.
-// - One job at a time: a mutex serialises loads and transcriptions, so GPU work never stacks up.
+// - The model is loaded once; each transcription runs on a whisper_state (its own buffers) from a pool of up to
+//   parallel_runs, so that many can run at once. A load waits for running transcriptions (model_mutex_).
 // - Bounded jobs: at most MAX_SECONDS of audio per process() call, so each GPU job is short.
 // - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
 #include <windows.h>
@@ -13,7 +14,9 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <condition_variable>
 #include <mutex>
+#include <shared_mutex>
 #include "ggml-backend.h"
 #include "plugins/plugin_api.h"
 #include "whisper.h"
@@ -104,6 +107,7 @@ public:
             {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100},
             {"keep_language", "Keep a confident language (auto)", Field::Type::Bool, "true"},
             {"language_confidence", "Language confidence (%)", Field::Type::Int, "70", 1, 100},
+            {"parallel_runs", "Transcriptions at once", Field::Type::Int, "1", 1, 8},
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -115,6 +119,7 @@ public:
             if (key == "no_speech_percent") no_speech_ = std::stoi(value) / 100.0f;
             if (key == "keep_language") keep_language_ = value == "true";
             if (key == "language_confidence") language_confidence_ = std::stoi(value) / 100.0f;
+            if (key == "parallel_runs") parallel_ = std::stoi(value);
             if (key == "language" || key == "keep_language") tracked_.clear();
         };
         host.register_settings_page(page);
@@ -130,6 +135,7 @@ public:
     }
 
     bool load(const std::wstring& model_path) override {
+        std::unique_lock<std::shared_mutex> model(model_mutex_);
         std::lock_guard<std::mutex> lock(mutex_);
         free_model();
         if (model_path.empty()) {
@@ -160,11 +166,20 @@ public:
         size_t free_before = 0, free_after = 0, total = 0;
         if (gpu) ggml_backend_dev_memory(gpu, &free_before, &total);
         whisper_model_loader loader{f, file_read, file_eof, file_close};  // whisper closes it
-        ctx_ = whisper_init_with_params(&loader, params);
+        ctx_ = whisper_init_with_params_no_state(&loader, params);
         if (!ctx_) {
             LOG_ERROR(log_, "whisper couldn't load %s", utf8(model_path).c_str());
             return false;
         }
+        whisper_state* first = whisper_init_state(ctx_);  // at load, so the first clip doesn't wait and memory is known
+        if (!first) {
+            LOG_ERROR(log_, "no memory to run %s", utf8(model_path).c_str());
+            whisper_free(ctx_);
+            ctx_ = nullptr;
+            return false;
+        }
+        idle_.push_back(first);
+        states_ = 1;
         LOG_INFO(log_, "loaded %s on the %s", utf8(model_path).c_str(), gpu ? "GPU" : "CPU");
         if (gpu) {
             ggml_backend_dev_memory(gpu, &free_after, &total);
@@ -176,14 +191,15 @@ public:
 
     // With language "auto": short clips are often unsure of their language, so a clip that is at least
     // language_confidence_ sure uses its own detection, and an unsure one the language a running average of the
-    // detections favours. Called with mutex_ held.
-    std::string pick_language(const float* samples, size_t count) {
+    // detections favours.
+    std::string pick_language(whisper_state* state, const float* samples, size_t count, int threads) {
         std::vector<float> probs(whisper_lang_max_id() + 1);
-        if (whisper_pcm_to_mel(ctx_, samples, (int)count, threads_) != 0 ||
-            whisper_lang_auto_detect(ctx_, 0, threads_, probs.data()) < 0) {
+        if (whisper_pcm_to_mel_with_state(ctx_, state, samples, (int)count, threads) != 0 ||
+            whisper_lang_auto_detect_with_state(ctx_, state, 0, threads, probs.data()) < 0) {
             LOG_WARN(log_, "language detection failed: whisper detects it itself");
             return "auto";
         }
+        std::lock_guard<std::mutex> lock(mutex_);
         if (tracked_.size() != probs.size()) tracked_.assign(probs.size(), 0.0f);
         // shortcut: equal weight for the newest clip and all before it; make it a setting if switches feel slow.
         for (size_t i = 0; i < probs.size(); ++i) tracked_[i] = 0.5f * tracked_[i] + 0.5f * probs[i];
@@ -196,7 +212,8 @@ public:
     }
 
     void process(const float* samples, size_t count, std::vector<rty::models::Result>& out) override {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::shared_lock<std::shared_mutex> model(model_mutex_);
+        std::unique_lock<std::mutex> lock(mutex_);
         if (!ctx_) {
             LOG_ERROR(log_, "process() without a loaded model");
             return;
@@ -207,42 +224,69 @@ public:
             samples += count - MAX_SECONDS * SAMPLE_RATE;
             count = MAX_SECONDS * SAMPLE_RATE;
         }
+        // A free state, or a new one while under parallel_runs; else wait for one.
+        whisper_state* state = nullptr;
+        free_states_.wait(lock, [&] { return !idle_.empty() || states_ < parallel_; });
+        if (!idle_.empty()) {
+            state = idle_.back();
+            idle_.pop_back();
+        } else if ((state = whisper_init_state(ctx_))) {
+            ++states_;
+            LOG_INFO(log_, "transcription state %d ready", states_);
+        } else {
+            LOG_ERROR(log_, "no memory for another transcription state");
+            return;
+        }
+        std::string language_setting = language_;
+        bool translate = translate_, keep_language = keep_language_;
+        int threads = threads_;
+        float no_speech_limit = no_speech_;
+        lock.unlock();
+        struct Release {  // the state goes back to the pool however process() ends
+            WhisperEngine* e;
+            whisper_state* s;
+            ~Release() {
+                { std::lock_guard<std::mutex> l(e->mutex_); e->idle_.push_back(s); }
+                e->free_states_.notify_one();
+            }
+        } release{this, state};
         whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-        std::string language = language_ == "auto" && keep_language_ ? pick_language(samples, count) : language_;
+        std::string language = language_setting == "auto" && keep_language ? pick_language(state, samples, count, threads)
+                                                                            : language_setting;
         p.language = language.c_str();
-        p.translate = translate_;
-        p.n_threads = threads_;
+        p.translate = translate;
+        p.n_threads = threads;
         p.no_context = true;
         p.print_progress = p.print_realtime = p.print_timestamps = p.print_special = false;
-        if (whisper_full(ctx_, p, samples, (int)count) != 0) {
+        if (whisper_full_with_state(ctx_, state, p, samples, (int)count) != 0) {
             LOG_ERROR(log_, "whisper_full failed");
             return;
         }
-        const char* lang = whisper_lang_str(whisper_full_lang_id(ctx_));
-        for (int i = 0; i < whisper_full_n_segments(ctx_); ++i) {
+        const char* lang = whisper_lang_str(whisper_full_lang_id_from_state(state));
+        for (int i = 0; i < whisper_full_n_segments_from_state(state); ++i) {
             rty::models::Result r;
-            r.text = whisper_full_get_segment_text(ctx_, i);
+            r.text = whisper_full_get_segment_text_from_state(state, i);
             size_t first = r.text.find_first_not_of(' ');
             r.text.erase(0, first == std::string::npos ? r.text.size() : first);
             // Not speech: only a sound tag like [BLANK_AUDIO] or (laughing), or OpenAI whisper's own rule: a high
             // no-speech chance *and* unsure words (mean token log-probability below -1). The chance alone is high
             // for real speech in short clips.
-            float no_speech = whisper_full_get_segment_no_speech_prob(ctx_, i);
+            float no_speech = whisper_full_get_segment_no_speech_prob_from_state(state, i);
             if (log_.enabled(rty::logging::Level::Trace)) {
                 std::string tokens;
-                for (int t = 0; t < whisper_full_n_tokens(ctx_, i); ++t) {
+                for (int t = 0; t < whisper_full_n_tokens_from_state(state, i); ++t) {
                     char tok[96];
-                    std::snprintf(tok, sizeof tok, " [%s %.2f]", whisper_full_get_token_text(ctx_, i, t),
-                                  whisper_full_get_token_p(ctx_, i, t));
+                    std::snprintf(tok, sizeof tok, " [%s %.2f]", whisper_full_get_token_text_from_state(ctx_, state, i, t),
+                                  whisper_full_get_token_p_from_state(state, i, t));
                     tokens += tok;
                 }
                 LOG_TRACE(log_, "segment %d %lld..%lld ms (%s): \"%s\" tokens:%s", i,
-                          (long long)whisper_full_get_segment_t0(ctx_, i) * 10,
-                          (long long)whisper_full_get_segment_t1(ctx_, i) * 10, lang, r.text.c_str(), tokens.c_str());
+                          (long long)whisper_full_get_segment_t0_from_state(state, i) * 10,
+                          (long long)whisper_full_get_segment_t1_from_state(state, i) * 10, lang, r.text.c_str(), tokens.c_str());
             }
             double logprob = 0;
-            int n_tokens = whisper_full_n_tokens(ctx_, i);
-            for (int t = 0; t < n_tokens; ++t) logprob += std::log(std::max(whisper_full_get_token_p(ctx_, i, t), 1e-6f));
+            int n_tokens = whisper_full_n_tokens_from_state(state, i);
+            for (int t = 0; t < n_tokens; ++t) logprob += std::log(std::max(whisper_full_get_token_p_from_state(state, i, t), 1e-6f));
             logprob = n_tokens ? logprob / n_tokens : -10;
             // A sound tag ([BLANK_AUDIO], (laughing), *laughs*), or no word at all ("-", "..."): not speech.
             bool tag = r.text.size() >= 2 &&
@@ -252,7 +296,7 @@ public:
             tag = tag || std::none_of(r.text.begin(), r.text.end(), [](char c) {
                       return std::isalnum((unsigned char)c) || (unsigned char)c >= 0x80;  // UTF-8 letters count
                   });
-            if (r.text.empty() || tag || (no_speech > no_speech_ && logprob < -1.0)) {
+            if (r.text.empty() || tag || (no_speech > no_speech_limit && logprob < -1.0)) {
                 LOG_DEBUG(log_, "dropped \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100,
                           logprob);
                 continue;
@@ -260,11 +304,11 @@ public:
             LOG_DEBUG(log_, "kept \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100, logprob);
             r.flags = rty::models::RESULT_FINAL;
             r.language = lang ? lang : "";
-            r.start_ms = whisper_full_get_segment_t0(ctx_, i) * 10;
-            r.end_ms = whisper_full_get_segment_t1(ctx_, i) * 10;
+            r.start_ms = whisper_full_get_segment_t0_from_state(state, i) * 10;
+            r.end_ms = whisper_full_get_segment_t1_from_state(state, i) * 10;
             float sum = 0;
-            int tokens = whisper_full_n_tokens(ctx_, i);
-            for (int t = 0; t < tokens; ++t) sum += whisper_full_get_token_p(ctx_, i, t);
+            int tokens = whisper_full_n_tokens_from_state(state, i);
+            for (int t = 0; t < tokens; ++t) sum += whisper_full_get_token_p_from_state(state, i, t);
             r.confidence = tokens ? sum / tokens : -1;
             out.push_back(r);
         }
@@ -272,12 +316,16 @@ public:
 
 private:
     void unload() {
+        std::unique_lock<std::shared_mutex> model(model_mutex_);
         std::lock_guard<std::mutex> lock(mutex_);
         free_model();
     }
 
     void free_model() {
         if (!ctx_) return;
+        for (auto* state : idle_) whisper_free_state(state);  // all idle: model_mutex_ is held exclusively
+        idle_.clear();
+        states_ = 0;
         whisper_free(ctx_);
         ctx_ = nullptr;
         tracked_.clear();  // another model detects differently
@@ -357,7 +405,11 @@ private:
     }
 
     rty::logging::Logger log_;
-    std::mutex mutex_;  // one load or transcription at a time; also guards the settings
+    std::shared_mutex model_mutex_;  // shared by transcriptions, exclusive for load/unload
+    std::mutex mutex_;               // guards the settings, tracked_ and the state pool
+    std::condition_variable free_states_;
+    std::vector<whisper_state*> idle_;
+    int states_ = 0, parallel_ = 1;
     whisper_context* ctx_ = nullptr;
     std::string language_ = "auto";
     bool translate_ = true;

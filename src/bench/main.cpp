@@ -2,17 +2,25 @@
 // files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
 //
 //   rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
-//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--list <file>] [<audio file>...]
+//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--list <file>]
+//             [<audio file>...]
 //
+// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
+// include the contention, and the wall time goes to stderr.
 // <page> is a plugin's name or "listening". --list reads one file per line, or "<id>\t<file>". Exit code: 0 when
 // every file ran, 1 if any failed, 2 for a usage error.
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 #include "core/audio_file.h"
 #include "core/logging.h"
@@ -57,7 +65,7 @@ static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::str
 static int usage(const char* why) {
     std::fprintf(stderr, "rty-bench: %s\nusage: rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
                          "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
-                         "[--list <file>] [<audio file>...]\n", why);
+                         "[--parallel <n>] [--list <file>] [<audio file>...]\n", why);
     return 2;
 }
 
@@ -70,6 +78,7 @@ int wmain(int argc, wchar_t** argv) {
 
     std::wstring plugin_dir = exe_dir + L"\\plugins", settings_dir = exe_dir + L"\\bench-settings", log_path, model;
     std::string engine_name, level = "info";
+    int parallel = 1;
     std::map<std::string, std::string> overrides;
     std::vector<std::pair<std::string, std::wstring>> files;  // id, path
     for (int i = 1; i < argc; ++i) {
@@ -81,6 +90,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--model") model = argv[++i];
         else if (a == L"--settings-dir") settings_dir = argv[++i];
         else if (a == L"--log") log_path = argv[++i];
+        else if (a == L"--parallel") parallel = std::max(1, _wtoi(argv[++i]));
         else if (a == L"--log-level") level = narrow(argv[++i]);
         else if (a == L"--set") {
             std::string kv = narrow(argv[++i]);
@@ -140,10 +150,16 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<rty::models::Result> ignored;
         engine.object->process(silence.data(), silence.size(), ignored);
     }
-    int failed = 0;
-    for (auto& [id, path] : files) {
+    std::atomic<int> failed{0};
+    std::atomic<size_t> next{0};
+    std::mutex print;
+    auto worker = [&] {
+      for (size_t f; (f = next++) < files.size();) {
+        auto& [id, path] = files[f];
         std::vector<float> samples;
+        std::string why;
         if (!rty::audio::read_file(path, samples, why)) {
+            std::lock_guard<std::mutex> lock(print);
             std::printf("{\"id\":%s,\"error\":%s}\n", json(id).c_str(), json(why).c_str());
             ++failed;
             continue;
@@ -160,9 +176,18 @@ int wmain(int argc, wchar_t** argv) {
             clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
                      ",\"glued\":" + json(c.glued) + "}";
         }
+        std::lock_guard<std::mutex> lock(print);
         std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n", json(id).c_str(),
                     run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str());
         std::fflush(stdout);
-    }
+      }
+    };
+    auto start = std::chrono::steady_clock::now();
+    std::vector<std::thread> threads;
+    for (int t = 0; t < parallel; ++t) threads.emplace_back(worker);
+    for (auto& t : threads) t.join();
+    if (parallel > 1)
+        std::fprintf(stderr, "rty-bench: %zu files in %.1f s with %d at once\n", files.size(),
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), parallel);
     return failed ? 1 : 0;
 }

@@ -54,6 +54,14 @@ if [[ -f "$model" && -f "$build/plugins/whisper-engine.dll" ]]; then
     check "whisper: JFK: $text" $? "$out"
     first="$(python3 -I -c 'import json,sys; print(int(json.loads(sys.argv[1])["clips"][0]["compute_ms"]))' "$out" 2>/dev/null)"
     [[ -n "$first" && "$first" -lt 2000 ]]; check "warmed up: first clip took ${first} ms" $? ""
+    # Two files at once on two transcription states: the same text as one at a time.
+    printf 'a\t%s\nb\t%s\n' "$jfk" "$jfk" > "$build/tmp/bench-pair.tsv"
+    out="$(run --model "$(win "$model")" --set whisper-engine.parallel_runs=2 --parallel 2 --list "$(win "$build/tmp/bench-pair.tsv")")"
+    python3 -I -c '
+import json, sys
+rows = [json.loads(l) for l in sys.argv[1].splitlines() if l.startswith("{")]
+assert len(rows) == 2 and rows[0]["text"] == rows[1]["text"] == sys.argv[2], rows
+' "$out" "$text"; check "parallel: two at once give the same text" $? "$out"
 else
     echo "skip: whisper (no model or plugin)"
 fi
