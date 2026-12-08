@@ -14,7 +14,7 @@ htmlcov/
 
 # Build / packaging
 build/
-models/
+/models/
 dist/
 *.egg-info/
 
