@@ -424,7 +424,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         for (auto& m : g_models) out += " | model: " + m.first;
         return out;
     }
-    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`
+    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard` (text since the last call)
         std::string why;
         if (arg.rfind("start ", 0) == 0) {
             auto* engine = instance(g_engines, arg.substr(6));
@@ -437,8 +437,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             if (!g_pipeline->start(engine, nullptr, config, why)) return "err " + why;
             return "ok " + g_pipeline->state();
         }
+        if (arg == "heard") return "ok " + g_pipeline->take_heard();
         if (arg == "stop") g_pipeline->stop();
-        else if (arg != "state") return "err usage: live start <engine>|stop|state";
+        else if (arg != "state") return "err usage: live start <engine>|stop|state|heard";
         return "ok " + g_pipeline->state();
     }
     if (name == "play") {  // `play <audio file>` on the default output, `play stop`

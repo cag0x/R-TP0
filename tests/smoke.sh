@@ -54,6 +54,7 @@ if compgen -G "$(dirname "$exe")/../models/*.bin" >/dev/null; then  # listening 
     expect "ok listen=true"                  plugin-setting input listen true
     sleep 0.5
     expect "ok running=1"                    live state
+    expect "ok"                              live heard
     expect "ok listen=false"                 plugin-setting input listen false
     sleep 0.5
     expect "ok running=0"                    live state

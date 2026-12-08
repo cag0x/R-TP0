@@ -1,5 +1,6 @@
 #include "app/pipeline.h"
 #include <memory>
+#include <utility>
 #include "core/audio_file.h"
 #include "core/glue.h"
 #include "core/utf8.h"
@@ -40,6 +41,11 @@ std::string Pipeline::state() {
                   (int)running(), stats_.cut_db, stats_.threshold_db, (int)stats_.alarm, (int)stats_.in_clip,
                   clips_.load(), results_.load());
     return buf;
+}
+
+std::string Pipeline::take_heard() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::exchange(heard_, std::string());
 }
 
 void Pipeline::run() {
@@ -90,6 +96,10 @@ void Pipeline::run() {
             r->flags = models::RESULT_FINAL;
             r->start_ms = clip.start_ms;
             ++results_;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                heard_ += (heard_.empty() ? "" : " ") + glued;
+            }
             if (!PostMessageW(notify_, message_, 0, (LPARAM)r)) delete r;
         }
         Sleep(50);

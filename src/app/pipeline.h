@@ -28,6 +28,7 @@ public:
     bool running() const { return thread_.joinable(); }
     void set_config(const audio::CfarConfig& config);  // takes effect at the next audio block (detector restarts)
     std::string state();                                // for IPC: device, detector stats, clips, results
+    std::string take_heard();                           // for IPC: the text shown since the last call
 
 private:
     void run();
@@ -40,10 +41,11 @@ private:
     models::Engine* engine_ = nullptr;
     std::thread thread_;
     std::atomic<bool> quit_{false};
-    std::mutex mutex_;  // guards config_, config_changed_, stats_
+    std::mutex mutex_;  // guards config_, config_changed_, stats_, heard_
     audio::CfarConfig config_;
     bool config_changed_ = false;
     audio::CfarStats stats_;
+    std::string heard_;
     std::atomic<long long> clips_{0}, results_{0};
 };
 

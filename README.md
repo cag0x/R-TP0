@@ -73,7 +73,9 @@ The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` li
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
   scores them. The data is downloaded by each developer, never committed.
   The "TTS test" (`tts_baseline`) speaks `tts_script.tsv` with Windows' own voices: two speakers, an exact
-  transcript, no download. Play it with `rty-translate.exe --send "play <wav>"` while listening, as a playback test.
+  transcript, no download. `interrogate.py <model>` plays it to the running app through the speakers, one
+  exchange at a time, and keeps a running score of what the app heard; below the minimum (`--min`, 80%) the
+  interrogator tells it it's not even close to baseline and the test fails.
 - `tools/readdump.py` and `tools/symbolize.sh` read crash dumps (`crash.dmp` next to the log in
   `%LOCALAPPDATA%\rty-translate`).
 - Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`.
