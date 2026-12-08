@@ -13,9 +13,9 @@ using plugins::Field;
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::string& plugin,
                        const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log)
     : log_(plugin, parent_log), plugin_(plugin), page_(page), pick_color_(std::move(pick_color)) {
-    // shortcut: no scrolling; a page with more fields than fit the window is cut off, add a scrollbar when one does.
     const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
-    wnd_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
+    wnd_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
+    SetWindowLongPtrW(wnd_, GWLP_USERDATA, (LONG_PTR)this);  // the page proc passes scrolling here
     auto make = [&](DWORD ex, const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h) {
         HWND hw = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, wnd_, nullptr, inst, nullptr);
         SendMessageW(hw, WM_SETFONT, (WPARAM)font, FALSE);
@@ -26,8 +26,8 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
     for (size_t i = 0; i < page_.fields.size(); ++i) {
         const Field& f = page_.fields[i];
         int x = x0 + label_w, y = y0 + (int)i * row_h;
-        make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE, x0, y, label_w, 24);
         Row row{&f};
+        row.label = make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE, x0, y, label_w, 24);
         switch (f.type) {
         case Field::Type::Text:
             row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", ES_AUTOHSCROLL, x, y, 260, 24);
@@ -58,6 +58,12 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         }
         rows_.push_back(row);
     }
+    if (std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
+        // No text on the box itself: themed checkboxes ignore the dark text color.
+        advanced_box_ = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x0, y0, 24, 24);
+        advanced_label_ = make(0, L"STATIC", L"Show advanced settings", SS_CENTERIMAGE, x0 + 28, y0, 300, 24);
+    }
+    arrange();
     // Starts from the fields' defaults: the app replaces them with saved values first (plugins::persisted).
     for (auto& row : rows_) {
         row.value = row.field->default_value;
@@ -69,6 +75,69 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
 }
 
 PluginPage::~PluginPage() { DestroyWindow(wnd_); }
+
+void PluginPage::arrange() {
+    const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
+    int y = advanced_box_ ? y0 + row_h : y0;
+    for (auto& row : rows_)
+        if (!row.field->advanced || advanced_) y += row_h;
+    RECT client;
+    GetClientRect(wnd_, &client);
+    int height = client.bottom, total = y + y0 - 12;
+    scroll_ = std::max(0, std::min(scroll_, total - height));
+    SCROLLINFO si{sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, total - 1, (UINT)height, scroll_};
+    SetScrollInfo(wnd_, SB_VERT, &si, TRUE);  // hides itself when everything fits
+
+    auto place = [](HWND h, int x, int y) { SetWindowPos(h, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER); };
+    y = y0 - scroll_;
+    if (advanced_box_) {
+        place(advanced_box_, x0, y);
+        place(advanced_label_, x0 + 28, y);
+        y += row_h;
+    }
+    for (auto& row : rows_) {
+        bool shown = !row.field->advanced || advanced_;
+        for (HWND h : {row.label, row.control, row.extra})
+            if (h) ShowWindow(h, shown ? SW_SHOW : SW_HIDE);
+        if (!shown) continue;
+        place(row.label, x0, y);
+        place(row.control, x0 + label_w, y);
+        if (row.field->type == Field::Type::Int) {  // the arrows sit right of the box (attached once: it shrank it then)
+            RECT r;
+            GetWindowRect(row.control, &r);
+            place(row.extra, x0 + label_w + (r.right - r.left), y);
+        }
+        if (row.field->type == Field::Type::Color) place(row.extra, x0 + label_w + 56, y);
+        y += row_h;
+    }
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+}
+
+void PluginPage::on_scroll(UINT msg, WPARAM wp) {
+    SCROLLINFO si{sizeof si, SIF_ALL};
+    GetScrollInfo(wnd_, SB_VERT, &si);
+    int pos = scroll_, row_h = 36;
+    if (msg == WM_MOUSEWHEEL) pos -= GET_WHEEL_DELTA_WPARAM(wp) * row_h / WHEEL_DELTA;
+    else switch (LOWORD(wp)) {
+        case SB_LINEUP: pos -= row_h; break;
+        case SB_LINEDOWN: pos += row_h; break;
+        case SB_PAGEUP: pos -= (int)si.nPage; break;
+        case SB_PAGEDOWN: pos += (int)si.nPage; break;
+        case SB_THUMBTRACK: pos = si.nTrackPos; break;
+        case SB_TOP: pos = 0; break;
+        case SB_BOTTOM: pos = si.nMax; break;
+        }
+    if (pos == scroll_) return;
+    scroll_ = pos;
+    arrange();  // clamps it
+}
+
+void PluginPage::set_advanced(bool on) {
+    if (!advanced_box_) return;
+    advanced_ = on;
+    SendMessageW(advanced_box_, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    arrange();
+}
 
 void PluginPage::show(Row& row) {
     syncing_ = true;
@@ -141,6 +210,10 @@ void PluginPage::apply(Row& row, const std::string& value, bool announce) {
 }
 
 bool PluginPage::on_command(WORD code, HWND control) {
+    if (control && control == advanced_box_) {
+        if (code == BN_CLICKED) set_advanced(SendMessageW(advanced_box_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+        return true;
+    }
     for (auto& row : rows_) {
         if (row.field->type == Field::Type::Color && control == row.extra) {
             if (code != BN_CLICKED) return true;
@@ -188,6 +261,8 @@ void PluginPage::apply_theme(const wchar_t* explorer, const wchar_t* cfd) {
         SetWindowTheme(row.control, field_style ? cfd : explorer, nullptr);
         if (row.extra) SetWindowTheme(row.extra, explorer, nullptr);
     }
+    if (advanced_box_) SetWindowTheme(advanced_box_, explorer, nullptr);
+    SetWindowTheme(wnd_, explorer, nullptr);  // the scrollbar
 }
 
 bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices) {

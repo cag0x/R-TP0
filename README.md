@@ -60,11 +60,14 @@ anywhere.
    SHA-256, and listening starts when they're in. Model files you put there yourself (or in `models\` next to
    `r-tp0.exe`) are listed too.
 2. Run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box appears in the lower part of the screen.
-3. Press **Ctrl+Alt+U** to open the settings window. On the **Input** tab, choose what to listen to and the model.
-4. Tick **Listening**, or press **Ctrl+Alt+L**.
+3. Press **Ctrl+Alt+U** to open the settings window. It opens on the **Input** tab: choose what to listen to and
+   the model. While the window is open, drag the subtitle where you want it, and drag its sides to change its width.
+4. Tick **Listening**, or press **Ctrl+Alt+L**. If the device goes away (unplugged, disabled), the subtitle says it's
+   waiting, and listening carries on by itself when it's back.
 
-Other tabs: **Listening** tunes speech detection, **Whisper** the spoken language and the GPU, **Settings** the
-subtitle's look, **Outputs** where results go, **Shortcuts** the hotkeys.
+Other tabs: **Whisper** the spoken language and the GPU, **Settings** the subtitle's look, **Outputs** where results
+go, **Shortcuts** the hotkeys, **Listening** speech detection; **Log** and **About** (version, licenses) come last.
+Technical settings are behind **Show advanced settings** on their page.
 
 ## Building
 

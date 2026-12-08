@@ -102,12 +102,12 @@ public:
             language,
             {"translate", "Translate to English", Field::Type::Bool, "true"},
             run_on_field(),
-            {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384},
-            {"threads", "CPU threads", Field::Type::Int, "4", 1, 32},
-            {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100},
-            {"keep_language", "Keep a confident language (auto)", Field::Type::Bool, "true"},
-            {"language_confidence", "Language confidence (%)", Field::Type::Int, "70", 1, 100},
-            {"parallel_runs", "Transcriptions at once", Field::Type::Int, "1", 1, 8},
+            {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384, {}, true},
+            {"threads", "CPU threads", Field::Type::Int, "4", 1, 32, {}, true},
+            {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100, {}, true},
+            {"keep_language", "Keep a confident language (auto)", Field::Type::Bool, "true", 0, 0, {}, true},
+            {"language_confidence", "Language confidence (%)", Field::Type::Int, "70", 1, 100, {}, true},
+            {"parallel_runs", "Transcriptions at once", Field::Type::Int, "1", 1, 8, {}, true},
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);

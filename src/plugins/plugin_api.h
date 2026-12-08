@@ -16,7 +16,7 @@
 namespace rty::plugins {
 
 // Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 4;
+constexpr uint32_t ABI_VERSION = 5;
 
 enum class Kind : uint32_t { Engine = 1, Output = 2 };
 
@@ -29,6 +29,7 @@ struct Field {
                                         // Hotkey: "Ctrl+Alt+U" or "" (none), see core/hotkey.h
     int min = 0, max = 0;               // Int only
     std::vector<std::string> choices;   // Choice only
+    bool advanced = false;              // technical: hidden until the page's "Show advanced settings" is ticked
 };
 
 // A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.

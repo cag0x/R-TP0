@@ -14,7 +14,9 @@ static const UINT WM_PICKER_DONE = WM_APP + 3;  // wParam: OK pressed, lParam: p
 static const UINT WM_OUTPUTS_REFRESH = WM_APP + 4;
 static const int FONT_COMBO_ID = 100, INT_EDIT_ID = 200, COLOR_BUTTON_ID = 300;  // + index into the field table
 static const int LOG_TRIM_CHARS = 1'000'000;
-static const wchar_t* const TAB_NAMES[] = {L"Log", L"Settings", L"Outputs"};  // then one tab per plugin page
+// The user's settings come first: Settings, Outputs, one tab per plugin page, then the technical Log, and About.
+static const wchar_t* const TAB_NAMES[] = {L"Settings", L"Outputs", L"Log", L"About"};
+static const int HEAD_TABS = 2;  // plugin pages go after these
 static DebugWindow* s_instance = nullptr;
 static const DWORD DWMWA_DARK_MODE = 20;  // DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the name
 
@@ -83,6 +85,12 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     }
     // Pages are siblings of the tab control, on top of its display area, so their notifications reach wnd_proc.
     log_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
+    about_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
+    about_edit_ = CreateWindowExW(0, L"EDIT", L"",
+                                  WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 0, 0,
+                                  0, 0, about_page_, nullptr, inst, nullptr);
+    SendMessageW(about_edit_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
+    SendMessageW(about_edit_, EM_SETLIMITTEXT, 0, 0);
     settings_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
     outputs_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
     outputs_list_ = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
@@ -231,7 +239,7 @@ void DebugWindow::add_plugin_page(const std::string& plugin, const plugins::Sett
     item.mask = TCIF_TEXT;
     std::wstring title = widen(page.title);
     item.pszText = title.data();
-    TabCtrl_InsertItem(tabs_, TabCtrl_GetItemCount(tabs_), &item);
+    TabCtrl_InsertItem(tabs_, HEAD_TABS + (int)plugin_pages_.size() - 1, &item);  // before Log and About
     apply_theme();
     layout();
     show_page(TabCtrl_GetCurSel(tabs_));
@@ -243,9 +251,11 @@ void DebugWindow::clear_plugin_pages() {
         picker_->finish(false);
         picker_.reset();
     }
-    while (TabCtrl_GetItemCount(tabs_) > (int)std::size(TAB_NAMES)) TabCtrl_DeleteItem(tabs_, std::size(TAB_NAMES));
-    if (TabCtrl_GetCurSel(tabs_) >= (int)std::size(TAB_NAMES) || TabCtrl_GetCurSel(tabs_) < 0) select_tab("log");
+    bool on_plugin = TabCtrl_GetCurSel(tabs_) >= HEAD_TABS &&
+                     TabCtrl_GetCurSel(tabs_) < HEAD_TABS + (int)plugin_pages_.size();
+    while (TabCtrl_GetItemCount(tabs_) > (int)std::size(TAB_NAMES)) TabCtrl_DeleteItem(tabs_, HEAD_TABS);
     plugin_pages_.clear();
+    if (on_plugin || TabCtrl_GetCurSel(tabs_) < 0) select_tab("settings");
 }
 
 void DebugWindow::set_outputs(outputs::Router* router) {
@@ -282,6 +292,22 @@ std::string DebugWindow::output_command(const std::string& arg) {
         return std::string(row.running == (state == "on") ? "ok " : "err ") + name + " " + row.status;
     }
     return "err no output named " + name;
+}
+
+void DebugWindow::set_about(const std::wstring& text) { SetWindowTextW(about_edit_, text.c_str()); }
+
+std::string DebugWindow::advanced(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    std::string plugin = arg.substr(0, sp), on = sp == std::string::npos ? "" : arg.substr(sp + 1);
+    if (!on.empty() && on != "on" && on != "off" && on != "bottom") return "err usage: advanced <plugin> [on|off|bottom]";
+    for (auto& p : plugin_pages_) {
+        if (p->plugin() != plugin) continue;
+        if (!p->has_advanced()) return "err " + plugin + " has no advanced settings";
+        if (on == "bottom") p->on_scroll(WM_VSCROLL, SB_BOTTOM);  // as if scrolled to the end
+        else if (!on.empty()) p->set_advanced(on == "on");
+        return std::string("ok advanced=") + (p->advanced() ? "on" : "off");
+    }
+    return "err no settings page for plugin " + plugin;
 }
 
 bool DebugWindow::set_choices(const std::string& plugin, const std::string& key,
@@ -406,6 +432,7 @@ void DebugWindow::apply_theme() {
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(log_edit_, explorer, nullptr);  // scrollbars
+    SetWindowTheme(about_edit_, explorer, nullptr);
     SetWindowTheme(outputs_list_, explorer, nullptr);
     SetWindowTheme(ListView_GetHeader(outputs_list_), dark_ ? L"DarkMode_ItemsView" : nullptr, nullptr);
     ListView_SetBkColor(outputs_list_, bg_rgb_);
@@ -484,12 +511,15 @@ void DebugWindow::layout() {
     for (HWND page : pages())
         SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0);
     MoveWindow(log_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+    MoveWindow(about_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
     MoveWindow(outputs_list_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
 }
 
 std::vector<HWND> DebugWindow::pages() const {
-    std::vector<HWND> out{log_page_, settings_page_, outputs_page_};
+    std::vector<HWND> out{settings_page_, outputs_page_};
     for (auto& p : plugin_pages_) out.push_back(p->hwnd());
+    out.push_back(log_page_);
+    out.push_back(about_page_);
     return out;
 }
 
@@ -613,6 +643,10 @@ LRESULT CALLBACK DebugWindow::page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     if (msg == WM_COMMAND || msg == WM_NOTIFY || msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLOREDIT ||
         msg == WM_CTLCOLORLISTBOX || msg == WM_DRAWITEM)
         return SendMessageW(GetParent(hwnd), msg, wp, lp);
+    if (auto* page = (PluginPage*)GetWindowLongPtrW(hwnd, GWLP_USERDATA)) {  // plugin pages scroll
+        if (msg == WM_VSCROLL || msg == WM_MOUSEWHEEL) return page->on_scroll(msg, wp), 0;
+        if (msg == WM_SIZE) return page->arrange(), 0;
+    }
     if (msg == WM_ERASEBKGND && s_instance) {
         RECT rc;
         GetClientRect(hwnd, &rc);

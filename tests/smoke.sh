@@ -27,12 +27,13 @@ for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break;
 plugins="$(send plugins)"
 for want in "echo-engine engine 1.0" "echo-output output 1.0" \
             "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)" \
-            "bad-abi.dll REJECTED built for plugin ABI 5, this app needs 4" \
+            "bad-abi.dll REJECTED built for plugin ABI 6, this app needs 5" \
             'bad-compiler.dll REJECTED built with compiler "some other compiler"' \
             "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)" \
             "not-a-dll.dll REJECTED can't load it"; do
     [[ "$plugins" == *"$want"* ]] && echo "pass: plugins lists: $want" || { echo "FAIL: plugins lacks: $want"; fail=1; }
 done
+expect "ok tab=input"                    debug-tab   # opens on the user's settings, not the log
 expect "ok results=1 flags=2 language=en text=echo 16000 samples" plugin-test echo-engine
 expect "err no loaded engine plugin named bad-magic" plugin-test bad-magic
 # Loopback capture of the default output: about a second of samples, silent or not, through the echo engine.
@@ -230,6 +231,22 @@ expect "ok subtitle"                     shortcut subtitle
 expect "ok on-screen built-in running"   outputs
 expect "ok clear"                        shortcut clear
 expect "err no shortcut nope"            shortcut nope
+# Technical settings wait behind each page's "Show advanced settings".
+expect "ok advanced=off"                 advanced listening
+expect "ok advanced=on"                  advanced listening on
+expect "ok advanced=off"                 advanced listening off
+expect "err input has no advanced settings" advanced input
+expect "ok debug=visible"                debug show
+expect "ok tab=about"                    debug-tab about
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-about.png")"
+expect "ok tab=listening"                debug-tab listening
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-listening-basic.png")"
+expect "ok advanced=on"                  advanced listening on
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-listening-advanced.png")"
+expect "ok advanced=on"                  advanced listening bottom
+expect "ok"                              screenshot debug "$(wslpath -w "$(dirname "$exe")/tmp/smoke-listening-bottom.png")"
+expect "ok advanced=off"                 advanced listening off
+expect "ok debug=hidden"                 debug hide
 # Moving the subtitle: only in edit mode (debug window up); its place is kept.
 expect "ok debug=hidden"                 debug hide
 read -r sx sy sw <<<"$(send subtitle | sed -E 's/.*x=(-?[0-9]+) y=(-?[0-9]+) width=([0-9]+).*/\1 \2 \3/')"

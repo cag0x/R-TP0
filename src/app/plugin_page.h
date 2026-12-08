@@ -38,10 +38,17 @@ public:
     // A Choice field's list, changed while the page is up (devices come and go). The current value stays in the list
     // even if it's not among choices, so a pick isn't lost while its device is away.
     bool set_choices(const std::string& key, std::vector<std::string> choices);
+    // "Show advanced settings": fields marked advanced are hidden until it's ticked. has_advanced: the page has any.
+    bool has_advanced() const { return advanced_box_ != nullptr; }
+    bool advanced() const { return advanced_; }
+    void set_advanced(bool on);
+    void on_scroll(UINT msg, WPARAM wp);  // WM_VSCROLL, WM_MOUSEWHEEL: a page taller than the window scrolls
+    void arrange();                       // stacks the shown rows (advanced ones only when ticked), scrolled
 
 private:
     struct Row {
         const plugins::Field* field;
+        HWND label = nullptr;
         HWND control = nullptr;  // edit, checkbox, combo, or the color swatch
         HWND extra = nullptr;    // Int: the up/down arrows; Color: the "Change…" button
         std::string value;
@@ -56,6 +63,9 @@ private:
     PickColor pick_color_;
     HWND wnd_ = nullptr;
     std::vector<Row> rows_;
+    HWND advanced_box_ = nullptr, advanced_label_ = nullptr;
+    bool advanced_ = false;
+    int scroll_ = 0;  // pixels scrolled down
     bool syncing_ = false;  // true while show() writes controls: their change events are ours
 };
 

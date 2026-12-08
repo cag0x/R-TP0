@@ -41,6 +41,10 @@ public:
     void clear_plugin_pages();
     // IPC `plugin-setting <plugin> <key> [value]`: reads, or sets as the user would. Returns the reply.
     std::string plugin_setting(const std::string& arg);
+    void set_about(const std::wstring& text);  // the About page: version, license, notices
+    // IPC `advanced <plugin> [on|off|bottom]`: a page's "Show advanced settings", read or ticked as the user would;
+    // bottom scrolls the page to its end.
+    std::string advanced(const std::string& arg);
     // A Choice field's list on a page, changed while it's up (see PluginPage::set_choices).
     bool set_choices(const std::string& plugin, const std::string& key, const std::vector<std::string>& choices);
     void sync_settings();  // refresh the Settings controls after the style changed elsewhere (IPC)
@@ -97,6 +101,7 @@ private:
     render::Style& style_;
     std::function<void()> on_style_changed_;
     HWND wnd_ = nullptr, tabs_ = nullptr, log_page_ = nullptr, settings_page_ = nullptr;
+    HWND about_page_ = nullptr, about_edit_ = nullptr;
     HWND log_edit_ = nullptr, font_combo_ = nullptr;
     HWND outputs_page_ = nullptr, outputs_list_ = nullptr;
     outputs::Router* outputs_ = nullptr;

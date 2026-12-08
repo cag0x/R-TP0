@@ -223,6 +223,38 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
     });
 }
 
+// The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
+// to the exe.
+static std::wstring about_text(const rty::plugins::Loader& plugins) {
+    std::string text = "R-TP0 " RTY_VERSION "\nA real-time protocol droid: live subtitles for Windows.\n"
+                       "https://github.com/cag0x/r-tp0\n\nMIT License, Copyright (c) 2026 cag0x. Free to use.\n\n"
+                       "Models on offer (downloaded only when you pick one):\n";
+    for (auto& p : plugins.plugins())
+        if (p.info && p.info->kind == rty::plugins::Kind::Engine)
+            for (size_t i = 0; i < p.info->model_count; ++i)
+                text += std::string("  ") + p.info->models[i].name + " (" + p.name + "): " + p.info->models[i].license +
+                        " license\n";
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring path(exe);
+    path = path.substr(0, path.find_last_of(L'\\')) + L"\\THIRD_PARTY_NOTICES.txt";
+    if (FILE* f = _wfopen(path.c_str(), L"rb")) {
+        text += "\n";
+        char buf[4096];
+        for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
+        fclose(f);
+    } else {
+        text += "\nTHIRD_PARTY_NOTICES.txt is missing next to the app.\n";
+    }
+    std::wstring out;
+    for (wchar_t c : widen(text)) {  // the edit control wants CRLF
+        if (c == L'\r') continue;
+        if (c == L'\n') out += L'\r';
+        out += c;
+    }
+    return out;
+}
+
 // The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
 static rty::audio::Device source_device(const std::string& label) {
     for (auto& s : g_sources)
@@ -640,6 +672,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return out;
     }
     if (name == "plugin-setting") return g_debug->plugin_setting(arg);
+    if (name == "advanced") return g_debug->advanced(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
             std::vector<rty::models::Result> results;
@@ -994,6 +1027,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                                        }),
                                        settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
+    debug.set_about(about_text(plugins));
+    debug.select_tab("input");  // what a user comes for first
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
 
