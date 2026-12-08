@@ -1,22 +1,101 @@
 // Unit test for the subtitle text rules and the output router.
-#include <cstdio>
 #include "outputs/on_screen.h"
 #include "outputs/router.h"
+#include "rty_test.h"
 
 using namespace rty;
 using namespace rty::models;
-static int g_fail = 0;
-
-static void check(const char* name, bool ok) {
-    std::printf("%s: %s\n", ok ? "pass" : "FAIL", name);
-    if (!ok) g_fail = 1;
-}
 
 static Result res(uint32_t flags, const std::string& text) {
     Result r;
     r.flags = flags;
     r.text = text;
     return r;
+}
+
+static void test_partial_shows_and_replaces() {
+    outputs::SubtitleText t(2);
+    t.apply(res(RESULT_PARTIAL, "hel"));
+    ASSERT_STR("hel", t.text());
+    t.apply(res(RESULT_PARTIAL, "hello wor"));
+    ASSERT_STR("hello wor", t.text());
+    t.apply(res(RESULT_FINAL, "Hello world."));
+    ASSERT_STR("Hello world.", t.text());  // final commits
+    t.apply(res(RESULT_FINAL, "How are you? Fine."));
+    ASSERT_STR("How are you?\nFine.", t.text());  // the newest 2 whole sentences
+}
+static void test_partial_after_open_sentence() {
+    outputs::SubtitleText lines(3);
+    lines.apply(res(RESULT_FINAL, "Done. Still"));
+    lines.apply(res(RESULT_PARTIAL, "going"));
+    ASSERT_STR("Done.\nStill going", lines.text());  // continues the open sentence on its line
+    lines.apply(res(RESULT_FINAL, "going."));
+    lines.apply(res(RESULT_PARTIAL, "Next"));
+    ASSERT_STR("Done.\nStill going.\nNext", lines.text());  // after a full stop, a new line
+}
+static void test_open_sentence_continued() {
+    outputs::SubtitleText open(2);
+    open.apply(res(RESULT_FINAL, "And so my fellow"));
+    open.apply(res(RESULT_FINAL, "Americans. Ask not"));
+    ASSERT_STR("And so my fellow Americans.\nAsk not", open.text());
+    open.apply(res(RESULT_FINAL, "what your country can do for you."));
+    ASSERT_STR("And so my fellow Americans.\nAsk not what your country can do for you.", open.text());
+    open.apply(res(RESULT_FINAL, "Thanks!"));
+    ASSERT_STR("Ask not what your country can do for you.\nThanks!", open.text());  // the oldest out, whole
+}
+static void test_sentence_ends() {
+    outputs::SubtitleText one(1);
+    std::string long_sentence(300, 'a');
+    one.apply(res(RESULT_FINAL, long_sentence + "."));
+    ASSERT_STR(long_sentence + ".", one.text());  // a long sentence stays whole
+    one.apply(res(RESULT_FINAL, "It costs 3.5 dollars, e.g.x today."));
+    ASSERT_STR("It costs 3.5 dollars, e.g.x today.", one.text());  // 3.5 and e.g.x aren't ends
+    one.apply(res(RESULT_FINAL, "Wait\xE2\x80\xA6 what?!"));
+    ASSERT_STR("what?!", one.text());  // the ellipsis and ?! are
+}
+static void test_paragraphs_drop_and_clear() {
+    outputs::SubtitleText p(3);
+    p.apply(res(RESULT_FINAL, "One."));
+    p.apply(res(RESULT_FINAL | RESULT_NEW_PARAGRAPH, "Two."));
+    ASSERT_STR("One.\nTwo.", p.text());
+    TEST_ASSERT_TRUE(p.drop_oldest());
+    ASSERT_STR("Two.", p.text());
+    TEST_ASSERT_TRUE(p.drop_oldest());
+    ASSERT_STR("", p.text());
+    TEST_ASSERT_FALSE(p.drop_oldest());
+    TEST_ASSERT_FALSE(p.apply(res(RESULT_PARTIAL, "")));  // no change reported
+    p.apply(res(RESULT_FINAL, "x."));
+    p.apply(res(RESULT_CLEAR, ""));
+    ASSERT_STR("", p.text());
+    p.apply(res(0, "no flags"));
+    ASSERT_STR("no flags", p.text());  // no flags = final
+}
+// Linger: with no new text, one sentence goes per linger time.
+static void test_linger() {
+    render::Style style;
+    style.sentences = 2;
+    style.linger_ms = 3000;
+    int64_t now = 0;
+    std::string shown;
+    outputs::OnScreenOutput screen([&](const std::string& s) { shown = s; }, [](bool) {}, style, [&] { return now; });
+    screen.on_result(res(RESULT_FINAL, "First. Second."));
+    now = 2999;
+    screen.tick();
+    ASSERT_STR("First.\nSecond.", shown);
+    now = 3000;
+    screen.tick();
+    ASSERT_STR("Second.", shown);
+    now = 4000;
+    screen.tick();
+    ASSERT_STR("Second.", shown);  // the next one waits its own linger time
+    now = 6000;
+    screen.tick();
+    ASSERT_STR("", shown);
+    style.linger_ms = 0;
+    screen.on_result(res(RESULT_FINAL, "Stays."));
+    now = 100000;
+    screen.tick();
+    ASSERT_STR("Stays.", shown);  // linger 0: never times out
 }
 
 struct FakeOutput : outputs::Output {
@@ -27,83 +106,7 @@ struct FakeOutput : outputs::Output {
     void on_result(const Result& r) override { got.push_back(r.text); }
     void stop() override { ++stops; }
 };
-
-int main() {
-    outputs::SubtitleText t(2);
-    t.apply(res(RESULT_PARTIAL, "hel"));
-    check("partial shows", t.text() == "hel");
-    t.apply(res(RESULT_PARTIAL, "hello wor"));
-    check("partial replaces partial", t.text() == "hello wor");
-    outputs::SubtitleText lines(3);
-    lines.apply(res(RESULT_FINAL, "Done. Still"));
-    lines.apply(res(RESULT_PARTIAL, "going"));
-    check("a partial continues an open sentence on its line", lines.text() == "Done.\nStill going");
-    lines.apply(res(RESULT_FINAL, "going."));
-    lines.apply(res(RESULT_PARTIAL, "Next"));
-    check("after a full stop, a partial starts a line", lines.text() == "Done.\nStill going.\nNext");
-    t.apply(res(RESULT_FINAL, "Hello world."));
-    check("final commits", t.text() == "Hello world.");
-    t.apply(res(RESULT_FINAL, "How are you? Fine."));
-    check("keeps the newest 2 whole sentences", t.text() == "How are you?\nFine.");
-
-    outputs::SubtitleText open(2);
-    open.apply(res(RESULT_FINAL, "And so my fellow"));
-    open.apply(res(RESULT_FINAL, "Americans. Ask not"));
-    check("an open sentence is continued by the next clip", open.text() == "And so my fellow Americans.\nAsk not");
-    open.apply(res(RESULT_FINAL, "what your country can do for you."));
-    check("dropped whole: the oldest sentence, never part of one",
-          open.text() == "And so my fellow Americans.\nAsk not what your country can do for you.");
-    open.apply(res(RESULT_FINAL, "Thanks!"));
-    check("one sentence in, the oldest out", open.text() == "Ask not what your country can do for you.\nThanks!");
-
-    outputs::SubtitleText one(1);
-    std::string long_sentence(300, 'a');
-    one.apply(res(RESULT_FINAL, long_sentence + "."));
-    check("a long sentence stays whole", one.text() == long_sentence + ".");
-    one.apply(res(RESULT_FINAL, "It costs 3.5 dollars, e.g.x today."));
-    check("3.5 and e.g.x aren't sentence ends", one.text() == "It costs 3.5 dollars, e.g.x today.");
-    one.apply(res(RESULT_FINAL, "Wait\xE2\x80\xA6 what?!"));
-    check("\xE2\x80\xA6 and ?! end sentences", one.text() == "what?!");
-
-    outputs::SubtitleText p(3);
-    p.apply(res(RESULT_FINAL, "One."));
-    p.apply(res(RESULT_FINAL | RESULT_NEW_PARAGRAPH, "Two."));
-    check("new paragraph", p.text() == "One.\nTwo.");
-    check("drop_oldest removes a sentence", p.drop_oldest() && p.text() == "Two.");
-    check("drop_oldest to empty", p.drop_oldest() && p.text().empty() && !p.drop_oldest());
-    check("no change reported", !p.apply(res(RESULT_PARTIAL, "")));
-    p.apply(res(RESULT_FINAL, "x."));
-    p.apply(res(RESULT_CLEAR, ""));
-    check("clear", p.text().empty());
-    p.apply(res(0, "no flags"));
-    check("no flags = final", p.text() == "no flags");
-
-    // Linger: with no new text, one sentence goes per linger time.
-    render::Style style;
-    style.sentences = 2;
-    style.linger_ms = 3000;
-    int64_t now = 0;
-    std::string shown;
-    outputs::OnScreenOutput screen([&](const std::string& s) { shown = s; }, [](bool) {}, style, [&] { return now; });
-    screen.on_result(res(RESULT_FINAL, "First. Second."));
-    now = 2999;
-    screen.tick();
-    check("still there before the linger time", shown == "First.\nSecond.");
-    now = 3000;
-    screen.tick();
-    check("oldest sentence goes after linger_ms", shown == "Second.");
-    now = 4000;
-    screen.tick();
-    check("the next one waits its own linger time", shown == "Second.");
-    now = 6000;
-    screen.tick();
-    check("then it goes too", shown.empty());
-    style.linger_ms = 0;
-    screen.on_result(res(RESULT_FINAL, "Stays."));
-    now = 100000;
-    screen.tick();
-    check("linger 0: never times out", shown == "Stays.");
-
+static void test_router() {
     logging::set_level(logging::Level::Off);
     outputs::Router router(logging::Logger("Test"));
     FakeOutput a, b;
@@ -111,15 +114,31 @@ int main() {
     router.add("a", "1", &a);
     router.add("b", "1", &b);
     router.send(res(RESULT_FINAL, "nobody"));
-    check("outputs start off", a.got.empty() && a.starts == 0);
-    check("enable a", router.set_enabled("a", true) && router.find("a")->status == "running");
-    check("enable twice starts once", router.set_enabled("a", true) && a.starts == 1);
-    check("b can't start", !router.set_enabled("b", true) && !router.find("b")->running &&
-                               router.find("b")->status == "couldn't start, see the log");
-    check("unknown output", !router.set_enabled("c", true));
+    TEST_ASSERT_TRUE(a.got.empty());  // outputs start off
+    TEST_ASSERT_EQUAL(0, a.starts);
+    TEST_ASSERT_TRUE(router.set_enabled("a", true));
+    ASSERT_STR("running", router.find("a")->status);
+    TEST_ASSERT_TRUE(router.set_enabled("a", true));
+    TEST_ASSERT_EQUAL(1, a.starts);  // enabled twice, started once
+    TEST_ASSERT_FALSE(router.set_enabled("b", true));
+    TEST_ASSERT_FALSE(router.find("b")->running);
+    ASSERT_STR("couldn't start, see the log", router.find("b")->status);
+    TEST_ASSERT_FALSE(router.set_enabled("c", true));  // unknown output
     router.send(res(RESULT_FINAL, "x"));
-    check("only running outputs get results", a.got.size() == 1 && b.got.empty());
+    TEST_ASSERT_EQUAL(1, a.got.size());  // only running outputs get results
+    TEST_ASSERT_TRUE(b.got.empty());
     router.stop_all();
-    check("stop_all stops running ones only", a.stops == 1 && b.stops == 0 && router.find("a")->status == "off");
-    return g_fail;
+    TEST_ASSERT_EQUAL(1, a.stops);
+    TEST_ASSERT_EQUAL(0, b.stops);
+    ASSERT_STR("off", router.find("a")->status);
 }
+
+RTY_TESTS(
+    RUN_TEST(test_partial_shows_and_replaces);
+    RUN_TEST(test_partial_after_open_sentence);
+    RUN_TEST(test_open_sentence_continued);
+    RUN_TEST(test_sentence_ends);
+    RUN_TEST(test_paragraphs_drop_and_clear);
+    RUN_TEST(test_linger);
+    RUN_TEST(test_router);
+)

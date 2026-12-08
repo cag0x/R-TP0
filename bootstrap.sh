@@ -11,7 +11,7 @@ packages=(
     libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
     nsis                                                            # Windows installer
     python3 python3-venv                                            # tools/readdump.py, tools/baseline
-    python3-tk libportaudio2                                        # tools/viewer: plot window, playback
+    python3-tk libportaudio2 libasound2-plugins                     # tools/viewer: plot window, playback
 )
 
 missing=()
@@ -39,6 +39,14 @@ git -C "$(dirname "$0")" submodule update --init
 # The Python tools (tools/baseline, tools/viewer), in a venv inside build/.
 [[ -x build/venv/bin/python ]] || python3 -m venv build/venv
 build/venv/bin/pip install -q -r tools/viewer/requirements.txt
+
+# Under WSL, PortAudio (ALSA) reaches the speakers through WSLg's PulseAudio only with ALSA's pulse plugin set as the
+# default device. That's the user's own ~/.asoundrc, so it is only suggested.
+if [[ -n "${WSL_DISTRO_NAME:-}" && ! -f ~/.asoundrc ]]; then
+    echo "note: for tools/viewer's sound under WSL, create ~/.asoundrc with:"
+    echo "  pcm.!default { type pulse }"
+    echo "  ctl.!default { type pulse }"
+fi
 
 cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
 echo "configured. build with: cmake --build build"

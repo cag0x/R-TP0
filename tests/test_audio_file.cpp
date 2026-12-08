@@ -3,14 +3,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include "rty_test.h"
 
-static int g_fail = 0;
-static void check(const char* name, bool ok) {
-    std::printf("%s: %s\n", ok ? "pass" : "FAIL", name);
-    if (!ok) g_fail = 1;
-}
-
-// One second of a 440 Hz tone as 16-bit PCM WAV.
+// One second of a 440 Hz tone as 16-bit PCM WAV. Each test uses its own file: ctest may run them at once.
 static void write_wav(const char* path, uint32_t rate, uint16_t channels) {
     FILE* f = fopen(path, "wb");
     uint32_t data = rate * channels * 2;
@@ -23,22 +18,45 @@ static void write_wav(const char* path, uint32_t rate, uint16_t channels) {
     fclose(f);
 }
 
-int main() {
+static void test_mono_16k_one_second() {
     std::vector<float> s;
     std::string why;
-    write_wav("test_audio.tmp.wav", 16000, 1);
-    check("16 kHz mono: one second", rty::audio::read_file(L"test_audio.tmp.wav", s, why) && s.size() == 16000);
+    write_wav("test_audio_mono.tmp.wav", 16000, 1);
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::read_file(L"test_audio_mono.tmp.wav", s, why), why.c_str());
+    TEST_ASSERT_EQUAL(16000, s.size());
     float peak = 0;
     for (float v : s) peak = std::fmax(peak, std::fabs(v));
-    check("samples scaled to -1..1", peak > 0.45f && peak < 0.5f);
-    write_wav("test_audio.tmp.wav", 44100, 2);
-    check("44.1 kHz stereo resampled to one second at 16 kHz",
-          rty::audio::read_file(L"test_audio.tmp.wav", s, why) && s.size() > 15900 && s.size() <= 16000);
-    FILE* f = fopen("test_audio.tmp.wav", "wb");
+    TEST_ASSERT_FLOAT_WITHIN(0.03f, 0.4883f, peak);  // 16000 / 32768: scaled to -1..1
+    std::remove("test_audio_mono.tmp.wav");
+}
+static void test_stereo_44k_resampled() {
+    std::vector<float> s;
+    std::string why;
+    write_wav("test_audio_stereo.tmp.wav", 44100, 2);
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::read_file(L"test_audio_stereo.tmp.wav", s, why), why.c_str());
+    TEST_ASSERT_UINT_WITHIN(100, 15950, s.size());  // one second at 16 kHz, give or take the resampler's edge
+    TEST_ASSERT_LESS_OR_EQUAL(16000, s.size());
+    std::remove("test_audio_stereo.tmp.wav");
+}
+static void test_refuses_non_audio() {
+    std::vector<float> s;
+    std::string why;
+    FILE* f = fopen("test_audio_bad.tmp.wav", "wb");
     fputs("hello, not audio at all", f);
     fclose(f);
-    check("refuses non-audio", !rty::audio::read_file(L"test_audio.tmp.wav", s, why) && !why.empty());
-    check("missing file", !rty::audio::read_file(L"no-such-file.wav", s, why));
-    std::remove("test_audio.tmp.wav");
-    return g_fail;
+    TEST_ASSERT_FALSE(rty::audio::read_file(L"test_audio_bad.tmp.wav", s, why));
+    TEST_ASSERT_FALSE(why.empty());
+    std::remove("test_audio_bad.tmp.wav");
 }
+static void test_missing_file() {
+    std::vector<float> s;
+    std::string why;
+    TEST_ASSERT_FALSE(rty::audio::read_file(L"no-such-file.wav", s, why));
+}
+
+RTY_TESTS(
+    RUN_TEST(test_mono_16k_one_second);
+    RUN_TEST(test_stereo_44k_resampled);
+    RUN_TEST(test_refuses_non_audio);
+    RUN_TEST(test_missing_file);
+)

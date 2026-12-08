@@ -1,26 +1,27 @@
 // Unit test for gluing the texts of overlapping clips.
 #include "core/glue.h"
-#include <cstdio>
-#include <string>
+#include "rty_test.h"
 
 using rty::text::drop_overlap;
-static int g_fail = 0;
-static void check(const char* name, const std::string& got, const std::string& want) {
-    bool ok = got == want;
-    std::printf("%s: %s%s\n", ok ? "pass" : "FAIL", name, ok ? "" : (" -> \"" + got + "\"").c_str());
-    if (!ok) g_fail = 1;
-}
 
-int main() {
-    check("drops the repeated words", drop_overlap("So my fellow Americans.", "Americans, ask not what"),
-          "ask not what");
-    check("longest run wins", drop_overlap("what you can do for", "can do for your country"), "your country");
-    check("case and punctuation ignored", drop_overlap("ask NOT!", "not, what your"), "what your");
-    check("no overlap: unchanged", drop_overlap("hello there", "general kenobi"), "general kenobi");
-    check("all repeated: empty", drop_overlap("one two three", "two three"), "");
-    check("empty previous", drop_overlap("", "hello"), "hello");
-    check("only up to max_words", drop_overlap("a b c d", "a b c d e", 3), "a b c d e");
-    check("UTF-8 words compare as they are", drop_overlap("naïve café", "café au lait"), "au lait");
-    check("punctuation-only tokens skipped", drop_overlap("it's done -", "- done right"), "right");
-    return g_fail;
-}
+static void test_drops_repeated_words() { ASSERT_STR("ask not what", drop_overlap("So my fellow Americans.", "Americans, ask not what")); }
+static void test_longest_run_wins() { ASSERT_STR("your country", drop_overlap("what you can do for", "can do for your country")); }
+static void test_case_and_punctuation_ignored() { ASSERT_STR("what your", drop_overlap("ask NOT!", "not, what your")); }
+static void test_no_overlap_unchanged() { ASSERT_STR("general kenobi", drop_overlap("hello there", "general kenobi")); }
+static void test_all_repeated_empty() { ASSERT_STR("", drop_overlap("one two three", "two three")); }
+static void test_empty_previous() { ASSERT_STR("hello", drop_overlap("", "hello")); }
+static void test_only_up_to_max_words() { ASSERT_STR("a b c d e", drop_overlap("a b c d", "a b c d e", 3)); }
+static void test_utf8_words_as_they_are() { ASSERT_STR("au lait", drop_overlap("naïve café", "café au lait")); }
+static void test_punctuation_tokens_skipped() { ASSERT_STR("right", drop_overlap("it's done -", "- done right")); }
+
+RTY_TESTS(
+    RUN_TEST(test_drops_repeated_words);
+    RUN_TEST(test_longest_run_wins);
+    RUN_TEST(test_case_and_punctuation_ignored);
+    RUN_TEST(test_no_overlap_unchanged);
+    RUN_TEST(test_all_repeated_empty);
+    RUN_TEST(test_empty_previous);
+    RUN_TEST(test_only_up_to_max_words);
+    RUN_TEST(test_utf8_words_as_they_are);
+    RUN_TEST(test_punctuation_tokens_skipped);
+)

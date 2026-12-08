@@ -67,7 +67,8 @@ The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` li
 
 ## Development
 
-- `ctest --test-dir build` runs the tests. The GUI tests drive the running app through a local IPC port, from WSL.
+- `ctest --test-dir build` runs the tests; `-L unit` only the unit tests (Unity, one ctest test per case), `-L app`
+  the ones that drive the running app through a local IPC port (from WSL), `-L gpu` the ones that need a GPU.
 - `rty-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
 - `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
@@ -115,4 +116,4 @@ them; if you find a problem, please open an issue.
 MIT, see [LICENSE](LICENSE).
 
 Third-party code (git submodules): whisper.cpp and ggml (MIT), miniaudio (public domain or MIT-0), inih
-(BSD-3-Clause). The Whisper model weights are released by OpenAI under the MIT license.
+(BSD-3-Clause); for the tests only, Unity (MIT). The Whisper model weights are released by OpenAI under the MIT license.
