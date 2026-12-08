@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(rty-translate LANGUAGES C CXX RC)
+project(rty-translate VERSION 0.1.0 LANGUAGES C CXX RC)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
@@ -27,5 +27,9 @@ if(RTY_WHISPER)
     add_subdirectory(plugins/whisper)
 endif()
 
+target_compile_definitions(rty-translate PRIVATE RTY_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(rty-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")
+
 enable_testing()
 add_subdirectory(tests)
+include(cmake/Package.cmake)  # the release zip: cmake --build build --target package

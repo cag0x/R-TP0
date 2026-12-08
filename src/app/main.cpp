@@ -378,6 +378,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
     if (name == "ping") return "ok pong";
+    if (name == "version") return "ok " RTY_VERSION;
     if (name == "text") {  // "\n" in the argument starts a new paragraph
         for (size_t i; (i = arg.find("\\n")) != std::string::npos;) arg.replace(i, 2, "\n");
         g_text = widen(arg);
@@ -646,6 +647,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int argc;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argc >= 3 && std::wstring(argv[1]) == L"--send") return send_mode(argc, argv);
+    if (argc >= 2 && std::wstring(argv[1]) == L"--version") {
+        DWORD n;
+        const char version[] = "rty-translate " RTY_VERSION "\n";
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), version, sizeof version - 1, &n, nullptr);
+        return 0;
+    }
 
     // Settings: %APPDATA%\rty-translate\settings.ini, plugins' in plugins\<name>\ there. `--settings-dir <dir>`
     // replaces the folder (tests use a fresh one).

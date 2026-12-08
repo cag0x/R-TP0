@@ -21,6 +21,7 @@ start
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 
 expect "ok pong"                         ping
+expect "ok $(sed -nE 's/^project\(rty-translate VERSION ([0-9.]+) .*/\1/p' "$(dirname "$0")/../CMakeLists.txt")" version
 expect "ok visible=1 topmost=1"          state
 for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
 plugins="$(send plugins)"

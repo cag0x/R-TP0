@@ -148,13 +148,16 @@ class PeFile:
         return False
 
 
-def find_local(build_dir, name):
+def find_local(build_dir, name, stamp):
+    """The module's file in the build: the build the dump came from (same PE timestamp) and, of copies of it, the
+    largest, which keeps its debug info (a release package's copy is stripped)."""
+    found = []
     for root, dirs, files in os.walk(build_dir):
         dirs[:] = [d for d in dirs if d != "CMakeFiles"]
-        for f in files:
-            if f.lower() == name.lower():
-                return os.path.join(root, f)
-    return None
+        found += [os.path.join(root, f) for f in files if f.lower() == name.lower()]
+    if not found:
+        return None
+    return max(found, key=lambda p: (PeFile(p).timestamp == stamp, os.path.getsize(p)))
 
 
 def symbolize(pe, rvas):
@@ -181,7 +184,7 @@ def main():
     print("modules:")
     for base, size, stamp, path in dump.modules():
         name = path.replace("\\", "/").split("/")[-1]
-        local = find_local(build_dir, name)
+        local = find_local(build_dir, name, stamp)
         pe = PeFile(local) if local else None
         note = ""
         if pe and pe.timestamp != stamp:

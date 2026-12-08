@@ -90,6 +90,10 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<std::pair<std::string, std::wstring>> files;  // id, path
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
+        if (a == L"--version") {
+            std::printf("rty-bench %s\n", RTY_VERSION);
+            return 0;
+        }
         bool has_value = i + 1 < argc;
         if (a.rfind(L"--", 0) == 0 && !has_value) return usage(("missing a value after " + narrow(a)).c_str());
         if (a == L"--plugin-dir") plugin_dir = argv[++i];
