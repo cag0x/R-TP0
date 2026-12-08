@@ -1,4 +1,4 @@
-"""Scores rty-bench results against the references: one Markdown table row per set.
+"""Scores r-tp0-bench results against the references: one Markdown table row per set.
 
   score.py <results dir> [<set>...]     results dir: <set>.jsonl files from run.sh
 

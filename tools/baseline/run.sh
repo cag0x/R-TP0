@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs every baseline set through rty-bench with one model, then scores it.
-#   tools/baseline/run.sh <model file> [<label>] [-- <rty-bench options, e.g. --set listening.post_ms=300>]
+# Runs every baseline set through r-tp0-bench with one model, then scores it.
+#   tools/baseline/run.sh <model file> [<label>] [-- <r-tp0-bench options, e.g. --set listening.post_ms=300>]
 # Results: build/tmp/baseline/results/<label>/<set>.jsonl and scores.json; the table is printed.
 # Needs: cmake --build build, tools/baseline/fetch.sh, build/venv/bin/python tools/baseline/prepare.py.
 set -euo pipefail
@@ -20,7 +20,7 @@ for dir in "$sets"/*/; do
     extra=()
     [[ $name == fleurs_* ]] || extra=(--set whisper-engine.language=en)  # English speech: no language guessing
     echo "$label: $name" >&2
-    "$root/build/rty-bench.exe" --model "$(wslpath -w "$model")" --settings-dir "$(wslpath -w "$out/settings")" \
+    "$root/build/r-tp0-bench.exe" --model "$(wslpath -w "$model")" --settings-dir "$(wslpath -w "$out/settings")" \
         --log "$(wslpath -w "$out/$name.log")" "${extra[@]}" "$@" --list "$(wslpath -w "$list")" > "$out/$name.jsonl"
 done
 "$root/build/venv/bin/python" -I "$root/tools/baseline/score.py" "$out"

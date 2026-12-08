@@ -1,5 +1,5 @@
-# The release: cmake --build build --target package -> build/rty-translate-<version>-win64.zip, holding the app,
-# rty-bench, the shipped plugins, LICENSE, README.md and THIRD_PARTY_NOTICES.txt. Models are not included: users
+# The release: cmake --build build --target package -> build/r-tp0-<version>-win64.zip, holding the app,
+# r-tp0-bench, the shipped plugins, LICENSE, README.md and THIRD_PARTY_NOTICES.txt. Models are not included: users
 # download them (see the README).
 
 # THIRD_PARTY_NOTICES.txt: the license of every library built into the binaries, from the libraries' own files. The
@@ -8,7 +8,7 @@
 set(RTY_MINGW_COPYRIGHT /usr/share/doc/mingw-w64-x86-64-dev/copyright CACHE FILEPATH
     "The MinGW-w64 runtime's license file, for THIRD_PARTY_NOTICES.txt")
 set(notices ${CMAKE_BINARY_DIR}/THIRD_PARTY_NOTICES.txt)
-set(text "rty-translate ${PROJECT_VERSION} includes the following third-party software.\n")
+set(text "R-TP0 ${PROJECT_VERSION} includes the following third-party software.\n")
 macro(rty_notice title file)
     if(NOT EXISTS ${file})
         message(FATAL_ERROR "THIRD_PARTY_NOTICES: ${file} is missing (run ./bootstrap.sh)")
@@ -25,7 +25,7 @@ rty_notice("inih, BSD-3-Clause" ${CMAKE_SOURCE_DIR}/third_party/inih/LICENSE.txt
 rty_notice("MinGW-w64 runtime (CRT, winpthreads), as packaged by Debian" ${RTY_MINGW_COPYRIGHT})
 file(WRITE ${notices} "${text}")
 
-install(TARGETS rty-translate rty-bench RUNTIME DESTINATION .)
+install(TARGETS r-tp0 r-tp0-bench RUNTIME DESTINATION .)
 if(RTY_WHISPER)
     install(TARGETS whisper-engine RUNTIME DESTINATION plugins)
 endif()
@@ -33,6 +33,26 @@ install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/README.md ${notice
 
 set(CPACK_STRIP_FILES ON)  # debug info stays in the build's binaries, for tools/symbolize.sh on users' crash dumps
 set(CPACK_GENERATOR ZIP)
-set(CPACK_PACKAGE_FILE_NAME rty-translate-${PROJECT_VERSION}-win64)
+set(CPACK_PACKAGE_FILE_NAME r-tp0-${PROJECT_VERSION}-win64)
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
 include(CPack)
+
+# The installer: cmake --build build --target installer -> build/r-tp0-<version>-setup.exe (installer/r-tp0.nsi):
+# per user, into %LOCALAPPDATA%\Programs\R-TP0, with a Start-menu entry and an uninstaller. The same files as the zip.
+find_program(MAKENSIS makensis)
+if(MAKENSIS)
+    set(stage ${CMAKE_BINARY_DIR}/stage)
+    add_custom_target(installer
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${stage}
+        COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --prefix ${stage} --strip
+        COMMAND ${MAKENSIS} -V2 -DVERSION=${PROJECT_VERSION} -DSTAGE=${stage}
+                -DOUT=${CMAKE_BINARY_DIR}/r-tp0-${PROJECT_VERSION}-setup.exe ${CMAKE_SOURCE_DIR}/installer/r-tp0.nsi
+        COMMENT "Building r-tp0-${PROJECT_VERSION}-setup.exe"
+        VERBATIM)
+    add_dependencies(installer r-tp0 r-tp0-bench)
+    if(RTY_WHISPER)
+        add_dependencies(installer whisper-engine)
+    endif()
+else()
+    message(WARNING "makensis not found: no installer target (run ./bootstrap.sh --install)")
+endif()

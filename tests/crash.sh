@@ -3,7 +3,7 @@
 set -u
 exe="$1"
 fail=0
-dir="$(wslpath "$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' | tr -d '\r')")/rty-translate"
+dir="$(wslpath "$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' | tr -d '\r')")/R-TP0"
 send() { "$exe" --send "$@" | tr -d '\r'; }
 check() { grep -qE "$2" "$dir/run.log" && echo "pass: $1" || { echo "FAIL: $1 (pattern: $2)"; fail=1; }; }
 

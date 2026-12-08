@@ -1,7 +1,7 @@
-// rty-bench: the app's pipeline without the GUI, for benchmarks and scoring. Loads the engine plugins, runs audio
+// r-tp0-bench: the app's pipeline without the GUI, for benchmarks and scoring. Loads the engine plugins, runs audio
 // files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
 //
-//   rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
+//   r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
 //             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
 //             [--list <file>] [<audio file>...]
 //
@@ -69,7 +69,7 @@ static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::str
 }
 
 static int usage(const char* why) {
-    std::fprintf(stderr, "rty-bench: %s\nusage: rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
+    std::fprintf(stderr, "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
                          "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
                          "[--parallel <n>] [--trace <dir>] [--list <file>] [<audio file>...]\n", why);
     return 2;
@@ -91,7 +91,7 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
         if (a == L"--version") {
-            std::printf("rty-bench %s\n", RTY_VERSION);
+            std::printf("r-tp0-bench %s\n", RTY_VERSION);
             return 0;
         }
         bool has_value = i + 1 < argc;
@@ -142,7 +142,7 @@ int wmain(int argc, wchar_t** argv) {
         break;
     }
     if (!engine.object) {
-        std::fprintf(stderr, "rty-bench: no engine plugin%s in %s\n",
+        std::fprintf(stderr, "r-tp0-bench: no engine plugin%s in %s\n",
                      engine_name.empty() ? "" : (" named " + engine_name).c_str(), narrow(plugin_dir).c_str());
         return 2;
     }
@@ -154,7 +154,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!overrides.empty()) return usage(("no setting " + overrides.begin()->first).c_str());
 
     if (!engine.object->load(model)) {
-        std::fprintf(stderr, "rty-bench: the model didn't load (see the log)\n");
+        std::fprintf(stderr, "r-tp0-bench: the model didn't load (see the log)\n");
         return 1;
     }
     {  // The first call on each transcription state sets it up (seconds): not part of any file's timing.
@@ -216,7 +216,7 @@ int wmain(int argc, wchar_t** argv) {
               << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "],\"marks\":[" << marks << "]}\n";
             if (!f) {
                 std::lock_guard<std::mutex> lock(print);
-                std::fprintf(stderr, "rty-bench: can't write the trace for %s\n", id.c_str());
+                std::fprintf(stderr, "r-tp0-bench: can't write the trace for %s\n", id.c_str());
             }
         }
         std::lock_guard<std::mutex> lock(print);
@@ -227,7 +227,7 @@ int wmain(int argc, wchar_t** argv) {
     };
     if (parallel > 1)
         std::fprintf(stderr,
-                     "rty-bench: warning: %d files at once share the GPU, so each file's compute_ms, emit_ms and delays "
+                     "r-tp0-bench: warning: %d files at once share the GPU, so each file's compute_ms, emit_ms and delays "
                      "include their contention and are not one live stream's. The engine must allow %d at once "
                      "(whisper: --set whisper-engine.parallel_runs=%d) or the files wait for each other.\n",
                      parallel, parallel, parallel);
@@ -236,7 +236,7 @@ int wmain(int argc, wchar_t** argv) {
     for (int t = 0; t < parallel; ++t) threads.emplace_back(worker);
     for (auto& t : threads) t.join();
     if (parallel > 1)
-        std::fprintf(stderr, "rty-bench: %zu files in %.1f s with %d at once\n", files.size(),
+        std::fprintf(stderr, "r-tp0-bench: %zu files in %.1f s with %d at once\n", files.size(),
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), parallel);
     return failed ? 1 : 0;
 }

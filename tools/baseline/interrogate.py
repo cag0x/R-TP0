@@ -2,7 +2,7 @@
 
   interrogate.py <model file> [--min 80]
 
-Starts rty-translate (test settings in build/tmp/interrogate), listening to the default output. Each exchange of
+Starts R-TP0 (test settings in build/tmp/interrogate), listening to the default output. Each exchange of
 tts_script.tsv (a question and its answer) is spoken with Windows' voices and played; what the app heard is read
 back over IPC (`live heard`) and scored. The score is word accuracy (100 - WER) over every exchange so far. When it
 falls below --min the interrogator says so and the test fails; a last line of the script is the passing verdict.
@@ -20,7 +20,7 @@ from whisper_normalizer.english import EnglishTextNormalizer
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-EXE = ROOT / "build/rty-translate.exe"
+EXE = ROOT / "build/r-tp0.exe"
 WORK = ROOT / "build/tmp/interrogate"
 FAIL_LINE = ("Zira", "You're not even close to baseline.")
 normalize = EnglishTextNormalizer()
@@ -66,7 +66,7 @@ def main():
 
     WORK.mkdir(parents=True, exist_ok=True)
     if subprocess.run([str(EXE), "--send", "ping"], capture_output=True, text=True).stdout.startswith("ok"):
-        sys.exit("rty-translate is already running: close it first")
+        sys.exit("R-TP0 is already running: close it first")
     subprocess.Popen([str(EXE), "--settings-dir", win(WORK / "settings")],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):

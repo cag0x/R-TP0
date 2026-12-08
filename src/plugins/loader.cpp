@@ -57,11 +57,11 @@ void Loader::load(const std::wstring& path) {
     SetThreadErrorMode(old_mode, nullptr);
     if (!p.module) return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) + ")");
     auto info_fn = (InfoFunction)(void*)GetProcAddress(p.module, INFO_EXPORT);
-    if (!info_fn) return reject("not an rty-translate plugin (no rty_plugin_info export)");
+    if (!info_fn) return reject("not an R-TP0 plugin (no rty_plugin_info export)");
     const Info* info = info_fn();
     // Only the first three fields are read before they pass: they're the ones that never move.
     if (!info || std::memcmp(info->magic, RTY_PLUGIN_MAGIC, sizeof info->magic) != 0)
-        return reject("not an rty-translate plugin (wrong magic)");
+        return reject("not an R-TP0 plugin (wrong magic)");
     if (info->abi_version != ABI_VERSION)
         return reject("built for plugin ABI " + std::to_string(info->abi_version) + ", this app needs " +
                       std::to_string(ABI_VERSION) + ": rebuild it with ./build-plugin.sh");

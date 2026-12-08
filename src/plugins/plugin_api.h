@@ -49,7 +49,7 @@ public:
     // Call from create(), at most once. on_change must stay valid until the plugin's object is destroyed.
     virtual void register_settings_page(const SettingsPage& page) = 0;
 
-    // Settings of the plugin's own, kept in %APPDATA%\rty-translate\plugins\<name>\settings.ini, section
+    // Settings of the plugin's own, kept in %APPDATA%\R-TP0\plugins\<name>\settings.ini, section
     // [settings], saved at once. The settings page's fields are kept there too, under their keys: the page shows
     // the saved values, and on_change gets them at startup. Changing a field's key here doesn't update the page.
     // Any thread.
@@ -58,7 +58,7 @@ public:
     // That folder, for any other files of the plugin's; made on the first call.
     virtual std::wstring data_dir() const = 0;
 
-    // Debug marks on the audio's timeline, shown by tools/viewer when tracing (rty-bench --trace); free otherwise.
+    // Debug marks on the audio's timeline, shown by tools/viewer when tracing (r-tp0-bench --trace); free otherwise.
     // ms counts from the start of the audio the app handed to the call in progress (an engine's process(): its
     // clip); the app places it in the stream. Tracks show as "<plugin>/<track>". Values plot as a series, events as
     // labelled ticks. Any thread, but only during a call from the app. tracing(): skip building marks when false.

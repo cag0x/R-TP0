@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rty-bench, the pipeline without the GUI: options, JSON output, and (with a model) whisper on the JFK sample.
+# r-tp0-bench, the pipeline without the GUI: options, JSON output, and (with a model) whisper on the JFK sample.
 set -u
 exe="$1"
 root="$(cd "$(dirname "$0")/.." && pwd)"

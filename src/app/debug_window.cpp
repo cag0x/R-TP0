@@ -70,7 +70,7 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     ui_font_ = CreateFontIndirectW(&ncm.lfMessageFont);
     mono_font_ = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Consolas");
 
-    wnd_ = CreateWindowExW(0, L"rty-debug", L"rty-translate debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    wnd_ = CreateWindowExW(0, L"rty-debug", L"R-TP0 debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                            820, 540, nullptr, nullptr, inst, this);
     tabs_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, wnd_, nullptr,
                             inst, nullptr);

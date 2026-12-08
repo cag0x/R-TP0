@@ -19,6 +19,7 @@ jobs:
       - run: ./bootstrap.sh --install
       - run: cmake --build build
       - run: cmake --build build --target package
+      - run: cmake --build build --target installer
       - uses: actions/upload-artifact@v4
         with:
           name: unit-tests
@@ -26,7 +27,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: package
-          path: build/rty-translate-*-win64.zip
+          path: |
+            build/r-tp0-*-win64.zip
+            build/r-tp0-*-setup.exe
 
   unit-tests:
     needs: build

@@ -30,7 +30,7 @@ def localappdata_dump():
     out = subprocess.run(["cmd.exe", "/c", "echo %LOCALAPPDATA%"], capture_output=True, text=True, cwd="/mnt/c")
     win = out.stdout.strip()
     path = subprocess.run(["wslpath", win], capture_output=True, text=True).stdout.strip()
-    return os.path.join(path, "rty-translate", "crash.dmp")
+    return os.path.join(path, "R-TP0", "crash.dmp")
 
 
 class Dump:

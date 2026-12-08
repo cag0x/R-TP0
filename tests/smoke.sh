@@ -3,7 +3,7 @@
 set -u
 exe="$1"
 fail=0
-log="$(wslpath "$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' | tr -d '\r')")/rty-translate/run.log"
+log="$(wslpath "$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' | tr -d '\r')")/R-TP0/run.log"
 send() { "$exe" --send "$@" | tr -d '\r'; }
 expect() {  # expect <reply prefix> <command...>
     local want="$1"; shift
@@ -21,15 +21,15 @@ start
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 
 expect "ok pong"                         ping
-expect "ok $(sed -nE 's/^project\(rty-translate VERSION ([0-9.]+) .*/\1/p' "$(dirname "$0")/../CMakeLists.txt")" version
+expect "ok $(sed -nE 's/^project\(r-tp0 VERSION ([0-9.]+) .*/\1/p' "$(dirname "$0")/../CMakeLists.txt")" version
 expect "ok visible=1 topmost=1"          state
 for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
 plugins="$(send plugins)"
 for want in "echo-engine engine 1.0" "echo-output output 1.0" \
-            "bad-magic.dll REJECTED not an rty-translate plugin (wrong magic)" \
+            "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)" \
             "bad-abi.dll REJECTED built for plugin ABI 5, this app needs 4" \
             'bad-compiler.dll REJECTED built with compiler "some other compiler"' \
-            "no-export.dll REJECTED not an rty-translate plugin (no rty_plugin_info export)" \
+            "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)" \
             "not-a-dll.dll REJECTED can't load it"; do
     [[ "$plugins" == *"$want"* ]] && echo "pass: plugins lists: $want" || { echo "FAIL: plugins lacks: $want"; fail=1; }
 done
@@ -244,7 +244,7 @@ check_log "has the engine plugin's lines" '\[echo-engine\]\[Plugins\]\[App\] ech
 check_log "has the output plugin's child logger" '\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:[0-9]+  echo: got "hello from the app" flags=2'
 check_log "gave the plugin its defaults at start" 'on_change repeat = 1'
 [[ $(grep -c 'hi there: got "hello from the app"' "$log") == 3 ]] && echo "pass: run.log repeat=3 gave 3 lines" || { echo "FAIL: repeat=3 lines"; fail=1; }
-check_log "lists rejections"             'rejected .*bad-magic\.dll: not an rty-translate plugin'
+check_log "lists rejections"             'rejected .*bad-magic\.dll: not an R-TP0 plugin'
 # Settings are kept across runs, in settings.ini and each plugin's own folder.
 ini="$settings_dir/settings.ini"
 grep -q '^font_size=33' "$ini" && grep -q '^echo-output=true' "$ini" && echo "pass: settings.ini written" || { echo "FAIL: settings.ini:"; cat "$ini"; fail=1; }

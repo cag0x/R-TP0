@@ -7,7 +7,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 model="$root/models/ggml-small-q5_1.bin"
 [[ -f "$model" ]] || { echo "skip: no $model"; exit 77; }
 fail=0
-log="$(wslpath "$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' | tr -d '\r')")/rty-translate/run.log"
+log="$(wslpath "$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' | tr -d '\r')")/R-TP0/run.log"
 send() { "$exe" --send "$@" | tr -d '\r'; }
 expect() {
     local want="$1"; shift

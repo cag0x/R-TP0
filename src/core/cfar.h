@@ -59,7 +59,7 @@ struct CfarStats {
     long long cells = 0, alarms = 0;
 };
 
-// One decided cell, for plotting the detector (rty-bench --trace). Cell i covers [i, i+1) x cell_ms of the stream.
+// One decided cell, for plotting the detector (r-tp0-bench --trace). Cell i covers [i, i+1) x cell_ms of the stream.
 struct CellTrace {
     float power_db, threshold_db;  // the cell's band power and its threshold (dBFS); -120 when there was none
     bool alarm;

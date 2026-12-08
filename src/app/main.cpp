@@ -108,9 +108,10 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     for (auto& d : rty::audio::list_devices(why))
         g_sources.push_back({(d.output ? "Output: " : "Microphone: ") + d.name, d});
     if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
-    // Models: next to the .exe, its parent (a build folder in the source tree), then ProgramData.
+    // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
+    // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
     std::vector<std::wstring> dirs = {exe_dir + L"\\models", exe_dir + L"\\..\\models"};
-    if (const wchar_t* data = _wgetenv(L"ProgramData")) dirs.push_back(std::wstring(data) + L"\\rty-translate\\models");
+    if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) dirs.push_back(std::wstring(local) + L"\\R-TP0\\models");
     for (auto& dir : dirs) {
         WIN32_FIND_DATAW f;
         HANDLE h = FindFirstFileW((dir + L"\\*.bin").c_str(), &f);
@@ -183,7 +184,7 @@ static void apply_input(HWND hwnd) {
     LOG_WARN(g_log, "not listening: %s", why.c_str());
     g_input.listen = g_input_applied.listen = false;
     g_debug->plugin_setting("input listen false");
-    MessageBoxW(hwnd, widen(why).c_str(), L"rty-translate", MB_ICONWARNING);
+    MessageBoxW(hwnd, widen(why).c_str(), L"R-TP0", MB_ICONWARNING);
 }
 
 // `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
@@ -608,7 +609,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SHORTCUT_TAKEN: {
         std::wstring text = widen(std::string("The shortcut for \"") + SHORTCUTS[wp].label +
                                   "\" is already taken by another app. Pick another on the Shortcuts page.");
-        MessageBoxW(hwnd, text.c_str(), L"rty-translate", MB_ICONWARNING);
+        MessageBoxW(hwnd, text.c_str(), L"R-TP0", MB_ICONWARNING);
         return 0;
     }
     case WM_TIMER:
@@ -630,7 +631,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// `rty-translate.exe --send <command...>`: send one command to the running instance, print the reply.
+// `r-tp0.exe --send <command...>`: send one command to the running instance, print the reply.
 // Exit code: 0 reply "ok...", 1 reply "err...", 2 no running instance.
 static int send_mode(int argc, wchar_t** argv) {
     std::wstring line;
@@ -649,19 +650,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (argc >= 3 && std::wstring(argv[1]) == L"--send") return send_mode(argc, argv);
     if (argc >= 2 && std::wstring(argv[1]) == L"--version") {
         DWORD n;
-        const char version[] = "rty-translate " RTY_VERSION "\n";
+        const char version[] = "R-TP0 " RTY_VERSION "\n";
         WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), version, sizeof version - 1, &n, nullptr);
         return 0;
     }
 
-    // Settings: %APPDATA%\rty-translate\settings.ini, plugins' in plugins\<name>\ there. `--settings-dir <dir>`
+    // Settings: %APPDATA%\R-TP0\settings.ini, plugins' in plugins\<name>\ there. `--settings-dir <dir>`
     // replaces the folder (tests use a fresh one).
     std::wstring settings_dir;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--settings-dir") settings_dir = argv[i + 1];
     if (settings_dir.empty()) {
         const wchar_t* appdata = _wgetenv(L"APPDATA");
-        settings_dir = std::wstring(appdata ? appdata : L".") + L"\\rty-translate";
+        settings_dir = std::wstring(appdata ? appdata : L".") + L"\\R-TP0";
     }
     rty::settings::Store settings(settings_dir + L"\\settings.ini", g_log);
     load_style(settings);
@@ -682,7 +683,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
     int w = sw * 6 / 10, h = 80;
     HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
-                                wc.lpszClassName, L"rty-translate", WS_POPUP,
+                                wc.lpszClassName, L"R-TP0", WS_POPUP,
                                 (sw - w) / 2, sh * 3 / 4, w, h,
                                 nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
@@ -697,15 +698,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     // Only now, as the single running instance: opening the run log wipes the previous run's.
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
-    std::wstring dir = std::wstring(local ? local : L".") + L"\\rty-translate";
+    std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
     CreateDirectoryW(dir.c_str(), nullptr);
     if (!rty::logging::open_file(dir + L"\\run.log")) {
-        MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"rty-translate", MB_ICONWARNING);
+        MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"R-TP0", MB_ICONWARNING);
     }
     LOG_INFO(g_log, "started, IPC on 127.0.0.1:%d", IPC_PORT);
     rty::app::install_crash_handler(dir + L"\\crash.dmp", g_log);
 
-    // Plugins: shipped ones next to the .exe, then the user's in ProgramData. `--plugin-dir <dir>` replaces both.
+    // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
+    // replaces both.
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
     std::wstring plugin_dir;
     for (int i = 1; i + 1 < argc; ++i)
@@ -717,8 +719,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         std::wstring exe_dir(exe);
         plugins.load_dir(exe_dir.substr(0, exe_dir.find_last_of(L'\\')) + L"\\plugins");
-        const wchar_t* data = _wgetenv(L"ProgramData");
-        if (data) plugins.load_dir(std::wstring(data) + L"\\rty-translate\\plugins");
+        // The user's own extra plugins (per user, like everything else).
+        if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) plugins.load_dir(std::wstring(local) + L"\\R-TP0\\plugins");
     }
     for (auto& p : plugins.plugins()) {
         if (!p.info) continue;

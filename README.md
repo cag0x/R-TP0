@@ -1,7 +1,9 @@
-# rty-translate
+# R-TP0
 
-Live subtitles for Windows. rty-translate listens to what your PC plays (a game, a call, a video) or to a
-microphone, turns the speech into text, translates it to English and shows it as an always-on-top subtitle.
+A real-time protocol droid for your PC: live subtitles for Windows. (The name is a nod to a certain golden droid,
+fluent in over six million forms of communication; this one is still learning.) R-TP0 listens to what your PC plays
+(a game, a call, a video) or to a microphone, turns the speech into text, translates it to English and shows it as
+an always-on-top subtitle.
 
 It was made with VRChat in mind, but works with any audio. Everything runs locally on your own GPU: no audio or
 text leaves your PC, and there is no account, subscription or cloud service.
@@ -27,14 +29,14 @@ text leaves your PC, and there is no account, subscription or cloud service.
   | Ctrl+Alt+X | Clear the subtitle |
 
 - **Plugins:** speech engines and outputs are DLLs with their own settings pages.
-- **Settings** are kept per user in `%APPDATA%\rty-translate\settings.ini`.
+- **Settings** are kept per user in `%APPDATA%\R-TP0\settings.ini`.
 
 ## Requirements
 
 - Windows 10 or 11.
 - A GPU with a Vulkan driver (NVIDIA, AMD or Intel). It runs on the CPU too, but slowly.
 - A Whisper model in ggml format from [ggerganov/whisper.cpp on Hugging Face](https://huggingface.co/ggerganov/whisper.cpp),
-  in a `models` folder next to the app. Good choices:
+  in `%LOCALAPPDATA%\R-TP0\models` or a `models` folder next to the app. Good choices:
 
   | Model | File | Size | Notes |
   |---|---|---|---|
@@ -42,10 +44,20 @@ text leaves your PC, and there is no account, subscription or cloud service.
   | medium | `ggml-medium-q5_0.bin` | 539 MB | Recommended: clearly more accurate |
   | large-v3 | `ggml-large-v3-q5_0.bin` | 1.1 GB | Most accurate, slower |
 
+## Installing
+
+Run `r-tp0-<version>-setup.exe` from the releases. It installs for you only, with no admin rights: the program goes
+to `%LOCALAPPDATA%\Programs\R-TP0`, with an entry in the Start menu and in Windows' "Installed apps". Everything
+R-TP0 keeps is in your AppData: settings in `%APPDATA%\R-TP0`, logs and crash dumps in `%LOCALAPPDATA%\R-TP0`.
+Uninstalling (from "Installed apps") removes the program and its entries, and asks whether to delete your
+settings, logs and models too. The zip from the releases is the same program without an installer: unpack it
+anywhere.
+
 ## Getting started
 
-1. Build it (see below) and put a model in `models\` next to `rty-translate.exe`.
-2. Run `rty-translate.exe`. The subtitle box appears in the lower part of the screen.
+1. Install it (or build it, see below) and put a model in `%LOCALAPPDATA%\R-TP0\models` (or `models\` next to
+   `r-tp0.exe`).
+2. Run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box appears in the lower part of the screen.
 3. Press **Ctrl+Alt+U** to open the settings window. On the **Input** tab, choose what to listen to and the model.
 4. Tick **Listening**, or press **Ctrl+Alt+L**.
 
@@ -57,19 +69,19 @@ subtitle's look, **Outputs** where results go, **Shortcuts** the hotkeys.
 The app is cross-compiled from Linux or WSL with MinGW-w64:
 
 ```sh
-git clone --recursive https://github.com/cag0x/rty-translate
-cd rty-translate
+git clone --recursive https://github.com/cag0x/r-tp0
+cd r-tp0
 ./bootstrap.sh --install   # build tools (Debian/Ubuntu), submodules, CMake configure
 cmake --build build
 ```
 
-The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` lists every build dependency.
+The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists every build dependency.
 
 ## Development
 
 - `ctest --test-dir build` runs the tests; `-L unit` only the unit tests (Unity, one ctest test per case), `-L app`
   the ones that drive the running app through a local IPC port (from WSL), `-L gpu` the ones that need a GPU.
-- `rty-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
+- `r-tp0-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
 - `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
   scores them. The data is downloaded by each developer, never committed.
@@ -77,11 +89,13 @@ The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` li
   transcript, no download. `interrogate.py <model>` plays it to the running app through the speakers, one
   exchange at a time, and keeps a running score of what the app heard; below the minimum (`--min`, 80%) the
   interrogator tells it it's not even close to baseline and the test fails.
-- `tools/viewer/view.py` shows what the speech detector did with a file (`rty-bench --trace <dir>`): waveform,
+- `tools/viewer/view.py` shows what the speech detector did with a file (`r-tp0-bench --trace <dir>`): waveform,
   spectrogram, band power and threshold per cell, clips and their text on one time axis, with playback (space,
   arrows, drag, slower and faster).
 - `tools/readdump.py` and `tools/symbolize.sh` read crash dumps (`crash.dmp` next to the log in
-  `%LOCALAPPDATA%\rty-translate`).
+  `%LOCALAPPDATA%\R-TP0`).
+- The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
+  name; only user-facing names say R-TP0.
 - Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`.
 
 Contributions are welcome. Test data and models are downloaded by scripts and never committed; please keep binary
@@ -89,12 +103,13 @@ files out of pull requests.
 
 ## Releases
 
-`cmake --build build --target package` makes `build/rty-translate-<version>-win64.zip`: the app, `rty-bench`, the
+`cmake --build build --target installer` makes `build/r-tp0-<version>-setup.exe` (NSIS, `installer/r-tp0.nsi`);
+`cmake --build build --target package` makes `build/r-tp0-<version>-win64.zip`: the app, `r-tp0-bench`, the
 plugins, `LICENSE`, this README and `THIRD_PARTY_NOTICES.txt` (the licenses of the libraries built in). Models are
 downloaded separately.
 
 A release is a tag `release/v<version>` on `main`, matching the version in `CMakeLists.txt`. GitHub Actions then
-builds, runs the unit tests on Windows and drafts a GitHub release with the zip and the unstripped binaries (for
+builds, runs the unit tests on Windows and drafts a GitHub release with the installer, the zip and the unstripped binaries (for
 reading crash dumps); a maintainer checks the draft and publishes it. Every push to `main` and every pull request
 is built and unit-tested the same way.
 

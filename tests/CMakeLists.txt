@@ -48,14 +48,14 @@ rty_unit_test(hotkey)
 add_subdirectory(plugins)
 
 # Scripts that drive the real app over IPC. They run from WSL: the .exe is launched on the Windows desktop.
-add_test(NAME smoke COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/smoke.sh $<TARGET_FILE:rty-translate>)
-add_test(NAME crash COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/crash.sh $<TARGET_FILE:rty-translate>)
+add_test(NAME smoke COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/smoke.sh $<TARGET_FILE:r-tp0>)
+add_test(NAME crash COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/crash.sh $<TARGET_FILE:r-tp0>)
 set_tests_properties(smoke crash PROPERTIES RUN_SERIAL TRUE LABELS app)  # both start the single-instance app
 if(RTY_WHISPER)
-    add_test(NAME whisper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/whisper.sh $<TARGET_FILE:rty-translate>)
+    add_test(NAME whisper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/whisper.sh $<TARGET_FILE:r-tp0>)
     set_tests_properties(whisper PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS "app;gpu")
 endif()
-add_test(NAME bench COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bench.sh $<TARGET_FILE:rty-bench>)
+add_test(NAME bench COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bench.sh $<TARGET_FILE:r-tp0-bench>)
 set_tests_properties(bench PROPERTIES LABELS gpu)
 # A plugin built on its own with build-plugin.sh, as an outside plugin author would.
 add_test(NAME build_plugin COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/build_plugin.sh ${CMAKE_BINARY_DIR}/tmp/ext-plugins)

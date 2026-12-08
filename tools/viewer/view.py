@@ -4,7 +4,7 @@
 
 --png saves the plot instead of opening the player (no sound needed).
 
-Traces come from `rty-bench --trace <dir>`. Rows, on one time axis: the waveform; a spectrogram (20 ms frames);
+Traces come from `r-tp0-bench --trace <dir>`. Rows, on one time axis: the waveform; a spectrogram (20 ms frames);
 the detector's band power per cell with its threshold (red where a cell is speech); the clips (grey: the clip's
 audio, blue: its speech) with their text, placed when it would show (the dotted line from its speech's end); then,
 if the trace has them, debug marks: events (one lane per track: the detector's threshold crossings, a plugin's
@@ -30,7 +30,7 @@ SPEEDS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0]
 
 
 def wsl_path(path):
-    """A Windows path from rty-bench as a path here."""
+    """A Windows path from r-tp0-bench as a path here."""
     if Path(path).exists():
         return Path(path)
     return Path(subprocess.run(["wslpath", "-u", path], capture_output=True, text=True, check=True).stdout.strip())

@@ -1,6 +1,6 @@
 # A release: push a tag release/v<version> on main, e.g. `git tag -s release/v0.1.0 && git push origin release/v0.1.0`.
-# Builds and packages like CI, runs the unit tests on Windows, then makes a DRAFT release with the zip and the
-# unstripped binaries (for reading users' crash dumps with tools/symbolize.sh). A maintainer reviews and publishes it.
+# Builds and packages like CI, runs the unit tests on Windows, then makes a DRAFT release with the installer, the zip
+# and the unstripped binaries (for reading users' crash dumps with tools/symbolize.sh). A maintainer reviews and publishes it.
 name: Release
 on:
   push:
@@ -27,18 +27,19 @@ jobs:
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#release/v}"
-          project="$(sed -nE 's/^project\(rty-translate VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)"
+          project="$(sed -nE 's/^project\(r-tp0 VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)"
           [[ "$tag" == "$project" ]] || { echo "tag $GITHUB_REF_NAME, but CMakeLists.txt says $project"; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
           echo "version=$project" >> "$GITHUB_OUTPUT"
       - run: ./bootstrap.sh --install
       - run: cmake --build build
       - run: cmake --build build --target package
+      - run: cmake --build build --target installer
       - name: Symbols (the unstripped binaries)
         run: |
-          cd build && mkdir -p symbols/plugins && cp rty-translate.exe rty-bench.exe symbols/ &&
+          cd build && mkdir -p symbols/plugins && cp r-tp0.exe r-tp0-bench.exe symbols/ &&
             cp plugins/whisper-engine.dll symbols/plugins/ &&
-            (cd symbols && cmake -E tar cf ../rty-translate-${{ steps.version.outputs.version }}-win64-symbols.zip --format=zip .)
+            (cd symbols && cmake -E tar cf ../r-tp0-${{ steps.version.outputs.version }}-win64-symbols.zip --format=zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: unit-tests
@@ -46,7 +47,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release
-          path: build/rty-translate-*.zip
+          path: |
+            build/r-tp0-*.zip
+            build/r-tp0-*-setup.exe
 
   unit-tests:
     needs: build
@@ -73,5 +76,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "rty-translate ${{ needs.build.outputs.version }}" --generate-notes \
-            rty-translate-*.zip
+            --title "R-TP0 ${{ needs.build.outputs.version }}" --generate-notes \
+            r-tp0-*.zip r-tp0-*-setup.exe
