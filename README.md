@@ -74,8 +74,8 @@ Technical settings are behind **Show advanced settings** on their page.
 The app is cross-compiled from Linux or WSL with MinGW-w64:
 
 ```sh
-git clone --recursive https://github.com/cag0x/r-tp0
-cd r-tp0
+git clone --recursive https://github.com/cag0x/R-TP0
+cd R-TP0
 ./bootstrap.sh --install   # build tools (Debian/Ubuntu), submodules, CMake configure
 cmake --build build
 ```

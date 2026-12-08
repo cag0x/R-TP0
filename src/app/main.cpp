@@ -227,7 +227,7 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
 // to the exe.
 static std::wstring about_text(const rty::plugins::Loader& plugins) {
     std::string text = "R-TP0 " RTY_VERSION "\nA real-time protocol droid: live subtitles for Windows.\n"
-                       "https://github.com/cag0x/r-tp0\n\nMIT License, Copyright (c) 2026 cag0x. Free to use.\n\n"
+                       "https://github.com/cag0x/R-TP0\n\nMIT License, Copyright (c) 2026 cag0x. Free to use.\n\n"
                        "Models on offer (downloaded only when you pick one):\n";
     for (auto& p : plugins.plugins())
         if (p.info && p.info->kind == rty::plugins::Kind::Engine)

@@ -45,7 +45,7 @@ Section "Install"
     WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-    WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/cag0x/r-tp0"
+    WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/cag0x/R-TP0"
     WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
     SectionGetSize 0 $0
