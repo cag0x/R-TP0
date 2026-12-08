@@ -84,8 +84,9 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 
 ## Development
 
-- `ctest --test-dir build` runs the tests; `-L unit` only the unit tests (Unity, one ctest test per case), `-L app`
-  the ones that drive the running app through a local IPC port (from WSL), `-L gpu` the ones that need a GPU.
+- `ctest --test-dir build` runs the tests, all on Unity with one ctest test per case; `-L unit` only the unit
+  tests, `-L app` the ones that start the app and drive it through its IPC port (`tests/app_test.h`; one at a time,
+  with the app's own copy closed), `-L gpu` the ones that need a GPU.
 - `r-tp0-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
 - `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
