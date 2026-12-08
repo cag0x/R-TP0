@@ -8,4 +8,17 @@ namespace rty::text {
 // punctuation ("America," matches "america").
 std::string drop_overlap(const std::string& previous, const std::string& next, int max_words = 8);
 
+// Glues the texts of consecutive clips: an overlapped clip loses the words the previous text ended with.
+class Gluer {
+public:
+    std::string add(const std::string& text, bool overlapped) {
+        std::string glued = overlapped ? drop_overlap(previous_, text) : text;
+        if (!glued.empty()) previous_ = text;
+        return glued;
+    }
+
+private:
+    std::string previous_;
+};
+
 }  // namespace rty::text

@@ -44,7 +44,7 @@ std::string Pipeline::state() {
 
 void Pipeline::run() {
     std::unique_ptr<audio::SpeechDetector> detector;
-    std::string previous;  // the last text sent, for gluing
+    text::Gluer glue;
     while (!quit_) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -76,9 +76,8 @@ void Pipeline::run() {
             }
             std::vector<models::Result> results;
             engine_->process(clip.samples.data(), clip.samples.size(), results);  // the engine keeps one job at a time
-            std::string text;
-            for (auto& r : results) text += (text.empty() ? "" : " ") + r.text;
-            std::string glued = clip.overlapped ? text::drop_overlap(previous, text) : text;
+            std::string text = models::join_text(results);
+            std::string glued = glue.add(text, clip.overlapped);
             for (auto& r : results)
                 LOG_TRACE(log_, "  result %d..%d ms: \"%s\"", (int)r.start_ms, (int)r.end_ms, r.text.c_str());
             LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms%s%s: \"%s\"%s", clips_.load(), clip.start_ms / 1000.0,
@@ -86,7 +85,6 @@ void Pipeline::run() {
                      clip.talk_continues ? ", continues" : "", text.c_str(),
                      glued != text ? (" -> \"" + glued + "\"").c_str() : "");
             if (glued.empty()) continue;
-            previous = text;
             auto* r = new models::Result(results.empty() ? models::Result() : results[0]);
             r->text = glued;
             r->flags = models::RESULT_FINAL;

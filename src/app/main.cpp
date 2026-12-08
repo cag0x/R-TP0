@@ -5,6 +5,8 @@
 #include "core/render.h"
 #include "app/crash.h"
 #include "app/pipeline.h"
+#include "pipeline/listening.h"
+#include "pipeline/offline.h"
 #include "core/hotkey.h"
 #include "core/settings.h"
 #include "plugins/fields.h"
@@ -98,52 +100,6 @@ using rty::widen;
 static std::mutex g_listen_mutex;
 static rty::audio::CfarConfig g_listen;
 
-static rty::plugins::SettingsPage listening_page() {
-    using F = rty::plugins::Field;
-    rty::audio::CfarConfig d;  // defaults
-    auto num = [](const char* key, const char* label, int value, int min, int max) {
-        return F{key, label, F::Type::Int, std::to_string(value), min, max};
-    };
-    rty::plugins::SettingsPage page;
-    page.title = "Listening";
-    F method{"method", "CFAR method", F::Type::Choice, "OS", 0, 0, {"CA", "GO", "SO", "OS"}};
-    page.fields = {
-        method,
-        num("cell_ms", "Cell width (ms)", d.cell_ms, 5, 100),
-        num("reference_cells", "Reference cells per side", d.reference_cells, 1, 200),
-        num("guard_cells", "Guard cells per side", d.guard_cells, 0, 50),
-        num("pfa_exponent", "Pfa = 10^-x, x", d.pfa_exponent, 1, 12),
-        num("os_rank_percent", "OS rank (%)", d.os_rank_percent, 1, 100),
-        num("min_level_db", "Minimum level (dBFS)", d.min_level_db, -100, 0),
-        F{"band_filter", "Voice band filter", F::Type::Bool, "true"},
-        num("backlog_ms", "Backlog (ms)", d.backlog_ms, 0, 5000),
-        num("post_ms", "Post-recording (ms)", d.post_ms, 0, 5000),
-        num("max_ms", "Longest clip (ms)", d.max_ms, 500, 30000),
-        num("min_speech_ms", "Shortest speech (ms)", d.min_speech_ms, 0, 5000),
-        num("overlap_ms", "Overlap between clips (ms)", d.overlap_ms, 0, 3000),
-    };
-    page.on_change = [](const std::string& key, const std::string& value) {
-        std::lock_guard<std::mutex> lock(g_listen_mutex);
-        auto& c = g_listen;
-        if (key == "method")
-            c.method = value == "CA" ? rty::audio::CfarConfig::Method::CA
-                       : value == "GO" ? rty::audio::CfarConfig::Method::GO
-                       : value == "SO" ? rty::audio::CfarConfig::Method::SO
-                                       : rty::audio::CfarConfig::Method::OS;
-        else if (key == "band_filter") c.band_filter = value == "true";
-        else {
-            int v = std::stoi(value);  // the page only passes valid numbers
-            for (auto [k, field] : {std::pair{"cell_ms", &c.cell_ms}, {"reference_cells", &c.reference_cells},
-                                    {"guard_cells", &c.guard_cells}, {"pfa_exponent", &c.pfa_exponent},
-                                    {"os_rank_percent", &c.os_rank_percent}, {"min_level_db", &c.min_level_db},
-                                    {"backlog_ms", &c.backlog_ms}, {"post_ms", &c.post_ms}, {"max_ms", &c.max_ms},
-                                    {"min_speech_ms", &c.min_speech_ms}, {"overlap_ms", &c.overlap_ms}})
-                if (key == k) *field = v;
-        }
-        if (g_pipeline) g_pipeline->set_config(c);  // live: the detector restarts with the new settings
-    };
-    return page;
-}
 
 // shortcut: devices and models are listed once at startup; restart the app after plugging in a device.
 static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir) {
@@ -243,29 +199,23 @@ static std::string detect_command(const std::string& arg) {
         std::lock_guard<std::mutex> lock(g_listen_mutex);
         config = g_listen;
     }
-    rty::audio::SpeechDetector detector(config);
-    std::vector<rty::audio::Clip> clips;
-    detector.feed(samples.data(), samples.size(), clips);
-    auto stats = detector.stats();
+    auto run = rty::pipeline::run_offline(samples, config, *engine);
     char head[160];
-    std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", clips.size(), stats.alarms,
-                  stats.cells, config.delay_ms());
+    std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", run.clips.size(), run.stats.alarms,
+                  run.stats.cells, config.delay_ms());
     std::string out = head;
-    for (auto& c : clips) {
-        std::vector<rty::models::Result> results;
-        engine->process(c.samples.data(), c.samples.size(), results);
+    for (auto& c : run.clips) {
         char at[96];
-        std::snprintf(at, sizeof at, " | %.1fs +%.1fs speech=%dms%s:", c.start_ms / 1000.0,
-                      c.samples.size() / (double)rty::audio::SAMPLE_RATE, c.speech_ms, c.talk_continues ? " cont" : "");
-        out += at;
-        for (auto& r : results) out += " " + r.text;
+        std::snprintf(at, sizeof at, " | %.1fs +%.1fs speech=%dms%s:", c.start_ms / 1000.0, (c.end_ms - c.start_ms) / 1000.0,
+                      c.speech_ms, c.continues ? " cont" : "");
+        out += at + (c.text.empty() ? "" : " " + c.text);
         LOG_INFO(g_log, "detect%s", at);
     }
     return out;
 }
 
-// Redraws the subtitle with per-pixel transparency. The box height fits the text and changes upward:
-// the bottom edge stays put.
+// Redraws the subtitle with per-pixel transparency. The box height fits the text and grows downward: the top edge
+// stays put.
 static void relayout(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
@@ -803,7 +753,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         debug.add_plugin_page("input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\'))),
                                                                settings, "input", g_log, {"listen"}));
     }
-    debug.add_plugin_page("listening", rty::plugins::persisted(listening_page(), settings, "listening", g_log));
+    debug.add_plugin_page("listening", rty::plugins::persisted(rty::pipeline::listening_page([](const rty::audio::CfarConfig& c) {
+                                           std::lock_guard<std::mutex> lock(g_listen_mutex);
+                                           g_listen = c;
+                                           if (g_pipeline) g_pipeline->set_config(c);  // live: the detector restarts
+                                       }),
+                                       settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 

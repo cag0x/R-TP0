@@ -1,0 +1,168 @@
+// rty-bench: the app's pipeline without the GUI, for benchmarks and scoring. Loads the engine plugins, runs audio
+// files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
+//
+//   rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
+//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--list <file>] [<audio file>...]
+//
+// <page> is a plugin's name or "listening". --list reads one file per line, or "<id>\t<file>". Exit code: 0 when
+// every file ran, 1 if any failed, 2 for a usage error.
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+#include "core/audio_file.h"
+#include "core/logging.h"
+#include "core/utf8.h"
+#include "pipeline/listening.h"
+#include "pipeline/offline.h"
+#include "plugins/fields.h"
+#include "plugins/loader.h"
+
+using rty::narrow;
+using rty::widen;
+
+static const rty::logging::Logger g_log("Bench");
+
+static std::string json(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') out += '\\', out += (char)c;
+        else if (c == '\n') out += "\\n";
+        else if (c < 0x20) {
+            char u[8];
+            std::snprintf(u, sizeof u, "\\u%04x", c);
+            out += u;
+        } else out += (char)c;  // UTF-8 passes through
+    }
+    return out + "\"";
+}
+
+// Every field once, as the app does when a page appears: its override or its default. Overrides used are erased.
+static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::string, std::string>& overrides,
+                       const std::string& prefix, std::string& why) {
+    for (auto& f : page.fields) {
+        auto it = overrides.find(prefix + "." + f.key);
+        std::string value = it == overrides.end() ? f.default_value : it->second, normal;
+        if (!rty::plugins::check_value(f, value, normal, why)) return why = prefix + "." + f.key + " " + why, false;
+        if (it != overrides.end()) overrides.erase(it);
+        page.on_change(f.key, normal);
+    }
+    return true;
+}
+
+static int usage(const char* why) {
+    std::fprintf(stderr, "rty-bench: %s\nusage: rty-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
+                         "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
+                         "[--list <file>] [<audio file>...]\n", why);
+    return 2;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    _setmode(_fileno(stdout), _O_BINARY);  // "\n" line ends, UTF-8 bytes as they are
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring exe_dir(exe);
+    exe_dir = exe_dir.substr(0, exe_dir.find_last_of(L'\\'));
+
+    std::wstring plugin_dir = exe_dir + L"\\plugins", settings_dir = exe_dir + L"\\bench-settings", log_path, model;
+    std::string engine_name, level = "info";
+    std::map<std::string, std::string> overrides;
+    std::vector<std::pair<std::string, std::wstring>> files;  // id, path
+    for (int i = 1; i < argc; ++i) {
+        std::wstring a = argv[i];
+        bool has_value = i + 1 < argc;
+        if (a.rfind(L"--", 0) == 0 && !has_value) return usage(("missing a value after " + narrow(a)).c_str());
+        if (a == L"--plugin-dir") plugin_dir = argv[++i];
+        else if (a == L"--engine") engine_name = narrow(argv[++i]);
+        else if (a == L"--model") model = argv[++i];
+        else if (a == L"--settings-dir") settings_dir = argv[++i];
+        else if (a == L"--log") log_path = argv[++i];
+        else if (a == L"--log-level") level = narrow(argv[++i]);
+        else if (a == L"--set") {
+            std::string kv = narrow(argv[++i]);
+            size_t eq = kv.find('='), dot = kv.find('.');
+            if (eq == std::string::npos || dot == std::string::npos || dot > eq)
+                return usage(("--set wants <page>.<key>=<value>, not " + kv).c_str());
+            overrides[kv.substr(0, eq)] = kv.substr(eq + 1);
+        } else if (a == L"--list") {
+            std::ifstream list(argv[++i]);
+            if (!list) return usage(("can't read " + narrow(argv[i])).c_str());
+            for (std::string line; std::getline(list, line);) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.empty()) continue;
+                size_t tab = line.find('\t');
+                if (tab == std::string::npos) files.push_back({line, widen(line)});
+                else files.push_back({line.substr(0, tab), widen(line.substr(tab + 1))});
+            }
+        } else if (a.rfind(L"--", 0) == 0) {
+            return usage(("unknown option " + narrow(a)).c_str());
+        } else {
+            files.push_back({narrow(a), a});
+        }
+    }
+    if (model.empty()) return usage("--model is needed");
+    rty::logging::Level lvl;
+    if (!rty::logging::level_from_name(level, lvl)) return usage(("unknown log level " + level).c_str());
+    rty::logging::set_level(lvl);
+    if (!log_path.empty() && !rty::logging::open_file(log_path)) return usage("can't write the log file");
+
+    rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
+    plugins.load_dir(plugin_dir);
+    rty::plugins::Instance<rty::models::Engine> engine;
+    for (auto& p : plugins.plugins()) {
+        if (!p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
+        if (!engine_name.empty() && p.name != engine_name) continue;
+        engine = plugins.create<rty::models::Engine>(p);
+        break;
+    }
+    if (!engine.object) {
+        std::fprintf(stderr, "rty-bench: no engine plugin%s in %s\n",
+                     engine_name.empty() ? "" : (" named " + engine_name).c_str(), narrow(plugin_dir).c_str());
+        return 2;
+    }
+    std::string why;
+    if (engine.host->page() && !apply_page(*engine.host->page(), overrides, engine.host->name(), why)) return usage(why.c_str());
+    rty::audio::CfarConfig config;
+    auto listening = rty::pipeline::listening_page([&config](const rty::audio::CfarConfig& c) { config = c; });
+    if (!apply_page(listening, overrides, "listening", why)) return usage(why.c_str());
+    if (!overrides.empty()) return usage(("no setting " + overrides.begin()->first).c_str());
+
+    if (!engine.object->load(model)) {
+        std::fprintf(stderr, "rty-bench: the model didn't load (see the log)\n");
+        return 1;
+    }
+    {  // The first call sets up the GPU (seconds): not part of any file's timing.
+        std::vector<float> silence(rty::audio::SAMPLE_RATE);
+        std::vector<rty::models::Result> ignored;
+        engine.object->process(silence.data(), silence.size(), ignored);
+    }
+    int failed = 0;
+    for (auto& [id, path] : files) {
+        std::vector<float> samples;
+        if (!rty::audio::read_file(path, samples, why)) {
+            std::printf("{\"id\":%s,\"error\":%s}\n", json(id).c_str(), json(why).c_str());
+            ++failed;
+            continue;
+        }
+        auto run = rty::pipeline::run_offline(samples, config, *engine.object);
+        std::string clips;
+        for (auto& c : run.clips) {
+            char nums[256];
+            std::snprintf(nums, sizeof nums,
+                          "{\"start_ms\":%lld,\"end_ms\":%lld,\"speech_end_ms\":%lld,\"speech_ms\":%d,\"overlapped\":%s,"
+                          "\"continues\":%s,\"compute_ms\":%.1f,\"emit_ms\":%.1f,",
+                          c.start_ms, c.end_ms, c.speech_end_ms, c.speech_ms, c.overlapped ? "true" : "false",
+                          c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
+            clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
+                     ",\"glued\":" + json(c.glued) + "}";
+        }
+        std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n", json(id).c_str(),
+                    run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str());
+        std::fflush(stdout);
+    }
+    return failed ? 1 : 0;
+}

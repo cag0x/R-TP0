@@ -154,6 +154,7 @@ struct SpeechDetector::Impl {
         ++clip_cells;
         if (alarm) {
             clip.speech_ms += c.cell_ms;
+            clip.speech_end_ms = (decided + 1) * c.cell_ms;
             quiet_cells = 0;
         } else {
             ++quiet_cells;
