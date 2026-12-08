@@ -22,6 +22,7 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
     audio.resize(samples.size() + (size_t)(config.delay_ms() + config.post_ms + 2 * config.cell_ms) * audio::SAMPLE_RATE / 1000);
     audio::SpeechDetector detector(config);
     detector.set_trace(&run.cells);
+    trace::Recorder marks;
     text::Gluer glue;
     double now = 0;
     const size_t block = audio::SAMPLE_RATE / 20;  // 50 ms, as the live loop takes it
@@ -29,11 +30,17 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
         size_t n = std::min(block, audio.size() - at);
         now = std::max(now, (at + n) * ms_per_sample);  // idle until this block has arrived
         std::vector<audio::Clip> clips;
-        detector.feed(audio.data() + at, n, clips);
+        {
+            trace::Scope scope(&marks, 0);
+            detector.feed(audio.data() + at, n, clips);
+        }
         for (auto& c : clips) {
             auto t0 = clock::now();
             std::vector<models::Result> results;
-            engine.process(c.samples.data(), c.samples.size(), results);
+            {
+                trace::Scope scope(&marks, (double)c.start_ms);  // the engine's marks count from its clip
+                engine.process(c.samples.data(), c.samples.size(), results);
+            }
             ClipRun r;
             r.compute_ms = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
             now += r.compute_ms;
@@ -51,6 +58,7 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
         }
     }
     run.stats = detector.stats();
+    run.marks = marks.take();
     run.cells.resize(std::min(run.cells.size(), (size_t)(run.audio_ms / config.cell_ms)));  // not the added silence
     return run;
 }

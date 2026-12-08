@@ -6,7 +6,9 @@
 
 Traces come from `rty-bench --trace <dir>`. Rows, on one time axis: the waveform; a spectrogram (20 ms frames);
 the detector's band power per cell with its threshold (red where a cell is speech); the clips (grey: the clip's
-audio, blue: its speech) with their text, placed when it would show (the dotted line from its speech's end).
+audio, blue: its speech) with their text, placed when it would show (the dotted line from its speech's end); then,
+if the trace has them, debug marks: events (one lane per track: the detector's threshold crossings, a plugin's
+Host::trace_event) and values (Host::trace_value series).
 
   space          play / pause                   click, drag    move the play marker
   left / right   back / on a tenth of the view  shift + arrow  a whole view
@@ -75,8 +77,13 @@ def main():
     cells = np.array(trace["cells"], dtype=float).reshape(-1, 3)
     t_cells = np.arange(len(cells)) * cell
 
-    fig, (wave, spec, cfar, clips) = plt.subplots(4, 1, sharex=True, figsize=(14, 8),
-                                                  gridspec_kw={"height_ratios": [1, 1.5, 1.5, 1.2]})
+    marks = trace.get("marks", [])
+    event_tracks = sorted({m[0] for m in marks if m[2] is None})
+    value_tracks = sorted({m[0] for m in marks if m[2] is not None})
+    ratios = [1, 1.5, 1.5, 1.2] + ([0.3 + 0.3 * len(event_tracks)] if event_tracks else []) + ([1.2] if value_tracks else [])
+    fig, axes = plt.subplots(len(ratios), 1, sharex=True, figsize=(14, 8 + 1.5 * (len(ratios) - 4)),
+                             gridspec_kw={"height_ratios": ratios})
+    wave, spec, cfar, clips = axes[:4]
     fig.canvas.manager.set_window_title(f"rty viewer: {trace['id']}")
     step = max(1, len(samples) // 20000)  # a min/max envelope keeps long files quick to draw
     env = samples[: len(samples) // step * step].reshape(-1, step)
@@ -104,7 +111,31 @@ def main():
     clips.set_yticks([])
     clips.set_ylabel("clips")
     clips.set_xlim(0, seconds)
-    clips.set_xlabel("seconds")
+    extra = list(axes[4:])
+    if event_tracks:
+        events = extra.pop(0)
+        for lane, track in enumerate(event_tracks):
+            ms = [m[1] / 1000 for m in marks if m[0] == track]
+            texts = [m[3] for m in marks if m[0] == track]
+            up = [t == "up" for t in texts]  # the detector's crossings: up/down triangles
+            if all(t in ("up", "down") for t in texts):
+                events.scatter([x for x, u in zip(ms, up) if u], [lane] * sum(up), marker="^", s=12, color="tab:red")
+                events.scatter([x for x, u in zip(ms, up) if not u], [lane] * (len(up) - sum(up)), marker="v", s=12,
+                               color="tab:blue")
+            else:
+                events.vlines(ms, lane - 0.3, lane + 0.3, color="tab:purple", lw=1)
+                for x, t in zip(ms, texts):
+                    events.text(x, lane + 0.35, " " + t, fontsize=6, va="bottom", clip_on=True)
+        events.set_yticks(range(len(event_tracks)), event_tracks, fontsize=7)
+        events.set_ylim(-0.6, len(event_tracks) - 0.1 + 0.6)
+    if value_tracks:
+        values = extra.pop(0)
+        for track in value_tracks:
+            pts = [(m[1] / 1000, m[2]) for m in marks if m[0] == track]
+            values.plot(*zip(*pts), ".-", lw=0.8, ms=3, label=track)
+        values.legend(loc="upper right", fontsize=7)
+        values.set_ylabel("values")
+    axes[-1].set_xlabel("seconds")
     if args.png:
         clips.set_xlim(args.start, args.end or seconds)
         fig.tight_layout()
@@ -112,7 +143,7 @@ def main():
         return
 
     player = Player(samples, rate)
-    markers = [ax.axvline(0, color="tab:red", lw=1) for ax in (wave, spec, cfar, clips)]
+    markers = [ax.axvline(0, color="tab:red", lw=1) for ax in axes]
     state = {"follow": True, "drag": False}
 
     def title():

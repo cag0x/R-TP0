@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "core/settings.h"
+#include "core/trace.h"
 #include "core/utf8.h"
 #include "plugins/plugin_api.h"
 
@@ -31,6 +32,13 @@ public:
     }
     void set_setting(const std::string& key, const std::string& value) override { settings_.set("settings", key, value); }
     std::wstring data_dir() const override;
+    bool tracing() const override { return trace::active(); }
+    void trace_value(const std::string& track, double ms, double value) override {
+        trace::value(name_ + "/" + track, ms, value);
+    }
+    void trace_event(const std::string& track, double ms, const std::string& text) override {
+        trace::event(name_ + "/" + track, ms, text);
+    }
     settings::Store& store() { return settings_; }
 
     const std::string& name() const { return name_; }

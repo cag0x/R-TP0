@@ -16,7 +16,7 @@
 namespace rty::plugins {
 
 // Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 3;
+constexpr uint32_t ABI_VERSION = 4;
 
 enum class Kind : uint32_t { Engine = 1, Output = 2 };
 
@@ -57,6 +57,14 @@ public:
     virtual void set_setting(const std::string& key, const std::string& value) = 0;
     // That folder, for any other files of the plugin's; made on the first call.
     virtual std::wstring data_dir() const = 0;
+
+    // Debug marks on the audio's timeline, shown by tools/viewer when tracing (rty-bench --trace); free otherwise.
+    // ms counts from the start of the audio the app handed to the call in progress (an engine's process(): its
+    // clip); the app places it in the stream. Tracks show as "<plugin>/<track>". Values plot as a series, events as
+    // labelled ticks. Any thread, but only during a call from the app. tracing(): skip building marks when false.
+    virtual bool tracing() const = 0;
+    virtual void trace_value(const std::string& track, double ms, double value) = 0;
+    virtual void trace_event(const std::string& track, double ms, const std::string& text) = 0;
 };
 
 // What rty_plugin_info() returns. The first three fields never move, so any version of the app can read them.

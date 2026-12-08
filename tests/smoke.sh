@@ -26,7 +26,7 @@ for _ in $(seq 20); do [[ "$(send plugins)" != "err still starting" ]] && break;
 plugins="$(send plugins)"
 for want in "echo-engine engine 1.0" "echo-output output 1.0" \
             "bad-magic.dll REJECTED not an rty-translate plugin (wrong magic)" \
-            "bad-abi.dll REJECTED built for plugin ABI 4, this app needs 3" \
+            "bad-abi.dll REJECTED built for plugin ABI 5, this app needs 4" \
             'bad-compiler.dll REJECTED built with compiler "some other compiler"' \
             "no-export.dll REJECTED not an rty-translate plugin (no rty_plugin_info export)" \
             "not-a-dll.dll REJECTED can't load it"; do

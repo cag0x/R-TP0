@@ -5,8 +5,8 @@
 //             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
 //             [--list <file>] [<audio file>...]
 //
-// --trace writes <dir>\<id>.trace.json per file: the detector's every cell ([power dB, threshold dB, alarm]) and
-// the clips, for tools/viewer/view.py.
+// --trace writes <dir>\<id>.trace.json per file: the detector's every cell ([power dB, threshold dB, alarm]), the
+// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
 //
 // --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
 // include the contention, and the wall time goes to stderr.
@@ -19,6 +19,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -199,9 +200,16 @@ int wmain(int argc, wchar_t** argv) {
                               t.threshold_db, t.alarm ? 1 : 0);
                 cells += cell;
             }
+            std::string marks;
+            for (auto& m : run.marks) {
+                char num[64];
+                std::snprintf(num, sizeof num, ",%.1f,", m.ms);
+                std::string v = std::isnan(m.value) ? "null" : std::to_string(m.value);
+                marks += (marks.empty() ? "[" : ",[") + json(m.track) + num + v + "," + json(m.text) + "]";
+            }
             std::ofstream f(std::filesystem::path(trace_dir) / (widen(name) + L".trace.json"), std::ios::binary);
             f << "{\"id\":" << json(id) << ",\"file\":" << json(narrow(path)) << ",\"cell_ms\":" << config.cell_ms
-              << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "]}\n";
+              << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "],\"marks\":[" << marks << "]}\n";
             if (!f) {
                 std::lock_guard<std::mutex> lock(print);
                 std::fprintf(stderr, "rty-bench: can't write the trace for %s\n", id.c_str());

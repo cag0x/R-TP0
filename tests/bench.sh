@@ -37,6 +37,10 @@ import glob, json, sys
 t = json.load(open(glob.glob(sys.argv[1] + "/*.trace.json")[0]))
 assert t["cell_ms"] == 20 and len(t["cells"]) == 550, len(t["cells"])  # 11 s, every cell decided
 assert any(c[2] for c in t["cells"]) and len(t["clips"]) >= 3, t["clips"]
+ups = [m for m in t["marks"] if m[0] == "cfar" and m[3] == "up"]
+assert ups and all(m[2] is None for m in ups), t["marks"][:5]  # threshold crossings, as events
+first = t["clips"][0]  # starts backlog_ms (1 s) before the first crossing, or at the start of the file
+assert abs(first["start_ms"] - max(0, ups[0][1] - 1000)) <= 40, (ups[0], first)
 ' "$build/tmp/bench-trace" && check "--trace: every cell and the clips" 0 || check "--trace: every cell and the clips" 1
 
 out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --set listening.post_ms=900 --set echo-engine.x=1 "$jfk")"; code=$?

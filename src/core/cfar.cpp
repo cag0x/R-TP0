@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include "core/audio_file.h"
+#include "core/trace.h"
 #include "miniaudio.h"
 
 namespace rty::audio {
@@ -56,7 +57,8 @@ struct SpeechDetector::Impl {
     long long decided = 0;  // the CUT's index in the stream
     size_t cut = 0;         // the CUT's place in powers: grows until the window behind it is full
     std::map<int, double> partial_alpha;
-    std::vector<CellTrace>* trace = nullptr;  // alpha for the smaller N at the start of a stream
+    std::vector<CellTrace>* trace = nullptr;
+    bool last_alarm = false;  // alpha for the smaller N at the start of a stream
     int tail_in_backlog = 0;  // cells at the front of the backlog that end the previous clip
     CfarStats stats;
 
@@ -130,6 +132,9 @@ struct SpeechDetector::Impl {
         stats.threshold_db = db(threshold);
         stats.alarm = alarm;
         if (trace) trace->push_back({(float)stats.cut_db, (float)stats.threshold_db, alarm});
+        if (alarm != last_alarm)  // threshold crossings, for tools/viewer
+            rty::trace::event("cfar", (double)decided * c.cell_ms, alarm ? "up" : "down");
+        last_alarm = alarm;
         ++stats.cells;
         stats.alarms += alarm;
         segment(std::move(window_audio[cut]), alarm, out);

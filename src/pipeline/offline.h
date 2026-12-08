@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "core/cfar.h"
+#include "core/trace.h"
 #include "models/engine.h"
 
 namespace rty::pipeline {
@@ -22,6 +23,7 @@ struct OfflineRun {
     std::vector<ClipRun> clips;
     audio::CfarStats stats;
     std::vector<audio::CellTrace> cells;  // every decided cell, for plotting
+    std::vector<trace::Mark> marks;       // debug marks from the detector and the engine (Host::trace_*)
     double audio_ms = 0, compute_ms = 0;
     std::string text() const;  // every glued text, joined
 };

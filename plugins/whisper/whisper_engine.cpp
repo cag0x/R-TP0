@@ -86,7 +86,7 @@ namespace {
 
 class WhisperEngine : public rty::models::Engine {
 public:
-    explicit WhisperEngine(rty::plugins::Host& host) : log_(host.log()) {
+    explicit WhisperEngine(rty::plugins::Host& host) : host_(host), log_(host.log()) {
         {
             std::lock_guard<std::mutex> lock(g_log_mutex);
             if (!g_log) g_log = &log_;
@@ -313,6 +313,14 @@ public:
                 continue;
             }
             LOG_DEBUG(log_, "kept \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100, logprob);
+            if (host_.tracing()) {  // for tools/viewer: what whisper made of the clip, and how sure it was
+                double t0 = whisper_full_get_segment_t0_from_state(state, i) * 10.0;
+                char sure[48];
+                std::snprintf(sure, sizeof sure, " (logprob %.2f, no-speech %.0f%%)", logprob, no_speech * 100);
+                host_.trace_event("segments", t0, r.text + sure);
+                host_.trace_value("no_speech", t0, no_speech);
+                host_.trace_value("mean_logprob", t0, logprob);
+            }
             r.flags = rty::models::RESULT_FINAL;
             r.language = lang ? lang : "";
             r.start_ms = whisper_full_get_segment_t0_from_state(state, i) * 10;
@@ -455,6 +463,7 @@ private:
     }
 
     rty::logging::Logger log_;
+    rty::plugins::Host& host_;
     std::shared_mutex model_mutex_;  // shared by transcriptions, exclusive for load/unload
     std::mutex mutex_;               // guards the settings, tracked_ and the state pool
     std::condition_variable free_states_;
