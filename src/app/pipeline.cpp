@@ -10,13 +10,16 @@ namespace rty::app {
 bool Pipeline::start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config,
                      std::string& why) {
     stop();
-    if (!capture_.start(device, why)) return false;
+    default_output_ = !device;
+    if (device) device_ = *device;
+    waiting_ = !capture_.start(device, why);  // missing now: the thread waits for it
+    if (waiting_) LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output", why.c_str());
     engine_ = engine;
     config_ = config;
     quit_ = false;
     clips_ = results_ = 0;
     thread_ = std::thread([this] { run(); });
-    LOG_INFO(log_, "listening to %s", capture_.device_name().c_str());
+    if (!waiting_) LOG_INFO(log_, "listening to %s", capture_.device_name().c_str());
     return true;
 }
 
@@ -37,8 +40,8 @@ void Pipeline::set_config(const audio::CfarConfig& config) {
 std::string Pipeline::state() {
     std::lock_guard<std::mutex> lock(mutex_);
     char buf[200];
-    std::snprintf(buf, sizeof buf, "running=%d level=%.1fdB threshold=%.1fdB alarm=%d in_clip=%d clips=%lld results=%lld",
-                  (int)running(), stats_.cut_db, stats_.threshold_db, (int)stats_.alarm, (int)stats_.in_clip,
+    std::snprintf(buf, sizeof buf, "running=%d waiting=%d level=%.1fdB threshold=%.1fdB alarm=%d in_clip=%d clips=%lld results=%lld",
+                  (int)running(), (int)waiting_.load(), stats_.cut_db, stats_.threshold_db, (int)stats_.alarm, (int)stats_.in_clip,
                   clips_.load(), results_.load());
     return buf;
 }
@@ -48,10 +51,39 @@ std::string Pipeline::take_heard() {
     return std::exchange(heard_, std::string());
 }
 
+void Pipeline::post(const std::string& text, uint32_t flags) {
+    auto* r = new models::Result{text, flags};
+    if (!PostMessageW(notify_, message_, 0, (LPARAM)r)) delete r;
+}
+
 void Pipeline::run() {
     std::unique_ptr<audio::SpeechDetector> detector;
     text::Gluer glue;
+    std::string name = default_output_ ? "the default output" : device_.name;
+    if (waiting_) post("Waiting for " + name + "...", models::RESULT_PARTIAL);
+    DWORD last_try = GetTickCount();
     while (!quit_) {
+        // The device went away (unplugged, disabled): wait for it, trying every 500 ms, then carry on.
+        if (!waiting_ && capture_.lost()) {
+            LOG_WARN(log_, "%s is gone: waiting for it", name.c_str());
+            post("Waiting for " + name + "...", models::RESULT_PARTIAL);
+            waiting_ = true;
+        }
+        if (waiting_) {
+            std::string why;
+            if (GetTickCount() - last_try >= 500) {
+                last_try = GetTickCount();
+                if (capture_.start(default_output_ ? nullptr : &device_, why)) {
+                    LOG_INFO(log_, "%s is back: listening again", name.c_str());
+                    post("", models::RESULT_CLEAR);
+                    waiting_ = false;
+                    detector.reset();  // a gap in the audio: the detector starts over
+                    glue = text::Gluer();
+                }
+            }
+            Sleep(50);
+            continue;
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (!detector || config_changed_) {

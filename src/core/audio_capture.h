@@ -26,6 +26,10 @@ public:
     bool start(const Device* device, std::string& why);                    // nullptr: the default output
     void stop();
     bool running() const;
+    // Started, but the device stopped by itself: unplugged, disabled, or Windows invalidated it. start() again to
+    // reconnect.
+    bool lost() const;
+    void lose_for_test();  // stops the device as a disconnect would (IPC `live lose`)
     std::string device_name() const;
     std::vector<float> take();  // everything recorded since the last take, oldest first
 

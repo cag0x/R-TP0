@@ -1,4 +1,5 @@
 #include "app/plugin_page.h"
+#include <algorithm>
 #include <commctrl.h>
 #include <uxtheme.h>
 #include "core/hotkey.h"
@@ -187,6 +188,22 @@ void PluginPage::apply_theme(const wchar_t* explorer, const wchar_t* cfd) {
         SetWindowTheme(row.control, field_style ? cfd : explorer, nullptr);
         if (row.extra) SetWindowTheme(row.extra, explorer, nullptr);
     }
+}
+
+bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices) {
+    for (size_t i = 0; i < rows_.size(); ++i) {
+        Row& row = rows_[i];
+        if (row.field->key != key || row.field->type != Field::Type::Choice) continue;
+        if (std::find(choices.begin(), choices.end(), row.value) == choices.end()) choices.push_back(row.value);
+        page_.fields[i].choices = choices;  // row.field points here
+        syncing_ = true;
+        SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
+        for (auto& c : choices) SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)widen(c).c_str());
+        syncing_ = false;
+        show(row);
+        return true;
+    }
+    return false;
 }
 
 bool PluginPage::get(const std::string& key, std::string& out) const {

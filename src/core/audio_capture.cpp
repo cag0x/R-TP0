@@ -89,6 +89,14 @@ void Capture::stop() {
 
 bool Capture::running() const { return impl_->started; }
 
+bool Capture::lost() const {
+    return impl_->started && ma_device_get_state(&impl_->device) != ma_device_state_started;
+}
+
+void Capture::lose_for_test() {
+    if (impl_->started) ma_device_stop(&impl_->device);
+}
+
 std::string Capture::device_name() const {
     if (!impl_->started) return "";
     char name[256] = "";

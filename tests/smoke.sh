@@ -62,6 +62,14 @@ if compgen -G "$(dirname "$exe")/../models/*.bin" >/dev/null; then  # listening 
 else
     echo "skip: listening (no model in models/)"
 fi
+# A device that goes away (unplugged, disabled): listening waits and carries on by itself when it's back.
+expect "ok running=1 waiting=0"          live start echo-engine
+expect "ok running=1"                    live lose
+sleep 1.5
+expect "ok running=1 waiting=0"          live state
+grep -q 'the default output is gone: waiting for it' "$log" && grep -q 'the default output is back: listening again' "$log" &&
+    echo "pass: a lost device is waited for and reconnected" || { echo "FAIL: no reconnect in run.log"; fail=1; }
+expect "ok running=0"                    live stop
 # Outputs: the subtitle is on by default, plugins are off; results go to every running output.
 expect "ok on-screen built-in running | echo-output 1.0 off" outputs
 expect "ok"                              result final hello from the app
@@ -222,6 +230,17 @@ expect "ok subtitle"                     shortcut subtitle
 expect "ok on-screen built-in running"   outputs
 expect "ok clear"                        shortcut clear
 expect "err no shortcut nope"            shortcut nope
+# Moving the subtitle: only in edit mode (debug window up); its place is kept.
+expect "ok debug=hidden"                 debug hide
+read -r sx sy sw <<<"$(send subtitle | sed -E 's/.*x=(-?[0-9]+) y=(-?[0-9]+) width=([0-9]+).*/\1 \2 \3/')"
+expect "ok none"                         subtitle hit $((sx + sw / 2)) $((sy + 10))   # locked
+expect "ok debug=visible"                debug show
+expect "ok move"                         subtitle hit $((sx + sw / 2)) $((sy + 10))
+expect "ok left"                         subtitle hit $((sx + 2)) $((sy + 10))
+expect "ok right"                        subtitle hit $((sx + sw - 2)) $((sy + 10))
+expect "err width under 200"             subtitle place 100 100 50
+expect "ok x=120 y=140 width=640"        subtitle place 120 140 640
+expect "ok debug=hidden"                 debug hide
 # Settings to find again after a restart.
 expect "ok font_size=33"                 set font_size 33
 expect "ok repeat=4"                     plugin-setting echo-output repeat 4
@@ -254,6 +273,7 @@ start
 for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
 for _ in $(seq 50); do [[ "$(send plugins)" != "err still starting" ]] && break; sleep 0.1; done
 expect "ok font_size=33"                 get font_size
+expect "ok x=120 y=140 width=640"        subtitle
 expect "ok debug=Ctrl+Alt+F11"           plugin-setting shortcuts debug
 expect "ok repeat=4"                     plugin-setting echo-output repeat
 expect "ok post_ms=700"                  plugin-setting listening post_ms

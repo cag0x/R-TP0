@@ -35,6 +35,9 @@ public:
     // For IPC: read a value, or set one as if the user entered it.
     bool get(const std::string& key, std::string& out) const;
     bool set(const std::string& key, const std::string& value, std::string& why);
+    // A Choice field's list, changed while the page is up (devices come and go). The current value stays in the list
+    // even if it's not among choices, so a pick isn't lost while its device is away.
+    bool set_choices(const std::string& key, std::vector<std::string> choices);
 
 private:
     struct Row {

@@ -284,6 +284,13 @@ std::string DebugWindow::output_command(const std::string& arg) {
     return "err no output named " + name;
 }
 
+bool DebugWindow::set_choices(const std::string& plugin, const std::string& key,
+                              const std::vector<std::string>& choices) {
+    for (auto& p : plugin_pages_)
+        if (p->plugin() == plugin) return p->set_choices(key, choices);
+    return false;
+}
+
 std::string DebugWindow::plugin_setting(const std::string& arg) {
     size_t sp = arg.find(' '), sp2 = sp == std::string::npos ? sp : arg.find(' ', sp + 1);
     if (sp == std::string::npos) return "err usage: plugin-setting <plugin> <key> [value]";
@@ -493,6 +500,7 @@ void DebugWindow::show_page(int index) {
 
 void DebugWindow::set_visible(bool visible) {
     ShowWindow(wnd_, visible ? SW_SHOW : SW_HIDE);
+    if (on_visible) on_visible(visible);
     if (visible) SetForegroundWindow(wnd_);  // allowed: we're handling our own hotkey or IPC
 }
 

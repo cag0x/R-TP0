@@ -25,6 +25,7 @@ public:
     DebugWindow& operator=(const DebugWindow&) = delete;
 
     void set_visible(bool visible);
+    std::function<void(bool)> on_visible;  // after it's shown or hidden (the subtitle's edit mode follows it)
     bool visible() const;
     bool select_tab(const std::string& name);  // a tab's name, any case: "log", "settings", a plugin page's title
     std::string tab() const;                   // lower case
@@ -40,6 +41,8 @@ public:
     void clear_plugin_pages();
     // IPC `plugin-setting <plugin> <key> [value]`: reads, or sets as the user would. Returns the reply.
     std::string plugin_setting(const std::string& arg);
+    // A Choice field's list on a page, changed while it's up (see PluginPage::set_choices).
+    bool set_choices(const std::string& plugin, const std::string& key, const std::vector<std::string>& choices);
     void sync_settings();  // refresh the Settings controls after the style changed elsewhere (IPC)
 
     // Light or dark, following the Windows app theme unless forced. mode: "system", "dark" or "light".
