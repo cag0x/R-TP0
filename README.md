@@ -69,6 +69,9 @@ The result is `build/rty-translate.exe` with `build/plugins/`. `bootstrap.sh` li
 
 - `ctest --test-dir build` runs the tests. The GUI tests drive the running app through a local IPC port, from WSL.
 - `rty-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
+- `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
+  CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
+  scores them. The data is downloaded by each developer, never committed.
 - `tools/readdump.py` and `tools/symbolize.sh` read crash dumps (`crash.dmp` next to the log in
   `%LOCALAPPDATA%\rty-translate`).
 - Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`.

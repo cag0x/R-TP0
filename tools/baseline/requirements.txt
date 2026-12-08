@@ -1,0 +1,6 @@
+# The baseline's Python tools (not shipped with the app). bootstrap.sh installs them into build/venv.
+jiwer==4.0.0               # Apache-2.0: word error rate
+sacrebleu==2.6.0           # Apache-2.0: BLEU, chrF
+whisper-normalizer==1.0.1  # MIT: OpenAI Whisper's English text normaliser
+numpy==2.5.5               # BSD-3-Clause
+soundfile==0.14.0          # BSD-3-Clause: reads FLAC, writes WAV

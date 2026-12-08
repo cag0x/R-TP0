@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs every baseline set through rty-bench with one model, then scores it.
+#   tools/baseline/run.sh <model file> [<label>] [-- <rty-bench options, e.g. --set listening.post_ms=300>]
+# Results: build/tmp/baseline/results/<label>/<set>.jsonl and scores.json; the table is printed.
+# Needs: cmake --build build, tools/baseline/fetch.sh, build/venv/bin/python tools/baseline/prepare.py.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+model="$1"; shift
+label="$(basename "$model" .bin)"
+[[ $# -gt 0 && $1 != -- ]] && { label="$1"; shift; }
+[[ ${1:-} == -- ]] && shift
+sets="$root/build/tmp/baseline/sets" out="$root/build/tmp/baseline/results/$label"
+[[ -d $sets ]] || { echo "no sets: run fetch.sh and prepare.py first" >&2; exit 1; }
+mkdir -p "$out"
+for dir in "$sets"/*/; do
+    name="$(basename "$dir")"
+    list="$out/$name.list"
+    : > "$list"
+    for wav in "$dir"*.wav; do printf '%s\t%s\n' "$(basename "$wav" .wav)" "$(wslpath -w "$wav")" >> "$list"; done
+    extra=()
+    [[ $name == fleurs_* ]] || extra=(--set whisper-engine.language=en)  # English speech: no language guessing
+    echo "$label: $name" >&2
+    "$root/build/rty-bench.exe" --model "$(wslpath -w "$model")" --settings-dir "$(wslpath -w "$out/settings")" \
+        --log "$(wslpath -w "$out/$name.log")" "${extra[@]}" "$@" --list "$(wslpath -w "$list")" > "$out/$name.jsonl"
+done
+"$root/build/venv/bin/python" -I "$root/tools/baseline/score.py" "$out"

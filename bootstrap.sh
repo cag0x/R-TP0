@@ -10,7 +10,7 @@ packages=(
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
     libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
     nsis                                                            # Windows installer
-    python3                                                         # tools/readdump.py (crash dumps)
+    python3 python3-venv                                            # tools/readdump.py, tools/baseline
 )
 
 missing=()
@@ -34,6 +34,10 @@ fi
 
 # Pinned third-party sources (whisper.cpp, miniaudio) are git submodules.
 git -C "$(dirname "$0")" submodule update --init
+
+# The baseline test's Python tools (tools/baseline/requirements.txt), in a venv inside build/.
+[[ -x build/venv/bin/python ]] || python3 -m venv build/venv
+build/venv/bin/pip install -q -r tools/baseline/requirements.txt
 
 cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
 echo "configured. build with: cmake --build build"

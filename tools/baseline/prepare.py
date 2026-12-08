@@ -1,0 +1,169 @@
+"""Builds the baseline test sets from the fetched data (run fetch.sh first). Same output on every run (fixed seed).
+
+Each set is a folder under build/tmp/baseline/sets/ with 16 kHz mono WAV files and refs.tsv (id <TAB> reference).
+
+  libri_clean        one speaker, high SNR: LibriSpeech test-clean, ~90 s sessions of one speaker each
+  libri_babble_{10,0}  the same sessions in babble of 6 other speakers, at 10 and 0 dB SNR
+  libri_cafe_{10,0}    the same sessions in DEMAND cafeteria noise, at 10 and 0 dB SNR
+  ami_close          several speakers, high SNR: AMI meetings, headset mix, 3-minute windows
+  ami_far            several speakers, low SNR: the same windows from a far-field room microphone
+  fleurs_af          Afrikaans speech, English references (and refs_src.tsv: the Afrikaans), for translation
+
+SNR is speech power (over the speech only, not the gaps) against noise power.
+"""
+import csv
+import random
+import shutil
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+ROOT = Path(__file__).resolve().parents[2]
+BASE = ROOT / "build/tmp/baseline"
+DATA, DL, SETS = BASE / "data", BASE / "download", BASE / "sets"
+RATE = 16000
+SEED = 1234
+
+SESSION_S = 90           # LibriSpeech session length per speaker
+SPEAKERS = 10            # target speakers (the other 30 make the babble)
+AMI_WINDOWS = [(300, 480), (600, 780)]  # seconds into each meeting
+AMI_MEETINGS = ["ES2004a", "EN2002a"]
+FLEURS_COUNT = 60
+
+
+def write_set(name, items, refs, extra_refs=None):
+    """items: [(id, samples)], refs: {id: text}."""
+    out = SETS / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    for uid, audio in items:
+        sf.write(out / f"{uid}.wav", np.clip(audio, -1, 1).astype(np.float32), RATE, subtype="FLOAT")
+    for fname, table in [("refs.tsv", refs)] + ([("refs_src.tsv", extra_refs)] if extra_refs else []):
+        with open(out / fname, "w", encoding="utf-8", newline="") as f:
+            for uid, _ in items:
+                f.write(f"{uid}\t{table[uid]}\n")
+    print(f"{name}: {len(items)} files, {sum(len(a) for _, a in items) / RATE / 60:.1f} min")
+
+
+def power(x):
+    return float(np.mean(np.square(x, dtype=np.float64))) + 1e-12
+
+
+def librispeech(rng):
+    root = DATA / "LibriSpeech/test-clean"
+    speakers = sorted(p.name for p in root.iterdir())
+    targets = speakers[::len(speakers) // SPEAKERS][:SPEAKERS]
+    others = [s for s in speakers if s not in targets]
+
+    def utterances(speaker):
+        out = []
+        for trans in sorted((root / speaker).glob("*/*.trans.txt")):
+            for line in trans.read_text().splitlines():
+                uid, text = line.split(" ", 1)
+                out.append((trans.parent / f"{uid}.flac", text.lower()))
+        return out
+
+    sessions = []  # (id, audio, speech mask, reference)
+    for speaker in targets:
+        parts, mask, words = [np.zeros(RATE)], [np.zeros(RATE, bool)], []
+        for path, text in utterances(speaker):
+            audio, rate = sf.read(path, dtype="float32")
+            assert rate == RATE
+            gap = np.zeros(int(rng.uniform(0.3, 1.0) * RATE))
+            parts += [audio, gap]
+            mask += [np.ones(len(audio), bool), np.zeros(len(gap), bool)]
+            words.append(text)
+            if sum(len(p) for p in parts) >= SESSION_S * RATE:
+                break
+        parts.append(np.zeros(RATE))
+        mask.append(np.zeros(RATE, bool))
+        audio = np.concatenate(parts)
+        audio += rng.normal(0, 10 ** (-70 / 20), len(audio))  # a faint floor, not digital silence
+        sessions.append((f"libri-{speaker}", audio, np.concatenate(mask), " ".join(words)))
+    refs = {uid: ref for uid, _, _, ref in sessions}
+    write_set("libri_clean", [(uid, a) for uid, a, _, _ in sessions], refs)
+
+    # Babble: 6 streams of other speakers' utterances, back to back, summed.
+    pool = [path for s in others for path, _ in utterances(s)]
+    def babble(n):
+        mix = np.zeros(n)
+        for _ in range(6):
+            stream = []
+            while sum(len(x) for x in stream) < n:
+                stream.append(sf.read(rng.choice(pool), dtype="float32")[0])
+            mix += np.concatenate(stream)[:n]
+        return mix
+
+    cafe = sf.read(DATA / "PCAFETER/ch01.wav", dtype="float32")[0]
+    def cafeteria(n):
+        start = int(rng.integers(0, len(cafe)))
+        return np.resize(np.roll(cafe, -start), n)  # loops the 5-minute recording if needed
+
+    for kind, make in [("babble", babble), ("cafe", cafeteria)]:
+        noises = [make(len(a)) for _, a, _, _ in sessions]
+        for snr in (10, 0):
+            items = []
+            for (uid, audio, mask, _), noise in zip(sessions, noises):
+                gain = np.sqrt(power(audio[mask]) / (power(noise) * 10 ** (snr / 10)))
+                items.append((uid, audio + gain * noise))
+            write_set(f"libri_{kind}_{snr}", items, refs)
+
+
+def ami():
+    for mic, name in [("Mix-Headset", "ami_close"), ("Array1-01", "ami_far")]:
+        items, refs = [], {}
+        for meeting in AMI_MEETINGS:
+            audio = sf.read(DL / f"{meeting}.{mic}.wav", dtype="float32")[0]
+            words = []
+            for xml in sorted((DATA / "ami/words").glob(f"{meeting}.*.words.xml")):
+                for w in ET.parse(xml).getroot():
+                    if w.tag != "w" or w.get("punc") == "true" or w.get("starttime") is None:
+                        continue
+                    words.append((float(w.get("starttime")), float(w.get("endtime")), w.text or ""))
+            words.sort()
+            for start, end in AMI_WINDOWS:
+                uid = f"{meeting}-{start}"
+                items.append((uid, audio[start * RATE:end * RATE]))
+                refs[uid] = " ".join(t for s, e, t in words if s >= start and e <= end)
+        write_set(name, items, refs)
+
+
+def fleurs():
+    def table(path):
+        with open(path, encoding="utf-8") as f:
+            return list(csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    english = {}
+    for split in ("train", "dev", "test"):
+        for row in table(DL / f"fleurs-en_us-{split}.tsv"):
+            english.setdefault(row[0], row[2])
+    items, refs, src, seen = [], {}, {}, set()
+    for row in table(DL / "fleurs-af_za-test.tsv"):
+        sid, wav, text = row[0], row[1], row[2]
+        if sid in seen or sid not in english:
+            continue
+        seen.add(sid)
+        audio, rate = sf.read(DATA / "fleurs-af/test" / wav, dtype="float32")
+        assert rate == RATE
+        uid = f"fleurs-{sid}"
+        items.append((uid, audio))
+        refs[uid], src[uid] = english[sid], text
+        if len(items) == FLEURS_COUNT:
+            break
+    write_set("fleurs_af", items, refs, src)
+
+
+def main():
+    if not (DATA / "LibriSpeech").is_dir():
+        sys.exit("no data: run tools/baseline/fetch.sh first")
+    rng = np.random.default_rng(SEED)
+    random.seed(SEED)
+    librispeech(rng)
+    ami()
+    fleurs()
+
+
+if __name__ == "__main__":
+    main()
