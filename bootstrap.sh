@@ -40,7 +40,9 @@ git -C "$(dirname "$0")" submodule update --init
 
 # The Python tools (tools/baseline, tools/viewer), in a venv inside build/.
 [[ -x build/venv/bin/python ]] || python3 -m venv build/venv
-build/venv/bin/pip install -q -r tools/viewer/requirements.txt
+build/venv/bin/pip install -q -r tools/viewer/requirements.txt -r tools/requirements-dev.txt
+# The git hooks: format (clang-format, ruff) and checks before each commit; see .pre-commit-config.yaml.
+[[ -e .git ]] && build/venv/bin/pre-commit install
 
 # Under WSL, PortAudio (ALSA) reaches the speakers through WSLg's PulseAudio only with ALSA's pulse plugin set as the
 # default device. That's the user's own ~/.asoundrc, so it is only suggested.

@@ -1,0 +1,36 @@
+# Git hooks and CI checks. Install once: build/venv/bin/pre-commit install (bootstrap.sh does it).
+# Run on everything: build/venv/bin/pre-commit run --all-files
+exclude: ^(third_party|plugins/whisper/whisper\.cpp)/
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-added-large-files  # models, recordings and binaries are fetched, never committed
+        args: [--maxkb=500]
+      - id: no-commit-to-branch  # main changes only through pull requests
+        args: [--branch, main]
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c, c++]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: commit-scope  # `core::plugin: ...`; the scopes are in .github/scopes.toml
+        name: commit message has a scope
+        entry: python3 tools/check_commit_msg.py
+        language: system
+        stages: [commit-msg]

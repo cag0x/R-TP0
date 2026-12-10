@@ -1,0 +1,44 @@
+# The scopes a commit subject or pull request title starts with (tools/check_commit_msg.py), and who owns each one.
+# A title may name several: `core::plugin, app::ipc: ...`. Each scope's owners are assigned to the pull request
+# (.github/workflows/assign.yml); a scope with parts takes the most specific entry here, `core::plugin` before `core`.
+# The first part of a scope must be one of the top-level entries; the parts after it are free.
+
+[core]
+about = "src/core, src/plugins, src/pipeline, src/outputs, src/models: core::audio, core::plugin, ..."
+owners = ["cag0x"]
+
+[app]
+about = "the GUI app, src/app: app::ipc, app::subtitle, ..."
+owners = ["cag0x"]
+
+[plugin]
+about = "a plugin in plugins/: plugin::whisper"
+owners = ["cag0x"]
+
+[bench]
+about = "r-tp0-bench, src/bench"
+owners = ["cag0x"]
+
+[tests]
+about = "tests/"
+owners = ["cag0x"]
+
+[tools]
+about = "tools/"
+owners = ["cag0x"]
+
+[build]
+about = "CMake, the Makefile, bootstrap.sh, dependencies"
+owners = ["cag0x"]
+
+[installer]
+about = "the installer and packaging"
+owners = ["cag0x"]
+
+[ci]
+about = ".github/: workflows, templates, Dependabot"
+owners = ["cag0x"]
+
+[docs]
+about = "README, CONTRIBUTING and other documents"
+owners = ["cag0x"]

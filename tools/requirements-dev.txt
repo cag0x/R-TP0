@@ -1,0 +1,2 @@
+# Developer tools (not shipped with the app). bootstrap.sh installs them into build/venv; CI's lint job uses them too.
+pre-commit==4.7.0          # MIT: the git hooks and CI checks in .pre-commit-config.yaml (clang-format, ruff)
