@@ -1,0 +1,30 @@
+# whisper.cpp's API, the part R-TP0's whisper plugin calls: built into build/docs/html/whisper with a tag file, so
+# our documentation links whisper_* and ggml_* names to it (docs/Doxyfile, TAGFILES). The Makefile builds it before
+# ours and names the headers (WHISPER_HEADERS). Its comments are whisper.cpp's own, not Doxygen's: everything is extracted and nothing warns.
+
+PROJECT_NAME           = whisper.cpp
+PROJECT_BRIEF          = "The whisper.cpp and ggml API R-TP0's whisper plugin uses (whisper.cpp's own comments)"
+OUTPUT_DIRECTORY       = $(RTY_DOCS_OUT)/html
+HTML_OUTPUT            = whisper
+GENERATE_TAGFILE       = $(RTY_DOCS_OUT)/html/whisper/whisper.tag
+
+INPUT                  = $(RTY_WHISPER_HEADERS)
+STRIP_FROM_PATH        = plugins/whisper/whisper.cpp/include plugins/whisper/whisper.cpp/ggml/include
+EXTRACT_ALL            = YES
+OPTIMIZE_OUTPUT_FOR_C  = YES
+# The export macros would otherwise read as return types.
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = WHISPER_API= GGML_API= GGML_BACKEND_API= "WHISPER_DEPRECATED(f,m)=f" "GGML_DEPRECATED(f,m)=f"
+QUIET                  = YES
+WARNINGS               = NO
+
+# The same look as ours (docs/Doxyfile).
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+GENERATE_TREEVIEW      = YES
+FULL_SIDEBAR           = NO
+HTML_COLORSTYLE        = LIGHT
+HTML_EXTRA_STYLESHEET  = /usr/share/doxygen-awesome-css/doxygen-awesome.css \
+                         /usr/share/doxygen-awesome-css/doxygen-awesome-sidebar-only.css \
+                         docs/rtd.css
