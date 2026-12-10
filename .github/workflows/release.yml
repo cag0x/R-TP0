@@ -2,6 +2,7 @@
 # first; a version already released stops the run. Builds and packages like CI, runs the tests on Windows, then
 # makes a DRAFT release, tag release/v<version>, with the installer, the zip and the unstripped binaries (for reading
 # users' crash dumps with tools/symbolize.sh). A maintainer reviews and publishes it.
+# Then it closes the issues fixed in dev (labelled `awaiting release` by issues.yml).
 name: Release
 on:
   push:
@@ -100,3 +101,19 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "R-TP0 ${{ needs.version.outputs.version }}" --generate-notes \
             r-tp0-*.zip r-tp0-*-setup.exe
+
+  close-issues:  # the issues fixed in dev (issues.yml labelled them) ship in this release
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --label "awaiting release" --state open --limit 1000 \
+              --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" \
+              --comment "Released in release/v${{ needs.version.outputs.version }}."
+            gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --remove-label "awaiting release"
+          done

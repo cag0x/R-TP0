@@ -29,7 +29,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    per commit, **how to test** it (the steps a reviewer runs), and the **test results**: what you ran with its
    numbers, tests done outside the suite (in VRChat, with a real device, benchmarks), and what you didn't test.
    CI checks the format, builds, and runs the core's, each plugin's and the cross-module tests on Windows; it has
-   to pass.
+   to pass. When it merges, the issue gets the `awaiting release` label; it closes when `dev` is released.
 
 The developer guides (building, writing a plugin, testing, IPC, debugging, releasing) and the API reference are in
 the documentation: `make docs` builds it and serves it at http://localhost:8000.

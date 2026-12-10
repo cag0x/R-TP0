@@ -21,6 +21,16 @@ forks go there. Both are protected; nobody pushes to them directly.
    - the unstripped binaries, for reading users' crash dumps (see @ref debugging "Debugging").
 4. A maintainer checks the draft (install it, run it) and publishes it.
 
+## Issues fixed in a release
+
+GitHub closes the issues a pull request names (`Closes #<n>`) only on a merge into `main`, so for pull requests
+into `dev` the workflows do it:
+
+- `.github/workflows/issues.yml`: when a pull request into `dev` merges, each issue its description names with
+  `Closes`, `Fixes` or `Resolves #<n>` gets the `awaiting release` label and a comment, and stays open.
+- `release.yml`: after drafting the release, it closes every open `awaiting release` issue with a comment naming
+  `release/v<version>` and removes the label.
+
 Models are never part of a release: users download them from the app.
 
 ## Building the packages yourself
