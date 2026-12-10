@@ -1,5 +1,5 @@
 # A stable release: every push to main (a merge from dev) releases the version in CMakeLists.txt, so bump it on dev
-# first; a version already released stops the run. Builds and packages like CI, runs the unit tests on Windows, then
+# first; a version already released stops the run. Builds and packages like CI, runs the tests on Windows, then
 # makes a DRAFT release, tag release/v<version>, with the installer, the zip and the unstripped binaries (for reading
 # users' crash dumps with tools/symbolize.sh). A maintainer reviews and publishes it.
 name: Release
@@ -48,10 +48,18 @@ jobs:
           cd build && mkdir -p symbols/plugins && cp r-tp0.exe r-tp0-bench.exe symbols/ &&
             cp plugins/whisper-engine.dll symbols/plugins/ &&
             (cd symbols && cmake -E tar cf ../r-tp0-${{ needs.version.outputs.version }}-win64-symbols.zip --format=zip .)
+      - name: Build tests (ctest -L build)
+        run: ctest --test-dir build -L build --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: unit-tests
-          path: build/tests/test_*.exe
+          name: tests  # every test group: the core's, each plugin's, the cross-module ones
+          path: |
+            build/tests/*.exe
+            build/tests/ci-tests.txt
+            build/plugins/*/tests/*.exe
+            build/plugins/*/tests/ci-tests.txt
+            build/cross-tests/*.exe
+            build/cross-tests/ci-tests.txt
       - uses: actions/upload-artifact@v7
         with:
           name: release
@@ -59,24 +67,26 @@ jobs:
             build/r-tp0-*.zip
             build/r-tp0-*-setup.exe
 
-  unit-tests:
+  tests:
     needs: build
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
       - uses: actions/download-artifact@v8
         with:
-          name: unit-tests
-      - shell: bash
+          name: tests
+          path: tests
+      - name: The core's, each plugin's, then the cross-module tests (as in CI)
+        shell: bash
         run: |
           fail=0
-          for t in test_*.exe; do
-            case "$t" in test_app.exe|test_whisper.exe) continue;; esac  # they need the app, a desktop, a GPU
-            echo "== $t"; ./"$t" || fail=1
-          done
+          for dir in tests/tests tests/plugins/*/tests tests/cross-tests; do tools/run_tests.sh "$dir" || fail=1; done
           exit $fail
 
   release:
-    needs: [version, build, unit-tests]
+    needs: [version, build, tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

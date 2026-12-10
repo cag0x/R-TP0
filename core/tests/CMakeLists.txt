@@ -1,0 +1,27 @@
+# The core's tests (cross-module ones are in tests/). `ctest --test-dir build` runs them all; `-L unit` only the fast
+# unit tests, `-L app` the ones that start the app on the Windows desktop (one at a time: it's single-instance),
+# `-L gpu` the ones that need a Vulkan GPU. rty_unit_test() is in cmake/RtyTest.cmake.
+
+rty_unit_test(render)
+rty_unit_test(color)
+rty_unit_test(download)
+rty_unit_test(fields rty_host)
+rty_unit_test(outputs)
+target_sources(test_outputs PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/outputs/on_screen.cpp ${CMAKE_SOURCE_DIR}/core/src/rty/outputs/router.cpp)
+rty_unit_test(audio_file)
+rty_unit_test(cfar)
+rty_unit_test(glue)
+rty_unit_test(settings)
+rty_unit_test(hotkey)
+
+add_subdirectory(plugins)
+
+# The app driven over IPC (app_test.h): it finds r-tp0.exe and test-plugins next to build\tests.
+rty_unit_test(app ws2_32 LABELS app)
+target_sources(test_app PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
+target_compile_definitions(test_app PRIVATE RTY_VERSION="${PROJECT_VERSION}")
+
+# Scripts that drive the real app over IPC. They run from WSL: the .exe is launched on the Windows desktop.
+# crash.sh stays a script: it checks the crash report with the Linux toolchain (addr2line, tools/readdump.py).
+add_test(NAME crash COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/crash.sh $<TARGET_FILE:r-tp0>)
+set_tests_properties(crash PROPERTIES RUN_SERIAL TRUE LABELS app)  # starts the single-instance app

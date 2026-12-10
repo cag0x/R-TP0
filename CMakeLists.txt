@@ -3,21 +3,23 @@ project(r-tp0 VERSION 0.1.0 LANGUAGES C CXX RC)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
+enable_testing()
+include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's tests
 
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
-    src/plugins/loader.cpp src/plugins/fields.cpp src/pipeline/listening.cpp src/pipeline/offline.cpp)
+    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
 target_link_libraries(rty_host PUBLIC rty_core)
 
 add_executable(r-tp0 WIN32
-    src/app/main.cpp src/app/ipc.cpp src/app/debug_window.cpp src/app/color_picker.cpp src/app/screenshot.cpp src/app/crash.cpp src/app/plugin_page.cpp src/app/pipeline.cpp
-    src/outputs/on_screen.cpp src/outputs/router.cpp
-    src/app/app.rc)
+    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/pipeline.cpp
+    core/src/rty/outputs/on_screen.cpp core/src/rty/outputs/router.cpp
+    core/src/rty/app/app.rc)
 target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp)
 target_link_options(r-tp0 PRIVATE -municode)
 
-# The pipeline without the GUI, for benchmarks: a console program (see src/bench/main.cpp).
-add_executable(r-tp0-bench src/bench/main.cpp)
+# The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
+add_executable(r-tp0-bench core/src/rty/bench/main.cpp)
 target_link_libraries(r-tp0-bench PRIVATE rty_host)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
@@ -30,6 +32,8 @@ endif()
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 
-enable_testing()
-add_subdirectory(tests)
+# The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
+# tests (tests/: core with plugins, the whole repo), built into build/cross-tests.
+add_subdirectory(core/tests tests)
+add_subdirectory(tests cross-tests)
 include(cmake/Package.cmake)  # the release zip: cmake --build build --target package

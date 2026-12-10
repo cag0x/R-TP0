@@ -70,7 +70,7 @@ repos:
         name: plugin make rules follow the convention
         entry: python3 tools/check_plugin_mk.py
         language: system
-        files: ^(tests/)?plugins/[^/]+/([^/]*\.mk|[Mm]akefile|GNUmakefile)$
+        files: ^(core/tests/)?plugins/[^/]+/([^/]*\.mk|[Mm]akefile|GNUmakefile)$
       - id: branch-name  # <type>/<what>: feat/..., fix/issue-12
         name: branch name follows the convention
         entry: python3 tools/check_branch.py

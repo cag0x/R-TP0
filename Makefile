@@ -1,7 +1,7 @@
 # The one entry point for building R-TP0: CMake and Ninja do the work; ./bootstrap.sh installs the tools first.
 # `make help` lists every target, the core's and the plugins'. Each target has a `## <target>: <what>` line above it.
 #
-# Plugins may add their own rules in plugins/<folder>/plugin.mk (tests/plugins/<folder>/plugin.mk for test plugins),
+# Plugins may add their own rules in plugins/<folder>/plugin.mk (core/tests/plugins/<folder>/plugin.mk for the core's test plugins),
 # which this file includes. Their targets are named <folder>-<what>, their variables <FOLDER>_<NAME>, and each target
 # has a `##` line; tools/check_plugin_mk.py checks that on every commit and in CI.
 #
@@ -47,10 +47,10 @@ plugin:
 	    cmake --build "$(OUT_OF_TREE)" && echo "built into $(PLUGIN_OUT)"; \
 	else echo "no plugin $(NAME): not a folder in plugins/ nor a folder with a CMakeLists.txt"; exit 2; fi
 
-# The app's own outputs: the programs, and whatever the build puts in tests/ and test-plugins/ (the test programs and
-# the tests' fixture plugins), as Ninja lists them.
+# The app's own outputs: the programs, and whatever the build puts in tests/, cross-tests/ and test-plugins/ (the
+# test programs and the tests' fixture plugins), as Ninja lists them.
 CORE = r-tp0.exe r-tp0-bench.exe \
-       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^(tests/[^/:]*\.exe|test-plugins/[^/:]*\.dll)')
+       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^((cross-)?tests/[^/:]*\.exe|test-plugins/[^/:]*\.dll)')
 
 ## clean: the app, r-tp0-bench and the tests; plugins keep their libraries (and only relink)
 clean:
@@ -93,4 +93,4 @@ format:
 	@git status --short
 
 # Plugins' own rules, last, so `make` with no goal still means `make help`.
-include $(wildcard plugins/*/plugin.mk tests/plugins/*/plugin.mk)
+include $(wildcard plugins/*/plugin.mk core/tests/plugins/*/plugin.mk)
