@@ -8,6 +8,19 @@ on:
     branches: [main, dev]
   pull_request:
 
+# A new push to a pull request cancels its older run; pushes to main and dev each run to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+# The build and dev-setup jobs compile through ccache, kept between runs with actions/cache: an unchanged file is not
+# compiled again. Pull requests read the cache saved by dev (and their own); CMake reads the launcher from env.
+env:
+  CCACHE_DIR: /ccache
+  CCACHE_MAXSIZE: 1G
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -56,7 +69,13 @@ jobs:
     outputs:
       plugins: ${{ steps.plugins.outputs.list }}
     steps:
-      - run: apt-get update && apt-get install -y git
+      - run: apt-get update && apt-get install -y git ccache
+      - uses: actions/cache@v6
+        with:
+          path: /ccache
+          key: ccache-build-${{ github.run_id }}
+          restore-keys: ccache-build-
+      - run: ccache --zero-stats  # the stats live in the cache; this run's only
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -67,6 +86,7 @@ jobs:
       - run: cmake --build build --target installer
       - name: Build tests (ctest -L build, e.g. a plugin built out of tree as an author would)
         run: ctest --test-dir build -L build --output-on-failure
+      - run: ccache --show-stats
       - name: The plugins with tests, for the plugin-tests matrix
         id: plugins
         run: |
@@ -101,13 +121,20 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:trixie
     steps:
-      - run: apt-get update && apt-get install -y git
+      - run: apt-get update && apt-get install -y git ccache
+      - uses: actions/cache@v6
+        with:
+          path: /ccache
+          key: ccache-dev-setup-${{ github.run_id }}
+          restore-keys: ccache-dev-setup-
+      - run: ccache --zero-stats  # the stats live in the cache; this run's only
       - uses: actions/checkout@v7
         with:
           submodules: recursive
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: ./bootstrap.sh --install
       - run: tests/dev_setup.sh build
+      - run: ccache --show-stats
 
   # Stage 2: each module's own tests, on Windows (they are Windows programs), from the build's artifacts. Only the
   # headless ones run here (ci-tests.txt, from the tests' labels); app and GPU tests run on developers' machines.
