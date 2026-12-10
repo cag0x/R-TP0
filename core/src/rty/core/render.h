@@ -77,6 +77,18 @@ struct Image {
 /// @return The box; an empty Image if the bitmap can't be made.
 Image draw(const std::wstring& text, int width, const Style& style);
 
+/// Where the close button sits in a box this wide: its top-right corner, clear of the 8 px edge that resizes the box
+/// in edit mode.
+/// @param width The box's width in pixels.
+/// @return The button's rectangle, in the box's pixels.
+RECT close_button(int width);
+
+/// Draws the close button (an x on a disc) onto a drawn box: the disc in the text color, the x in the background color
+/// made opaque, so it reads on any pair of colors the text does. GDI+ must be started.
+/// @param image The box, from draw.
+/// @param style The colors it was drawn with.
+void draw_close_button(Image& image, const Style& style);
+
 /// @}
 
 }  // namespace rty::render

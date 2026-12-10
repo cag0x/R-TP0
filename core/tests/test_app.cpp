@@ -315,6 +315,34 @@ static void test_moving_the_subtitle() {
     EXPECT("ok x=120 y=140 width=640", "subtitle");  // kept
 }
 
+// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of edit mode; clicking it exits.
+static void test_close_button() {
+    start_app("close");
+    EXPECT("ok debug=visible", "debug show");  // edit mode: the button takes the click, not the move
+    std::smatch m;
+    std::string place = send("subtitle");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
+                             place.c_str());
+    int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
+    std::string button = std::to_string(x + w - 21) + " " + std::to_string(y + 15);  // render::close_button's middle
+    EXPECT_HAS("close=0", "subtitle hover");
+    EXPECT("ok move", "subtitle hit " + button);  // not before 500 ms
+    Sleep(700);
+    EXPECT_HAS("close=1", "subtitle");
+    EXPECT("ok close", "subtitle hit " + button);
+    EXPECT("ok right", "subtitle hit " + std::to_string(x + w - 2) + " " + std::to_string(y + 15));  // resize kept
+    EXPECT("ok", "screenshot subtitle " + tmp("app-close-button.png"));
+    EXPECT_HAS("close=0", "subtitle leave");
+    EXPECT("ok move", "subtitle hit " + button);
+    EXPECT("ok debug=hidden", "debug hide");  // out of edit mode too
+    EXPECT("ok", "subtitle hover");
+    Sleep(700);
+    EXPECT_HAS("close=1", "subtitle click " + std::to_string(x + w / 2) + " " + std::to_string(y + 15));  // elsewhere
+    EXPECT("ok", "subtitle click " + button);
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "the close button exits cleanly");
+    EXPECT_LOG("exit with the close button");
+}
+
 // Settings outlive the app, in settings.ini and each plugin's own folder; Esc twice exits.
 static void test_settings_are_kept() {
     start_app("kept");
@@ -358,4 +386,5 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
               RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
               RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
+              RUN_TEST(test_settings_are_kept);)

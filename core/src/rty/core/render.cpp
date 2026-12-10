@@ -110,4 +110,26 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     return image;
 }
 
+RECT close_button(int width) {
+    const int size = 22, inset = 10;  // inset: past the 8 px resize edge
+    return {width - inset - size, 4, width - inset, 4 + size};
+}
+
+void draw_close_button(Image& image, const Style& style) {
+    DIBSECTION dib;
+    if (!image.bitmap || !GetObject(image.bitmap, sizeof dib, &dib)) return;
+    Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
+    Gdiplus::Graphics g(&canvas);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    RECT r = close_button(image.width);
+    float x = (float)r.left, y = (float)r.top, size = (float)(r.right - r.left), m = size * 0.3f;
+    Gdiplus::SolidBrush disc(gdip(style.text_color));
+    g.FillEllipse(&disc, x, y, size, size);
+    color::Rgba cross = style.background_color;
+    cross.a = 255;
+    Gdiplus::Pen pen(gdip(cross), 2.5f);
+    g.DrawLine(&pen, x + m, y + m, x + size - m, y + size - m);
+    g.DrawLine(&pen, x + size - m, y + m, x + m, y + size - m);
+}
+
 }  // namespace rty::render
