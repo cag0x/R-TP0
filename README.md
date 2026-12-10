@@ -141,7 +141,7 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   branch from `dev`, and comes back as a pull request into `dev`; merging `dev` into `main` makes a release.
 - Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) check C and C++ formatting with
   clang-format (`.clang-format`), Python with ruff (`ruff.toml`), whitespace and final newlines, refuse large files
-  and commits straight to `main`, and check plugins' make rules (on commit), commit subjects' scopes (on commit
+  and commits straight to `main`, and check the documentation (`make docs-check`), plugins' make rules (on commit), commit subjects' scopes (on commit
   message) and the branch name (on push). They only report, with a diff; they never change your files.
   `make format` applies the fixes. Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
   check that passes locally passes there; every rule is in one script, used by both.

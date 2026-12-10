@@ -31,8 +31,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    CI checks the format, builds, and runs the core's, each plugin's and the cross-module tests on Windows; it has
    to pass.
 
-The hooks check formatting with clang-format (C and C++) and ruff (Python) and show what is wrong; they never edit
-your files. `make format` applies the fixes. To check everything by hand: `build/venv/bin/pre-commit run --all-files`.
+The hooks check formatting with clang-format (C and C++) and ruff (Python), and that the documentation builds without
+a warning (`make docs-check`: every symbol in a header documented), and show what is wrong; they never edit your files. `make format` applies the fixes. To check everything by hand: `build/venv/bin/pre-commit run --all-files`.
 
 ## Rules of the project
 

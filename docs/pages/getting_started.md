@@ -70,7 +70,7 @@ tests that need several modules together in the top-level `tests/`. If you chang
 
 ## Check and commit
 
-The git hooks check every commit: formatting (clang-format, ruff), whitespace, plugins' make rules and the scopes in
+The git hooks check every commit: formatting (clang-format, ruff), whitespace, the documentation (`make docs-check`), plugins' make rules and the scopes in
 the commit subject (`core::plugin: ...`, from `.github/scopes.toml`); on push, the branch name (`<type>/<what>`). They
 only report; `make format` applies the formatting fixes. CI runs the same checks, so this tells you beforehand
 whether it will pass:
@@ -79,8 +79,8 @@ whether it will pass:
 build/venv/bin/pre-commit run --all-files
 ```
 
-Every symbol in a header needs a `///` comment, with `@param` and `@return`: `make docs-check` fails on anything
-undocumented. `make docs` checks, builds and serves these pages at http://localhost:8000.
+Every symbol in a header needs a `///` comment, with `@param` and `@return`: `make docs-check`, and with it
+the hook, fails on anything undocumented. `make docs` checks, builds and serves these pages at http://localhost:8000.
 
 ## Where the code is
 
