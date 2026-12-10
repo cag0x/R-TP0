@@ -42,7 +42,8 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `text <text>` | shows the text; `\n` starts a new paragraph |
 | `result <partial\|final\|clear\|paragraph, joined by +> [text]` | a result as if an engine made it, through every output that's on |
 | `get <key>`, `set <key> <value>` | the subtitle's style: `font`, `font_size`, `text_color` (`#RRGGBBAA`) ... (render.h: INT_FIELDS, COLOR_FIELDS) |
-| `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits |
+| `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing` and `close` (the close button is up) |
+| `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
 | `key esc` | as if Esc was pressed on the subtitle |
 | `screenshot <subtitle\|debug\|picker> <path.png>` | saves a window as PNG (a Windows path) |
 
