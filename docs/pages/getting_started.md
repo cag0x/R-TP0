@@ -91,6 +91,7 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 | `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
 | `core/src/rty/bench` | `r-tp0-bench` |
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine) |
+| `examples/hello-world` | the example plugin of @ref writing_a_plugin "Writing a plugin"; never shipped |
 | `tests/` | cross-module tests |
 | `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers |
 
