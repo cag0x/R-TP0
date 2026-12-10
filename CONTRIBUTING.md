@@ -25,8 +25,11 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
    Put a test next to the code it tests: `core/tests/` for the core, the plugin's folder for a plugin, and the
    top-level `tests/` only for tests that need the core and a plugin, or several plugins, together.
-5. Open a pull request from your fork into `dev`. CI checks the format, builds, and runs the core's, each plugin's
-   and the cross-module tests on Windows; it has to pass.
+5. Open a pull request from your fork into `dev` and fill in its template: `Closes #<issue>`, what and why, one line
+   per commit, **how to test** it (the steps a reviewer runs), and the **test results**: what you ran with its
+   numbers, tests done outside the suite (in VRChat, with a real device, benchmarks), and what you didn't test.
+   CI checks the format, builds, and runs the core's, each plugin's and the cross-module tests on Windows; it has
+   to pass.
 
 The hooks check formatting with clang-format (C and C++) and ruff (Python) and show what is wrong; they never edit
 your files. `make format` applies the fixes. To check everything by hand: `build/venv/bin/pre-commit run --all-files`.
