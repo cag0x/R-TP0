@@ -35,9 +35,8 @@ static std::vector<Word> words(const std::string& s) {
 std::string drop_overlap(const std::string& previous, const std::string& next, int max_words) {
     auto a = words(previous), b = words(next);
     for (int n = std::min({max_words, (int)a.size(), (int)b.size()}); n > 0; --n) {
-        bool same = true;
-        for (int i = 0; i < n && same; ++i) same = a[a.size() - n + i].key == b[i].key;
-        if (!same) continue;
+        auto same = [](const Word& x, const Word& y) { return x.key == y.key; };
+        if (!std::equal(a.end() - n, a.end(), b.begin(), same)) continue;
         size_t cut = b[n - 1].end;
         while (cut < next.size() && std::isspace((unsigned char)next[cut])) ++cut;
         return next.substr(cut);

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <numeric>
 #include "rty/core/audio_file.h"
 #include "rty/core/trace.h"
 #include "miniaudio.h"
@@ -125,9 +126,8 @@ struct SpeechDetector::Impl {
             advance();
             return;
         }
-        double z, lead = 0, lag = 0;
-        for (int i = 0; i < lag_ref; ++i) lag += ref[i];
-        for (int i = 0; i < lead_ref; ++i) lead += ref[lag_ref + i];
+        double z, lag = std::accumulate(ref.begin(), ref.begin() + lag_ref, 0.0),
+                  lead = std::accumulate(ref.begin() + lag_ref, ref.begin() + lag_ref + lead_ref, 0.0);
         lag = lag_ref ? lag / lag_ref : 0;
         lead = lead_ref ? lead / lead_ref : lag;  // nothing ahead: both sides are the past
         if (!lag_ref) lag = lead;

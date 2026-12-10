@@ -184,9 +184,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         for (size_t i = 0; i < p.info->model_count; ++i) {
             const auto& m = p.info->models[i];
             std::string url = m.url, file = url.substr(url.rfind('/') + 1);
-            bool have = false;
-            for (auto& g : g_models) have = have || g.first == file;
-            if (have) continue;
+            if (std::any_of(g_models.begin(), g_models.end(), [&](auto& g) { return g.first == file; })) continue;
             std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
                                 m.license + " license)";
             g_catalog.push_back(
