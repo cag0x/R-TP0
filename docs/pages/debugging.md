@@ -1,0 +1,63 @@
+# Debugging {#debugging}
+
+Where to look when R-TP0 misbehaves: the log, the saved clips, the detector's trace, and crash dumps.
+
+## The log
+
+`%LOCALAPPDATA%\R-TP0\run.log`, also on the settings window's Log tab. Each line is tagged by who wrote it, child
+first: `[Pipeline][App]`, `[whisper-engine][Plugins][App]`. Change how much it says while the app runs:
+
+```sh
+build/r-tp0.exe --send "log-level debug"     # trace, debug, info (default), warn, error, off
+build/r-tp0.exe --send "verbosity 3"         # 0 the message, 1 + time and level, 2 + [tags], 3 + file:line
+```
+
+At `trace`, the live pipeline also saves every clip it sends to the engine as
+`%LOCALAPPDATA%\R-TP0\clips\clip-NNN.wav` (NNN wraps at 1000), so you can replay exactly what the engine heard:
+
+```sh
+build/r-tp0.exe --send "transcribe whisper-engine C:\Users\you\AppData\Local\R-TP0\clips\clip-007.wav"
+```
+
+## Without the GUI: r-tp0-bench
+
+`r-tp0-bench.exe` runs the same pipeline as the app (detector, engine, glue) over audio files, on a simulated clock
+so the delays match live use, and prints one JSON line per file:
+
+```sh
+build/r-tp0-bench.exe --model models/ggml-small-q5_1.bin speech.wav
+build/r-tp0-bench.exe --model ... --set listening.post_ms=300 --log-level debug --log bench.log speech.wav
+```
+
+`--set <page>.<key>=<value>` overrides a setting (`<page>` is `listening` or a plugin's name), `--settings-dir` uses another settings folder, `--list <file>`
+reads the audio files from a list (one per line, or `<id>\t<file>`), `--parallel <n>` runs several at once.
+
+## What the detector did: the trace viewer
+
+```sh
+build/r-tp0-bench.exe --model ... --trace build/tmp/trace speech.wav
+build/venv/bin/python tools/viewer/view.py build/tmp/trace/speech.trace.json --wav speech.wav
+```
+
+The viewer shows, on one time axis, the waveform, a spectrogram, the detector's power per cell with its threshold,
+the clips and the text each one gave, and plays the audio under a moving marker. `--png <file>` saves the picture
+instead. A plugin can put its own marks on that timeline with rty::plugins::Host::trace_value() and
+rty::plugins::Host::trace_event(); they show as extra rows.
+
+## Crashes
+
+The app's crash handler writes the reason and a stack trace to the log and a minidump to
+`%LOCALAPPDATA%\R-TP0\crash.dmp`, instead of Windows' "stopped working" box. To read them, with the matching build's
+binaries (a release ships them unstripped as its symbols):
+
+```sh
+tools/symbolize.sh run.log build/            # names the frames of the stack trace in the log
+tools/readdump.py crash.dmp build/           # the exception, the modules, and a stack scan of the crashed thread
+```
+
+`core/tests/crash.sh` crashes the app on purpose (`--send crash`, `--send "crash cpp"`) and checks all of this.
+
+## Plugins
+
+`--send plugins` lists every DLL found, with the reason for any it rejected; the @ref plugin_reference "plugin
+reference" explains each reason. A plugin's own log lines carry its name as their first tag.

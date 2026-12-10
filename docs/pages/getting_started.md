@@ -70,7 +70,7 @@ tests that need several modules together in the top-level `tests/`. If you chang
 
 ## Check and commit
 
-The git hooks check every commit: formatting (clang-format, ruff), whitespace, plugins' make rules and the scopes in
+The git hooks check every commit: formatting (clang-format, ruff), whitespace, the documentation (`make docs-check`), plugins' make rules and the scopes in
 the commit subject (`core::plugin: ...`, from `.github/scopes.toml`); on push, the branch name (`<type>/<what>`). They
 only report; `make format` applies the formatting fixes to your branch's files (`make format-all` to every file). CI runs the same checks, so this tells you beforehand
 whether it will pass:
@@ -79,8 +79,8 @@ whether it will pass:
 build/venv/bin/pre-commit run --all-files
 ```
 
-Every symbol in a header needs a `///` comment, with `@param` and `@return`: `make docs-check` fails on anything
-undocumented. `make docs` checks, builds and serves these pages at http://localhost:8000.
+Every symbol in a header needs a `///` comment, with `@param` and `@return`: `make docs-check`, and with it
+the hook, fails on anything undocumented. `make docs` checks, builds and serves these pages at http://localhost:8000.
 
 ## Where the code is
 
@@ -91,6 +91,7 @@ undocumented. `make docs` checks, builds and serves these pages at http://localh
 | `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
 | `core/src/rty/bench` | `r-tp0-bench` |
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine) |
+| `examples/hello-world` | the example plugin of @ref writing_a_plugin "Writing a plugin"; never shipped |
 | `tests/` | cross-module tests |
 | `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers |
 

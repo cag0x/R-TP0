@@ -12,7 +12,7 @@ about = "the GUI app, core/src/rty/app: app::ipc, app::subtitle, ..."
 owners = ["cag0x"]
 
 [plugin]
-about = "a plugin in plugins/: plugin::whisper"
+about = "a plugin in plugins/ (plugin::whisper), or an example plugin in examples/ (plugin::hello-world)"
 owners = ["cag0x"]
 
 [bench]

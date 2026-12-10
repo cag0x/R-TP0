@@ -34,10 +34,10 @@ has "${APP[@]}"
     fail "make build after make clean rebuilt whisper.cpp"
 ok "make build after make clean rebuilds the app and only relinks the plugins"
 
-m plugin core/tests/plugins/echo_output
-has plugins/echo-output.dll plugin-builds/echo_output/build.ninja
-m clean-plugin core/tests/plugins/echo_output
-gone plugins/echo-output.dll plugin-builds/echo_output
+m plugin examples/hello-world
+has plugins/hello-world.dll plugin-builds/hello-world/build.ninja
+m clean-plugin examples/hello-world
+gone plugins/hello-world.dll plugin-builds/hello-world
 ok "make plugin / clean-plugin <path> builds and removes an out-of-tree plugin"
 
 m clean-plugin whisper
@@ -55,9 +55,9 @@ refuses distclean BUILD=/tmp
 refuses distclean BUILD=..
 ok "missing or unknown names, and a distclean outside the repository, are refused"
 
-m plugin core/tests/plugins/echo_output
+m plugin examples/hello-world
 m clean-all
-gone "${APP[@]}" "${WHISPER[@]}" plugins/echo-output.dll plugin-builds
+gone "${APP[@]}" "${WHISPER[@]}" plugins/hello-world.dll plugin-builds
 has build.ninja CMakeCache.txt tmp/keep venv/keep
 ok "make clean-all removes everything built, keeps the configuration, tmp and venv"
 

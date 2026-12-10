@@ -55,14 +55,14 @@ anywhere.
 
 ## Getting started
 
-1. Install it (or build it, see below). On the Input page, pick a model: ones marked "download" (with their size
-   and license) are fetched into `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on, checked against their
-   SHA-256, and listening starts when they're in. Model files you put there yourself (or in `models\` next to
-   `r-tp0.exe`) are listed too.
-2. Run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box appears in the lower part of the screen.
-3. Press **Ctrl+Alt+U** to open the settings window. It opens on the **Input** tab: choose what to listen to and
-   the model. While the window is open, drag the subtitle where you want it, and drag its sides to change its width.
-4. Tick **Listening**, or press **Ctrl+Alt+L**. If the device goes away (unplugged, disabled), the subtitle says it's
+1. Install it (or build it, see below), and run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box
+   appears in the lower part of the screen.
+2. Press **Ctrl+Alt+U** to open the settings window. It opens on the **Input** tab: choose what to listen to and
+   the model. Models marked "download" (with their size and license) are fetched into
+   `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on, checked against their SHA-256, and listening starts
+   when they're in; model files you put there yourself (or in `models\` next to `r-tp0.exe`) are listed too.
+   While the window is open, drag the subtitle where you want it, and drag its sides to change its width.
+3. Tick **Listening**, or press **Ctrl+Alt+L**. If the device goes away (unplugged, disabled), the subtitle says it's
    waiting, and listening carries on by itself when it's back.
 
 Other tabs: **Whisper** the spoken language and the GPU, **Settings** the subtitle's look, **Outputs** where results
@@ -95,7 +95,7 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 | `make format-all` | the same fixes in every file of the repository |
 | `make docs` | `docs-check`, `docs-build` and `docs-host` in turn |
 | `make docs-check` | fails on any Doxygen warning: an undocumented symbol, parameter or return value, a broken link |
-| `make docs-build` | the documentation's HTML into `build/docs/html` (fails on warnings too) |
+| `make docs-build` | the documentation's HTML into `build/docs/html`, whisper.cpp's API in `html/whisper` (fails on warnings too) |
 | `make docs-host` | serves `build/docs/html` at http://localhost:8000 (`DOCS_PORT=<port>` for another); Ctrl+C stops it |
 | `make distclean` | deletes `build/` entirely, test data and the Python venv too; run `./bootstrap.sh` again after it |
 
@@ -131,21 +131,23 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `%LOCALAPPDATA%\R-TP0`).
 - The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
   name; only user-facing names say R-TP0.
-- Writing a plugin: see `core/src/rty/plugins/plugin_api.h`; `make plugin <path>` builds a plugin folder on its own, as an
+- Writing a plugin: see the plugin-development guide in the documentation (`make docs`) and the example in
+  `examples/hello-world`; `make plugin <path>` builds a plugin folder on its own, as an
   outside author would. A plugin may add make rules in `<folder>/plugin.mk`, which the root Makefile includes:
   targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no
   `include`/`export`/`override`. `tools/check_plugin_mk.py` checks it on each commit and in CI;
-  `core/tests/plugins/echo_output/plugin.mk` is an example.
+  `examples/hello-world/plugin.mk` is an example.
 - `tests/dev_setup.sh` tests the developer setup: every make target and what each clean deletes and keeps, in its
   own build folder (`build/tmp/dev-setup`; a full build, so it is slow). CI runs it on every pull request.
 - Branches: `main` is the stable branch and `dev` the next version; both are protected. Work happens in a fork, on a
   branch from `dev`, and comes back as a pull request into `dev`; merging `dev` into `main` makes a release.
 - Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) check C and C++ formatting with
   clang-format (`.clang-format`), Python with ruff (`ruff.toml`), whitespace and final newlines, refuse large files
-  and commits straight to `main`, and check plugins' make rules (on commit), commit subjects' scopes (on commit
-  message) and the branch name (on push). They only report, with a diff; they never change your files.
-  `make format` applies the fixes to your branch's files (`make format-all` to every file). Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
-  check that passes locally passes there; every rule is in one script, used by both.
+  and commits straight to `main`, and check the documentation (`make docs-check`) and plugins' make rules (on
+  commit), commit subjects' scopes (on commit message) and the branch name (on push). They only report, with a
+  diff; they never change your files. `make format` applies the fixes to your branch's files (`make format-all` to
+  every file). Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs
+  the same hooks, so a check that passes locally passes there; every rule is in one script, used by both.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Test data and models are downloaded by scripts and
 never committed; please keep binary files out of pull requests.
