@@ -24,13 +24,13 @@ jobs:
       - name: Only dev merges into main (main is the stable branch; work goes into dev)
         if: github.base_ref == 'main' && (github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository)
         run: echo "pull requests into main come from dev; open this one against dev" && exit 1
-      - name: Branches into dev are named <type>/<what>, e.g. feat/dev-tooling, fix/issue-1
+      - uses: actions/checkout@v7
+        if: github.base_ref == 'dev'
+      - name: Branches into dev are named <type>/<what>, e.g. feat/dev-tooling, fix/issue-1 (tools/check_branch.py)
         if: github.base_ref == 'dev'
         env:
           BRANCH: ${{ github.head_ref }}
-        run: |
-          [[ "$BRANCH" =~ ^(feat|fix|docs|ci|build|refactor|test)/[a-z0-9._-]+$ || "$BRANCH" == dependabot/* ]] || {
-            echo "branch '$BRANCH': name it <type>/<what>, type feat, fix, docs, ci, build, refactor or test"; exit 1; }
+        run: python3 tools/check_branch.py "$BRANCH"
 
   scope:
     if: github.event_name == 'pull_request'
@@ -71,6 +71,19 @@ jobs:
           path: |
             build/r-tp0-*-win64.zip
             build/r-tp0-*-setup.exe
+
+  dev-setup:
+    # A fresh checkout through ./bootstrap.sh, then every make target (tests/dev_setup.sh), next to the build job.
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - run: apt-get update && apt-get install -y git
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: ./bootstrap.sh --install
+      - run: tests/dev_setup.sh build
 
   unit-tests:
     needs: build

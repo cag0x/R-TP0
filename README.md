@@ -82,6 +82,17 @@ make build                 # or: cmake --build build
 
 The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists every build dependency.
 
+`make` is the one entry point; `make help` lists every target:
+
+| Target | What it does |
+|---|---|
+| `make build` | the app, `r-tp0-bench`, the tests and the plugins (configures `build/` the first time) |
+| `make plugin <name>` | one plugin: a folder in `plugins/` (`make plugin whisper`) or a plugin folder's path, built on its own |
+| `make clean` | the app, `r-tp0-bench` and the tests; plugins keep their libraries and only relink |
+| `make clean-plugin <name>` | one plugin and the libraries only it uses (for whisper: whisper.cpp and ggml) |
+| `make clean-all` | everything built, packages included; keeps the configuration, `build/tmp` (test data) and `build/venv` |
+| `make distclean` | deletes `build/` entirely, test data and the Python venv too; run `./bootstrap.sh` again after it |
+
 ## Development
 
 - `ctest --test-dir build` runs the tests, all on Unity with one ctest test per case; `-L unit` only the unit
@@ -102,14 +113,20 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `%LOCALAPPDATA%\R-TP0`).
 - The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
   name; only user-facing names say R-TP0.
-- Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`. `make plugin <name>` builds one plugin:
-  a folder in `plugins/` (`make plugin whisper`) or the path to a plugin folder outside the repo.
-
+- Writing a plugin: see `src/plugins/plugin_api.h`; `make plugin <path>` builds a plugin folder on its own, as an
+  outside author would. A plugin may add make rules in `<folder>/plugin.mk`, which the root Makefile includes:
+  targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no
+  `include`/`export`/`override`. `tools/check_plugin_mk.py` checks it on each commit and in CI;
+  `tests/plugins/echo_output/plugin.mk` is an example.
+- `tests/dev_setup.sh` tests the developer setup: every make target and what each clean deletes and keeps, in its
+  own build folder (`build/tmp/dev-setup`; a full build, so it is slow). CI runs it on every pull request.
 - Branches: `main` is the stable branch and `dev` the next version; both are protected. Work happens in a fork, on a
   branch from `dev`, and comes back as a pull request into `dev`; merging `dev` into `main` makes a release.
 - Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) format C and C++ with clang-format
-  (`.clang-format`) and Python with ruff (`ruff.toml`), and refuse large files and commits straight to `main`. Run
-  them on everything with `build/venv/bin/pre-commit run --all-files`; CI runs the same hooks.
+  (`.clang-format`) and Python with ruff (`ruff.toml`), refuse large files and commits straight to `main`, and check
+  plugins' make rules (on commit), commit subjects' scopes (on commit message) and the branch name (on push). Run
+  them on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
+  check that passes locally passes there; every rule is in one script, used by both.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Test data and models are downloaded by scripts and
 never committed; please keep binary files out of pull requests.

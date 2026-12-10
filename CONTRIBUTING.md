@@ -10,8 +10,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Changing the code
 
-1. Set up the build as in the README (`./bootstrap.sh --install`, then `make build`). This also installs the git
-   hooks that format and check each commit.
+1. Set up the build as in the README (`./bootstrap.sh --install`, then `make build`; `make help` lists the rest).
+   This also installs the git hooks that format and check each commit and push, the same checks CI runs.
 2. Fork the repository on GitHub and work in your fork, on a branch from `dev`, not `main`: `main` is the stable
    branch and only changes when `dev` is released. Branches can't be pushed to the main repository itself.
    Name the branch `<type>/<what>`, type `feat`, `fix`, `docs`, `ci`, `build`, `refactor` or `test`:
@@ -20,7 +20,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    pull request's title, start with one or more scopes: `core::plugin: Plugins can mark settings as advanced`,
    `core::plugin, app::ipc: ...`. The scopes and their owners are in `.github/scopes.toml`; a git hook and CI check
    them, and each scope's owners are assigned to the pull request.
-4. Run the tests: `ctest --test-dir build -L unit`, and `-L app` if you changed the app (see the README).
+4. Run the tests: `ctest --test-dir build -L unit`, and `-L app` if you changed the app (see the README); if you
+   changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
 5. Open a pull request from your fork into `dev`. CI checks the format, builds, and runs the unit tests on Windows; it has to pass.
 
 The hooks run clang-format (C and C++) and ruff (Python). To check everything by hand:
@@ -32,6 +33,7 @@ The hooks run clang-format (C and C++) and ruff (Python). To check everything by
 - New dependencies must have a permissive license (MIT, BSD, Apache-2.0, zlib or similar); add them to
   `bootstrap.sh`, the README and the license notices in `cmake/Package.cmake`.
 - Never commit binaries, models, recordings or test data; scripts download them.
-- Plugins talk to the app only through `src/plugins/plugin_api.h`.
+- Plugins talk to the app only through `src/plugins/plugin_api.h`. A plugin's own make rules go in its
+  `plugin.mk` and follow the convention at the top of the root Makefile (checked by `tools/check_plugin_mk.py`).
 
 By contributing, you agree that your contribution is licensed under the project's [MIT license](LICENSE).
