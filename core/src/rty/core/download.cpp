@@ -160,10 +160,9 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         curl_multi_add_handle(multi.get(), h.get());
     }
     int running = parts;
-    uint64_t shown = 0;
     while (running && why.empty() && !stop) {
         curl_multi_perform(multi.get(), &running);
-        if (progress && got != shown) progress(shown = got, total);
+        if (progress) progress(got, total);  // also while nothing arrives, so the rate falls and the time left grows
         int left = 0;
         while (CURLMsg* m = curl_multi_info_read(multi.get(), &left)) {
             if (m->msg != CURLMSG_DONE || m->data.result == CURLE_OK) continue;
@@ -194,6 +193,35 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
     if (why.empty()) return true;
     _wremove(part_path.c_str());
     return false;
+}
+
+void Rate::add(double seconds, uint64_t got) {
+    samples_.emplace_back(seconds, got);
+    while (samples_.size() > 2 && samples_[1].first <= seconds - window_) samples_.pop_front();
+}
+
+double Rate::bytes_per_second() const {
+    if (samples_.size() < 2) return 0;
+    double dt = samples_.back().first - samples_.front().first;
+    return dt < 0.5 ? 0 : (samples_.back().second - samples_.front().second) / dt;
+}
+
+std::string describe(uint64_t got, uint64_t total, double bytes_per_second) {
+    char b[96];
+    std::string out = total ? std::to_string(got * 100 / total) + "% of " + std::to_string(total >> 20) + " MB"
+                            : std::to_string(got >> 20) + " MB";
+    if (bytes_per_second <= 0) return out;
+    std::snprintf(b, sizeof b, ", %.1f MB/s", bytes_per_second / (1 << 20));
+    out += b;
+    if (!total) return out + ", time left unknown";
+    auto left = uint64_t((total - std::min(got, total)) / bytes_per_second + 0.5);
+    if (left >= 3600)
+        std::snprintf(b, sizeof b, ", about %d h %02d min left", int(left / 3600), int(left / 60 % 60));
+    else if (left >= 60)
+        std::snprintf(b, sizeof b, ", about %d min %02d s left", int(left / 60), int(left % 60));
+    else
+        std::snprintf(b, sizeof b, ", about %d s left", int(left));
+    return out + b;
 }
 
 }  // namespace rty::download
