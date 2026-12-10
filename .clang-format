@@ -1,0 +1,16 @@
+# The code's own style: 4 spaces, 120 columns, short statements on one line. Includes are not sorted: some Windows
+# headers must come after <windows.h>.
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 120
+AccessModifierOffset: -4
+IndentCaseLabels: false
+DerivePointerAlignment: false
+PointerAlignment: Left
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortLambdasOnASingleLine: All
+AllowShortBlocksOnASingleLine: Empty
+SortIncludes: Never
+IncludeBlocks: Preserve

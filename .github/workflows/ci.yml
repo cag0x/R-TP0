@@ -1,49 +1,174 @@
-# Every push and pull request: build on Debian with the same toolchain as ./bootstrap.sh, then run the unit tests on
-# Windows (they are Windows programs). Tests that start the app or need a GPU run on developers' machines only.
+# Every push to main or dev and every pull request: the format and lint hooks (.pre-commit-config.yaml) and pull
+# request checks; then in stages: a build on Debian with the same toolchain as ./bootstrap.sh (and its build tests),
+# the core's and each plugin's tests on Windows, then the cross-module tests. Tests that start the app or need a GPU
+# run on developers' machines only.
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: pre-commit, the same hooks and versions as the git hooks
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r tools/requirements-dev.txt
+          SKIP=no-commit-to-branch /tmp/venv/bin/pre-commit run --all-files --show-diff-on-failure
+
+  source:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only dev merges into main (main is the stable branch; work goes into dev)
+        if: github.base_ref == 'main' && (github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: echo "pull requests into main come from dev; open this one against dev" && exit 1
+      - uses: actions/checkout@v7
+        if: github.base_ref == 'dev'
+      - name: Branches into dev are named <type>/<what>, e.g. feat/dev-tooling, fix/issue-1 (tools/check_branch.py)
+        if: github.base_ref == 'dev'
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: python3 tools/check_branch.py "$BRANCH"
+
+  scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The pull request title and every commit subject start with a scope (tools/check_commit_msg.py)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mapfile -t subjects < <(git log --format=%s "$BASE..$HEAD")
+          python3 tools/check_commit_msg.py --text "$TITLE" "${subjects[@]}"
+
+  # Stage 1: build everything, run the build tests, and hand each test group its programs as an artifact.
   build:
     runs-on: ubuntu-latest
     container: debian:trixie
+    outputs:
+      plugins: ${{ steps.plugins.outputs.list }}
     steps:
       - run: apt-get update && apt-get install -y git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: ./bootstrap.sh --install
-      - run: cmake --build build
+      - run: make build
       - run: cmake --build build --target package
       - run: cmake --build build --target installer
-      - uses: actions/upload-artifact@v4
+      - name: Build tests (ctest -L build, e.g. a plugin built out of tree as an author would)
+        run: ctest --test-dir build -L build --output-on-failure
+      - name: The plugins with tests, for the plugin-tests matrix
+        id: plugins
+        run: |
+          echo "list=$(cd build/plugins && python3 -c 'import glob, json; print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt"))))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
         with:
-          name: unit-tests
-          path: build/tests/test_*.exe
-      - uses: actions/upload-artifact@v4
+          name: core-tests
+          path: |
+            build/tests/*.exe
+            build/tests/ci-tests.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-tests
+          path: |
+            build/plugins/*/tests/*.exe
+            build/plugins/*/tests/ci-tests.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cross-tests
+          path: |
+            build/cross-tests/*.exe
+            build/cross-tests/ci-tests.txt
+      - uses: actions/upload-artifact@v7
         with:
           name: package
           path: |
             build/r-tp0-*-win64.zip
             build/r-tp0-*-setup.exe
 
-  unit-tests:
+  dev-setup:
+    # A fresh checkout through ./bootstrap.sh, then every make target (tests/dev_setup.sh), next to the build job.
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - run: apt-get update && apt-get install -y git
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: ./bootstrap.sh --install
+      - run: tests/dev_setup.sh build
+
+  # Stage 2: each module's own tests, on Windows (they are Windows programs), from the build's artifacts. Only the
+  # headless ones run here (ci-tests.txt, from the tests' labels); app and GPU tests run on developers' machines.
+  core-tests:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
         with:
-          name: unit-tests
-      - name: Run every unit test program
-        shell: bash
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: core-tests
+          path: core-tests
+      - shell: bash
+        run: tools/run_tests.sh core-tests
+
+  plugin-tests:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.build.outputs.plugins) }}
+    name: plugin-tests (${{ matrix.plugin }})
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugin-tests
+          path: plugin-tests
+      - shell: bash
+        run: tools/run_tests.sh "plugin-tests/${{ matrix.plugin }}/tests"
+
+  # Stage 3: the cross-module tests (the core with plugins), once every module passed its own.
+  cross-tests:
+    needs: [core-tests, plugin-tests]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: cross-tests
+          path: cross-tests
+      - shell: bash
+        run: tools/run_tests.sh cross-tests
+
+  # The one check the branch rules require for building and testing. A job skipped because another failed would count
+  # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
+  tests:
+    if: always()
+    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every build and test job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          fail=0
-          for t in test_*.exe; do
-            case "$t" in test_app.exe|test_whisper.exe) continue;; esac  # they need the app, a desktop, a GPU
-            echo "== $t"; ./"$t" || fail=1
-          done
-          exit $fail
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [[ "$r" == success || "$r" == skipped ]] || exit 1; done

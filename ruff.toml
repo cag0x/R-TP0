@@ -1,0 +1,6 @@
+# Python tools (tools/). Same line length as the C++.
+line-length = 120
+
+[lint]
+# The tools read a command's output and judge it themselves; a non-zero exit is not an error to them.
+ignore = ["PLW1510"]

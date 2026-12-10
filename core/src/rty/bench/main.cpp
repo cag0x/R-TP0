@@ -1,0 +1,260 @@
+// r-tp0-bench: the app's pipeline without the GUI, for benchmarks and scoring. Loads the engine plugins, runs audio
+// files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
+//
+//   r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
+//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
+//             [--list <file>] [<audio file>...]
+//
+// --trace writes <dir>\<id>.trace.json per file: the detector's every cell ([power dB, threshold dB, alarm]), the
+// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
+//
+// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
+// include the contention, and the wall time goes to stderr.
+// <page> is a plugin's name or "listening". --list reads one file per line, or "<id>\t<file>". Exit code: 0 when
+// every file ran, 1 if any failed, 2 for a usage error.
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include "rty/core/audio_file.h"
+#include "rty/core/logging.h"
+#include "rty/core/utf8.h"
+#include "rty/pipeline/listening.h"
+#include "rty/pipeline/offline.h"
+#include "rty/plugins/fields.h"
+#include "rty/plugins/loader.h"
+
+using rty::narrow;
+using rty::widen;
+
+static const rty::logging::Logger g_log("Bench");
+
+static std::string json(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\')
+            out += '\\', out += (char)c;
+        else if (c == '\n')
+            out += "\\n";
+        else if (c < 0x20) {
+            char u[8];
+            std::snprintf(u, sizeof u, "\\u%04x", c);
+            out += u;
+        } else
+            out += (char)c;  // UTF-8 passes through
+    }
+    return out + "\"";
+}
+
+// Every field once, as the app does when a page appears: its override or its default. Overrides used are erased.
+static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::string, std::string>& overrides,
+                       const std::string& prefix, std::string& why) {
+    for (auto& f : page.fields) {
+        auto it = overrides.find(prefix + "." + f.key);
+        std::string value = it == overrides.end() ? f.default_value : it->second, normal;
+        if (!rty::plugins::check_value(f, value, normal, why)) return why = prefix + "." + f.key + " " + why, false;
+        if (it != overrides.end()) overrides.erase(it);
+        page.on_change(f.key, normal);
+    }
+    return true;
+}
+
+static int usage(const char* why) {
+    std::fprintf(stderr,
+                 "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
+                 "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
+                 "[--parallel <n>] [--trace <dir>] [--list <file>] [<audio file>...]\n",
+                 why);
+    return 2;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    _setmode(_fileno(stdout), _O_BINARY);  // "\n" line ends, UTF-8 bytes as they are
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring exe_dir(exe);
+    exe_dir = exe_dir.substr(0, exe_dir.find_last_of(L'\\'));
+
+    std::wstring plugin_dir = exe_dir + L"\\plugins", settings_dir = exe_dir + L"\\bench-settings", log_path, model;
+    std::string engine_name, level = "info";
+    int parallel = 1;
+    std::wstring trace_dir;
+    std::map<std::string, std::string> overrides;
+    std::vector<std::pair<std::string, std::wstring>> files;  // id, path
+    for (int i = 1; i < argc; ++i) {
+        std::wstring a = argv[i];
+        if (a == L"--version") {
+            std::printf("r-tp0-bench %s\n", RTY_VERSION);
+            return 0;
+        }
+        bool has_value = i + 1 < argc;
+        if (a.rfind(L"--", 0) == 0 && !has_value) return usage(("missing a value after " + narrow(a)).c_str());
+        if (a == L"--plugin-dir")
+            plugin_dir = argv[++i];
+        else if (a == L"--engine")
+            engine_name = narrow(argv[++i]);
+        else if (a == L"--model")
+            model = argv[++i];
+        else if (a == L"--settings-dir")
+            settings_dir = argv[++i];
+        else if (a == L"--log")
+            log_path = argv[++i];
+        else if (a == L"--trace")
+            trace_dir = argv[++i];
+        else if (a == L"--parallel")
+            parallel = std::max(1, _wtoi(argv[++i]));
+        else if (a == L"--log-level")
+            level = narrow(argv[++i]);
+        else if (a == L"--set") {
+            std::string kv = narrow(argv[++i]);
+            size_t eq = kv.find('='), dot = kv.find('.');
+            if (eq == std::string::npos || dot == std::string::npos || dot > eq)
+                return usage(("--set wants <page>.<key>=<value>, not " + kv).c_str());
+            overrides[kv.substr(0, eq)] = kv.substr(eq + 1);
+        } else if (a == L"--list") {
+            std::ifstream list(argv[++i]);
+            if (!list) return usage(("can't read " + narrow(argv[i])).c_str());
+            for (std::string line; std::getline(list, line);) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.empty()) continue;
+                size_t tab = line.find('\t');
+                if (tab == std::string::npos)
+                    files.push_back({line, widen(line)});
+                else
+                    files.push_back({line.substr(0, tab), widen(line.substr(tab + 1))});
+            }
+        } else if (a.rfind(L"--", 0) == 0) {
+            return usage(("unknown option " + narrow(a)).c_str());
+        } else {
+            files.push_back({narrow(a), a});
+        }
+    }
+    if (model.empty()) return usage("--model is needed");
+    rty::logging::Level lvl;
+    if (!rty::logging::level_from_name(level, lvl)) return usage(("unknown log level " + level).c_str());
+    rty::logging::set_level(lvl);
+    if (!log_path.empty() && !rty::logging::open_file(log_path)) return usage("can't write the log file");
+
+    rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
+    plugins.load_dir(plugin_dir);
+    rty::plugins::Instance<rty::models::Engine> engine;
+    for (auto& p : plugins.plugins()) {
+        if (!p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
+        if (!engine_name.empty() && p.name != engine_name) continue;
+        engine = plugins.create<rty::models::Engine>(p);
+        break;
+    }
+    if (!engine.object) {
+        std::fprintf(stderr, "r-tp0-bench: no engine plugin%s in %s\n",
+                     engine_name.empty() ? "" : (" named " + engine_name).c_str(), narrow(plugin_dir).c_str());
+        return 2;
+    }
+    std::string why;
+    if (engine.host->page() && !apply_page(*engine.host->page(), overrides, engine.host->name(), why))
+        return usage(why.c_str());
+    rty::audio::CfarConfig config;
+    auto listening = rty::pipeline::listening_page([&config](const rty::audio::CfarConfig& c) { config = c; });
+    if (!apply_page(listening, overrides, "listening", why)) return usage(why.c_str());
+    if (!overrides.empty()) return usage(("no setting " + overrides.begin()->first).c_str());
+
+    if (!engine.object->load(model)) {
+        std::fprintf(stderr, "r-tp0-bench: the model didn't load (see the log)\n");
+        return 1;
+    }
+    {  // The first call on each transcription state sets it up (seconds): not part of any file's timing.
+        std::vector<std::thread> warm;
+        for (int t = 0; t < parallel; ++t)
+            warm.emplace_back([&] {
+                std::vector<float> silence(rty::audio::SAMPLE_RATE);
+                std::vector<rty::models::Result> ignored;
+                engine.object->process(silence.data(), silence.size(), ignored);
+            });
+        for (auto& t : warm) t.join();
+    }
+    std::atomic<int> failed{0};
+    std::atomic<size_t> next{0};
+    std::mutex print;
+    auto worker = [&] {
+        for (size_t f; (f = next++) < files.size();) {
+            auto& [id, path] = files[f];
+            std::vector<float> samples;
+            std::string why;
+            if (!rty::audio::read_file(path, samples, why)) {
+                std::lock_guard<std::mutex> lock(print);
+                std::printf("{\"id\":%s,\"error\":%s}\n", json(id).c_str(), json(why).c_str());
+                ++failed;
+                continue;
+            }
+            auto run = rty::pipeline::run_offline(samples, config, *engine.object);
+            std::string clips;
+            for (auto& c : run.clips) {
+                char nums[256];
+                std::snprintf(
+                    nums, sizeof nums,
+                    "{\"start_ms\":%lld,\"end_ms\":%lld,\"speech_end_ms\":%lld,\"speech_ms\":%d,\"overlapped\":%s,"
+                    "\"continues\":%s,\"compute_ms\":%.1f,\"emit_ms\":%.1f,",
+                    c.start_ms, c.end_ms, c.speech_end_ms, c.speech_ms, c.overlapped ? "true" : "false",
+                    c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
+                clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
+                         ",\"glued\":" + json(c.glued) + "}";
+            }
+            if (!trace_dir.empty()) {
+                std::string name;  // the id as a file name
+                for (char ch : id) name += std::isalnum((unsigned char)ch) || ch == '-' || ch == '.' ? ch : '_';
+                if (name.size() > 80) name = name.substr(name.size() - 80);
+                std::string cells;
+                char cell[64];
+                for (auto& t : run.cells) {
+                    std::snprintf(cell, sizeof cell, "%s[%.1f,%.1f,%d]", cells.empty() ? "" : ",", t.power_db,
+                                  t.threshold_db, t.alarm ? 1 : 0);
+                    cells += cell;
+                }
+                std::string marks;
+                for (auto& m : run.marks) {
+                    char num[64];
+                    std::snprintf(num, sizeof num, ",%.1f,", m.ms);
+                    std::string v = std::isnan(m.value) ? "null" : std::to_string(m.value);
+                    marks += (marks.empty() ? "[" : ",[") + json(m.track) + num + v + "," + json(m.text) + "]";
+                }
+                std::ofstream f(std::filesystem::path(trace_dir) / (widen(name) + L".trace.json"), std::ios::binary);
+                f << "{\"id\":" << json(id) << ",\"file\":" << json(narrow(path)) << ",\"cell_ms\":" << config.cell_ms
+                  << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "],\"marks\":[" << marks << "]}\n";
+                if (!f) {
+                    std::lock_guard<std::mutex> lock(print);
+                    std::fprintf(stderr, "r-tp0-bench: can't write the trace for %s\n", id.c_str());
+                }
+            }
+            std::lock_guard<std::mutex> lock(print);
+            std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n",
+                        json(id).c_str(), run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str());
+            std::fflush(stdout);
+        }
+    };
+    if (parallel > 1)
+        std::fprintf(
+            stderr,
+            "r-tp0-bench: warning: %d files at once share the GPU, so each file's compute_ms, emit_ms and delays "
+            "include their contention and are not one live stream's. The engine must allow %d at once "
+            "(whisper: --set whisper-engine.parallel_runs=%d) or the files wait for each other.\n",
+            parallel, parallel, parallel);
+    auto start = std::chrono::steady_clock::now();
+    std::vector<std::thread> threads;
+    for (int t = 0; t < parallel; ++t) threads.emplace_back(worker);
+    for (auto& t : threads) t.join();
+    if (parallel > 1)
+        std::fprintf(stderr, "r-tp0-bench: %zu files in %.1f s with %d at once\n", files.size(),
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), parallel);
+    return failed ? 1 : 0;
+}

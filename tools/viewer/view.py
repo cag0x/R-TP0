@@ -15,6 +15,7 @@ Host::trace_event) and values (Host::trace_value series).
   up / down      faster / slower (pitch moves)  home           back to the start
   f              the view follows the marker    the toolbar    zoom and pan
 """
+
 import argparse
 import json
 import subprocess
@@ -69,6 +70,7 @@ def main():
     if args.png:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     trace = json.loads(Path(args.trace).read_text(encoding="utf-8"))
     samples, rate = sf.read(args.wav or wsl_path(trace["file"]), dtype="float32", always_2d=True)
     samples = samples.mean(axis=1)
@@ -80,9 +82,12 @@ def main():
     marks = trace.get("marks", [])
     event_tracks = sorted({m[0] for m in marks if m[2] is None})
     value_tracks = sorted({m[0] for m in marks if m[2] is not None})
-    ratios = [1, 1.5, 1.5, 1.2] + ([0.3 + 0.3 * len(event_tracks)] if event_tracks else []) + ([1.2] if value_tracks else [])
-    fig, axes = plt.subplots(len(ratios), 1, sharex=True, figsize=(14, 8 + 1.5 * (len(ratios) - 4)),
-                             gridspec_kw={"height_ratios": ratios})
+    ratios = (
+        [1, 1.5, 1.5, 1.2] + ([0.3 + 0.3 * len(event_tracks)] if event_tracks else []) + ([1.2] if value_tracks else [])
+    )
+    fig, axes = plt.subplots(
+        len(ratios), 1, sharex=True, figsize=(14, 8 + 1.5 * (len(ratios) - 4)), gridspec_kw={"height_ratios": ratios}
+    )
     wave, spec, cfar, clips = axes[:4]
     fig.canvas.manager.set_window_title(f"rty viewer: {trace['id']}")
     step = max(1, len(samples) // 20000)  # a min/max envelope keeps long files quick to draw
@@ -120,8 +125,13 @@ def main():
             up = [t == "up" for t in texts]  # the detector's crossings: up/down triangles
             if all(t in ("up", "down") for t in texts):
                 events.scatter([x for x, u in zip(ms, up) if u], [lane] * sum(up), marker="^", s=12, color="tab:red")
-                events.scatter([x for x, u in zip(ms, up) if not u], [lane] * (len(up) - sum(up)), marker="v", s=12,
-                               color="tab:blue")
+                events.scatter(
+                    [x for x, u in zip(ms, up) if not u],
+                    [lane] * (len(up) - sum(up)),
+                    marker="v",
+                    s=12,
+                    color="tab:blue",
+                )
             else:
                 events.vlines(ms, lane - 0.3, lane + 0.3, color="tab:purple", lw=1)
                 for x, t in zip(ms, texts):
@@ -148,8 +158,11 @@ def main():
 
     def title():
         mode = "playing" if player.playing else "paused"
-        fig.suptitle(f"{player.pos:7.2f} s  {mode}  x{player.speed:g}  {'follow' if state['follow'] else ''}",
-                     family="monospace", fontsize=10)
+        fig.suptitle(
+            f"{player.pos:7.2f} s  {mode}  x{player.speed:g}  {'follow' if state['follow'] else ''}",
+            family="monospace",
+            fontsize=10,
+        )
 
     def seek(t):
         player.pos = float(np.clip(t, 0, seconds))

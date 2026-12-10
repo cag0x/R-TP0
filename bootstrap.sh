@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 # Every build tool and library the build needs; README.md lists them for people.
 packages=(
-    cmake ninja-build git g++ curl                                  # build basics
+    cmake ninja-build make git g++ curl                             # build basics
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
     libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
     nsis                                                            # Windows installer
@@ -40,7 +40,9 @@ git -C "$(dirname "$0")" submodule update --init
 
 # The Python tools (tools/baseline, tools/viewer), in a venv inside build/.
 [[ -x build/venv/bin/python ]] || python3 -m venv build/venv
-build/venv/bin/pip install -q -r tools/viewer/requirements.txt
+build/venv/bin/pip install -q -r tools/viewer/requirements.txt -r tools/requirements-dev.txt
+# The git hooks: format (clang-format, ruff) and checks before each commit; see .pre-commit-config.yaml.
+[[ -e .git ]] && build/venv/bin/pre-commit install
 
 # Under WSL, PortAudio (ALSA) reaches the speakers through WSLg's PulseAudio only with ALSA's pulse plugin set as the
 # default device. That's the user's own ~/.asoundrc, so it is only suggested.
@@ -51,4 +53,4 @@ if [[ -n "${WSL_DISTRO_NAME:-}" && ! -f ~/.asoundrc ]]; then
 fi
 
 cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
-echo "configured. build with: cmake --build build"
+echo "configured. build with: make build"
