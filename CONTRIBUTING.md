@@ -12,7 +12,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 1. Set up the build as in the README (`./bootstrap.sh --install`, then `make build`; `make help` lists the rest).
    This also installs the git hooks that check each commit and push, the same checks CI runs. They only
-   report; `make format` fixes the formatting they complain about.
+   report; `make format` fixes the formatting they complain about in your branch's files.
 2. Fork the repository on GitHub and work in your fork, on a branch from `dev`, not `main`: `main` is the stable
    branch and only changes when `dev` is released. Branches can't be pushed to the main repository itself.
    Name the branch `<type>/<what>`, type `feat`, `fix`, `docs`, `ci`, `build`, `refactor` or `test`:
@@ -35,7 +35,9 @@ The developer guides (building, writing a plugin, testing, IPC, debugging, relea
 the documentation: `make docs` builds it and serves it at http://localhost:8000.
 
 The hooks check formatting with clang-format (C and C++) and ruff (Python), and that the documentation builds without
-a warning (`make docs-check`: every symbol in a header documented), and show what is wrong; they never edit your files. `make format` applies the fixes. To check everything by hand: `build/venv/bin/pre-commit run --all-files`.
+a warning (`make docs-check`: every symbol in a header documented), and show what is wrong; they never edit your files.
+`make format` applies the fixes to the files your branch changed (since `origin/dev`, committed or not, and new ones);
+`make format-all` to every file. To check everything by hand: `build/venv/bin/pre-commit run --all-files`.
 
 ## Rules of the project
 
