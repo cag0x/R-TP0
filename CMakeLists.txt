@@ -3,6 +3,8 @@ project(r-tp0 VERSION 0.1.0 LANGUAGES C CXX RC)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
+enable_testing()
+include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's tests
 
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
@@ -30,7 +32,6 @@ endif()
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 
-enable_testing()
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.
 add_subdirectory(core/tests tests)

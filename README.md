@@ -103,7 +103,12 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `tests/` holds only cross-module tests: the core with a plugin, several plugins, or the whole repository.
 - `ctest --test-dir build` runs the tests, all on Unity with one ctest test per case; `-L unit` only the unit
   tests, `-L app` the ones that start the app and drive it through its IPC port (`core/tests/app_test.h`; one at a time,
-  with the app's own copy closed), `-L gpu` the ones that need a GPU.
+  with the app's own copy closed), `-L gpu` the ones that need a GPU, `-L build` the ones that build something.
+  `rty_unit_test()` (`cmake/RtyTest.cmake`) registers a test; a plugin's own tests go in `plugins/<name>/tests/`.
+- CI runs in stages: one build on Debian (and the `-L build` tests, with `dev-setup` next to it); then on Windows the
+  core's tests and each plugin's tests (a matrix, one job per plugin with tests); then the cross-module tests. Each
+  stage runs the previous one's artifacts. Only headless tests (labelled `unit`) run there: each test folder's build
+  lists them in `ci-tests.txt`, which `tools/run_tests.sh` runs. A final `tests` job passes only if all of them did.
 - `r-tp0-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
 - `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
@@ -146,10 +151,10 @@ plugins, `LICENSE`, this README and `THIRD_PARTY_NOTICES.txt` (the licenses of t
 downloaded separately.
 
 A release is a merge of `dev` into `main`; bump the version in `CMakeLists.txt` on `dev` first (a version already
-released stops the release). GitHub Actions then builds, runs the unit tests on Windows and drafts a GitHub release,
+released stops the release). GitHub Actions then builds, runs the tests on Windows and drafts a GitHub release,
 tag `release/v<version>`, with the installer, the zip and the unstripped binaries (for reading crash dumps); a
 maintainer checks the draft and publishes it. Every push to `main` or `dev` and every pull request is checked, built
-and unit-tested the same way.
+and tested the same way.
 
 ## How this project uses AI
 
