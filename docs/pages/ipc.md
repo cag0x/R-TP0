@@ -44,8 +44,9 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `get <key>`, `set <key> <value>` | the subtitle's style: `font`, `font_size`, `text_color` (`#RRGGBBAA`) ... (render.h: INT_FIELDS, COLOR_FIELDS) |
 | `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing` and `close` (the close button is up) |
 | `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
+| `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
 | `key esc` | as if Esc was pressed on the subtitle |
-| `screenshot <subtitle\|debug\|picker> <path.png>` | saves a window as PNG (a Windows path) |
+| `screenshot <subtitle\|debug\|picker\|anchors> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag |
 
 **The settings window**
 
