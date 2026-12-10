@@ -1,0 +1,20 @@
+# R-TP0 {#mainpage}
+
+R-TP0 is a live subtitle translator for Windows. It listens to an audio device, finds speech with a CFAR detector,
+transcribes and translates it with Whisper on the GPU, and shows the result as an always-on-top subtitle. Speech
+engines and outputs are plugin DLLs.
+
+This is the developer documentation: guides first, then the API reference, where every class, function and member is
+documented.
+
+## Guides
+
+- @ref getting_started "Getting started": set up the build, run the app, the tests and the checks.
+
+## API reference
+
+- [Topics](topics.html): the API sorted by what it does (core library, plugin API, host, app, bench, plugins).
+- [Namespaces](namespaces.html) and [classes](annotated.html).
+- [Files](files.html): the sources, as they are laid out in the repository.
+
+For using the app rather than changing it, see the README on GitHub. Contributing: @ref md_CONTRIBUTING.

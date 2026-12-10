@@ -1,0 +1,97 @@
+# Getting started {#getting_started}
+
+From a fresh clone to a running app, passing tests and a commit the checks accept.
+
+## What you need
+
+- Linux or WSL (Debian or Ubuntu). The app is a Windows program cross-compiled with MinGW-w64; under WSL the `.exe`
+  files run directly through WSL interop.
+- To run it: Windows 10 or 11 and a GPU with a Vulkan driver (it runs on the CPU too, slowly).
+
+## Set up
+
+```sh
+git clone --recursive https://github.com/cag0x/R-TP0
+cd R-TP0
+./bootstrap.sh --install
+```
+
+`bootstrap.sh` is the list of build dependencies: it checks them (`--install` installs the missing ones with apt),
+fetches the submodules (whisper.cpp, miniaudio, inih, Unity), configures CMake into `build/`, and installs the git
+hooks in a Python venv in `build/venv`. Without `--install` it only checks and says what is missing.
+
+To contribute, fork the repository on GitHub, clone your fork instead, and work on a branch from `dev`
+(see @ref md_CONTRIBUTING).
+
+## Build
+
+```sh
+make build
+```
+
+The first build compiles whisper.cpp too and takes a while; later ones are quick. The result is
+`build/r-tp0.exe` (the app), `build/r-tp0-bench.exe` (the pipeline without the GUI) and the plugins in
+`build/plugins/`. `make help` lists every target: one plugin on its own (`make plugin whisper`), the cleans, the
+formatter and the docs.
+
+## Run
+
+```sh
+mkdir -p build/tmp/try
+build/r-tp0.exe --settings-dir "$(wslpath -w build/tmp/try)" &
+```
+
+`--settings-dir` keeps your trial settings away from the real ones in `%APPDATA%\R-TP0`. Press Ctrl+Alt+U for the
+settings window. On its Input page, pick a model: the ones marked "download" are fetched into
+`%LOCALAPPDATA%\R-TP0\models` when you turn Listening on. Then tick Listening (Ctrl+Alt+L) and play something with
+speech in it.
+
+The app is single-instance. A second start, or another command, talks to the running one over its IPC port:
+
+```sh
+build/r-tp0.exe --send ping          # ok pong
+build/r-tp0.exe --send text Hello    # shows "Hello" in the subtitle
+build/r-tp0.exe --send quit
+```
+
+The log is `%LOCALAPPDATA%\R-TP0\run.log`.
+
+## Test
+
+```sh
+ctest --test-dir build -L unit       # the headless tests; CI runs these
+ctest --test-dir build -L app        # start the app and drive it over IPC; close your own copy first
+ctest --test-dir build               # everything, the GPU tests included
+```
+
+Tests live next to what they test: the core's in `core/tests/`, a plugin's in `plugins/<name>/tests/`, and only
+tests that need several modules together in the top-level `tests/`. If you change the Makefile, `bootstrap.sh` or a
+`plugin.mk`, also run `tests/dev_setup.sh` (a full build of its own; slow).
+
+## Check and commit
+
+The git hooks check every commit: formatting (clang-format, ruff), whitespace, plugins' make rules and the scopes in
+the commit subject (`core::plugin: ...`, from `.github/scopes.toml`); on push, the branch name (`<type>/<what>`). They
+only report; `make format` applies the formatting fixes. CI runs the same checks, so this tells you beforehand
+whether it will pass:
+
+```sh
+build/venv/bin/pre-commit run --all-files
+```
+
+Every symbol in a header needs a `///` comment, with `@param` and `@return`: `make docs-check` fails on anything
+undocumented. `make docs` checks, builds and serves these pages at http://localhost:8000.
+
+## Where the code is
+
+| Folder | What |
+|---|---|
+| `core/src/rty/core` | rty_core: logging, settings, audio, the CFAR detector, rendering, hotkeys, downloads |
+| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin API and loader, settings fields, the listening pipeline |
+| `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
+| `core/src/rty/bench` | `r-tp0-bench` |
+| `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine) |
+| `tests/` | cross-module tests |
+| `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers |
+
+Includes start at `core/src`: `#include "rty/core/logging.h"`.
