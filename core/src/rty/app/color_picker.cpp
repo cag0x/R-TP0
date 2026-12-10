@@ -1,6 +1,7 @@
 /// @file
 /// Implementation of rty/app/color_picker.h.
 /// @ingroup app
+#define _USE_MATH_DEFINES  // M_PI, for MSVC too
 #include "rty/app/color_picker.h"
 #include "rty/core/utf8.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
@@ -15,7 +16,6 @@ namespace rty::app {
 
 namespace {
 
-const double PI = 3.14159265358979323846;  ///< pi
 // Layout, in client pixels.
 const int DISC_CX = 150;               ///< the circle's center, x
 const int DISC_CY = 170;               ///< the circle's center, y
@@ -347,7 +347,7 @@ int ColorPicker::hit(int x, int y) const {
 void ColorPicker::drag_to(int target, int x, int y) {
     if (target == 4) {
         double dx = x - DISC_CX, dy = DISC_CY - y;
-        double hue = std::atan2(dy, dx) * 180 / PI;
+        double hue = std::atan2(dy, dx) * 180 / M_PI;
         if (hue < 0) hue += 360;
         double sat = std::min(std::hypot(dx, dy) / DISC_R, 1.0);
         if (mode_ == Mode::Hsl) {
@@ -383,7 +383,7 @@ void ColorPicker::update_disc() {
                 row[x] = 0;
                 continue;
             }
-            double hue = std::atan2(dy, dx) * 180 / PI;
+            double hue = std::atan2(dy, dx) * 180 / M_PI;
             if (hue < 0) hue += 360;
             double sat = std::min(dist / DISC_R, 1.0);
             color::Rgba c = hsl ? color::from_hsl({hue, sat, third}, 255) : color::from_hsv({hue, sat, third}, 255);
@@ -407,8 +407,8 @@ void ColorPicker::paint() {
         update_disc();
         g.DrawImage(disc_.get(), DISC_CX - DISC_R - 1, DISC_CY - DISC_R - 1);
         double h = mode_ == Mode::Hsl ? hsl_.h : hsv_.h, s = mode_ == Mode::Hsl ? hsl_.s : hsv_.s;
-        float mx = (float)(DISC_CX + std::cos(h * PI / 180) * s * DISC_R);
-        float my = (float)(DISC_CY - std::sin(h * PI / 180) * s * DISC_R);
+        float mx = (float)(DISC_CX + std::cos(h * M_PI / 180) * s * DISC_R);
+        float my = (float)(DISC_CY - std::sin(h * M_PI / 180) * s * DISC_R);
         Gdiplus::Pen black(Gdiplus::Color(255, 0, 0, 0), 3), white(Gdiplus::Color(255, 255, 255, 255), 1.5f);
         g.DrawEllipse(&black, mx - 7, my - 7, 14.0f, 14.0f);
         g.DrawEllipse(&white, mx - 7, my - 7, 14.0f, 14.0f);

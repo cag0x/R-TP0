@@ -3,8 +3,8 @@
 /// @ingroup core_system
 #include "rty/core/settings.h"
 #include <windows.h>
-#include <shlobj.h>
 #include <cstdio>
+#include <filesystem>
 #include "rty/core/utf8.h"
 #include "ini.h"
 
@@ -87,10 +87,9 @@ std::string Ini::text() const {
 }
 
 bool Ini::save(const std::wstring& path, std::string& why) const {
-    std::wstring dir = path.substr(0, path.find_last_of(L'\\'));
-    int r = SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-    if (r != ERROR_SUCCESS && r != ERROR_ALREADY_EXISTS && r != ERROR_FILE_EXISTS)
-        return why = "can't make the folder " + narrow(dir), false;
+    std::filesystem::path dir = std::filesystem::path(path).parent_path();
+    std::error_code ec;
+    if (!std::filesystem::create_directories(dir, ec) && ec) return why = "can't make the folder " + narrow(dir), false;
     std::wstring temp = path + L".tmp";
     FILE* f = _wfopen(temp.c_str(), L"wb");
     if (!f) return why = "can't write " + narrow(temp), false;
@@ -99,7 +98,7 @@ bool Ini::save(const std::wstring& path, std::string& why) const {
     ok = fclose(f) == 0 && ok;
     // Written whole first, so a crash mid-save leaves the old file.
     if (!ok || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(temp.c_str());
+        std::filesystem::remove(temp, ec);
         return why = "can't save " + narrow(path), false;
     }
     return true;

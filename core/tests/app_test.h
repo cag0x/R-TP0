@@ -3,8 +3,8 @@
 // own app (start_app) and tearDown quits it, also after a failed check (Unity leaves the test with longjmp, so no
 // destructor would). The app is single-instance: these run one at a time, and fail if the user's own copy is up.
 #include <windows.h>
-#include <shellapi.h>
 #include <cstdio>
+#include <filesystem>
 #include <regex>
 #include <string>
 #include "rty/app/ipc.h"
@@ -13,7 +13,7 @@
 
 namespace app_test {
 
-inline std::wstring parent(const std::wstring& path) { return path.substr(0, path.find_last_of(L'\\')); }
+inline std::wstring parent(const std::wstring& path) { return std::filesystem::path(path).parent_path(); }
 inline std::wstring exe_dir() {
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -74,12 +74,9 @@ inline DWORD launch(const std::wstring& args, DWORD ms) {
 // build\tmp\app-<name> (fresh unless keep), and waits until it answers and has loaded its plugins.
 inline void start_app(const std::string& name, bool keep = false, const std::wstring& plugins = L"test-plugins") {
     g_settings = build_dir() + L"\\tmp\\app-" + rty::widen(name);
-    if (!keep) {
-        std::wstring from = g_settings + L'\0';  // SHFileOperation wants a double-null-terminated list
-        SHFILEOPSTRUCTW op{nullptr, FO_DELETE, from.c_str(), nullptr, FOF_NO_UI};
-        SHFileOperationW(&op);
-    }
-    CreateDirectoryW((build_dir() + L"\\tmp").c_str(), nullptr);
+    std::error_code ec;
+    if (!keep) std::filesystem::remove_all(g_settings, ec);
+    std::filesystem::create_directory(build_dir() + L"\\tmp", ec);
     TEST_ASSERT_EQUAL_MESSAGE(
         STILL_ACTIVE,
         launch(L"--plugin-dir \"" + build_dir() + L"\\" + plugins + L"\" --settings-dir \"" + g_settings + L"\"", 0),

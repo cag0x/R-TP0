@@ -6,6 +6,7 @@
 #include <dbghelp.h>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -22,10 +23,9 @@ static std::string where(DWORD64 pc) {
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            (LPCWSTR)pc, &module))
         GetModuleFileNameW(module, path, MAX_PATH);
-    std::wstring name(path);
     char offset[32];
     snprintf(offset, sizeof offset, "+0x%llx", (unsigned long long)(pc - (DWORD64)module));
-    return narrow(name.substr(name.find_last_of(L'\\') + 1)) + offset;
+    return narrow(std::filesystem::path(path).filename()) + offset;
 }
 
 /// shortcut: if the crash happens while the log lock is held, this deadlocks instead of exiting; fine until it happens.

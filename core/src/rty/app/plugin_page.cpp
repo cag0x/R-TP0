@@ -90,7 +90,7 @@ void PluginPage::arrange() {
     RECT client;
     GetClientRect(wnd_, &client);
     int height = client.bottom, total = y + y0 - 12;
-    scroll_ = std::max(0, std::min(scroll_, total - height));
+    scroll_ = std::clamp(scroll_, 0, std::max(0, total - height));
     SCROLLINFO si{sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, total - 1, (UINT)height, scroll_};
     SetScrollInfo(wnd_, SB_VERT, &si, TRUE);  // hides itself when everything fits
 

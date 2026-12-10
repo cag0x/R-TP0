@@ -1,6 +1,7 @@
 // Unit test for the INI settings files.
 #include "rty/core/settings.h"
 #include <windows.h>
+#include <filesystem>
 #include "rty_test.h"
 
 using rty::settings::Ini;
@@ -56,7 +57,7 @@ static void test_files_save_and_load() {
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
     std::wstring dir = std::wstring(tmp) + L"rty-test-settings-ç", path = dir + L"\\sub\\settings.ini";
-    DeleteFileW(path.c_str());
+    std::filesystem::remove_all(dir);
     Ini file, out = written();
     std::string why;
     TEST_ASSERT_TRUE_MESSAGE(file.load(path, why), why.c_str());
@@ -64,9 +65,7 @@ static void test_files_save_and_load() {
     TEST_ASSERT_TRUE_MESSAGE(out.save(path, why), why.c_str());
     TEST_ASSERT_TRUE_MESSAGE(file.load(path, why), why.c_str());
     ASSERT_STR(out.text(), file.text());
-    DeleteFileW(path.c_str());
-    RemoveDirectoryW((dir + L"\\sub").c_str());
-    RemoveDirectoryW(dir.c_str());
+    std::filesystem::remove_all(dir);
 }
 
 RTY_TESTS(RUN_TEST(test_reads_a_value); RUN_TEST(test_hash_inside_value_kept);

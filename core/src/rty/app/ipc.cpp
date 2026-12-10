@@ -5,6 +5,7 @@
 #include <winsock2.h>
 #include <bcrypt.h>
 #include <cstdio>
+#include <filesystem>
 #include <thread>
 
 /// Where the token is kept, the folder made if needed.
@@ -12,7 +13,8 @@
 static std::wstring token_path() {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
-    CreateDirectoryW(dir.c_str(), nullptr);
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
     return dir + L"\\ipc-token";
 }
 

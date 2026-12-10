@@ -2,10 +2,10 @@
 /// Implementation of rty/plugins/loader.h.
 /// @ingroup host
 #include "rty/plugins/loader.h"
-#include <shlobj.h>
 #include "rty/core/utf8.h"
 #include "rty/plugins/fields.h"
 #include <cstring>
+#include <filesystem>
 
 namespace rty::plugins {
 
@@ -15,16 +15,11 @@ Loader::~Loader() {
 }
 
 void Loader::load_dir(const std::wstring& dir) {
-    WIN32_FIND_DATAW found;
-    HANDLE h = FindFirstFileW((dir + L"\\*.dll").c_str(), &found);
-    if (h == INVALID_HANDLE_VALUE) {
-        LOG_DEBUG(log_, "no plugins in %s", narrow(dir).c_str());
-        return;
-    }
-    do {
-        load(dir + L"\\" + found.cFileName);
-    } while (FindNextFileW(h, &found));
-    FindClose(h);
+    bool any = false;
+    std::error_code ec;
+    for (auto& entry : std::filesystem::directory_iterator(dir, ec))
+        if (_wcsicmp(entry.path().extension().c_str(), L".dll") == 0) any = true, load(entry.path());
+    if (!any) LOG_DEBUG(log_, "no plugins in %s", narrow(dir).c_str());
 }
 
 /// Windows' own description of an error code, e.g. "%1 is not a valid Win32 application."
@@ -43,7 +38,7 @@ static std::string error_text(DWORD code) {
 void Loader::load(const std::wstring& path) {
     Plugin p;
     p.path = path;
-    p.name = narrow(path.substr(path.find_last_of(L"\\/") + 1));
+    p.name = narrow(std::filesystem::path(path).filename());
     auto reject = [&](const std::string& why) {
         p.error = why;
         if (p.dll) FreeLibrary(p.dll);
@@ -98,7 +93,8 @@ void PluginHost::register_settings_page(const SettingsPage& page) {
 }
 
 std::wstring PluginHost::data_dir() const {
-    SHCreateDirectoryExW(nullptr, dir_.c_str(), nullptr);
+    std::error_code ec;
+    std::filesystem::create_directories(dir_, ec);
     return dir_;
 }
 
