@@ -1,4 +1,5 @@
 // Unit test for the CFAR speech detector, on generated audio: noise, syllable-like tone bursts, clicks, steps.
+#define _USE_MATH_DEFINES  // M_PI, for MSVC too
 #include "rty/core/cfar.h"
 #include <cmath>
 #include <algorithm>
@@ -26,7 +27,7 @@ struct Signal {
         for (size_t i = 0, n = (size_t)(seconds * 16000); i < n; ++i) {
             bool voiced = (i * 1000 / 16000) % (on + off) < (size_t)on;
             float v = amp(noise_dbfs) * 1.732f * noise();
-            if (voiced) v += amp(dbfs) * 1.414f * (float)std::sin(2 * 3.14159265 * 1000 * i / 16000.0);
+            if (voiced) v += amp(dbfs) * 1.414f * (float)std::sin(2 * M_PI * 1000 * i / 16000.0);
             s.push_back(v);
         }
     }

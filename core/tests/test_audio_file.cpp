@@ -1,4 +1,5 @@
 // Unit test for decoding audio files to 16 kHz mono: writes WAV files and reads them back.
+#define _USE_MATH_DEFINES  // M_PI, for MSVC too
 #include "rty/core/audio_file.h"
 #include <cmath>
 #include <cstdint>
@@ -14,7 +15,7 @@ static void write_wav(const char* path, uint32_t rate, uint16_t channels) {
     fputs("RIFF", f), u32(36 + data), fputs("WAVEfmt ", f), u32(16), u16(1), u16(channels), u32(rate);
     u32(rate * channels * 2), u16(channels * 2), u16(16), fputs("data", f), u32(data);
     for (uint32_t i = 0; i < rate; ++i)
-        for (int c = 0; c < channels; ++c) u16((uint16_t)(int16_t)(16000 * std::sin(2 * 3.14159265 * 440 * i / rate)));
+        for (int c = 0; c < channels; ++c) u16((uint16_t)(int16_t)(16000 * std::sin(2 * M_PI * 440 * i / rate)));
     fclose(f);
 }
 
