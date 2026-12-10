@@ -12,6 +12,9 @@ repos:
       - id: mixed-line-ending
         args: [--fix=no]
       - id: check-merge-conflict
+      # From git's own file modes: ruff's EXE rules are off under WSL, where file modes are unreliable.
+      - id: check-shebang-scripts-are-executable
+      - id: check-executables-have-shebangs
       - id: check-yaml
       - id: check-added-large-files  # models, recordings and binaries are fetched, never committed
         args: [--maxkb=500]
