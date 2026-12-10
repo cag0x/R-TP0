@@ -343,6 +343,42 @@ static void test_close_button() {
     EXPECT_LOG("exit with the close button");
 }
 
+// A drag snaps the subtitle's center and edges to the anchor lines and holds it there for SNAP_REACH (10 px); Alt
+// (free) doesn't snap. A place on a line is saved against the line and comes back from it.
+static void test_sticky_anchors() {
+    start_app("anchors");
+    EXPECT("ok debug=visible", "debug show");
+    std::smatch m;
+    std::string place = send("subtitle");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(width=(\d+))")), place.c_str());
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = std::atoi(m[1].str().c_str());
+    int cx = (int)std::lround(sw * 0.5) - w / 2, top = (int)std::lround(sh * 0.4);  // centered, top on the 2/5 line
+    auto drag = [](int x, int y, const char* extra = "") {
+        return "subtitle drag " + std::to_string(x) + " " + std::to_string(y) + extra;
+    };
+    auto at = [](int x, int y) { return "ok x=" + std::to_string(x) + " y=" + std::to_string(y) + " "; };
+    EXPECT(at(cx, top), drag(cx + 4, top - 3));  // pulled onto the center and the 2/5 line
+    EXPECT_HAS("anchor_x=0.5000:center anchor_y=0.4000:start", "subtitle");
+    EXPECT("ok", "screenshot anchors " + tmp("app-anchors.png"));
+    EXPECT(at(cx, top), drag(cx + 9, top));        // sticky: a small pull stays
+    EXPECT(at(cx + 40, top), drag(cx + 40, top));  // a deliberate one leaves
+    EXPECT_HAS("anchor_x=free", "subtitle");
+    EXPECT(at(cx + 4, top), drag(cx + 4, top, " free"));  // Alt: no snapping
+    EXPECT(at(cx, top), drag(cx + 4, top));
+    EXPECT("ok", "subtitle drop");
+    EXPECT("err the anchors window is hidden", "screenshot anchors " + tmp("app-anchors.png"));
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
+    std::wstring ini = app_test::g_settings + L"\\settings.ini";
+    std::string text = app_test::read_file(ini);
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(text, std::regex("\nanchor_x=0.500000 -" + std::to_string(w / 2))),
+                             "settings.ini has the anchor");
+    // A saved x that disagrees (another resolution) gives way to the line.
+    app_test::write_file(ini, std::regex_replace(text, std::regex("\nx=[^\r\n]*"), "\nx=7"));
+    start_app("anchors", true);
+    EXPECT(at(cx, top), "subtitle");
+}
+
 // Settings outlive the app, in settings.ini and each plugin's own folder; Esc twice exits.
 static void test_settings_are_kept() {
     start_app("kept");
@@ -387,4 +423,4 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_
               RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
               RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
               RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
-              RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

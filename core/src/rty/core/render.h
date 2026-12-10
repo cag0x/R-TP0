@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "rty/core/anchors.h"
 #include "rty/core/color.h"
 
 namespace rty::render {
@@ -88,6 +89,16 @@ RECT close_button(int width);
 /// @param image The box, from draw.
 /// @param style The colors it was drawn with.
 void draw_close_button(Image& image, const Style& style);
+
+/// Draws a monitor's anchor lines for a drag: faint white lines with a dark edge, so they show on any picture, and the
+/// lines the subtitle is on in a strong color. GDI+ must be started.
+/// @param width The monitor's width in pixels.
+/// @param height The monitor's height in pixels.
+/// @param lines Its lines.
+/// @param on_x The vertical line the subtitle is on (a fraction of the width), or a negative number for none.
+/// @param on_y The horizontal line it's on, or a negative number for none.
+/// @return The picture, transparent between the lines; an empty Image if the bitmap can't be made.
+Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y);
 
 /// @}
 

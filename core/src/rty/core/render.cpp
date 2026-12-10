@@ -132,4 +132,29 @@ void draw_close_button(Image& image, const Style& style) {
     g.DrawLine(&pen, x + size - m, y + m, x + m, y + size - m);
 }
 
+Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y) {
+    void* bits = nullptr;
+    Image image{make_dib(width, height, &bits), width, height};
+    if (!image.bitmap) return {};
+    Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+    Gdiplus::Graphics g(&canvas);
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
+    Gdiplus::Pen light(Gdiplus::Color(90, 255, 255, 255), 1), dark(Gdiplus::Color(90, 0, 0, 0), 1);
+    Gdiplus::Pen strong(Gdiplus::Color(230, 255, 200, 60), 3);
+    auto line = [&](bool vertical, double f, bool on) {
+        int p = (int)std::lround(f * ((vertical ? width : height) - 1));  // 1: the far edge's line stays on screen
+        auto draw = [&](Gdiplus::Pen& pen, int q) {
+            vertical ? g.DrawLine(&pen, q, 0, q, height) : g.DrawLine(&pen, 0, q, width, q);
+        };
+        if (on) return draw(strong, p);
+        draw(dark, p + 1);
+        draw(light, p);
+    };
+    for (double f : lines.x) line(true, f, false);
+    for (double f : lines.y) line(false, f, false);
+    if (on_x >= 0) line(true, on_x, true);
+    if (on_y >= 0) line(false, on_y, true);
+    return image;
+}
+
 }  // namespace rty::render

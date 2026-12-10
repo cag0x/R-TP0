@@ -4,6 +4,7 @@
 
 rty_unit_test(render)
 rty_unit_test(color)
+rty_unit_test(anchors)
 rty_unit_test(download)
 rty_unit_test(fields rty_host)
 rty_unit_test(outputs)
