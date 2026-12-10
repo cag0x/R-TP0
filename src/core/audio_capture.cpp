@@ -63,7 +63,8 @@ bool Capture::start(const Device* device, std::string& why) {
         if (i == n) return why = "no audio device named " + device->name, false;
         id = list[i].id;
     }
-    ma_device_config config = ma_device_config_init(!device || device->output ? ma_device_type_loopback : ma_device_type_capture);
+    ma_device_config config =
+        ma_device_config_init(!device || device->output ? ma_device_type_loopback : ma_device_type_capture);
     config.capture.pDeviceID = device ? &id : nullptr;  // nullptr: the default output
     config.capture.format = ma_format_f32;
     config.capture.channels = 1;  // miniaudio mixes down and resamples for us
@@ -89,9 +90,7 @@ void Capture::stop() {
 
 bool Capture::running() const { return impl_->started; }
 
-bool Capture::lost() const {
-    return impl_->started && ma_device_get_state(&impl_->device) != ma_device_state_started;
-}
+bool Capture::lost() const { return impl_->started && ma_device_get_state(&impl_->device) != ma_device_state_started; }
 
 void Capture::lose_for_test() {
     if (impl_->started) ma_device_stop(&impl_->device);

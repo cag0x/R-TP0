@@ -14,10 +14,12 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
                        const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log)
     : log_(plugin, parent_log), plugin_(plugin), page_(page), pick_color_(std::move(pick_color)) {
     const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
-    wnd_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
+    wnd_ =
+        CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
     SetWindowLongPtrW(wnd_, GWLP_USERDATA, (LONG_PTR)this);  // the page proc passes scrolling here
     auto make = [&](DWORD ex, const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h) {
-        HWND hw = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, wnd_, nullptr, inst, nullptr);
+        HWND hw =
+            CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, wnd_, nullptr, inst, nullptr);
         SendMessageW(hw, WM_SETFONT, (WPARAM)font, FALSE);
         return hw;
     };
@@ -34,8 +36,8 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
             break;
         case Field::Type::Int:
             row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", f.min >= 0 ? ES_NUMBER : 0, x, y, 90, 24);
-            row.extra = make(0, UPDOWN_CLASSW, nullptr, UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,
-                             0, 0, 0, 0);
+            row.extra = make(0, UPDOWN_CLASSW, nullptr,
+                             UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0);
             SendMessageW(row.extra, UDM_SETBUDDY, (WPARAM)row.control, 0);
             SendMessageW(row.extra, UDM_SETRANGE32, f.min, f.max);
             break;
@@ -53,7 +55,8 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         case Field::Type::Hotkey:  // the Windows hotkey control: click it and press the keys; Backspace clears
             row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, L"", 0, x, y, 180, 24);
             // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
-            SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S, MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
+            SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S,
+                         MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
             break;
         }
         rows_.push_back(row);
@@ -102,7 +105,8 @@ void PluginPage::arrange() {
         if (!shown) continue;
         place(row.label, x0, y);
         place(row.control, x0 + label_w, y);
-        if (row.field->type == Field::Type::Int) {  // the arrows sit right of the box (attached once: it shrank it then)
+        if (row.field->type ==
+            Field::Type::Int) {  // the arrows sit right of the box (attached once: it shrank it then)
             RECT r;
             GetWindowRect(row.control, &r);
             place(row.extra, x0 + label_w + (r.right - r.left), y);
@@ -117,15 +121,31 @@ void PluginPage::on_scroll(UINT msg, WPARAM wp) {
     SCROLLINFO si{sizeof si, SIF_ALL};
     GetScrollInfo(wnd_, SB_VERT, &si);
     int pos = scroll_, row_h = 36;
-    if (msg == WM_MOUSEWHEEL) pos -= GET_WHEEL_DELTA_WPARAM(wp) * row_h / WHEEL_DELTA;
-    else switch (LOWORD(wp)) {
-        case SB_LINEUP: pos -= row_h; break;
-        case SB_LINEDOWN: pos += row_h; break;
-        case SB_PAGEUP: pos -= (int)si.nPage; break;
-        case SB_PAGEDOWN: pos += (int)si.nPage; break;
-        case SB_THUMBTRACK: pos = si.nTrackPos; break;
-        case SB_TOP: pos = 0; break;
-        case SB_BOTTOM: pos = si.nMax; break;
+    if (msg == WM_MOUSEWHEEL)
+        pos -= GET_WHEEL_DELTA_WPARAM(wp) * row_h / WHEEL_DELTA;
+    else
+        switch (LOWORD(wp)) {
+        case SB_LINEUP:
+            pos -= row_h;
+            break;
+        case SB_LINEDOWN:
+            pos += row_h;
+            break;
+        case SB_PAGEUP:
+            pos -= (int)si.nPage;
+            break;
+        case SB_PAGEDOWN:
+            pos += (int)si.nPage;
+            break;
+        case SB_THUMBTRACK:
+            pos = si.nTrackPos;
+            break;
+        case SB_TOP:
+            pos = 0;
+            break;
+        case SB_BOTTOM:
+            pos = si.nMax;
+            break;
         }
     if (pos == scroll_) return;
     scroll_ = pos;
@@ -181,7 +201,8 @@ std::string PluginPage::read(const Row& row) const {
         hotkey::Combo c{(f & HOTKEYF_CONTROL ? (UINT)MOD_CONTROL : 0) | (f & HOTKEYF_ALT ? (UINT)MOD_ALT : 0) |
                             (f & HOTKEYF_SHIFT ? (UINT)MOD_SHIFT : 0),
                         LOBYTE(k)};
-        // shortcut: a key without a name in hotkey.h (e.g. ';') reads as "unnamed" and is refused, keeping the old value.
+        // shortcut: a key without a name in hotkey.h (e.g. ';') reads as "unnamed" and is refused, keeping the old
+        // value.
         return c.vk && hotkey::format(c).empty() ? "unnamed" : hotkey::format(c);
     }
     case Field::Type::Bool:
@@ -220,12 +241,12 @@ bool PluginPage::on_command(WORD code, HWND control) {
             color::Rgba initial;
             color::parse(row.value, initial);
             Row* r = &row;  // rows_ doesn't reallocate after the constructor
-            pick_color_(widen(row.field->label), initial,
-                        [this, r](color::Rgba c) { apply(*r, color::format(c), false); },
-                        [this, r](bool ok) {
-                            if (ok) LOG_INFO(log_, "setting %s = %s", r->field->key.c_str(), r->value.c_str());
-                            return r->field->key + "=" + r->value;
-                        });
+            pick_color_(
+                widen(row.field->label), initial, [this, r](color::Rgba c) { apply(*r, color::format(c), false); },
+                [this, r](bool ok) {
+                    if (ok) LOG_INFO(log_, "setting %s = %s", r->field->key.c_str(), r->value.c_str());
+                    return r->field->key + "=" + r->value;
+                });
             return true;
         }
         if (control != row.control) continue;

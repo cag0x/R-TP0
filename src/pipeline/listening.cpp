@@ -35,19 +35,26 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
     page.on_change = [config, on_config](const std::string& key, const std::string& value) {
         auto& c = *config;
         if (key == "method")
-            c.method = value == "CA" ? audio::CfarConfig::Method::CA
+            c.method = value == "CA"   ? audio::CfarConfig::Method::CA
                        : value == "GO" ? audio::CfarConfig::Method::GO
                        : value == "SO" ? audio::CfarConfig::Method::SO
                                        : audio::CfarConfig::Method::OS;
-        else if (key == "band_filter") c.band_filter = value == "true";
+        else if (key == "band_filter")
+            c.band_filter = value == "true";
         else {
             int v = std::stoi(value);  // the page only passes valid numbers
-            for (auto [k, field] : {std::pair{"cell_ms", &c.cell_ms}, {"reference_cells", &c.reference_cells},
+            for (auto [k, field] : {std::pair{"cell_ms", &c.cell_ms},
+                                    {"reference_cells", &c.reference_cells},
                                     {"lookahead_ms", &c.lookahead_ms},
-                                    {"guard_cells", &c.guard_cells}, {"pfa_exponent", &c.pfa_exponent},
-                                    {"os_rank_percent", &c.os_rank_percent}, {"min_level_db", &c.min_level_db},
-                                    {"backlog_ms", &c.backlog_ms}, {"post_ms", &c.post_ms}, {"max_ms", &c.max_ms},
-                                    {"min_speech_ms", &c.min_speech_ms}, {"overlap_ms", &c.overlap_ms}})
+                                    {"guard_cells", &c.guard_cells},
+                                    {"pfa_exponent", &c.pfa_exponent},
+                                    {"os_rank_percent", &c.os_rank_percent},
+                                    {"min_level_db", &c.min_level_db},
+                                    {"backlog_ms", &c.backlog_ms},
+                                    {"post_ms", &c.post_ms},
+                                    {"max_ms", &c.max_ms},
+                                    {"min_speech_ms", &c.min_speech_ms},
+                                    {"overlap_ms", &c.overlap_ms}})
                 if (key == k) *field = v;
         }
         on_config(c);

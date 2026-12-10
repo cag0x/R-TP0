@@ -19,7 +19,7 @@ const int LABEL_X = 296, BAR_X = 330, BAR_W = 150, BAR_H = 18, BOX_X = 494, BOX_
 const int MODE_Y = 24, ROW_Y0 = 76, ROW_H = 38, HEX_Y = ROW_Y0 + 4 * ROW_H, PREVIEW_Y = HEX_Y + 42;
 const int CLIENT_W = 580, CLIENT_H = 370;
 const int MODE_ID = 100, BOX_ID = 200, HEX_ID = 300;  // + index
-const DWORD DWMWA_DARK_MODE = 20;                    // DWMWA_USE_IMMERSIVE_DARK_MODE
+const DWORD DWMWA_DARK_MODE = 20;                     // DWMWA_USE_IMMERSIVE_DARK_MODE
 
 const char* const MODE_NAMES[] = {"hsv", "hsl", "rgb"};
 const wchar_t* const MODE_LABELS[] = {L"HSV", L"HSL", L"RGB"};
@@ -54,10 +54,12 @@ void paint_swatch(HDC dc, const RECT& rc, color::Rgba c, const Theme& theme) {
     g.DrawRectangle(&border, r.X, r.Y, r.Width - 1, r.Height - 1);
 }
 
-ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, color::Rgba initial,
-                         const Theme& theme, std::function<void(color::Rgba)> on_change,
-                         std::function<void(bool)> on_close, const logging::Logger& parent)
-    : log_("ColorPicker", parent), on_change_(std::move(on_change)), on_close_(std::move(on_close)),
+ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, color::Rgba initial, const Theme& theme,
+                         std::function<void(color::Rgba)> on_change, std::function<void(bool)> on_close,
+                         const logging::Logger& parent)
+    : log_("ColorPicker", parent),
+      on_change_(std::move(on_change)),
+      on_close_(std::move(on_close)),
       original_(initial) {
     set_rgb(initial);
 
@@ -83,8 +85,8 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
                            (o.top + o.bottom - h) / 2, w, h, owner, nullptr, inst, this);
 
     auto make = [&](const wchar_t* cls, const wchar_t* text, DWORD s, int x, int y, int cw, int ch, int id) {
-        HWND hw = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | s, x, y, cw, ch, wnd_, (HMENU)(INT_PTR)id,
-                                  inst, nullptr);
+        HWND hw = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | s, x, y, cw, ch, wnd_, (HMENU)(INT_PTR)id, inst,
+                                  nullptr);
         SendMessageW(hw, WM_SETFONT, (WPARAM)ui_font_, FALSE);
         return hw;
     };
@@ -92,13 +94,13 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
         mode_buttons_[i] = make(L"BUTTON", MODE_LABELS[i], BS_AUTORADIOBUTTON | BS_PUSHLIKE | (i == 0 ? WS_GROUP : 0),
                                 BAR_X + i * 76, MODE_Y, 70, 28, MODE_ID + i);
     for (int row = 0; row < 4; ++row)
-        boxes_[row] = make(L"EDIT", L"", ES_NUMBER | WS_BORDER | WS_TABSTOP, BOX_X, row_y(row) - 3, BOX_W, 24,
-                           BOX_ID + row);
+        boxes_[row] =
+            make(L"EDIT", L"", ES_NUMBER | WS_BORDER | WS_TABSTOP, BOX_X, row_y(row) - 3, BOX_W, 24, BOX_ID + row);
     hex_box_ = make(L"EDIT", L"", WS_BORDER | WS_TABSTOP, BAR_X, HEX_Y - 3, 120, 24, HEX_ID);
     SendMessageW(hex_box_, EM_SETLIMITTEXT, 9, 0);
     ok_button_ = make(L"BUTTON", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, CLIENT_W - 184, CLIENT_H - 44, 80, 28, IDOK);
-    cancel_button_ = make(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, CLIENT_W - 96, CLIENT_H - 44, 80, 28,
-                          IDCANCEL);
+    cancel_button_ =
+        make(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, CLIENT_W - 96, CLIENT_H - 44, 80, 28, IDCANCEL);
 
     set_theme(theme);
     set_mode("hsv");
@@ -151,8 +153,10 @@ double ColorPicker::row_max(int row) const { return row == 3 ? 100 : ROW_MAX[(in
 double ColorPicker::component(int row) const {
     if (row == 3) return alpha_ * 100 / 255.0;
     switch (mode_) {
-    case Mode::Hsv: return row == 0 ? hsv_.h : (row == 1 ? hsv_.s : hsv_.v) * 100;
-    case Mode::Hsl: return row == 0 ? hsl_.h : (row == 1 ? hsl_.s : hsl_.l) * 100;
+    case Mode::Hsv:
+        return row == 0 ? hsv_.h : (row == 1 ? hsv_.s : hsv_.v) * 100;
+    case Mode::Hsl:
+        return row == 0 ? hsl_.h : (row == 1 ? hsl_.s : hsl_.l) * 100;
     default: {
         color::Rgba c = color();
         return row == 0 ? c.r : row == 1 ? c.g : c.b;

@@ -21,7 +21,7 @@ struct Style {
 // The numeric style settings with their allowed ranges, shared by IPC `get`/`set` and the Settings page.
 struct IntField {
     const char* key;
-    int Style::*field;
+    int Style::* field;
     int min, max;
 };
 inline const IntField INT_FIELDS[] = {
@@ -34,7 +34,7 @@ inline const IntField INT_FIELDS[] = {
 
 struct ColorField {
     const char* key;
-    color::Rgba Style::*field;
+    color::Rgba Style::* field;
 };
 inline const ColorField COLOR_FIELDS[] = {
     {"text_color", &Style::text_color},

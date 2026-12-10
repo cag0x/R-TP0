@@ -22,8 +22,8 @@ static std::vector<std::pair<std::string, bool>> split_sentences(const std::stri
         cur.append(s, i, len);
         i += len;
         if (!end) continue;
-        while (i < s.size() && (s[i] == '.' || s[i] == '!' || s[i] == '?' || s[i] == '"' || s[i] == ')' ||
-                                s[i] == '\'' || s[i] == ']'))
+        while (i < s.size() &&
+               (s[i] == '.' || s[i] == '!' || s[i] == '?' || s[i] == '"' || s[i] == ')' || s[i] == '\'' || s[i] == ']'))
             cur += s[i++];
         if (i == s.size() || s[i] == ' ' || s[i] == '\n') flush(true);  // "3.5" or "e.g.x" isn't an end
     }
@@ -82,7 +82,10 @@ std::string SubtitleText::text() const {
 
 OnScreenOutput::OnScreenOutput(std::function<void(const std::string&)> show, std::function<void(bool)> set_visible,
                                const render::Style& style, Clock now)
-    : text_(style.sentences), show_(std::move(show)), set_visible_(std::move(set_visible)), style_(style),
+    : text_(style.sentences),
+      show_(std::move(show)),
+      set_visible_(std::move(set_visible)),
+      style_(style),
       now_(now ? std::move(now) : [] {
           return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
                      std::chrono::steady_clock::now().time_since_epoch())

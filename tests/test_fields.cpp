@@ -22,7 +22,9 @@ static void test_int_bounds_inclusive() {
     ASSERT_STR("500", norm(INTERVAL, "500"));
     ASSERT_STR("60000", norm(INTERVAL, "60000"));
 }
-static void test_int_out_of_range() { ASSERT_STR("REJECTED must be a whole number from 500 to 60000", norm(INTERVAL, "499")); }
+static void test_int_out_of_range() {
+    ASSERT_STR("REJECTED must be a whole number from 500 to 60000", norm(INTERVAL, "499"));
+}
 static void test_int_leading_zeros() { ASSERT_STR("1500", norm(INTERVAL, "01500")); }
 static void test_bad_ints_rejected() {
     for (const char* bad : {"", "-", "+5", "1.5", "1e3", " 600", "600 ", "abc", "99999999999999999999"})
@@ -89,21 +91,9 @@ static void test_no_on_change() {
     TEST_ASSERT_FALSE(check_page(p, why));
 }
 
-RTY_TESTS(
-    RUN_TEST(test_int_in_range);
-    RUN_TEST(test_int_bounds_inclusive);
-    RUN_TEST(test_int_out_of_range);
-    RUN_TEST(test_int_leading_zeros);
-    RUN_TEST(test_bad_ints_rejected);
-    RUN_TEST(test_negative_ints);
-    RUN_TEST(test_bool_field);
-    RUN_TEST(test_choice_field);
-    RUN_TEST(test_color_normalized);
-    RUN_TEST(test_text_field);
-    RUN_TEST(test_hotkey_normalized);
-    RUN_TEST(test_good_page);
-    RUN_TEST(test_duplicate_key);
-    RUN_TEST(test_bad_default);
-    RUN_TEST(test_choice_without_choices);
-    RUN_TEST(test_no_on_change);
-)
+RTY_TESTS(RUN_TEST(test_int_in_range); RUN_TEST(test_int_bounds_inclusive); RUN_TEST(test_int_out_of_range);
+          RUN_TEST(test_int_leading_zeros); RUN_TEST(test_bad_ints_rejected); RUN_TEST(test_negative_ints);
+          RUN_TEST(test_bool_field); RUN_TEST(test_choice_field); RUN_TEST(test_color_normalized);
+          RUN_TEST(test_text_field); RUN_TEST(test_hotkey_normalized); RUN_TEST(test_good_page);
+          RUN_TEST(test_duplicate_key); RUN_TEST(test_bad_default); RUN_TEST(test_choice_without_choices);
+          RUN_TEST(test_no_on_change);)

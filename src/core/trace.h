@@ -10,10 +10,10 @@
 namespace rty::trace {
 
 struct Mark {
-    std::string track;     // e.g. "cfar", "whisper-engine/segments"
-    double ms;             // in the stream
-    double value = NAN;    // a value's; NAN for an event
-    std::string text;      // an event's label
+    std::string track;   // e.g. "cfar", "whisper-engine/segments"
+    double ms;           // in the stream
+    double value = NAN;  // a value's; NAN for an event
+    std::string text;    // an event's label
 };
 
 class Recorder {

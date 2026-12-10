@@ -30,7 +30,9 @@ public:
     std::string setting(const std::string& key, const std::string& fallback) const override {
         return settings_.get("settings", key, fallback);
     }
-    void set_setting(const std::string& key, const std::string& value) override { settings_.set("settings", key, value); }
+    void set_setting(const std::string& key, const std::string& value) override {
+        settings_.set("settings", key, value);
+    }
     std::wstring data_dir() const override;
     bool tracing() const override { return trace::active(); }
     void trace_value(const std::string& track, double ms, double value) override {

@@ -35,7 +35,8 @@ struct Signal {
 static std::vector<Clip> run(const CfarConfig& c, const Signal& sig) {
     SpeechDetector d(c);
     std::vector<Clip> out;
-    for (size_t i = 0; i < sig.s.size(); i += 800) d.feed(sig.s.data() + i, std::min<size_t>(800, sig.s.size() - i), out);
+    for (size_t i = 0; i < sig.s.size(); i += 800)
+        d.feed(sig.s.data() + i, std::min<size_t>(800, sig.s.size() - i), out);
     return out;
 }
 
@@ -167,26 +168,23 @@ static void test_os25_long_gap_apart() {  // 3 s apart: the old end left the 1 s
 
 // CA, GO, SO and OS 75% barely trigger on real audio (extended-target masking): held to the basics, the rest reported.
 static void test_other_methods() {
-    struct Case { CfarConfig::Method method; int rank; const char* name; };
+    struct Case {
+        CfarConfig::Method method;
+        int rank;
+        const char* name;
+    };
     for (Case cs : {Case{CfarConfig::Method::CA, 75, "CA"}, Case{CfarConfig::Method::GO, 75, "GO"},
                     Case{CfarConfig::Method::SO, 75, "SO"}, Case{CfarConfig::Method::OS, 75, "OS 75%"}}) {
         CfarConfig c;
         c.method = cs.method;
         c.os_rank_percent = cs.rank;
         holds_basics(c, cs.name);
-        std::printf("  info %s: 2 s of talk -> %s; step -> %s; 12 s -> %s\n", cs.name, describe(run(c, talk_2s())).c_str(),
-                    describe(run(c, step_up())).c_str(), describe(run(c, talk_12s())).c_str());
+        std::printf("  info %s: 2 s of talk -> %s; step -> %s; 12 s -> %s\n", cs.name,
+                    describe(run(c, talk_2s())).c_str(), describe(run(c, step_up())).c_str(),
+                    describe(run(c, talk_12s())).c_str());
     }
 }
 
-RTY_TESTS(
-    RUN_TEST(test_alpha_ca);
-    RUN_TEST(test_alpha_os_gives_pfa);
-    RUN_TEST(test_alpha_so_ca_go_order);
-    RUN_TEST(test_os25_talk_one_clip);
-    RUN_TEST(test_os25_step_short);
-    RUN_TEST(test_os25_long_talk_continues);
-    RUN_TEST(test_os25_short_gap_overlaps);
-    RUN_TEST(test_os25_long_gap_apart);
-    RUN_TEST(test_other_methods);
-)
+RTY_TESTS(RUN_TEST(test_alpha_ca); RUN_TEST(test_alpha_os_gives_pfa); RUN_TEST(test_alpha_so_ca_go_order);
+          RUN_TEST(test_os25_talk_one_clip); RUN_TEST(test_os25_step_short); RUN_TEST(test_os25_long_talk_continues);
+          RUN_TEST(test_os25_short_gap_overlaps); RUN_TEST(test_os25_long_gap_apart); RUN_TEST(test_other_methods);)

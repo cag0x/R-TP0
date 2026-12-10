@@ -15,11 +15,13 @@ static void assert_jfk(const std::string& reply) {
     std::string words;
     for (char c : reply)
         if (!ispunct((unsigned char)c)) words += (char)tolower((unsigned char)c);
-    TEST_ASSERT_TRUE_MESSAGE(words.find("ask not what your country can do for you") != std::string::npos, reply.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(words.find("ask not what your country can do for you") != std::string::npos,
+                             reply.c_str());
 }
 
 static void start() {
-    if (GetFileAttributesW(rty::widen(model()).c_str()) == INVALID_FILE_ATTRIBUTES) TEST_IGNORE_MESSAGE("no models\\ggml-small-q5_1.bin");
+    if (GetFileAttributesW(rty::widen(model()).c_str()) == INVALID_FILE_ATTRIBUTES)
+        TEST_IGNORE_MESSAGE("no models\\ggml-small-q5_1.bin");
     app_test::start_app("whisper", false, L"plugins");
     EXPECT("ok log-level=debug", "log-level debug");
 }
@@ -41,15 +43,17 @@ static void test_gpu_transcribes() {
     EXPECT_LOG(R"(loaded .*ggml-small-q5_1\.bin on the GPU)");
     auto t0 = std::chrono::steady_clock::now();
     assert_jfk(send("transcribe whisper-engine " + sample("jfk.wav")));
-    std::printf("GPU: %lld ms for 11 s of audio\n", (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                        std::chrono::steady_clock::now() - t0).count());
+    std::printf("GPU: %lld ms for 11 s of audio\n",
+                (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+                    .count());
     EXPECT_LOG(R"(language: clip says en \d+%, tracked en \d+% -> en)");
     assert_jfk(send("transcribe whisper-engine " + sample("jfk.mp3")));  // decoded and resampled by miniaudio
     // The detector's clips; 800 ms post keeps JFK's phrases together (200 ms splits them).
     EXPECT("ok post_ms=800", "plugin-setting listening post_ms 800");
     assert_jfk(std::regex_replace(send("detect whisper-engine " + sample("jfk.wav")),
                                   std::regex(R"( \| [0-9.]+s \+[0-9.]+s speech=\d+ms( cont)?:)"), ""));
-    EXPECT("err can't decode it", "transcribe whisper-engine " + rty::narrow(app_test::root_dir()) + "\\CMakeLists.txt");
+    EXPECT("err can't decode it",
+           "transcribe whisper-engine " + rty::narrow(app_test::root_dir()) + "\\CMakeLists.txt");
 }
 
 static void test_second_gpu() {
@@ -74,14 +78,13 @@ static void test_cpu_transcribes() {
     EXPECT_LOG(R"(loaded .*ggml-small-q5_1\.bin on the CPU)");
     auto t0 = std::chrono::steady_clock::now();
     assert_jfk(send("transcribe whisper-engine " + sample("jfk.wav")));
-    std::printf("CPU: %lld ms for 11 s of audio\n", (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                        std::chrono::steady_clock::now() - t0).count());
+    std::printf("CPU: %lld ms for 11 s of audio\n",
+                (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+                    .count());
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL(0, app_test::wait_exit(20000));
     EXPECT_LOG("model unloaded, its memory freed");  // at exit too
 }
 
-RTY_APP_TESTS(RUN_TEST(test_vram_guard);
-              RUN_TEST(test_gpu_transcribes);
-              RUN_TEST(test_second_gpu);
+RTY_APP_TESTS(RUN_TEST(test_vram_guard); RUN_TEST(test_gpu_transcribes); RUN_TEST(test_second_gpu);
               RUN_TEST(test_cpu_transcribes);)

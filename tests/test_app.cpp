@@ -105,7 +105,8 @@ static void test_outputs_get_results() {
     EXPECT("ok", "result clear+final+paragraph fresh");
     EXPECT_HAS("text=fresh", "state");
     EXPECT("err usage: result", "result loud nope");
-    EXPECT_LOG(R"(\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:\d+  echo: got "hello from the app" flags=2)");
+    EXPECT_LOG(
+        R"(\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:\d+  echo: got "hello from the app" flags=2)");
     EXPECT("ok on-screen off", "output on-screen off");
     EXPECT("ok visible=0", "state");
     EXPECT("ok on-screen running", "output on-screen on");
@@ -151,9 +152,9 @@ static void test_subtitle_style() {
     EXPECT("ok background_color=#000000C8", "get background_color");
     EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
     EXPECT("err text_color must be #RRGGBB or #RRGGBBAA", "set text_color gold");
-    EXPECT("ok text_color=#FFD700FF", "debug-control text_color");                    // reached the swatch
+    EXPECT("ok text_color=#FFD700FF", "debug-control text_color");                        // reached the swatch
     EXPECT("ok background_color=#10203080", "debug-control background_color #10203080");  // as if picked...
-    EXPECT("ok background_color=#10203080", "get background_color");                  // ...changes the style
+    EXPECT("ok background_color=#10203080", "get background_color");                      // ...changes the style
     EXPECT("err can't set control background_color to blue", "debug-control background_color blue");
     EXPECT("ok", "debug-log-has background_color = #10203080");
 }
@@ -170,12 +171,12 @@ static void test_color_picker() {
     EXPECT("ok mode=hsv color=#800000FF h=0 s=100 v=50", "picker type v 50");
     EXPECT("ok mode=hsl", "picker mode hsl");
     EXPECT("ok mode=hsl color=#800000FF h=0 s=100 l=25", "picker state");
-    EXPECT("ok mode=hsl color=#000000FF h=0 s=100 l=0", "picker type l 0");   // black, but HSL keeps saturation...
+    EXPECT("ok mode=hsl color=#000000FF h=0 s=100 l=0", "picker type l 0");    // black, but HSL keeps saturation...
     EXPECT("ok mode=hsl color=#FF0000FF h=0 s=100 l=50", "picker type l 50");  // ...so red comes back
     EXPECT("ok mode=rgb", "picker mode rgb");
     EXPECT("ok mode=rgb color=#FFFF00FF r=255 g=255 b=0", "picker type g 255");
     EXPECT("ok mode=rgb color=#FFFF0080 r=255 g=255 b=0 a=50", "picker type a 50");
-    EXPECT("ok text_color=#FFFF0080", "get text_color");          // live preview while the picker is open
+    EXPECT("ok text_color=#FFFF0080", "get text_color");            // live preview while the picker is open
     EXPECT("ok mode=rgb color=#FFFFFF80", "picker click 150 170");  // centre of the circle: no saturation
     EXPECT("ok mode=rgb color=#FF000080", "picker click 270 170");  // right edge: hue 0, full saturation
     EXPECT("ok mode=rgb color=#FF000080", "picker type hex nope");  // not a color yet: ignored
@@ -297,11 +298,12 @@ static void test_moving_the_subtitle() {
     EXPECT("ok debug=hidden", "debug hide");
     std::smatch m;
     std::string place = send("subtitle");
-    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")), place.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
+                             place.c_str());
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
     auto hit = [](int hx, int hy) { return "subtitle hit " + std::to_string(hx) + " " + std::to_string(hy); };
     EXPECT("ok none", hit(x + w / 2, y + 10));  // locked
-    EXPECT("ok debug=visible", "debug show");  // edit mode
+    EXPECT("ok debug=visible", "debug show");   // edit mode
     EXPECT("ok move", hit(x + w / 2, y + 10));
     EXPECT("ok left", hit(x + 2, y + 10));
     EXPECT("ok right", hit(x + w - 2, y + 10));
@@ -336,10 +338,10 @@ static void test_settings_are_kept() {
     std::string text = app_test::read_file(ini);
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(text, std::regex("\nfont_size=33")), "settings.ini has the font size");
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(text, std::regex("\necho-output=true")), "settings.ini has the output");
-    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(app_test::read_file(app_test::g_settings +
-                                                                    L"\\plugins\\echo-output\\settings.ini"),
-                                               std::regex("\nrepeat=4")),
-                             "the plugin's settings are in its folder");
+    TEST_ASSERT_TRUE_MESSAGE(
+        std::regex_search(app_test::read_file(app_test::g_settings + L"\\plugins\\echo-output\\settings.ini"),
+                          std::regex("\nrepeat=4")),
+        "the plugin's settings are in its folder");
     app_test::write_file(ini, std::regex_replace(text, std::regex("min_speech_ms=[^\r\n]*"), "min_speech_ms=lots"));
     start_app("kept", true);
     EXPECT("ok font_size=33", "get font_size");
@@ -352,17 +354,8 @@ static void test_settings_are_kept() {
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins);
-              RUN_TEST(test_ipc_token);
-              RUN_TEST(test_capture_loopback);
-              RUN_TEST(test_listening_and_lost_device);
-              RUN_TEST(test_outputs_get_results);
-              RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows);
-              RUN_TEST(test_plugin_settings_page);
-              RUN_TEST(test_log_levels);
-              RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_settings_are_kept);)
+RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
+              RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
+              RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
+              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_settings_are_kept);)

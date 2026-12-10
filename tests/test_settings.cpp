@@ -47,7 +47,8 @@ static void test_round_trip() {
     Ini out = written(), back;
     std::string why;
     TEST_ASSERT_TRUE_MESSAGE(back.parse(out.text(), why), why.c_str());
-    for (const char* k : {"prefix", "quote", "lines", "plain", "empty"}) ASSERT_STR(get(out, "page", k), get(back, "page", k));
+    for (const char* k : {"prefix", "quote", "lines", "plain", "empty"})
+        ASSERT_STR(get(out, "page", k), get(back, "page", k));
     ASSERT_STR("changed", get(back, "page", "plain"));  // overwritten in place
 }
 // Files: saved through a temp file, folders made, a missing file is empty, a non-ASCII path works.
@@ -68,13 +69,6 @@ static void test_files_save_and_load() {
     RemoveDirectoryW(dir.c_str());
 }
 
-RTY_TESTS(
-    RUN_TEST(test_reads_a_value);
-    RUN_TEST(test_hash_inside_value_kept);
-    RUN_TEST(test_semicolon_inside_value_kept);
-    RUN_TEST(test_missing_key);
-    RUN_TEST(test_bad_line_refused);
-    RUN_TEST(test_written_in_order);
-    RUN_TEST(test_round_trip);
-    RUN_TEST(test_files_save_and_load);
-)
+RTY_TESTS(RUN_TEST(test_reads_a_value); RUN_TEST(test_hash_inside_value_kept);
+          RUN_TEST(test_semicolon_inside_value_kept); RUN_TEST(test_missing_key); RUN_TEST(test_bad_line_refused);
+          RUN_TEST(test_written_in_order); RUN_TEST(test_round_trip); RUN_TEST(test_files_save_and_load);)

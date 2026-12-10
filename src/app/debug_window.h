@@ -114,7 +114,7 @@ private:
     HBRUSH bg_brush_ = nullptr, field_brush_ = nullptr;
     std::unique_ptr<ColorPicker> picker_;
     std::function<std::string(bool)> picker_done_;  // logs the picked color when the picker closes; IPC reply
-    int picker_id_ = 0;  // tells a closed picker's late message apart from the open one's
+    int picker_id_ = 0;                             // tells a closed picker's late message apart from the open one's
     bool syncing_ = false;  // true while sync_settings writes controls: their change events are ours
     std::mutex pending_mutex_;
     std::string pending_;  // log lines waiting for the UI thread

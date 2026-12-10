@@ -19,7 +19,8 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
     OfflineRun run;
     run.audio_ms = samples.size() * ms_per_sample;
     std::vector<float> audio = samples;
-    audio.resize(samples.size() + (size_t)(config.delay_ms() + config.post_ms + 2 * config.cell_ms) * audio::SAMPLE_RATE / 1000);
+    audio.resize(samples.size() +
+                 (size_t)(config.delay_ms() + config.post_ms + 2 * config.cell_ms) * audio::SAMPLE_RATE / 1000);
     audio::SpeechDetector detector(config);
     detector.set_trace(&run.cells);
     trace::Recorder marks;

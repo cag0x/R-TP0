@@ -54,9 +54,5 @@ static void test_missing_file() {
     TEST_ASSERT_FALSE(rty::audio::read_file(L"no-such-file.wav", s, why));
 }
 
-RTY_TESTS(
-    RUN_TEST(test_mono_16k_one_second);
-    RUN_TEST(test_stereo_44k_resampled);
-    RUN_TEST(test_refuses_non_audio);
-    RUN_TEST(test_missing_file);
-)
+RTY_TESTS(RUN_TEST(test_mono_16k_one_second); RUN_TEST(test_stereo_44k_resampled); RUN_TEST(test_refuses_non_audio);
+          RUN_TEST(test_missing_file);)

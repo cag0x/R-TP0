@@ -30,7 +30,8 @@ public:
         return true;
     }
     void on_result(const rty::models::Result& r) override {
-        for (int i = 0; i < repeat_; ++i) LOG_INFO(log_, "%s: got \"%s\" flags=%u", prefix_.c_str(), r.text.c_str(), r.flags);
+        for (int i = 0; i < repeat_; ++i)
+            LOG_INFO(log_, "%s: got \"%s\" flags=%u", prefix_.c_str(), r.text.c_str(), r.flags);
     }
     void stop() override { LOG_INFO(log_, "stopped"); }
 

@@ -26,13 +26,6 @@ static void test_spaces_collapse() { wraps(L"  a   b  ", 200, {{L"a b"}}); }
 static void test_empty_text_one_empty_line() { wraps(L"", 200, {{L""}}); }
 static void test_empty_paragraph_kept() { wraps(L"a\n\nb", 200, {{L"a"}, {L""}, {L"b"}}); }
 
-RTY_TESTS(
-    RUN_TEST(test_fits_on_one_line);
-    RUN_TEST(test_wraps_at_the_width);
-    RUN_TEST(test_exact_fit_stays);
-    RUN_TEST(test_long_word_own_line);
-    RUN_TEST(test_newline_splits_paragraphs);
-    RUN_TEST(test_spaces_collapse);
-    RUN_TEST(test_empty_text_one_empty_line);
-    RUN_TEST(test_empty_paragraph_kept);
-)
+RTY_TESTS(RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
+          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
+          RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)

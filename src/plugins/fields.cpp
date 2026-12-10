@@ -20,8 +20,9 @@ bool check_value(const Field& field, const std::string& value, std::string& out,
         errno = 0;
         long v = digits && value != "-" ? std::strtol(value.c_str(), nullptr, 10) : 0;
         if (!digits || value == "-" || errno == ERANGE || v < field.min || v > field.max)
-            return why = "must be a whole number from " + std::to_string(field.min) + " to " +
-                         std::to_string(field.max), false;
+            return why =
+                       "must be a whole number from " + std::to_string(field.min) + " to " + std::to_string(field.max),
+                   false;
         out = std::to_string(v);
         return true;
     }
@@ -76,10 +77,13 @@ SettingsPage persisted(const SettingsPage& page, settings::Store& store, const s
     for (auto& f : out.fields) {
         if (skipped(f.key) || !store.has(section, f.key)) continue;
         std::string saved = store.get(section, f.key, ""), value, why;
-        if (check_value(f, saved, value, why)) f.default_value = value;
-        else LOG_WARN(log, "saved %s.%s \"%s\" ignored: %s", section.c_str(), f.key.c_str(), saved.c_str(), why.c_str());
+        if (check_value(f, saved, value, why))
+            f.default_value = value;
+        else
+            LOG_WARN(log, "saved %s.%s \"%s\" ignored: %s", section.c_str(), f.key.c_str(), saved.c_str(), why.c_str());
     }
-    out.on_change = [inner = page.on_change, &store, section, skipped](const std::string& key, const std::string& value) {
+    out.on_change = [inner = page.on_change, &store, section, skipped](const std::string& key,
+                                                                       const std::string& value) {
         if (!skipped(key)) store.set(section, key, value);
         if (inner) inner(key, value);
     };

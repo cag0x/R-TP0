@@ -133,12 +133,6 @@ static void test_router() {
     ASSERT_STR("off", router.find("a")->status);
 }
 
-RTY_TESTS(
-    RUN_TEST(test_partial_shows_and_replaces);
-    RUN_TEST(test_partial_after_open_sentence);
-    RUN_TEST(test_open_sentence_continued);
-    RUN_TEST(test_sentence_ends);
-    RUN_TEST(test_paragraphs_drop_and_clear);
-    RUN_TEST(test_linger);
-    RUN_TEST(test_router);
-)
+RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
+          RUN_TEST(test_open_sentence_continued); RUN_TEST(test_sentence_ends);
+          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_router);)

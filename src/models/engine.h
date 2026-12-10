@@ -16,12 +16,12 @@ enum ResultFlags : uint32_t {
 };
 
 struct Result {
-    std::string text;           // UTF-8, ready to print
+    std::string text;  // UTF-8, ready to print
     uint32_t flags = 0;
-    std::string language;       // detected source language ("ja", "de"...), empty if unknown
-    float confidence = -1;      // 0..1, -1 if unknown
+    std::string language;              // detected source language ("ja", "de"...), empty if unknown
+    float confidence = -1;             // 0..1, -1 if unknown
     int64_t start_ms = 0, end_ms = 0;  // position in the audio stream
-    std::string data;           // reserved: free-form engine data, logged, never shown
+    std::string data;                  // reserved: free-form engine data, logged, never shown
 };
 
 // One entry of an engine plugin's model catalog. Plain strings so a plugin can keep its catalog in a static table.

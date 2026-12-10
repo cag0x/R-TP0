@@ -13,7 +13,9 @@ bool Pipeline::start(models::Engine* engine, const audio::Device* device, const 
     default_output_ = !device;
     if (device) device_ = *device;
     waiting_ = !capture_.start(device, why);  // missing now: the thread waits for it
-    if (waiting_) LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output", why.c_str());
+    if (waiting_)
+        LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output",
+                 why.c_str());
     engine_ = engine;
     config_ = config;
     quit_ = false;
@@ -40,9 +42,10 @@ void Pipeline::set_config(const audio::CfarConfig& config) {
 std::string Pipeline::state() {
     std::lock_guard<std::mutex> lock(mutex_);
     char buf[200];
-    std::snprintf(buf, sizeof buf, "running=%d waiting=%d level=%.1fdB threshold=%.1fdB alarm=%d in_clip=%d clips=%lld results=%lld",
-                  (int)running(), (int)waiting_.load(), stats_.cut_db, stats_.threshold_db, (int)stats_.alarm, (int)stats_.in_clip,
-                  clips_.load(), results_.load());
+    std::snprintf(buf, sizeof buf,
+                  "running=%d waiting=%d level=%.1fdB threshold=%.1fdB alarm=%d in_clip=%d clips=%lld results=%lld",
+                  (int)running(), (int)waiting_.load(), stats_.cut_db, stats_.threshold_db, (int)stats_.alarm,
+                  (int)stats_.in_clip, clips_.load(), results_.load());
     return buf;
 }
 
@@ -118,9 +121,9 @@ void Pipeline::run() {
             std::string glued = glue.add(text, clip.overlapped);
             for (auto& r : results)
                 LOG_TRACE(log_, "  result %d..%d ms: \"%s\"", (int)r.start_ms, (int)r.end_ms, r.text.c_str());
-            LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms%s%s: \"%s\"%s", clips_.load(), clip.start_ms / 1000.0,
-                     clip.samples.size() / (double)audio::SAMPLE_RATE, clip.speech_ms, clip.overlapped ? ", overlapped" : "",
-                     clip.talk_continues ? ", continues" : "", text.c_str(),
+            LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms%s%s: \"%s\"%s", clips_.load(),
+                     clip.start_ms / 1000.0, clip.samples.size() / (double)audio::SAMPLE_RATE, clip.speech_ms,
+                     clip.overlapped ? ", overlapped" : "", clip.talk_continues ? ", continues" : "", text.c_str(),
                      glued != text ? (" -> \"" + glued + "\"").c_str() : "");
             if (glued.empty()) continue;
             auto* r = new models::Result(results.empty() ? models::Result() : results[0]);

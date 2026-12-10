@@ -72,8 +72,8 @@ void Logger::write(Level level, const char* file, int line, const char* fmt, ...
         SYSTEMTIME t;
         GetLocalTime(&t);
         char head[32];
-        snprintf(head, sizeof head, "%02d:%02d:%02d.%03d %-5s ", t.wHour, t.wMinute, t.wSecond,
-                 t.wMilliseconds, NAMES[(int)level]);
+        snprintf(head, sizeof head, "%02d:%02d:%02d.%03d %-5s ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
+                 NAMES[(int)level]);
         out += head;
     }
     if (v >= 2) out += tags_ + " ";

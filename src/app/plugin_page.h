@@ -28,7 +28,7 @@ public:
     const std::string& plugin() const { return plugin_; }
     const std::string& title() const { return page_.title; }
 
-    bool on_command(WORD code, HWND control);              // false: not one of this page's controls
+    bool on_command(WORD code, HWND control);                     // false: not one of this page's controls
     bool draw_item(const DRAWITEMSTRUCT& d, const Theme& theme);  // false: not one of this page's swatches
     void apply_theme(const wchar_t* explorer, const wchar_t* cfd);
 
@@ -65,7 +65,7 @@ private:
     std::vector<Row> rows_;
     HWND advanced_box_ = nullptr, advanced_label_ = nullptr;
     bool advanced_ = false;
-    int scroll_ = 0;  // pixels scrolled down
+    int scroll_ = 0;        // pixels scrolled down
     bool syncing_ = false;  // true while show() writes controls: their change events are ours
 };
 

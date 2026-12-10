@@ -23,7 +23,9 @@ Unit unit(Rgba c) {
 
 double hue(const Unit& u) {
     if (u.d == 0) return 0;
-    double h = u.max == u.r ? std::fmod((u.g - u.b) / u.d, 6.0) : u.max == u.g ? (u.b - u.r) / u.d + 2 : (u.r - u.g) / u.d + 4;
+    double h = u.max == u.r   ? std::fmod((u.g - u.b) / u.d, 6.0)
+               : u.max == u.g ? (u.b - u.r) / u.d + 2
+                              : (u.r - u.g) / u.d + 4;
     h *= 60;
     return h < 0 ? h + 360 : h;
 }
@@ -37,12 +39,24 @@ Rgba from_chroma(double c, double h, double m, uint8_t alpha) {
     double x = c * (1 - std::fabs(std::fmod(h / 60, 2.0) - 1));
     double r = 0, g = 0, b = 0;
     switch ((int)(h / 60)) {
-    case 0: r = c, g = x; break;
-    case 1: r = x, g = c; break;
-    case 2: g = c, b = x; break;
-    case 3: g = x, b = c; break;
-    case 4: r = x, b = c; break;
-    default: r = c, b = x; break;
+    case 0:
+        r = c, g = x;
+        break;
+    case 1:
+        r = x, g = c;
+        break;
+    case 2:
+        g = c, b = x;
+        break;
+    case 3:
+        g = x, b = c;
+        break;
+    case 4:
+        r = x, b = c;
+        break;
+    default:
+        r = c, b = x;
+        break;
     }
     return {to_byte(r + m), to_byte(g + m), to_byte(b + m), alpha};
 }

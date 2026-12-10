@@ -73,8 +73,8 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     int line_step = text_height * style.line_spacing / 100;
     int lines = 0;
     for (auto& p : paragraphs) lines += (int)p.size();
-    int height = 2 * PADDING + (lines - 1) * line_step + text_height +
-                 ((int)paragraphs.size() - 1) * style.paragraph_spacing;
+    int height =
+        2 * PADDING + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * style.paragraph_spacing;
 
     void* bits = nullptr;
     Image image{make_dib(width, height, &bits), width, height};

@@ -27,8 +27,10 @@ bool Router::set_enabled(const std::string& name, bool on) {
     row->running = row->output->start();
     row->status = row->running ? "running" : "couldn't start, see the log";
     if (row->running) LOG_INFO(log_, "%s on", name.c_str());
-    if (row->running && on_switch) on_switch(name, true);
-    else LOG_WARN(log_, "%s couldn't start", name.c_str());
+    if (row->running && on_switch)
+        on_switch(name, true);
+    else
+        LOG_WARN(log_, "%s couldn't start", name.c_str());
     return row->running;
 }
 

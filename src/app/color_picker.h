@@ -43,7 +43,7 @@ public:
     bool set_mode(const std::string& mode);  // "hsv", "hsl" or "rgb", like the toggle buttons
     std::string mode() const;
     bool type(const std::string& field, const std::string& text);  // into a component box ("h", "r", "a"...) or "hex"
-    void click(int x, int y);  // a left click at client coordinates
+    void click(int x, int y);                                      // a left click at client coordinates
     std::string state() const;  // "mode=... color=#RRGGBBAA <c1>=.. <c2>=.. <c3>=.. a=.."
 
 private:

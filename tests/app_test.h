@@ -19,7 +19,7 @@ inline std::wstring exe_dir() {
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     return parent(exe);
 }
-inline std::wstring build_dir() { return parent(exe_dir()); }  // test exes are in build\tests
+inline std::wstring build_dir() { return parent(exe_dir()); }   // test exes are in build\tests
 inline std::wstring root_dir() { return parent(build_dir()); }  // the build folder is in the checkout (build\)
 inline std::wstring local_dir() {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
@@ -80,9 +80,10 @@ inline void start_app(const std::string& name, bool keep = false, const std::wst
         SHFileOperationW(&op);
     }
     CreateDirectoryW((build_dir() + L"\\tmp").c_str(), nullptr);
-    TEST_ASSERT_EQUAL_MESSAGE(STILL_ACTIVE, launch(L"--plugin-dir \"" + build_dir() + L"\\" + plugins + L"\" --settings-dir \"" +
-                                                       g_settings + L"\"", 0),
-                              "the app didn't start");
+    TEST_ASSERT_EQUAL_MESSAGE(
+        STILL_ACTIVE,
+        launch(L"--plugin-dir \"" + build_dir() + L"\\" + plugins + L"\" --settings-dir \"" + g_settings + L"\"", 0),
+        "the app didn't start");
     for (int i = 0; i < 100 && send("ping") != "ok pong"; ++i) Sleep(100);
     for (int i = 0; i < 100 && send("plugins") == "err still starting"; ++i) Sleep(100);
     TEST_ASSERT_EQUAL_STRING_MESSAGE("ok pong", send("ping").c_str(), "the app doesn't answer (is another copy up?)");
@@ -113,28 +114,29 @@ inline bool starts_with(const std::string& s, const std::string& prefix) { retur
 }  // namespace app_test
 
 // EXPECT("ok pong", "ping"): the reply to the command starts with want.
-#define EXPECT(want, command)                                                                                       \
-    do {                                                                                                            \
-        std::string got_ = app_test::send(command);                                                                 \
-        if (!app_test::starts_with(got_, want))                                                                     \
-            TEST_FAIL_MESSAGE((std::string(command) + " -> '" + got_ + "' (want '" + (want) + "...')").c_str());    \
+#define EXPECT(want, command)                                                                                    \
+    do {                                                                                                         \
+        std::string got_ = app_test::send(command);                                                              \
+        if (!app_test::starts_with(got_, want))                                                                  \
+            TEST_FAIL_MESSAGE((std::string(command) + " -> '" + got_ + "' (want '" + (want) + "...')").c_str()); \
     } while (0)
 // EXPECT_HAS("text=fresh", "state"): the reply contains part.
-#define EXPECT_HAS(part, command)                                                                                   \
-    do {                                                                                                            \
-        std::string got_ = app_test::send(command);                                                                 \
-        if (got_.find(part) == std::string::npos)                                                                   \
-            TEST_FAIL_MESSAGE((std::string(command) + " -> '" + got_ + "' (want it to contain '" + (part) + "')").c_str()); \
+#define EXPECT_HAS(part, command)                                                                             \
+    do {                                                                                                      \
+        std::string got_ = app_test::send(command);                                                           \
+        if (got_.find(part) == std::string::npos)                                                             \
+            TEST_FAIL_MESSAGE(                                                                                \
+                (std::string(command) + " -> '" + got_ + "' (want it to contain '" + (part) + "')").c_str()); \
     } while (0)
 #define EXPECT_LOG(pattern) TEST_ASSERT_TRUE_MESSAGE(app_test::log_has(pattern), "run.log lacks: " pattern)
 
 // Like RTY_TESTS, but tearDown quits the app a test case started.
-#define RTY_APP_TESTS(...)                                   \
-    void setUp(void) {}                                      \
-    void tearDown(void) { app_test::stop_app(); }            \
-    int main(int argc, char** argv) {                        \
-        if (UnityParseOptions(argc, argv) != 0) return 2;    \
-        UNITY_BEGIN();                                       \
-        __VA_ARGS__                                          \
-        return UNITY_END();                                  \
+#define RTY_APP_TESTS(...)                                \
+    void setUp(void) {}                                   \
+    void tearDown(void) { app_test::stop_app(); }         \
+    int main(int argc, char** argv) {                     \
+        if (UnityParseOptions(argc, argv) != 0) return 2; \
+        UNITY_BEGIN();                                    \
+        __VA_ARGS__                                       \
+        return UNITY_END();                               \
     }

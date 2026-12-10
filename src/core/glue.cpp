@@ -6,8 +6,8 @@
 namespace rty::text {
 
 struct Word {
-    std::string key;    // lower case, letters and digits only
-    size_t end;         // where it ends in the original text
+    std::string key;  // lower case, letters and digits only
+    size_t end;       // where it ends in the original text
 };
 
 static std::vector<Word> words(const std::string& s) {

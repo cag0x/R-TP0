@@ -52,10 +52,13 @@ void Loader::load(const std::wstring& path) {
     // A broken file must be rejected, not answered with Windows' "Bad Image" dialog (0xC000012F).
     DWORD old_mode;
     SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &old_mode);
-    p.module = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    p.module =
+        LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     DWORD load_error = GetLastError();
     SetThreadErrorMode(old_mode, nullptr);
-    if (!p.module) return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) + ")");
+    if (!p.module)
+        return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) +
+                      ")");
     auto info_fn = (InfoFunction)(void*)GetProcAddress(p.module, INFO_EXPORT);
     if (!info_fn) return reject("not an R-TP0 plugin (no rty_plugin_info export)");
     const Info* info = info_fn();

@@ -57,10 +57,12 @@ private:
 
 }  // namespace rty::logging
 
-#define RTY_LOG_AT(logger, lvl, ...) \
-    do { if ((logger).enabled(lvl)) (logger).write((lvl), __FILE__, __LINE__, __VA_ARGS__); } while (0)
+#define RTY_LOG_AT(logger, lvl, ...)                                                       \
+    do {                                                                                   \
+        if ((logger).enabled(lvl)) (logger).write((lvl), __FILE__, __LINE__, __VA_ARGS__); \
+    } while (0)
 #define LOG_TRACE(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Trace, __VA_ARGS__)
 #define LOG_DEBUG(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Debug, __VA_ARGS__)
-#define LOG_INFO(logger, ...)  RTY_LOG_AT(logger, ::rty::logging::Level::Info, __VA_ARGS__)
-#define LOG_WARN(logger, ...)  RTY_LOG_AT(logger, ::rty::logging::Level::Warn, __VA_ARGS__)
+#define LOG_INFO(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Info, __VA_ARGS__)
+#define LOG_WARN(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Warn, __VA_ARGS__)
 #define LOG_ERROR(logger, ...) RTY_LOG_AT(logger, ::rty::logging::Level::Error, __VA_ARGS__)

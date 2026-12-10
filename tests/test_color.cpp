@@ -67,21 +67,8 @@ static void test_bad_colors_rejected() {
         TEST_ASSERT_FALSE_MESSAGE(parse(bad, c), bad);
 }
 
-RTY_TESTS(
-    RUN_TEST(test_red_hsv);
-    RUN_TEST(test_blue_hue_240);
-    RUN_TEST(test_grey_hsl);
-    RUN_TEST(test_from_hsv_green);
-    RUN_TEST(test_from_hsl_yellow);
-    RUN_TEST(test_hue_360_wraps);
-    RUN_TEST(test_alpha_passes);
-    RUN_TEST(test_rgb_hsv_round_trip);
-    RUN_TEST(test_rgb_hsl_round_trip);
-    RUN_TEST(test_hsv_hsl_hsv_exact);
-    RUN_TEST(test_hsv_half_is_hsl_quarter);
-    RUN_TEST(test_hsl_and_hsv_agree);
-    RUN_TEST(test_parses_rrggbbaa);
-    RUN_TEST(test_rrggbb_is_opaque);
-    RUN_TEST(test_formats_hex);
-    RUN_TEST(test_bad_colors_rejected);
-)
+RTY_TESTS(RUN_TEST(test_red_hsv); RUN_TEST(test_blue_hue_240); RUN_TEST(test_grey_hsl); RUN_TEST(test_from_hsv_green);
+          RUN_TEST(test_from_hsl_yellow); RUN_TEST(test_hue_360_wraps); RUN_TEST(test_alpha_passes);
+          RUN_TEST(test_rgb_hsv_round_trip); RUN_TEST(test_rgb_hsl_round_trip); RUN_TEST(test_hsv_hsl_hsv_exact);
+          RUN_TEST(test_hsv_half_is_hsl_quarter); RUN_TEST(test_hsl_and_hsv_agree); RUN_TEST(test_parses_rrggbbaa);
+          RUN_TEST(test_rrggbb_is_opaque); RUN_TEST(test_formats_hex); RUN_TEST(test_bad_colors_rejected);)

@@ -28,8 +28,8 @@ public:
     void stop();
     bool running() const { return thread_.joinable(); }
     void set_config(const audio::CfarConfig& config);  // takes effect at the next audio block (detector restarts)
-    std::string state();                                // for IPC: device, detector stats, clips, results
-    std::string take_heard();                           // for IPC: the text shown since the last call
+    std::string state();                               // for IPC: device, detector stats, clips, results
+    std::string take_heard();                          // for IPC: the text shown since the last call
     void lose_device_for_test() { capture_.lose_for_test(); }  // IPC `live lose`: as if the device was unplugged
 
 private:
@@ -43,8 +43,8 @@ private:
     audio::Capture capture_;
     models::Engine* engine_ = nullptr;
     audio::Device device_;
-    bool default_output_ = true;          // device_ unused: the default output
-    std::atomic<bool> waiting_{false};    // for the device to come back
+    bool default_output_ = true;        // device_ unused: the default output
+    std::atomic<bool> waiting_{false};  // for the device to come back
     std::thread thread_;
     std::atomic<bool> quit_{false};
     std::mutex mutex_;  // guards config_, config_changed_, stats_, heard_

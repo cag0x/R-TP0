@@ -25,11 +25,11 @@ struct Field {
     enum class Type { Text, Int, Bool, Choice, Color, Hotkey };
     std::string key, label;
     Type type;
-    std::string default_value;          // Bool: "true"/"false"; Color: "#RRGGBBAA"; Choice: one of choices;
-                                        // Hotkey: "Ctrl+Alt+U" or "" (none), see core/hotkey.h
-    int min = 0, max = 0;               // Int only
-    std::vector<std::string> choices;   // Choice only
-    bool advanced = false;              // technical: hidden until the page's "Show advanced settings" is ticked
+    std::string default_value;         // Bool: "true"/"false"; Color: "#RRGGBBAA"; Choice: one of choices;
+                                       // Hotkey: "Ctrl+Alt+U" or "" (none), see core/hotkey.h
+    int min = 0, max = 0;              // Int only
+    std::vector<std::string> choices;  // Choice only
+    bool advanced = false;             // technical: hidden until the page's "Show advanced settings" is ticked
 };
 
 // A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.
@@ -70,16 +70,16 @@ public:
 
 // What rty_plugin_info() returns. The first three fields never move, so any version of the app can read them.
 struct Info {
-    char magic[8];             // RTY_PLUGIN_MAGIC
-    uint32_t abi_version;      // ABI_VERSION when the plugin was built
-    char compiler[128];        // __VERSION__ of the plugin's compiler
+    char magic[8];         // RTY_PLUGIN_MAGIC
+    uint32_t abi_version;  // ABI_VERSION when the plugin was built
+    char compiler[128];    // __VERSION__ of the plugin's compiler
     Kind kind;
     const char* name;
     const char* version;
     const char* license;
     const models::ModelInfo* models;  // engine plugins: the model catalog
     size_t model_count;
-    void* (*create)(Host& host);       // a new models::Engine* or outputs::Output*, by kind
+    void* (*create)(Host& host);  // a new models::Engine* or outputs::Output*, by kind
     void (*destroy)(void* object);
 };
 

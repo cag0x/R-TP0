@@ -48,7 +48,7 @@ struct SpeechDetector::Impl {
     ma_hpf hpf;
     ma_lpf lpf;
     std::vector<float> cell_audio, filtered;
-    std::deque<double> powers;                  // the window: reference, guard, CUT, guard, reference
+    std::deque<double> powers;                    // the window: reference, guard, CUT, guard, reference
     std::deque<std::vector<float>> window_audio;  // the same cells' audio, so clips line up with decisions
     std::deque<std::vector<float>> backlog;
     bool active = false;
@@ -169,7 +169,8 @@ struct SpeechDetector::Impl {
         if (clip.speech_ms >= c.min_speech_ms) {
             size_t keep = std::min(clip.samples.size(), (size_t)(c.overlap_ms / c.cell_ms) * cell_samples);
             for (size_t at = clip.samples.size() - keep; at < clip.samples.size(); at += cell_samples)
-                tail.emplace_back(clip.samples.begin() + at, clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
+                tail.emplace_back(clip.samples.begin() + at,
+                                  clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
             out.push_back(std::move(clip));
         }
         clip = Clip();

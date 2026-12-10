@@ -8,9 +8,9 @@
 
 namespace rty::outputs {
 
-// What the subtitle shows: the newest whole sentences, each starting a line, then the line still being heard. Text is only ever removed
-// a whole sentence at a time. A sentence ends at . ! ? or …; text after the last end stays open, and the next
-// final result continues it.
+// What the subtitle shows: the newest whole sentences, each starting a line, then the line still being heard. Text is
+// only ever removed a whole sentence at a time. A sentence ends at . ! ? or …; text after the last end stays open, and
+// the next final result continues it.
 class SubtitleText {
 public:
     explicit SubtitleText(int keep = 2) : keep_(keep) {}

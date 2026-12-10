@@ -42,8 +42,8 @@ static void dump(CONTEXT* context, EXCEPTION_POINTERS* exception, const char* re
     HANDLE file = CreateFileW(g_dump_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     MINIDUMP_EXCEPTION_INFORMATION info{GetCurrentThreadId(), exception, FALSE};
     if (file != INVALID_HANDLE_VALUE &&
-        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal,
-                          exception ? &info : nullptr, nullptr, nullptr))
+        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, exception ? &info : nullptr,
+                          nullptr, nullptr))
         LOG_ERROR(*g_log, "minidump written to %s", narrow(g_dump_path).c_str());
     else
         LOG_ERROR(*g_log, "can't write the minidump to %s", narrow(g_dump_path).c_str());
@@ -54,8 +54,8 @@ static LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
     char reason[128];
     const EXCEPTION_RECORD* r = e->ExceptionRecord;
     if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2)
-        snprintf(reason, sizeof reason, "access violation %s 0x%llx", r->ExceptionInformation[0] ? "writing" : "reading",
-                 (unsigned long long)r->ExceptionInformation[1]);
+        snprintf(reason, sizeof reason, "access violation %s 0x%llx",
+                 r->ExceptionInformation[0] ? "writing" : "reading", (unsigned long long)r->ExceptionInformation[1]);
     else if (r->ExceptionCode == 0x20474343)  // "GCC ": a C++ exception nothing caught, e.g. thrown in a window proc
         snprintf(reason, sizeof reason, "uncaught C++ exception");
     else

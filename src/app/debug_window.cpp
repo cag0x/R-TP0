@@ -51,7 +51,8 @@ static std::string tab_text(HWND tabs, int i) {
 DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<void()> on_style_changed,
                          const logging::Logger& parent)
     : log_("DebugWindow", parent), inst_(inst), style_(style), on_style_changed_(std::move(on_style_changed)) {
-    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_TAB_CLASSES | ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
+    INITCOMMONCONTROLSEX icc{sizeof icc,
+                             ICC_TAB_CLASSES | ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&icc);
 
     WNDCLASSW wc{};
@@ -70,10 +71,11 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     ncm.cbSize = sizeof ncm;
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
     ui_font_ = CreateFontIndirectW(&ncm.lfMessageFont);
-    mono_font_ = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Consolas");
+    mono_font_ =
+        CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Consolas");
 
-    wnd_ = CreateWindowExW(0, L"rty-debug", L"R-TP0 debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                           820, 540, nullptr, nullptr, inst, this);
+    wnd_ = CreateWindowExW(0, L"rty-debug", L"R-TP0 debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 820, 540,
+                           nullptr, nullptr, inst, this);
     tabs_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, wnd_, nullptr,
                             inst, nullptr);
     SendMessageW(tabs_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
@@ -87,14 +89,15 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     log_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
     about_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
     about_edit_ = CreateWindowExW(0, L"EDIT", L"",
-                                  WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 0, 0,
-                                  0, 0, about_page_, nullptr, inst, nullptr);
+                                  WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 0,
+                                  0, 0, 0, about_page_, nullptr, inst, nullptr);
     SendMessageW(about_edit_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
     SendMessageW(about_edit_, EM_SETLIMITTEXT, 0, 0);
     settings_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
     outputs_page_ = CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst, nullptr);
-    outputs_list_ = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
-                                        LVS_SHOWSELALWAYS, 0, 0, 0, 0, outputs_page_, nullptr, inst, nullptr);
+    outputs_list_ =
+        CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0,
+                        0, 0, 0, outputs_page_, nullptr, inst, nullptr);
     SendMessageW(outputs_list_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
     ListView_SetExtendedListViewStyle(outputs_list_, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     const wchar_t* const columns[] = {L"Output", L"Version", L"Status"};
@@ -107,10 +110,10 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
         ListView_InsertColumn(outputs_list_, i, &col);
     }
 
-    log_edit_ = CreateWindowExW(0, L"EDIT", L"",
-                                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_READONLY |
-                                    ES_AUTOVSCROLL | ES_AUTOHSCROLL,
-                                0, 0, 0, 0, log_page_, nullptr, inst, nullptr);
+    log_edit_ = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL,
+        0, 0, 0, 0, log_page_, nullptr, inst, nullptr);
     SendMessageW(log_edit_, WM_SETFONT, (WPARAM)mono_font_, FALSE);
     SendMessageW(log_edit_, EM_SETLIMITTEXT, 0, 0);  // 0: no 32 KB default limit
 
@@ -146,9 +149,9 @@ void DebugWindow::build_settings_page(HINSTANCE inst) {
     };
 
     label(L"Font", 0);
-    font_combo_ = CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
-                                  x0 + label_w, y0, control_w, 400, settings_page_, (HMENU)(INT_PTR)FONT_COMBO_ID, inst,
-                                  nullptr);
+    font_combo_ =
+        CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST, x0 + label_w, y0,
+                        control_w, 400, settings_page_, (HMENU)(INT_PTR)FONT_COMBO_ID, inst, nullptr);
     SendMessageW(font_combo_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
     std::set<std::wstring> fonts;
     LOGFONTW query{};
@@ -166,14 +169,14 @@ void DebugWindow::build_settings_page(HINSTANCE inst) {
         label(labels[i], row);
         IntControl& c = ints_[i];
         c.field = &render::INT_FIELDS[i];
-        c.edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER, x0 + label_w,
-                                 y0 + row * row_h, 90, 24, settings_page_, (HMENU)(INT_PTR)(INT_EDIT_ID + i), inst,
-                                 nullptr);
+        c.edit =
+            CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER, x0 + label_w,
+                            y0 + row * row_h, 90, 24, settings_page_, (HMENU)(INT_PTR)(INT_EDIT_ID + i), inst, nullptr);
         SendMessageW(c.edit, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-        c.spin = CreateWindowExW(0, UPDOWN_CLASSW, nullptr,
-                                 WS_CHILD | WS_VISIBLE | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS |
-                                     UDS_NOTHOUSANDS,
-                                 0, 0, 0, 0, settings_page_, nullptr, inst, nullptr);
+        c.spin =
+            CreateWindowExW(0, UPDOWN_CLASSW, nullptr,
+                            WS_CHILD | WS_VISIBLE | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,
+                            0, 0, 0, 0, settings_page_, nullptr, inst, nullptr);
         SendMessageW(c.spin, UDM_SETBUDDY, (WPARAM)c.edit, 0);
         SendMessageW(c.spin, UDM_SETRANGE32, c.field->min, c.field->max);
     }
@@ -205,13 +208,14 @@ void DebugWindow::sync_settings() {
 
 // Opens our picker for c; one picker at a time, so an open one is cancelled first.
 void DebugWindow::pick_color(ColorControl& c) {
-    open_picker(c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color", style_.*c.field->field,
-                [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
-                [this, &c](bool ok) {
-                    std::string value = color::format(style_.*c.field->field);
-                    if (ok) LOG_INFO(log_, "style %s = %s", c.field->key, value.c_str());
-                    return std::string(c.field->key) + "=" + value;
-                });
+    open_picker(
+        c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color", style_.*c.field->field,
+        [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
+        [this, &c](bool ok) {
+            std::string value = color::format(style_.*c.field->field);
+            if (ok) LOG_INFO(log_, "style %s = %s", c.field->key, value.c_str());
+            return std::string(c.field->key) + "=" + value;
+        });
 }
 
 // One picker at a time: an open one is cancelled first.
@@ -251,8 +255,8 @@ void DebugWindow::clear_plugin_pages() {
         picker_->finish(false);
         picker_.reset();
     }
-    bool on_plugin = TabCtrl_GetCurSel(tabs_) >= HEAD_TABS &&
-                     TabCtrl_GetCurSel(tabs_) < HEAD_TABS + (int)plugin_pages_.size();
+    bool on_plugin =
+        TabCtrl_GetCurSel(tabs_) >= HEAD_TABS && TabCtrl_GetCurSel(tabs_) < HEAD_TABS + (int)plugin_pages_.size();
     while (TabCtrl_GetItemCount(tabs_) > (int)std::size(TAB_NAMES)) TabCtrl_DeleteItem(tabs_, HEAD_TABS);
     plugin_pages_.clear();
     if (on_plugin || TabCtrl_GetCurSel(tabs_) < 0) select_tab("settings");
@@ -299,12 +303,15 @@ void DebugWindow::set_about(const std::wstring& text) { SetWindowTextW(about_edi
 std::string DebugWindow::advanced(const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string plugin = arg.substr(0, sp), on = sp == std::string::npos ? "" : arg.substr(sp + 1);
-    if (!on.empty() && on != "on" && on != "off" && on != "bottom") return "err usage: advanced <plugin> [on|off|bottom]";
+    if (!on.empty() && on != "on" && on != "off" && on != "bottom")
+        return "err usage: advanced <plugin> [on|off|bottom]";
     for (auto& p : plugin_pages_) {
         if (p->plugin() != plugin) continue;
         if (!p->has_advanced()) return "err " + plugin + " has no advanced settings";
-        if (on == "bottom") p->on_scroll(WM_VSCROLL, SB_BOTTOM);  // as if scrolled to the end
-        else if (!on.empty()) p->set_advanced(on == "on");
+        if (on == "bottom")
+            p->on_scroll(WM_VSCROLL, SB_BOTTOM);  // as if scrolled to the end
+        else if (!on.empty())
+            p->set_advanced(on == "on");
         return std::string("ok advanced=") + (p->advanced() ? "on" : "off");
     }
     return "err no settings page for plugin " + plugin;
@@ -508,8 +515,7 @@ void DebugWindow::layout() {
     GetClientRect(wnd_, &rc);
     MoveWindow(tabs_, 0, 0, rc.right, rc.bottom, TRUE);
     TabCtrl_AdjustRect(tabs_, FALSE, &rc);
-    for (HWND page : pages())
-        SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0);
+    for (HWND page : pages()) SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0);
     MoveWindow(log_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
     MoveWindow(about_edit_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
     MoveWindow(outputs_list_, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
@@ -683,8 +689,8 @@ LRESULT DebugWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NOTIFY:
         if (((NMHDR*)lp)->hwndFrom == outputs_list_ && ((NMHDR*)lp)->code == LVN_ITEMCHANGED) {
             auto* change = (NMLISTVIEW*)lp;
-            bool check_changed = (change->uChanged & LVIF_STATE) &&
-                                 ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK);
+            bool check_changed =
+                (change->uChanged & LVIF_STATE) && ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK);
             if (syncing_ || !outputs_ || !check_changed || change->iItem < 0 ||
                 change->iItem >= (int)outputs_->rows().size())
                 return 0;

@@ -54,8 +54,8 @@ static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;
 static rty::outputs::Router* g_router = nullptr;
 static rty::app::Pipeline* g_pipeline = nullptr;
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;
-static const UINT_PTR LINGER_TIMER = 40;  // drives the subtitle's linger time-out
-static const UINT_PTR DEVICE_TIMER = 41;  // re-reads the audio device list
+static const UINT_PTR LINGER_TIMER = 40;             // drives the subtitle's linger time-out
+static const UINT_PTR DEVICE_TIMER = 41;             // re-reads the audio device list
 static const UINT WM_PIPELINE_RESULT = WM_APP + 10;  // lParam: a models::Result* from the pipeline thread
 static const UINT WM_INPUT_APPLY = WM_APP + 11;      // the Input page changed: start, stop or restart listening
 
@@ -69,9 +69,9 @@ struct InputChoice {
 };
 static InputChoice g_input, g_input_applied;
 static rty::settings::Store* g_settings = nullptr;  // settings.ini; lives all of wWinMain
-static std::string g_loaded_model;  // "<engine>|<path>" last loaded, so a restart doesn't reload it
+static std::string g_loaded_model;                  // "<engine>|<path>" last loaded, so a restart doesn't reload it
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;  // choice label -> device
-static std::vector<std::pair<std::string, std::wstring>> g_models;        // choice label -> model file
+static std::vector<std::pair<std::string, std::wstring>> g_models;         // choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";
 static const char* const NO_MODEL = "(no model files found)";
 // The engines' catalog models not on disk: choice label -> where to get one and where it goes.
@@ -84,10 +84,9 @@ static const UINT WM_FETCH_DONE = WM_APP + 13;  // lParam: a std::string*, why t
 static std::thread g_fetch;                     // the model download, one at a time
 static std::atomic<bool> g_fetch_stop{false};
 static std::mutex g_fetch_mutex;
-static std::string g_fetch_state = "idle";      // for IPC `fetch`
+static std::string g_fetch_state = "idle";        // for IPC `fetch`
 static const UINT WM_MODEL_LOADED = WM_APP + 14;  // wParam: loaded; lParam: a std::string*, "<engine>|<path>"
 static std::thread g_load;                        // a model loading, so the windows stay responsive
-
 
 // `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
 static std::string result_command(const std::string& arg) {
@@ -98,11 +97,16 @@ static std::string result_command(const std::string& arg) {
     for (size_t start = 0; start <= flags.size();) {
         size_t end = flags.find('+', start);
         std::string f = flags.substr(start, end - start);
-        if (f == "partial") r.flags |= rty::models::RESULT_PARTIAL;
-        else if (f == "final") r.flags |= rty::models::RESULT_FINAL;
-        else if (f == "clear") r.flags |= rty::models::RESULT_CLEAR;
-        else if (f == "paragraph") r.flags |= rty::models::RESULT_NEW_PARAGRAPH;
-        else return "err usage: result <partial|final|clear|paragraph, joined by +> [text]";
+        if (f == "partial")
+            r.flags |= rty::models::RESULT_PARTIAL;
+        else if (f == "final")
+            r.flags |= rty::models::RESULT_FINAL;
+        else if (f == "clear")
+            r.flags |= rty::models::RESULT_CLEAR;
+        else if (f == "paragraph")
+            r.flags |= rty::models::RESULT_NEW_PARAGRAPH;
+        else
+            return "err usage: result <partial|final|clear|paragraph, joined by +> [text]";
         if (end == std::string::npos) break;
         start = end + 1;
     }
@@ -123,9 +127,9 @@ using rty::widen;
 static std::mutex g_listen_mutex;
 static rty::audio::CfarConfig g_listen;
 
-
 // shortcut: devices and models are listed once at startup; restart the app after plugging in a device.
-static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir, const rty::plugins::Loader& plugins) {
+static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir,
+                                             const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
     std::string why;
     for (auto& d : rty::audio::list_devices(why))
@@ -159,7 +163,8 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
             if (have) continue;
             std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
                                 m.license + " license)";
-            g_catalog.push_back({label, m.name, url, m.sha256, std::wstring(local) + L"\\R-TP0\\models\\" + widen(file)});
+            g_catalog.push_back(
+                {label, m.name, url, m.sha256, std::wstring(local) + L"\\R-TP0\\models\\" + widen(file)});
         }
     }
     F source{"source", "Listen to", F::Type::Choice, DEFAULT_SOURCE};
@@ -175,8 +180,10 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     F model{"model", "Model", F::Type::Choice, NO_MODEL};
     for (auto& m : g_models) model.choices.push_back(m.first);
     for (auto& c : g_catalog) model.choices.push_back(c.label);
-    if (model.choices.empty()) model.choices.push_back(NO_MODEL);
-    else model.default_value = model.choices[0];
+    if (model.choices.empty())
+        model.choices.push_back(NO_MODEL);
+    else
+        model.default_value = model.choices[0];
     // Prefer small: fast and good enough to start with. A file on disk over a download.
     for (auto& c : g_catalog)
         if (g_models.empty() && c.name.find("small") != std::string::npos) model.default_value = c.label;
@@ -186,10 +193,14 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     page.title = "Input";
     page.fields = {source, engine, model, F{"listen", "Listening", F::Type::Bool, "false"}};
     page.on_change = [hwnd](const std::string& key, const std::string& value) {
-        if (key == "source") g_input.source = value;
-        else if (key == "engine") g_input.engine = value;
-        else if (key == "model") g_input.model = value;
-        else if (key == "listen") g_input.listen = value == "true";
+        if (key == "source")
+            g_input.source = value;
+        else if (key == "engine")
+            g_input.engine = value;
+        else if (key == "model")
+            g_input.model = value;
+        else if (key == "listen")
+            g_input.listen = value == "true";
         PostMessageW(hwnd, WM_INPUT_APPLY, 0, 0);  // starting can take seconds (model load): not inside the page
     };
     return page;
@@ -213,8 +224,9 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
                 std::lock_guard<std::mutex> lock(g_fetch_mutex);
                 g_fetch_state = "downloading " + state;
             }
-            PostMessageW(hwnd, WM_PIPELINE_RESULT, 0,
-                         (LPARAM) new rty::models::Result{"Downloading the model " + state, rty::models::RESULT_PARTIAL});
+            PostMessageW(
+                hwnd, WM_PIPELINE_RESULT, 0,
+                (LPARAM) new rty::models::Result{"Downloading the model " + state, rty::models::RESULT_PARTIAL});
         };
         std::string why;
         rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why);
@@ -226,7 +238,8 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
 // The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
 // to the exe.
 static std::wstring about_text(const rty::plugins::Loader& plugins) {
-    std::string text = "R-TP0 " RTY_VERSION "\nA real-time protocol droid: live subtitles for Windows.\n"
+    std::string text = "R-TP0 " RTY_VERSION
+                       "\nA real-time protocol droid: live subtitles for Windows.\n"
                        "https://github.com/cag0x/R-TP0\n\nMIT License, Copyright (c) 2026 cag0x. Free to use.\n\n"
                        "Models on offer (downloaded only when you pick one):\n";
     for (auto& p : plugins.plugins())
@@ -272,7 +285,8 @@ static void refresh_devices() {
     auto same = [](auto& a, auto& b) { return a.first == b.first; };
     if (now.size() == g_sources.size() && std::equal(now.begin(), now.end(), g_sources.begin(), same)) return;
     for (auto& s : now)
-        if (std::find_if(g_sources.begin(), g_sources.end(), [&](auto& o) { return o.first == s.first; }) == g_sources.end())
+        if (std::find_if(g_sources.begin(), g_sources.end(), [&](auto& o) { return o.first == s.first; }) ==
+            g_sources.end())
             LOG_INFO(g_log, "audio device added: %s", s.first.c_str());
     for (auto& s : g_sources)
         if (std::find_if(now.begin(), now.end(), [&](auto& o) { return o.first == s.first; }) == now.end())
@@ -301,9 +315,12 @@ static void apply_input(HWND hwnd) {
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
     std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
-    if (!engine) why = "No engine plugin is loaded.";
-    else if (!model && fetchable) return start_fetch(hwnd, *fetchable);  // listening starts when it's in
-    else if (!model) why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
+    if (!engine)
+        why = "No engine plugin is loaded.";
+    else if (!model && fetchable)
+        return start_fetch(hwnd, *fetchable);  // listening starts when it's in
+    else if (!model)
+        why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
     else if (g_loaded_model != loaded) {
         // Loads on its own thread (seconds for big models); WM_MODEL_LOADED applies the Input page again.
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
@@ -345,13 +362,13 @@ static std::string detect_command(const std::string& arg) {
     }
     auto run = rty::pipeline::run_offline(samples, config, *engine);
     char head[160];
-    std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", run.clips.size(), run.stats.alarms,
-                  run.stats.cells, config.delay_ms());
+    std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", run.clips.size(),
+                  run.stats.alarms, run.stats.cells, config.delay_ms());
     std::string out = head;
     for (auto& c : run.clips) {
         char at[96];
-        std::snprintf(at, sizeof at, " | %.1fs +%.1fs speech=%dms%s:", c.start_ms / 1000.0, (c.end_ms - c.start_ms) / 1000.0,
-                      c.speech_ms, c.continues ? " cont" : "");
+        std::snprintf(at, sizeof at, " | %.1fs +%.1fs speech=%dms%s:", c.start_ms / 1000.0,
+                      (c.end_ms - c.start_ms) / 1000.0, c.speech_ms, c.continues ? " cont" : "");
         out += at + (c.text.empty() ? "" : " " + c.text);
         LOG_INFO(g_log, "detect%s", at);
     }
@@ -402,7 +419,8 @@ static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  // wParam: index into SHORTC
 static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
     rty::plugins::SettingsPage page;
     page.title = "Shortcuts";
-    for (auto& s : SHORTCUTS) page.fields.push_back({s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo});
+    for (auto& s : SHORTCUTS)
+        page.fields.push_back({s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo});
     page.on_change = [hwnd](const std::string& key, const std::string& value) {
         for (size_t i = 0; i < std::size(SHORTCUTS); ++i) {
             if (key != SHORTCUTS[i].key) continue;
@@ -445,14 +463,18 @@ static void load_style(const rty::settings::Store& settings) {
         std::string v = settings.get("style", f.key, "");
         char* end = nullptr;
         long n = v.empty() ? 0 : std::strtol(v.c_str(), &end, 10);
-        if (!v.empty() && *end == 0 && n >= f.min && n <= f.max) g_style.*f.field = (int)n;
-        else if (!v.empty()) LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not %d..%d", f.key, v.c_str(), f.min, f.max);
+        if (!v.empty() && *end == 0 && n >= f.min && n <= f.max)
+            g_style.*f.field = (int)n;
+        else if (!v.empty())
+            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not %d..%d", f.key, v.c_str(), f.min, f.max);
     }
     for (auto& f : rty::render::COLOR_FIELDS) {
         std::string v = settings.get("style", f.key, "");
         rty::color::Rgba c;
-        if (!v.empty() && rty::color::parse(v, c)) g_style.*f.field = c;
-        else if (!v.empty()) LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not a color", f.key, v.c_str());
+        if (!v.empty() && rty::color::parse(v, c))
+            g_style.*f.field = c;
+        else if (!v.empty())
+            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not a color", f.key, v.c_str());
     }
 }
 
@@ -521,7 +543,8 @@ static RECT subtitle_place(const rty::settings::Store& settings) {
     }
     RECT saved{v[0], v[1], v[0] + v[2], v[1] + DEFAULT_HEIGHT};
     if (v[2] >= MIN_WIDTH && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) return saved;
-    LOG_WARN(g_log, "saved subtitle place %ld,%ld width %ld is off every screen: back to the default", v[0], v[1], v[2]);
+    LOG_WARN(g_log, "saved subtitle place %ld,%ld width %ld is off every screen: back to the default", v[0], v[1],
+             v[2]);
     return place;
 }
 
@@ -546,7 +569,10 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         save_place(hwnd);
     } else if (std::sscanf(arg.c_str(), "hit %ld %ld", &x, &y) == 2) {
         LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y));
-        return std::string("ok ") + (hit == HTCAPTION ? "move" : hit == HTLEFT ? "left" : hit == HTRIGHT ? "right" : "none");
+        return std::string("ok ") + (hit == HTCAPTION ? "move"
+                                     : hit == HTLEFT  ? "left"
+                                     : hit == HTRIGHT ? "right"
+                                                      : "none");
     } else if (!arg.empty()) {
         return "err usage: subtitle [place <x> <y> <width> | hit <x> <y>]";
     }
@@ -598,8 +624,10 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "screenshot") {  // `screenshot <subtitle|debug> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
-        HWND target = which == "subtitle" ? hwnd : which == "debug" ? g_debug->hwnd()
-                      : which == "picker"   ? g_debug->picker_hwnd() : nullptr;
+        HWND target = which == "subtitle" ? hwnd
+                      : which == "debug"  ? g_debug->hwnd()
+                      : which == "picker" ? g_debug->picker_hwnd()
+                                          : nullptr;
         if (!target || sp2 == std::string::npos) return "err usage: screenshot <subtitle|debug|picker> <path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
@@ -613,13 +641,14 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" || name == "devices" || name == "shortcut") &&
+         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
+         name == "devices" || name == "shortcut") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
     if (name == "detect") return detect_command(arg);
     if (name == "shortcut") return run_shortcut(arg);  // as if its keys were pressed
-    if (name == "devices") {  // the Input page's sources and models
+    if (name == "devices") {                           // the Input page's sources and models
         std::string out = "ok";
         for (auto& s : g_sources) out += " | " + s.first;
         for (auto& m : g_models) out += " | model: " + m.first;
@@ -645,20 +674,25 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         if (arg == "heard") return "ok " + g_pipeline->take_heard();
         if (arg == "lose") return g_pipeline->lose_device_for_test(), "ok " + g_pipeline->state();  // as if unplugged
-        if (arg == "stop") g_pipeline->stop();
-        else if (arg != "state") return "err usage: live start <engine>|stop|state|heard|lose";
+        if (arg == "stop")
+            g_pipeline->stop();
+        else if (arg != "state")
+            return "err usage: live start <engine>|stop|state|heard|lose";
         return "ok " + g_pipeline->state();
     }
     if (name == "play") {  // `play <audio file>` on the default output, `play stop`
         std::string why;
-        if (arg == "stop") rty::audio::stop_playing();
-        else if (!rty::audio::play_file(widen(arg), why)) return "err " + why;
+        if (arg == "stop")
+            rty::audio::stop_playing();
+        else if (!rty::audio::play_file(widen(arg), why))
+            return "err " + why;
         return std::string("ok playing=") + (rty::audio::playing() ? "1" : "0");
     }
     if (name == "output") return g_debug->output_command(arg);
     if (name == "outputs") {  // every output: name, version, status
         std::string out = "ok";
-        for (auto& row : g_router->rows()) out += (out == "ok" ? " " : " | ") + row.name + " " + row.version + " " + row.status;
+        for (auto& row : g_router->rows())
+            out += (out == "ok" ? " " : " | ") + row.name + " " + row.version + " " + row.status;
         return out;
     }
     if (name == "plugins") {  // every plugin found: loaded ones with kind and version, rejected ones with the reason
@@ -709,8 +743,8 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             float peak = 0;
             for (float v : samples) peak = std::fmax(peak, std::fabs(v));
             char head[96];
-            std::snprintf(head, sizeof head, "ok seconds=%.1f peak=%.3f text=",
-                          samples.size() / (double)rty::audio::SAMPLE_RATE, peak);
+            std::snprintf(head, sizeof head,
+                          "ok seconds=%.1f peak=%.3f text=", samples.size() / (double)rty::audio::SAMPLE_RATE, peak);
             std::vector<rty::models::Result> results;
             if (!samples.empty()) engine->process(samples.data(), samples.size(), results);
             std::string out = head;
@@ -755,10 +789,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         GetWindowRect(hwnd, &r);
         bool topmost = GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST;
         char buf[160];
-        std::snprintf(buf, sizeof buf,
-                      "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld debug=%s exit_prompt=%d text=",
-                      (int)IsWindowVisible(hwnd), (int)topmost, r.left, r.top, r.right - r.left,
-                      r.bottom - r.top, g_debug->visible() ? "visible" : "hidden", (int)g_exit_prompt);
+        std::snprintf(buf, sizeof buf, "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld debug=%s exit_prompt=%d text=",
+                      (int)IsWindowVisible(hwnd), (int)topmost, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                      g_debug->visible() ? "visible" : "hidden", (int)g_exit_prompt);
         return buf + narrow(g_text);  // text last: it may contain spaces
     }
     if (name == "log-level") {  // no argument: report the current level
@@ -937,16 +970,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     // Subtitle box: where the user left it; it grows downward.
     RECT place = subtitle_place(settings);
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
-                                wc.lpszClassName, L"R-TP0", WS_POPUP,
-                                place.left, place.top, place.right - place.left, place.bottom - place.top,
-                                nullptr, nullptr, inst, nullptr);
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW, wc.lpszClassName, L"R-TP0", WS_POPUP,
+                                place.left, place.top, place.right - place.left, place.bottom - place.top, nullptr,
+                                nullptr, inst, nullptr);
     if (!hwnd) return 1;
     relayout(hwnd);
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
     // Before the IPC server starts: commands use it.
-    rty::app::DebugWindow debug(inst, g_style, [hwnd, &settings] { relayout(hwnd); save_style(settings); }, g_log);
+    rty::app::DebugWindow debug(
+        inst, g_style,
+        [hwnd, &settings] {
+            relayout(hwnd);
+            save_style(settings);
+        },
+        g_log);
     g_debug = &debug;
     debug.on_visible = [hwnd](bool) { relayout(hwnd); };  // the edit hint comes and goes
 
@@ -976,7 +1014,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         std::wstring exe_dir(exe);
         plugins.load_dir(exe_dir.substr(0, exe_dir.find_last_of(L'\\')) + L"\\plugins");
         // The user's own extra plugins (per user, like everything else).
-        if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) plugins.load_dir(std::wstring(local) + L"\\R-TP0\\plugins");
+        if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA"))
+            plugins.load_dir(std::wstring(local) + L"\\R-TP0\\plugins");
     }
     for (auto& p : plugins.plugins()) {
         if (!p.info) continue;
@@ -990,14 +1029,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             host = g_outputs.back().host.get();
             if (!g_outputs.back().object) g_outputs.pop_back(), host = nullptr;
         }
-        if (!host) LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
+        if (!host)
+            LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
         else if (host->page())
             debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log));
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
-    rty::outputs::OnScreenOutput on_screen([hwnd](const std::string& text) { g_text = widen(text); relayout(hwnd); },
-                                           [hwnd](bool visible) { ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE); },
-                                           g_style);
+    rty::outputs::OnScreenOutput on_screen(
+        [hwnd](const std::string& text) {
+            g_text = widen(text);
+            relayout(hwnd);
+        },
+        [hwnd](bool visible) { ShowWindow(hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE); }, g_style);
     g_on_screen = &on_screen;
     SetTimer(hwnd, LINGER_TIMER, 250, nullptr);
     SetTimer(hwnd, DEVICE_TIMER, 1000, nullptr);
@@ -1006,8 +1049,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     for (auto& o : g_outputs) router.add(o.host->name(), plugins.find(o.host->name())->info->version, o.object.get());
     router.set_enabled("on-screen", true);
     for (auto& row : router.rows())  // as the user left them
-        if (settings.has("outputs", row.name)) router.set_enabled(row.name, settings.get("outputs", row.name, "") == "true");
-    router.on_switch = [&settings](const std::string& name, bool on) { settings.set("outputs", name, on ? "true" : "false"); };
+        if (settings.has("outputs", row.name))
+            router.set_enabled(row.name, settings.get("outputs", row.name, "") == "true");
+    router.on_switch = [&settings](const std::string& name, bool on) {
+        settings.set("outputs", name, on ? "true" : "false");
+    };
     g_router = &router;
     debug.set_outputs(&router);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
@@ -1017,20 +1063,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         std::wstring exe_dir(exe);
         // Listening isn't kept: it would load a model onto the GPU at every start.
-        debug.add_plugin_page("input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\')), plugins),
-                                                               settings, "input", g_log, {"listen"}));
+        debug.add_plugin_page(
+            "input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\')), plugins),
+                                             settings, "input", g_log, {"listen"}));
     }
-    debug.add_plugin_page("listening", rty::plugins::persisted(rty::pipeline::listening_page([](const rty::audio::CfarConfig& c) {
-                                           std::lock_guard<std::mutex> lock(g_listen_mutex);
-                                           g_listen = c;
-                                           if (g_pipeline) g_pipeline->set_config(c);  // live: the detector restarts
-                                       }),
-                                       settings, "listening", g_log));
+    debug.add_plugin_page("listening",
+                          rty::plugins::persisted(rty::pipeline::listening_page([](const rty::audio::CfarConfig& c) {
+                                                      std::lock_guard<std::mutex> lock(g_listen_mutex);
+                                                      g_listen = c;
+                                                      if (g_pipeline)
+                                                          g_pipeline->set_config(c);  // live: the detector restarts
+                                                  }),
+                                                  settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
     debug.set_about(about_text(plugins));
     debug.select_tab("input");  // what a user comes for first
-    g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
-
+    g_plugins = &plugins;       // only now: IPC may use the plugins and outputs
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -1045,7 +1093,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g_fetch_stop = true;  // a download in progress gives up; its .part file is removed
     if (g_fetch.joinable()) g_fetch.join();
     if (g_load.joinable()) g_load.join();  // a load can't be stopped: wait for it, before the plugin goes
-    pipeline.stop();  // it calls into the engine plugin
+    pipeline.stop();                       // it calls into the engine plugin
     g_pipeline = nullptr;
     debug.set_outputs(nullptr);
     router.on_switch = nullptr;  // quitting isn't the user turning outputs off

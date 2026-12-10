@@ -7,11 +7,14 @@ static std::string key_name(UINT vk) {
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, (char)vk);
     if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num" + std::to_string(vk - VK_NUMPAD0);
-    struct Named { UINT vk; const char* name; };
-    static const Named names[] = {{VK_SPACE, "Space"}, {VK_INSERT, "Insert"}, {VK_DELETE, "Delete"},
-                                  {VK_HOME, "Home"},   {VK_END, "End"},       {VK_PRIOR, "PageUp"},
-                                  {VK_NEXT, "PageDown"}, {VK_UP, "Up"},       {VK_DOWN, "Down"},
-                                  {VK_LEFT, "Left"},   {VK_RIGHT, "Right"},   {VK_PAUSE, "Pause"}};
+    struct Named {
+        UINT vk;
+        const char* name;
+    };
+    static const Named names[] = {{VK_SPACE, "Space"},   {VK_INSERT, "Insert"}, {VK_DELETE, "Delete"},
+                                  {VK_HOME, "Home"},     {VK_END, "End"},       {VK_PRIOR, "PageUp"},
+                                  {VK_NEXT, "PageDown"}, {VK_UP, "Up"},         {VK_DOWN, "Down"},
+                                  {VK_LEFT, "Left"},     {VK_RIGHT, "Right"},   {VK_PAUSE, "Pause"}};
     for (auto& n : names)
         if (n.vk == vk) return n.name;
     return "";
@@ -31,11 +34,16 @@ bool parse(const std::string& text, Combo& out, std::string& why) {
         std::string part = lower(text.substr(start, plus == std::string::npos ? std::string::npos : plus - start));
         bool last = plus == std::string::npos;
         if (!last) {
-            if (part == "ctrl") out.mods |= MOD_CONTROL;
-            else if (part == "alt") out.mods |= MOD_ALT;
-            else if (part == "shift") out.mods |= MOD_SHIFT;
-            else if (part == "win") out.mods |= MOD_WIN;
-            else return why = "\"" + part + "\" isn't Ctrl, Alt, Shift or Win", false;
+            if (part == "ctrl")
+                out.mods |= MOD_CONTROL;
+            else if (part == "alt")
+                out.mods |= MOD_ALT;
+            else if (part == "shift")
+                out.mods |= MOD_SHIFT;
+            else if (part == "win")
+                out.mods |= MOD_WIN;
+            else
+                return why = "\"" + part + "\" isn't Ctrl, Alt, Shift or Win", false;
             start = plus + 1;
             continue;
         }
@@ -45,8 +53,7 @@ bool parse(const std::string& text, Combo& out, std::string& why) {
         break;
     }
     bool function_key = out.vk >= VK_F1 && out.vk <= VK_F24;
-    if (!(out.mods & (MOD_CONTROL | MOD_ALT | MOD_WIN)) && !function_key)
-        return why = "needs Ctrl, Alt or Win", false;
+    if (!(out.mods & (MOD_CONTROL | MOD_ALT | MOD_WIN)) && !function_key) return why = "needs Ctrl, Alt or Win", false;
     return true;
 }
 

@@ -20,5 +20,4 @@ static void test_fetch_unreachable_says_why() {
     TEST_ASSERT_NULL(_wfopen(L"build_tmp_download_test.bin.part", L"rb"));
 }
 
-RTY_TESTS(RUN_TEST(test_sha256_known_value);
-          RUN_TEST(test_fetch_unreachable_says_why);)
+RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_says_why);)

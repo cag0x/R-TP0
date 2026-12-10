@@ -40,9 +40,12 @@ void whisper_log(ggml_log_level level, const char* text, void*) {
     g_log_line += text;
     if (g_log_line.empty() || g_log_line.back() != '\n') return;
     g_log_line.pop_back();
-    if (level == GGML_LOG_LEVEL_ERROR) LOG_ERROR(*g_log, "%s", g_log_line.c_str());
-    else if (level == GGML_LOG_LEVEL_WARN) LOG_WARN(*g_log, "%s", g_log_line.c_str());
-    else LOG_DEBUG(*g_log, "%s", g_log_line.c_str());  // whisper is chatty: debug level only
+    if (level == GGML_LOG_LEVEL_ERROR)
+        LOG_ERROR(*g_log, "%s", g_log_line.c_str());
+    else if (level == GGML_LOG_LEVEL_WARN)
+        LOG_WARN(*g_log, "%s", g_log_line.c_str());
+    else
+        LOG_DEBUG(*g_log, "%s", g_log_line.c_str());  // whisper is chatty: debug level only
     g_log_line.clear();
 }
 
@@ -62,7 +65,8 @@ void file_close(void* f) { fclose((FILE*)f); }
 }  // namespace
 
 // Multilingual models only: every one is used to translate into English. large-v3-turbo is in on request (user,
-// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating. vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
+// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating.
+// vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
 const rty::models::ModelInfo rty_plugin_models[] = {
     {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
      "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 250 * MiB},
@@ -217,8 +221,8 @@ public:
         int top = (int)(std::max_element(probs.begin(), probs.end()) - probs.begin());
         int kept = (int)(std::max_element(tracked_.begin(), tracked_.end()) - tracked_.begin());
         int use = probs[top] >= language_confidence_ ? top : kept;
-        LOG_DEBUG(log_, "language: clip says %s %.0f%%, tracked %s %.0f%% -> %s", whisper_lang_str(top), probs[top] * 100,
-                  whisper_lang_str(kept), tracked_[kept] * 100, whisper_lang_str(use));
+        LOG_DEBUG(log_, "language: clip says %s %.0f%%, tracked %s %.0f%% -> %s", whisper_lang_str(top),
+                  probs[top] * 100, whisper_lang_str(kept), tracked_[kept] * 100, whisper_lang_str(use));
         return whisper_lang_str(use);
     }
 
@@ -257,13 +261,17 @@ public:
             WhisperEngine* e;
             whisper_state* s;
             ~Release() {
-                { std::lock_guard<std::mutex> l(e->mutex_); e->idle_.push_back(s); }
+                {
+                    std::lock_guard<std::mutex> l(e->mutex_);
+                    e->idle_.push_back(s);
+                }
                 e->free_states_.notify_one();
             }
         } release{this, state};
         whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-        std::string language = language_setting == "auto" && keep_language ? pick_language(state, samples, count, threads)
-                                                                            : language_setting;
+        std::string language = language_setting == "auto" && keep_language
+                                   ? pick_language(state, samples, count, threads)
+                                   : language_setting;
         p.language = language.c_str();
         p.translate = translate;
         p.n_threads = threads;
@@ -287,23 +295,27 @@ public:
                 std::string tokens;
                 for (int t = 0; t < whisper_full_n_tokens_from_state(state, i); ++t) {
                     char tok[96];
-                    std::snprintf(tok, sizeof tok, " [%s %.2f]", whisper_full_get_token_text_from_state(ctx_, state, i, t),
+                    std::snprintf(tok, sizeof tok, " [%s %.2f]",
+                                  whisper_full_get_token_text_from_state(ctx_, state, i, t),
                                   whisper_full_get_token_p_from_state(state, i, t));
                     tokens += tok;
                 }
                 LOG_TRACE(log_, "segment %d %lld..%lld ms (%s): \"%s\" tokens:%s", i,
                           (long long)whisper_full_get_segment_t0_from_state(state, i) * 10,
-                          (long long)whisper_full_get_segment_t1_from_state(state, i) * 10, lang, r.text.c_str(), tokens.c_str());
+                          (long long)whisper_full_get_segment_t1_from_state(state, i) * 10, lang, r.text.c_str(),
+                          tokens.c_str());
             }
             double logprob = 0;
             int n_tokens = whisper_full_n_tokens_from_state(state, i);
-            for (int t = 0; t < n_tokens; ++t) logprob += std::log(std::max(whisper_full_get_token_p_from_state(state, i, t), 1e-6f));
+            for (int t = 0; t < n_tokens; ++t)
+                logprob += std::log(std::max(whisper_full_get_token_p_from_state(state, i, t), 1e-6f));
             logprob = n_tokens ? logprob / n_tokens : -10;
             // A sound tag ([BLANK_AUDIO], (laughing), *laughs*), or no word at all ("-", "..."): not speech.
-            bool tag = r.text.size() >= 2 &&
-                       ((r.text.front() == '[' || r.text.front() == '(') && (r.text.back() == ']' || r.text.back() == ')') &&
-                            r.text.find_first_of("])") == r.text.size() - 1 ||
-                        r.text.front() == '*' && r.text.back() == '*' && r.text.find('*', 1) == r.text.size() - 1);
+            bool tag =
+                r.text.size() >= 2 &&
+                ((r.text.front() == '[' || r.text.front() == '(') && (r.text.back() == ']' || r.text.back() == ')') &&
+                     r.text.find_first_of("])") == r.text.size() - 1 ||
+                 r.text.front() == '*' && r.text.back() == '*' && r.text.find('*', 1) == r.text.size() - 1);
             tag = tag || std::none_of(r.text.begin(), r.text.end(), [](char c) {
                       return std::isalnum((unsigned char)c) || (unsigned char)c >= 0x80;  // UTF-8 letters count
                   });
@@ -312,7 +324,8 @@ public:
                           logprob);
                 continue;
             }
-            LOG_DEBUG(log_, "kept \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100, logprob);
+            LOG_DEBUG(log_, "kept \"%s\" (no-speech %.0f%%, mean logprob %.2f)", r.text.c_str(), no_speech * 100,
+                      logprob);
             if (host_.tracing()) {  // for tools/viewer: what whisper made of the clip, and how sure it was
                 double t0 = whisper_full_get_segment_t0_from_state(state, i) * 10.0;
                 char sure[48];
@@ -367,8 +380,10 @@ private:
     void warn_parallel(const char* why) {
         if (warned_parallel_) return;
         warned_parallel_ = true;
-        LOG_WARN(log_, "transcriptions at once: %d set, only %d run: %s. Clips wait for a free one, so text comes "
-                       "later; lower the setting or use a smaller model.", parallel_, states_, why);
+        LOG_WARN(log_,
+                 "transcriptions at once: %d set, only %d run: %s. Clips wait for a free one, so text comes "
+                 "later; lower the setting or use a smaller model.",
+                 parallel_, states_, why);
     }
 
     void unload() {
@@ -451,8 +466,9 @@ private:
         size_t free_bytes = 0, total = 0;
         ggml_backend_dev_memory(gpu, &free_bytes, &total);
         if (free_bytes < need + vram_reserve_) {
-            LOG_ERROR(log_, "not loading on %s: needs ~%llu MB + %llu MB kept free, only %zu MB free. "
-                            "Pick a smaller model, close other GPU apps, or choose another device in \"Run on\"",
+            LOG_ERROR(log_,
+                      "not loading on %s: needs ~%llu MB + %llu MB kept free, only %zu MB free. "
+                      "Pick a smaller model, close other GPU apps, or choose another device in \"Run on\"",
                       ggml_backend_dev_description(gpu), (unsigned long long)(need / MiB),
                       (unsigned long long)(vram_reserve_ / MiB), free_bytes / MiB);
             return nullptr;
@@ -469,9 +485,9 @@ private:
     std::condition_variable free_states_;
     std::vector<whisper_state*> idle_;
     int states_ = 0, parallel_ = 1;
-    int max_states_ = 1 << 30;           // lowered when VRAM runs out
-    ggml_backend_dev_t gpu_ = nullptr;   // the GPU the model is on, or nullptr for the CPU
-    size_t state_bytes_ = 0;             // VRAM of the last state made, to check the next one fits
+    int max_states_ = 1 << 30;          // lowered when VRAM runs out
+    ggml_backend_dev_t gpu_ = nullptr;  // the GPU the model is on, or nullptr for the CPU
+    size_t state_bytes_ = 0;            // VRAM of the last state made, to check the next one fits
     bool warned_parallel_ = false;
     whisper_context* ctx_ = nullptr;
     std::string language_ = "auto";
@@ -487,7 +503,5 @@ private:
 
 }  // namespace
 
-void* rty_plugin_create(rty::plugins::Host& host) {
-    return static_cast<rty::models::Engine*>(new WhisperEngine(host));
-}
+void* rty_plugin_create(rty::plugins::Host& host) { return static_cast<rty::models::Engine*>(new WhisperEngine(host)); }
 void rty_plugin_destroy(void* object) { delete static_cast<rty::models::Engine*>(object); }

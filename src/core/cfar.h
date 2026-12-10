@@ -45,12 +45,12 @@ struct CfarConfig {
 double cfar_alpha(CfarConfig::Method method, int n, int k, double pfa);
 
 struct Clip {
-    std::vector<float> samples;  // 16 kHz mono
-    int speech_ms = 0;           // time in alarm
-    long long start_ms = 0;      // where it starts in the audio fed so far
-    long long speech_end_ms = 0; // where its last alarm cell ends: the talk's end, for latency
-    bool talk_continues = false; // cut at max_ms: the next clip carries on the same talk
-    bool overlapped = false;     // starts with the end of the previous clip: its text may repeat words
+    std::vector<float> samples;   // 16 kHz mono
+    int speech_ms = 0;            // time in alarm
+    long long start_ms = 0;       // where it starts in the audio fed so far
+    long long speech_end_ms = 0;  // where its last alarm cell ends: the talk's end, for latency
+    bool talk_continues = false;  // cut at max_ms: the next clip carries on the same talk
+    bool overlapped = false;      // starts with the end of the previous clip: its text may repeat words
 };
 
 struct CfarStats {

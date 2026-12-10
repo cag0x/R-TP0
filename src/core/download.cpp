@@ -32,11 +32,13 @@ std::string Sha256::hex() {
 bool fetch(const std::string& url, const std::string& sha256, const std::wstring& dest,
            const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why) {
     auto close = [](HINTERNET h) { InternetCloseHandle(h); };
-    std::unique_ptr<void, decltype(close)> net(InternetOpenW(L"R-TP0", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0), close);
+    std::unique_ptr<void, decltype(close)> net(
+        InternetOpenW(L"R-TP0", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0), close);
     if (!net) return why = "no internet access (WinINet error " + std::to_string(GetLastError()) + ")", false;
     std::unique_ptr<void, decltype(close)> in(
         InternetOpenUrlW(net.get(), widen(url).c_str(), nullptr, 0,
-                         INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_UI, 0), close);
+                         INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_UI, 0),
+        close);
     if (!in) return why = "can't reach " + url + " (WinINet error " + std::to_string(GetLastError()) + ")", false;
     DWORD status = 0, len = sizeof status;
     HttpQueryInfoW(in.get(), HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, nullptr);
@@ -62,13 +64,18 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         if (progress) progress(got += n, total);
     }
     bool wrote = fclose(out) == 0 && why.empty();
-    if (!ok) why = "the download broke off (WinINet error " + std::to_string(GetLastError()) + ")";
-    else if (stop) why = "stopped";
-    else if (wrote && total && got != total) why = "the download ended early";
-    else if (wrote && sha.hex() != sha256) why = "the file is damaged (its SHA-256 doesn't match)";
+    if (!ok)
+        why = "the download broke off (WinINet error " + std::to_string(GetLastError()) + ")";
+    else if (stop)
+        why = "stopped";
+    else if (wrote && total && got != total)
+        why = "the download ended early";
+    else if (wrote && sha.hex() != sha256)
+        why = "the file is damaged (its SHA-256 doesn't match)";
     else if (wrote && !MoveFileExW(part.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING))
         why = "can't rename " + narrow(part);
-    else if (!wrote && why.empty()) why = "can't write " + narrow(part);
+    else if (!wrote && why.empty())
+        why = "can't write " + narrow(part);
     if (why.empty()) return true;
     _wremove(part.c_str());
     return false;

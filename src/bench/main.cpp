@@ -44,13 +44,16 @@ static const rty::logging::Logger g_log("Bench");
 static std::string json(const std::string& s) {
     std::string out = "\"";
     for (unsigned char c : s) {
-        if (c == '"' || c == '\\') out += '\\', out += (char)c;
-        else if (c == '\n') out += "\\n";
+        if (c == '"' || c == '\\')
+            out += '\\', out += (char)c;
+        else if (c == '\n')
+            out += "\\n";
         else if (c < 0x20) {
             char u[8];
             std::snprintf(u, sizeof u, "\\u%04x", c);
             out += u;
-        } else out += (char)c;  // UTF-8 passes through
+        } else
+            out += (char)c;  // UTF-8 passes through
     }
     return out + "\"";
 }
@@ -69,9 +72,11 @@ static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::str
 }
 
 static int usage(const char* why) {
-    std::fprintf(stderr, "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
-                         "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
-                         "[--parallel <n>] [--trace <dir>] [--list <file>] [<audio file>...]\n", why);
+    std::fprintf(stderr,
+                 "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
+                 "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
+                 "[--parallel <n>] [--trace <dir>] [--list <file>] [<audio file>...]\n",
+                 why);
     return 2;
 }
 
@@ -96,14 +101,22 @@ int wmain(int argc, wchar_t** argv) {
         }
         bool has_value = i + 1 < argc;
         if (a.rfind(L"--", 0) == 0 && !has_value) return usage(("missing a value after " + narrow(a)).c_str());
-        if (a == L"--plugin-dir") plugin_dir = argv[++i];
-        else if (a == L"--engine") engine_name = narrow(argv[++i]);
-        else if (a == L"--model") model = argv[++i];
-        else if (a == L"--settings-dir") settings_dir = argv[++i];
-        else if (a == L"--log") log_path = argv[++i];
-        else if (a == L"--trace") trace_dir = argv[++i];
-        else if (a == L"--parallel") parallel = std::max(1, _wtoi(argv[++i]));
-        else if (a == L"--log-level") level = narrow(argv[++i]);
+        if (a == L"--plugin-dir")
+            plugin_dir = argv[++i];
+        else if (a == L"--engine")
+            engine_name = narrow(argv[++i]);
+        else if (a == L"--model")
+            model = argv[++i];
+        else if (a == L"--settings-dir")
+            settings_dir = argv[++i];
+        else if (a == L"--log")
+            log_path = argv[++i];
+        else if (a == L"--trace")
+            trace_dir = argv[++i];
+        else if (a == L"--parallel")
+            parallel = std::max(1, _wtoi(argv[++i]));
+        else if (a == L"--log-level")
+            level = narrow(argv[++i]);
         else if (a == L"--set") {
             std::string kv = narrow(argv[++i]);
             size_t eq = kv.find('='), dot = kv.find('.');
@@ -117,8 +130,10 @@ int wmain(int argc, wchar_t** argv) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
                 if (line.empty()) continue;
                 size_t tab = line.find('\t');
-                if (tab == std::string::npos) files.push_back({line, widen(line)});
-                else files.push_back({line.substr(0, tab), widen(line.substr(tab + 1))});
+                if (tab == std::string::npos)
+                    files.push_back({line, widen(line)});
+                else
+                    files.push_back({line.substr(0, tab), widen(line.substr(tab + 1))});
             }
         } else if (a.rfind(L"--", 0) == 0) {
             return usage(("unknown option " + narrow(a)).c_str());
@@ -147,7 +162,8 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     }
     std::string why;
-    if (engine.host->page() && !apply_page(*engine.host->page(), overrides, engine.host->name(), why)) return usage(why.c_str());
+    if (engine.host->page() && !apply_page(*engine.host->page(), overrides, engine.host->name(), why))
+        return usage(why.c_str());
     rty::audio::CfarConfig config;
     auto listening = rty::pipeline::listening_page([&config](const rty::audio::CfarConfig& c) { config = c; });
     if (!apply_page(listening, overrides, "listening", why)) return usage(why.c_str());
@@ -171,72 +187,74 @@ int wmain(int argc, wchar_t** argv) {
     std::atomic<size_t> next{0};
     std::mutex print;
     auto worker = [&] {
-      for (size_t f; (f = next++) < files.size();) {
-        auto& [id, path] = files[f];
-        std::vector<float> samples;
-        std::string why;
-        if (!rty::audio::read_file(path, samples, why)) {
-            std::lock_guard<std::mutex> lock(print);
-            std::printf("{\"id\":%s,\"error\":%s}\n", json(id).c_str(), json(why).c_str());
-            ++failed;
-            continue;
-        }
-        auto run = rty::pipeline::run_offline(samples, config, *engine.object);
-        std::string clips;
-        for (auto& c : run.clips) {
-            char nums[256];
-            std::snprintf(nums, sizeof nums,
-                          "{\"start_ms\":%lld,\"end_ms\":%lld,\"speech_end_ms\":%lld,\"speech_ms\":%d,\"overlapped\":%s,"
-                          "\"continues\":%s,\"compute_ms\":%.1f,\"emit_ms\":%.1f,",
-                          c.start_ms, c.end_ms, c.speech_end_ms, c.speech_ms, c.overlapped ? "true" : "false",
-                          c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
-            clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
-                     ",\"glued\":" + json(c.glued) + "}";
-        }
-        if (!trace_dir.empty()) {
-            std::string name;  // the id as a file name
-            for (char ch : id) name += std::isalnum((unsigned char)ch) || ch == '-' || ch == '.' ? ch : '_';
-            if (name.size() > 80) name = name.substr(name.size() - 80);
-            std::string cells;
-            char cell[64];
-            for (auto& t : run.cells) {
-                std::snprintf(cell, sizeof cell, "%s[%.1f,%.1f,%d]", cells.empty() ? "" : ",", t.power_db,
-                              t.threshold_db, t.alarm ? 1 : 0);
-                cells += cell;
-            }
-            std::string marks;
-            for (auto& m : run.marks) {
-                char num[64];
-                std::snprintf(num, sizeof num, ",%.1f,", m.ms);
-                std::string v = std::isnan(m.value) ? "null" : std::to_string(m.value);
-                marks += (marks.empty() ? "[" : ",[") + json(m.track) + num + v + "," + json(m.text) + "]";
-            }
-            std::ofstream f(std::filesystem::path(trace_dir) / (widen(name) + L".trace.json"), std::ios::binary);
-            f << "{\"id\":" << json(id) << ",\"file\":" << json(narrow(path)) << ",\"cell_ms\":" << config.cell_ms
-              << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "],\"marks\":[" << marks << "]}\n";
-            if (!f) {
+        for (size_t f; (f = next++) < files.size();) {
+            auto& [id, path] = files[f];
+            std::vector<float> samples;
+            std::string why;
+            if (!rty::audio::read_file(path, samples, why)) {
                 std::lock_guard<std::mutex> lock(print);
-                std::fprintf(stderr, "r-tp0-bench: can't write the trace for %s\n", id.c_str());
+                std::printf("{\"id\":%s,\"error\":%s}\n", json(id).c_str(), json(why).c_str());
+                ++failed;
+                continue;
             }
+            auto run = rty::pipeline::run_offline(samples, config, *engine.object);
+            std::string clips;
+            for (auto& c : run.clips) {
+                char nums[256];
+                std::snprintf(
+                    nums, sizeof nums,
+                    "{\"start_ms\":%lld,\"end_ms\":%lld,\"speech_end_ms\":%lld,\"speech_ms\":%d,\"overlapped\":%s,"
+                    "\"continues\":%s,\"compute_ms\":%.1f,\"emit_ms\":%.1f,",
+                    c.start_ms, c.end_ms, c.speech_end_ms, c.speech_ms, c.overlapped ? "true" : "false",
+                    c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
+                clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
+                         ",\"glued\":" + json(c.glued) + "}";
+            }
+            if (!trace_dir.empty()) {
+                std::string name;  // the id as a file name
+                for (char ch : id) name += std::isalnum((unsigned char)ch) || ch == '-' || ch == '.' ? ch : '_';
+                if (name.size() > 80) name = name.substr(name.size() - 80);
+                std::string cells;
+                char cell[64];
+                for (auto& t : run.cells) {
+                    std::snprintf(cell, sizeof cell, "%s[%.1f,%.1f,%d]", cells.empty() ? "" : ",", t.power_db,
+                                  t.threshold_db, t.alarm ? 1 : 0);
+                    cells += cell;
+                }
+                std::string marks;
+                for (auto& m : run.marks) {
+                    char num[64];
+                    std::snprintf(num, sizeof num, ",%.1f,", m.ms);
+                    std::string v = std::isnan(m.value) ? "null" : std::to_string(m.value);
+                    marks += (marks.empty() ? "[" : ",[") + json(m.track) + num + v + "," + json(m.text) + "]";
+                }
+                std::ofstream f(std::filesystem::path(trace_dir) / (widen(name) + L".trace.json"), std::ios::binary);
+                f << "{\"id\":" << json(id) << ",\"file\":" << json(narrow(path)) << ",\"cell_ms\":" << config.cell_ms
+                  << ",\"cells\":[" << cells << "],\"clips\":[" << clips << "],\"marks\":[" << marks << "]}\n";
+                if (!f) {
+                    std::lock_guard<std::mutex> lock(print);
+                    std::fprintf(stderr, "r-tp0-bench: can't write the trace for %s\n", id.c_str());
+                }
+            }
+            std::lock_guard<std::mutex> lock(print);
+            std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n",
+                        json(id).c_str(), run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str());
+            std::fflush(stdout);
         }
-        std::lock_guard<std::mutex> lock(print);
-        std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n", json(id).c_str(),
-                    run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str());
-        std::fflush(stdout);
-      }
     };
     if (parallel > 1)
-        std::fprintf(stderr,
-                     "r-tp0-bench: warning: %d files at once share the GPU, so each file's compute_ms, emit_ms and delays "
-                     "include their contention and are not one live stream's. The engine must allow %d at once "
-                     "(whisper: --set whisper-engine.parallel_runs=%d) or the files wait for each other.\n",
-                     parallel, parallel, parallel);
+        std::fprintf(
+            stderr,
+            "r-tp0-bench: warning: %d files at once share the GPU, so each file's compute_ms, emit_ms and delays "
+            "include their contention and are not one live stream's. The engine must allow %d at once "
+            "(whisper: --set whisper-engine.parallel_runs=%d) or the files wait for each other.\n",
+            parallel, parallel, parallel);
     auto start = std::chrono::steady_clock::now();
     std::vector<std::thread> threads;
     for (int t = 0; t < parallel; ++t) threads.emplace_back(worker);
     for (auto& t : threads) t.join();
     if (parallel > 1)
         std::fprintf(stderr, "r-tp0-bench: %zu files in %.1f s with %d at once\n", files.size(),
-                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), parallel);
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), parallel);
     return failed ? 1 : 0;
 }
