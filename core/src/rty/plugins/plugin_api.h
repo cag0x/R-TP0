@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "rty/core/logging.h"
+#include "rty/core/utf8.h"  // rty::widen and rty::narrow (UTF-8 <-> UTF-16), header-only: for plugins too
 #include "rty/models/engine.h"
 #include "rty/outputs/output.h"
 
