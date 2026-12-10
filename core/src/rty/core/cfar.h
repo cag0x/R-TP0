@@ -1,6 +1,6 @@
 #pragma once
 /// @file
-/// TODO-BRIEF
+/// The speech detector: a CFAR detector over the audio's power, and the clips of speech it cuts for the engine.
 #include <algorithm>
 #include <memory>
 #include <vector>

@@ -55,14 +55,14 @@ anywhere.
 
 ## Getting started
 
-1. Install it (or build it, see below). On the Input page, pick a model: ones marked "download" (with their size
-   and license) are fetched into `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on, checked against their
-   SHA-256, and listening starts when they're in. Model files you put there yourself (or in `models\` next to
-   `r-tp0.exe`) are listed too.
-2. Run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box appears in the lower part of the screen.
-3. Press **Ctrl+Alt+U** to open the settings window. It opens on the **Input** tab: choose what to listen to and
-   the model. While the window is open, drag the subtitle where you want it, and drag its sides to change its width.
-4. Tick **Listening**, or press **Ctrl+Alt+L**. If the device goes away (unplugged, disabled), the subtitle says it's
+1. Install it (or build it, see below), and run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box
+   appears in the lower part of the screen.
+2. Press **Ctrl+Alt+U** to open the settings window. It opens on the **Input** tab: choose what to listen to and
+   the model. Models marked "download" (with their size and license) are fetched into
+   `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on, checked against their SHA-256, and listening starts
+   when they're in; model files you put there yourself (or in `models\` next to `r-tp0.exe`) are listed too.
+   While the window is open, drag the subtitle where you want it, and drag its sides to change its width.
+3. Tick **Listening**, or press **Ctrl+Alt+L**. If the device goes away (unplugged, disabled), the subtitle says it's
    waiting, and listening carries on by itself when it's back.
 
 Other tabs: **Whisper** the spoken language and the GPU, **Settings** the subtitle's look, **Outputs** where results
@@ -142,10 +142,11 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   branch from `dev`, and comes back as a pull request into `dev`; merging `dev` into `main` makes a release.
 - Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) check C and C++ formatting with
   clang-format (`.clang-format`), Python with ruff (`ruff.toml`), whitespace and final newlines, refuse large files
-  and commits straight to `main`, and check the documentation (`make docs-check`), plugins' make rules (on commit), commit subjects' scopes (on commit
-  message) and the branch name (on push). They only report, with a diff; they never change your files.
-  `make format` applies the fixes. Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
-  check that passes locally passes there; every rule is in one script, used by both.
+  and commits straight to `main`, and check the documentation (`make docs-check`) and plugins' make rules (on
+  commit), commit subjects' scopes (on commit message) and the branch name (on push). They only report, with a
+  diff; they never change your files. `make format` applies the fixes. Run the checks on everything with
+  `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a check that passes locally
+  passes there; every rule is in one script, used by both.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Test data and models are downloaded by scripts and
 never committed; please keep binary files out of pull requests.
