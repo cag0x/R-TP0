@@ -28,6 +28,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: "Doxygen, its theme and the std:: links, for the docs-check hook (as in bootstrap.sh)"
         run: sudo apt-get update && sudo apt-get install -y doxygen doxygen-awesome-css cppreference-doc-en-html
+      - name: whisper.cpp's headers, whose documentation ours links into (docs/whisper.Doxyfile)
+        run: git submodule update --init --depth 1 plugins/whisper/whisper.cpp
       - name: pre-commit, the same hooks and versions as the git hooks
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r tools/requirements-dev.txt

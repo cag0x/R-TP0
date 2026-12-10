@@ -97,6 +97,12 @@ format:
 # Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
 DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
           RTY_DOCS_OUT=$(abspath $(BUILD))/docs doxygen
+# whisper.cpp's API (docs/whisper.Doxyfile), which ours links into through its tag file; rebuilt when its headers change.
+WHISPER_TAG = $(BUILD)/docs/html/whisper/whisper.tag
+WHISPER_HEADERS = $(addprefix plugins/whisper/whisper.cpp/,include/whisper.h ggml/include/ggml.h ggml/include/ggml-backend.h)
+$(WHISPER_TAG): docs/whisper.Doxyfile $(WHISPER_HEADERS)
+	@mkdir -p $(BUILD)/docs/html
+	@RTY_WHISPER_HEADERS="$(WHISPER_HEADERS)" $(DOXYGEN) docs/whisper.Doxyfile
 
 ## docs: checks the documentation, builds it and serves it (docs-check, docs-build, docs-host)
 docs:
@@ -105,13 +111,13 @@ docs:
 
 ## docs-check: fails on any Doxygen warning (an undocumented symbol, a parameter or return value, a broken link)
 # Into a folder it then deletes: with GENERATE_HTML = NO, Doxygen skips the member docs and misses their warnings.
-docs-check:
+docs-check: $(WHISPER_TAG)
 	@rm -rf $(BUILD)/docs-check && mkdir -p $(BUILD)/docs-check
 	@{ cat docs/Doxyfile; echo "OUTPUT_DIRECTORY = $(abspath $(BUILD))/docs-check"; } | $(DOXYGEN) - && \
 	 rm -rf $(BUILD)/docs-check && echo "docs: no warnings"
 
 ## docs-build: the HTML into BUILD/docs/html; fails on warnings like docs-check
-docs-build:
+docs-build: $(WHISPER_TAG)
 	@mkdir -p $(BUILD)/docs
 	$(DOXYGEN) docs/Doxyfile
 	@echo "built $(BUILD)/docs/html/index.html"

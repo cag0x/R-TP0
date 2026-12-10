@@ -94,7 +94,7 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 | `make format` | fixes what the git hooks report: clang-format, ruff, whitespace, final newlines |
 | `make docs` | `docs-check`, `docs-build` and `docs-host` in turn |
 | `make docs-check` | fails on any Doxygen warning: an undocumented symbol, parameter or return value, a broken link |
-| `make docs-build` | the documentation's HTML into `build/docs/html` (fails on warnings too) |
+| `make docs-build` | the documentation's HTML into `build/docs/html`, whisper.cpp's API in `html/whisper` (fails on warnings too) |
 | `make docs-host` | serves `build/docs/html` at http://localhost:8000 (`DOCS_PORT=<port>` for another); Ctrl+C stops it |
 | `make distclean` | deletes `build/` entirely, test data and the Python venv too; run `./bootstrap.sh` again after it |
 

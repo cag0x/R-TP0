@@ -9,7 +9,7 @@ PROJECT_BRIEF          = "Live subtitles and translation for Windows"
 OUTPUT_DIRECTORY       = $(RTY_DOCS_OUT)
 
 # Ours only: the core, the plugins (headers and sources: a plugin's classes live in its .cpp), the pages. Third-party
-# code has its own documentation (docs/third_party.Doxyfile), linked through TAGFILES but never part of ours.
+# code has its own documentation (whisper.cpp's: docs/whisper.Doxyfile), linked through TAGFILES but never part of ours.
 INPUT                  = docs/pages core/src/rty plugins CONTRIBUTING.md SECURITY.md
 FILE_PATTERNS          = *.h *.cpp *.md *.dox
 RECURSIVE              = YES
@@ -51,5 +51,7 @@ HTML_EXTRA_STYLESHEET  = /usr/share/doxygen-awesome-css/doxygen-awesome.css \
                          /usr/share/doxygen-awesome-css/doxygen-awesome-sidebar-only.css \
                          docs/rtd.css
 
-# Links into the C++ standard library's documentation (cppreference.com, Debian's cppreference-doc-en-html).
-TAGFILES               = /usr/share/devhelp/books/cppreference-doxygen-web.tag.xml=https://en.cppreference.com/w/
+# Links into the C++ standard library's documentation (cppreference.com, Debian's cppreference-doc-en-html), and into
+# whisper.cpp's, built next to ours in html/whisper (the Makefile builds it first).
+TAGFILES               = /usr/share/devhelp/books/cppreference-doxygen-web.tag.xml=https://en.cppreference.com/w/ \
+                         $(RTY_DOCS_OUT)/html/whisper/whisper.tag=whisper

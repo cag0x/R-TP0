@@ -16,5 +16,7 @@ documented.
 - [Topics](topics.html): the API sorted by what it does (core library, plugin API, host, app, bench, plugins).
 - [Namespaces](namespaces.html) and [classes](annotated.html).
 - [Files](files.html): the sources, as they are laid out in the repository.
+- [whisper.cpp](whisper/index.html): the part of whisper.cpp's and ggml's API the whisper plugin calls, with
+  whisper.cpp's own comments; whisper_* and ggml_* names in ours link there.
 
 For using the app rather than changing it, see the README on GitHub. Contributing: @ref md_CONTRIBUTING.
