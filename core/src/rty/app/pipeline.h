@@ -50,7 +50,9 @@ public:
     /// @param config The settings.
     void set_config(const audio::CfarConfig& config);
     /// For IPC: how listening goes.
-    /// @return running, waiting, the detector's level, threshold and alarm, in_clip, and the clip and result counts.
+    /// @return running, waiting, the detector's level, threshold and alarm, in_clip, the clip and result counts, and
+    /// wait_p50 / wait_p99: how long audio waited, from its arrival until the detector was done with it (ms, the last
+    /// 1000 feeds; "-" before any).
     std::string state();
     /// For IPC: the text shown since the last call.
     /// @return The text, and it's forgotten.
@@ -65,6 +67,9 @@ private:
     /// @param text The line.
     /// @param flags models::Result flags.
     void post(const std::string& text, uint32_t flags);
+    /// Notes how long audio waited for the detector, for state().
+    /// @param arrived When the audio arrived.
+    void note_wait(std::chrono::steady_clock::time_point arrived);
 
     logging::Logger log_;                ///< the pipeline's logger
     HWND notify_;                        ///< the window results are posted to
@@ -77,11 +82,13 @@ private:
     std::atomic<bool> waiting_{false};   ///< for the device to come back
     std::thread thread_;                 ///< runs run()
     std::atomic<bool> quit_{false};      ///< asks the thread to end
-    std::mutex mutex_;                   ///< guards config_, config_changed_, stats_, heard_
+    std::mutex mutex_;                   ///< guards config_, config_changed_, stats_, heard_, waits_
     audio::CfarConfig config_;           ///< the speech detection settings
     bool config_changed_ = false;        ///< set_config was called; the thread restarts the detector
     audio::CfarStats stats_;             ///< the detector's stats, for state()
     std::string heard_;                  ///< the text shown since take_heard() last ran
+    std::vector<float> waits_;           ///< the last 1000 note_wait()s, ms; a ring
+    size_t waits_next_ = 0;              ///< where the next one goes in waits_
     std::atomic<long long> clips_{0};    ///< clips detected since start()
     std::atomic<long long> results_{0};  ///< results posted since start()
 };

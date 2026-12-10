@@ -2,6 +2,7 @@
 /// Implementation of rty/app/pipeline.h.
 /// @ingroup app
 #include "rty/app/pipeline.h"
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <utility>
@@ -24,6 +25,7 @@ bool Pipeline::start(models::Engine* engine, const audio::Device* device, const 
     config_ = config;
     quit_ = false;
     clips_ = results_ = 0;
+    waits_.clear();
     thread_ = std::thread([this] { run(); });
     if (!waiting_) LOG_INFO(log_, "listening to %s", capture_.device_name().c_str());
     return true;
@@ -43,6 +45,29 @@ void Pipeline::set_config(const audio::CfarConfig& config) {
     config_changed_ = true;
 }
 
+void Pipeline::note_wait(std::chrono::steady_clock::time_point arrived) {
+    float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - arrived).count();
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (waits_.size() < 1000)
+        waits_.push_back(ms);
+    else
+        waits_[waits_next_] = ms;
+    waits_next_ = (waits_next_ + 1) % 1000;
+}
+
+/// A percentile of the waits, for state().
+/// @param waits The waits, ms; reordered.
+/// @param q The percentile, 0-100.
+/// @return It, with one decimal and "ms", or "-" if there are none.
+static std::string percentile(std::vector<float>& waits, int q) {
+    if (waits.empty()) return "-";
+    auto at = waits.begin() + (waits.size() - 1) * q / 100;
+    std::nth_element(waits.begin(), at, waits.end());
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1fms", *at);
+    return buf;
+}
+
 std::string Pipeline::state() {
     std::lock_guard<std::mutex> lock(mutex_);
     char buf[200];
@@ -50,7 +75,8 @@ std::string Pipeline::state() {
                   "running=%d waiting=%d level=%.1fdB threshold=%.1fdB alarm=%d in_clip=%d clips=%lld results=%lld",
                   (int)running(), (int)waiting_.load(), stats_.cut_db, stats_.threshold_db, (int)stats_.alarm,
                   (int)stats_.in_clip, clips_.load(), results_.load());
-    return buf;
+    std::vector<float> waits = waits_;
+    return buf + (" wait_p50=" + percentile(waits, 50)) + " wait_p99=" + percentile(waits, 99);
 }
 
 std::string Pipeline::take_heard() {
@@ -99,9 +125,13 @@ void Pipeline::run() {
                 LOG_DEBUG(log_, "detector (re)started, delay %d ms", config_.delay_ms());
             }
         }
-        std::vector<float> samples = capture_.take();
+        std::chrono::steady_clock::time_point arrived;
+        std::vector<float> samples = capture_.take(&arrived);
         std::vector<audio::Clip> clips;
-        if (!samples.empty()) detector->feed(samples.data(), samples.size(), clips);
+        if (!samples.empty()) {
+            detector->feed(samples.data(), samples.size(), clips);
+            note_wait(arrived);
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stats_ = detector->stats();

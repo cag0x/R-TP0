@@ -10,10 +10,11 @@ namespace rty::audio {
 
 /// The capture's miniaudio device and the samples it delivered.
 struct Capture::Impl {
-    ma_device device;            ///< must not move once initialised: Impl lives on the heap
-    bool started = false;        ///< whether device is initialised and running
-    std::mutex mutex;            ///< guards samples
-    std::vector<float> samples;  ///< captured, not yet taken; the last MAX_SECONDS at most
+    ma_device device;                              ///< must not move once initialised: Impl lives on the heap
+    bool started = false;                          ///< whether device is initialised and running
+    std::mutex mutex;                              ///< guards samples
+    std::vector<float> samples;                    ///< captured, not yet taken; the last MAX_SECONDS at most
+    std::chrono::steady_clock::time_point oldest;  ///< when samples' first one arrived
 
     /// miniaudio's data callback, on its audio thread: keeps the new samples.
     /// @param d The device; its pUserData is the Impl.
@@ -23,6 +24,7 @@ struct Capture::Impl {
         auto* self = (Impl*)d->pUserData;
         auto* in = (const float*)input;
         std::lock_guard<std::mutex> lock(self->mutex);
+        if (self->samples.empty()) self->oldest = std::chrono::steady_clock::now();
         self->samples.insert(self->samples.end(), in, in + frames);
         size_t max = (size_t)MAX_SECONDS * SAMPLE_RATE;
         if (self->samples.size() > max) self->samples.erase(self->samples.begin(), self->samples.end() - max);
@@ -131,8 +133,9 @@ std::string Capture::device_name() const {
     return name;
 }
 
-std::vector<float> Capture::take() {
+std::vector<float> Capture::take(std::chrono::steady_clock::time_point* arrived) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (arrived) *arrived = impl_->oldest;
     std::vector<float> out;
     out.swap(impl_->samples);
     return out;

@@ -1,6 +1,7 @@
 #pragma once
 /// @file
 /// Audio devices, and recording one as engines take it: 16 kHz mono.
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,8 +69,9 @@ public:
     /// @return Its name.
     std::string device_name() const;
     /// The samples recorded since the last take.
+    /// @param arrived When the oldest of them arrived (steady clock), if not null and there are any.
     /// @return Them, oldest first.
-    std::vector<float> take();
+    std::vector<float> take(std::chrono::steady_clock::time_point* arrived = nullptr);
 
 private:
     struct Impl;
