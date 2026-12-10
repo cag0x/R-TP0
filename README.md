@@ -105,8 +105,14 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 - Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`. `make plugin <name>` builds one plugin:
   a folder in `plugins/` (`make plugin whisper`) or the path to a plugin folder outside the repo.
 
-Contributions are welcome. Test data and models are downloaded by scripts and never committed; please keep binary
-files out of pull requests.
+- Branches: `main` is the stable branch and `dev` the next version; both are protected. Work happens in a fork, on a
+  branch from `dev`, and comes back as a pull request into `dev`; merging `dev` into `main` makes a release.
+- Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) format C and C++ with clang-format
+  (`.clang-format`) and Python with ruff (`ruff.toml`), and refuse large files and commits straight to `main`. Run
+  them on everything with `build/venv/bin/pre-commit run --all-files`; CI runs the same hooks.
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Test data and models are downloaded by scripts and
+never committed; please keep binary files out of pull requests.
 
 ## Releases
 
@@ -115,10 +121,11 @@ files out of pull requests.
 plugins, `LICENSE`, this README and `THIRD_PARTY_NOTICES.txt` (the licenses of the libraries built in). Models are
 downloaded separately.
 
-A release is a tag `release/v<version>` on `main`, matching the version in `CMakeLists.txt`. GitHub Actions then
-builds, runs the unit tests on Windows and drafts a GitHub release with the installer, the zip and the unstripped binaries (for
-reading crash dumps); a maintainer checks the draft and publishes it. Every push to `main` and every pull request
-is built and unit-tested the same way.
+A release is a merge of `dev` into `main`; bump the version in `CMakeLists.txt` on `dev` first (a version already
+released stops the release). GitHub Actions then builds, runs the unit tests on Windows and drafts a GitHub release,
+tag `release/v<version>`, with the installer, the zip and the unstripped binaries (for reading crash dumps); a
+maintainer checks the draft and publishes it. Every push to `main` or `dev` and every pull request is checked, built
+and unit-tested the same way.
 
 ## How this project uses AI
 
