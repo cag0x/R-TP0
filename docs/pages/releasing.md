@@ -20,6 +20,9 @@ forks go there. Both are protected; nobody pushes to them directly.
      `THIRD_PARTY_NOTICES.txt`;
    - the unstripped binaries, for reading users' crash dumps (see @ref debugging "Debugging").
 4. A maintainer checks the draft (install it, run it) and publishes it.
+5. Publishing it runs `.github/workflows/docs.yml`: it builds this documentation from the release's tag
+   (`make docs-build`) and puts it on the `doc-deploy` branch at `v<version>/docs/`, which GitHub Pages serves at
+   https://cag0x.github.io/R-TP0/ (the root opens the release published last). `doc-deploy` holds only the site.
 
 Models are never part of a release: users download them from the app.
 

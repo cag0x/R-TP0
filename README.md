@@ -130,7 +130,8 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `%LOCALAPPDATA%\R-TP0`).
 - The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
   name; only user-facing names say R-TP0.
-- Writing a plugin: see the plugin-development guide in the documentation (`make docs`) and the example in
+- Writing a plugin: see the plugin-development guide in the documentation ([online](https://cag0x.github.io/R-TP0/)
+  for the latest release, or `make docs`) and the example in
   `examples/hello-world`; `make plugin <path>` builds a plugin folder on its own, as an
   outside author would. A plugin may add make rules in `<folder>/plugin.mk`, which the root Makefile includes:
   targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no
@@ -161,7 +162,8 @@ downloaded separately.
 A release is a merge of `dev` into `main`; bump the version in `CMakeLists.txt` on `dev` first (a version already
 released stops the release). GitHub Actions then builds, runs the tests on Windows and drafts a GitHub release,
 tag `release/v<version>`, with the installer, the zip and the unstripped binaries (for reading crash dumps); a
-maintainer checks the draft and publishes it. Every push to `main` or `dev` and every pull request is checked, built
+maintainer checks the draft and publishes it. Publishing it puts that version's documentation on
+[the documentation site](https://cag0x.github.io/R-TP0/) (`v<version>/docs/` on the `doc-deploy` branch). Every push to `main` or `dev` and every pull request is checked, built
 and tested the same way.
 
 ## How this project uses AI
