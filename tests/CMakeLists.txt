@@ -13,3 +13,6 @@ set_tests_properties(bench PROPERTIES LABELS gpu)
 add_test(NAME build_plugin COMMAND make -C ${CMAKE_SOURCE_DIR} --no-print-directory BUILD=${CMAKE_BINARY_DIR}
          hello-world-check)
 set_tests_properties(build_plugin PROPERTIES LABELS build)
+# The jank metrics' self-test (python3 only, no GPU): unit for `-L unit`, build so CI's Linux build job runs it.
+add_test(NAME jank COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/baseline/jank.py)
+set_tests_properties(jank PROPERTIES LABELS "unit;build")

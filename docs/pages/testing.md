@@ -72,5 +72,7 @@ every pull request.
 
 Tests say whether something works; how well the speech pipeline works is measured with `r-tp0-bench` and
 `tools/baseline/`: `fetch.sh` downloads public test sets, `run.sh <model>` runs them and prints word error rate and
-delay per set. Run it before and after a change to the detector or an engine, and put the numbers in the pull
-request.
+delay per set, and the jank metrics (`jank.py`, from the subtitle's timeline): words changed while shown per minute,
+how long a replaced word was on screen, and each word's lag from being spoken to taking its final form. Run it before
+and after a change to the detector or an engine, and put the numbers in the pull request. `ctest -R jank` runs
+`jank.py`'s self-test.

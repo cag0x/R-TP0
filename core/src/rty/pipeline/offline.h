@@ -22,8 +22,15 @@ struct ClipRun {
     bool continues = false;       ///< cut at the maximum length: the next clip carries on the same talk
     double compute_ms = 0;        ///< the engine's time for it
     double emit_ms = 0;           ///< when its text would show: latency after the talk = emit_ms - speech_end_ms
-    std::string text;             ///< the engine's
+    std::string text;             ///< the engine's final results
+    std::string partial;          ///< its provisional words (RESULT_PARTIAL): shown after the text until replaced
     std::string glued;            ///< without the words repeated from the previous clip: what is shown
+};
+
+/// The subtitle at one moment of an offline run.
+struct Shown {
+    double ms = 0;     ///< since when, on the simulated clock
+    std::string text;  ///< everything shown: the committed text and the provisional words after it
 };
 
 /// What an offline run found.
@@ -32,6 +39,7 @@ struct OfflineRun {
     audio::CfarStats stats;               ///< the detector's stats at the end
     std::vector<audio::CellTrace> cells;  ///< every decided cell, for plotting
     std::vector<trace::Mark> marks;       ///< debug marks from the detector and the engine (Host::trace_*)
+    std::vector<Shown> timeline;          ///< the subtitle each time it changed, for the jank metrics
     double audio_ms = 0;                  ///< the audio's length
     double compute_ms = 0;                ///< the engine's time, all clips
     /// The whole transcript.
