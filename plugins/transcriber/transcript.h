@@ -12,9 +12,11 @@ namespace rty::transcriber {
 
 /// One settled piece of the transcript.
 struct Cue {
-    int64_t start_ms = 0;  ///< from the start of the recording
-    int64_t end_ms = 0;    ///< from the start of the recording
-    std::string text;      ///< UTF-8, one line
+    int64_t start_ms = 0;   ///< from the start of the recording
+    int64_t end_ms = 0;     ///< from the start of the recording
+    std::string text;       ///< UTF-8, one line
+    std::string language;   ///< the detected source language ("ja"), empty if unknown
+    float confidence = -1;  ///< 0..1, -1 if unknown
 };
 
 /// Collects a recording's final results as cues timed from the recording's start (the toggle), not from the audio
@@ -58,5 +60,18 @@ std::string vtt(const std::vector<Cue>& cues);
 /// @param cues The cues.
 /// @return The file's text.
 std::string text(const std::vector<Cue>& cues);
+/// The cues as JSON lines (.jsonl), one object per cue: start_ms, end_ms, text, and language and confidence when known.
+/// @param cues The cues.
+/// @return The file's text.
+std::string jsonl(const std::vector<Cue>& cues);
+/// The cues as an Advanced SubStation Alpha (.ass) file, with one plain style.
+/// @param cues The cues.
+/// @return The file's text.
+std::string ass(const std::vector<Cue>& cues);
+/// The cues as a reStructuredText (.rst) document: a title, then each cue as a paragraph after its time.
+/// @param cues The cues.
+/// @param title The document's title.
+/// @return The file's text.
+std::string rst(const std::vector<Cue>& cues, const std::string& title);
 
 }  // namespace rty::transcriber

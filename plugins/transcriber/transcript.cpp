@@ -4,6 +4,7 @@
 #include "transcript.h"
 #include <algorithm>
 #include <cstdio>
+#include <nlohmann/json.hpp>
 
 namespace rty::transcriber {
 
@@ -30,7 +31,7 @@ bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
     if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_)  // the first, or listening restarted: by the clock
         offset_ = std::max<int64_t>(now_ms - start_ - (r.end_ms - r.start_ms), 0) - r.start_ms;
     last_stream_ms_ = r.start_ms;
-    Cue c{r.start_ms + offset_, r.end_ms + offset_, line};
+    Cue c{r.start_ms + offset_, r.end_ms + offset_, line, r.language, r.confidence};
     if (!cues_.empty()) c.start_ms = std::max(c.start_ms, cues_.back().end_ms);  // clips overlap: no cue does
     c.end_ms = std::max(c.end_ms, c.start_ms);
     cues_.push_back(c);
@@ -65,6 +66,58 @@ std::string vtt(const std::vector<Cue>& cues) {
 std::string text(const std::vector<Cue>& cues) {
     std::string out;
     for (auto& c : cues) out += c.text + "\n";
+    return out;
+}
+
+std::string jsonl(const std::vector<Cue>& cues) {
+    std::string out;
+    for (auto& c : cues) {
+        nlohmann::json j = {{"start_ms", c.start_ms}, {"end_ms", c.end_ms}, {"text", c.text}};
+        if (!c.language.empty()) j["language"] = c.language;
+        if (c.confidence >= 0) j["confidence"] = c.confidence;
+        out += j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";  // bad UTF-8 never throws
+    }
+    return out;
+}
+
+/// A time as ASS writes it.
+/// @param ms Milliseconds, 0 or more.
+/// @return `H:MM:SS.cc` (centiseconds).
+static std::string ass_time(int64_t ms) {
+    char out[32];
+    snprintf(out, sizeof out, "%lld:%02lld:%02lld.%02lld", (long long)(ms / 3600000), (long long)(ms / 60000 % 60),
+             (long long)(ms / 1000 % 60), (long long)(ms % 1000 / 10));
+    return out;
+}
+
+std::string ass(const std::vector<Cue>& cues) {
+    std::string out =
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n"
+        "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+        "MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Arial,56,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,3,0,2,60,60,50,1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+    for (auto& c : cues) {
+        std::string t = c.text;
+        std::replace(t.begin(), t.end(), '{', '(');  // braces hold ASS override tags: would hide the text
+        std::replace(t.begin(), t.end(), '}', ')');
+        out += "Dialogue: 0," + ass_time(c.start_ms) + "," + ass_time(c.end_ms) + ",Default,,0,0,0,," + t + "\n";
+    }
+    return out;
+}
+
+std::string rst(const std::vector<Cue>& cues, const std::string& title) {
+    // UTF-8 bytes are never fewer than the title's columns (CJK: 3 bytes, 2 columns); RST allows a longer underline
+    std::string out = title + "\n" + std::string(title.size(), '=') + "\n\n";
+    for (auto& c : cues) {
+        std::string t;
+        for (char ch : c.text) {
+            if (std::string("\\*`_|").find(ch) != std::string::npos) t += '\\';  // RST markup, shown as is
+            t += ch;
+        }
+        out += "``" + timestamp(c.start_ms, ',').substr(0, 8) + "`` " + t + "\n\n";
+    }
     return out;
 }
 

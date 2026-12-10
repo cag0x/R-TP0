@@ -66,6 +66,24 @@ static void test_formats() {
     ASSERT_STR("Hello.\na --> b\n", transcriber::text(cues));
 }
 
+static void test_jsonl() {
+    std::vector<Cue> cues = {{0, 1500, "Say \"hi\".", "ja", 0.5f}, {2000, 2500, "No more."}};
+    ASSERT_STR(
+        "{\"confidence\":0.5,\"end_ms\":1500,\"language\":\"ja\",\"start_ms\":0,\"text\":\"Say \\\"hi\\\".\"}\n"
+        "{\"end_ms\":2500,\"start_ms\":2000,\"text\":\"No more.\"}\n",
+        transcriber::jsonl(cues));
+}
+static void test_ass() {
+    std::string ass = transcriber::ass({{3723004, 3724000, "a {b}"}});
+    TEST_ASSERT_TRUE(ass.rfind("[Script Info]\n", 0) == 0);
+    TEST_ASSERT_TRUE(ass.find("\nDialogue: 0,1:02:03.00,1:02:04.00,Default,,0,0,0,,a (b)\n") != std::string::npos);
+}
+static void test_rst() {
+    ASSERT_STR("T\n=\n\n``00:00:01`` a\\*b\\_c\n\n", transcriber::rst({{1500, 2000, "a*b_c"}}, "T"));
+    ASSERT_STR("\u65e5\n===\n\n", transcriber::rst({}, "\u65e5"));  // a wide character: underline at least 2
+}
+
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_later_cues_keep_the_streams_spacing);
           RUN_TEST(test_overlapping_clips_dont_overlap_cues); RUN_TEST(test_restarted_stream_is_placed_by_the_clock);
-          RUN_TEST(test_only_final_text_counts); RUN_TEST(test_formats);)
+          RUN_TEST(test_only_final_text_counts); RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass);
+          RUN_TEST(test_rst);)

@@ -30,7 +30,8 @@ static void test_records_while_toggled_on() {
     std::filesystem::remove_all(rty::widen(dir), ec);
     EXPECT("ok recording=false", "plugin-setting transcriber recording");  // never resumed after a restart
     EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
-    EXPECT("ok vtt=true", "plugin-setting transcriber vtt true");
+    for (const char* f : {"vtt", "jsonl", "ass", "rst"})
+        EXPECT(std::string("ok ") + f + "=true", std::string("plugin-setting transcriber ") + f + " true");
     EXPECT("ok transcriber running", "output transcriber on");
     EXPECT("ok", "result final Not recorded yet.");
     EXPECT("ok recording=true", "plugin-setting transcriber recording true");
@@ -44,6 +45,9 @@ static void test_records_while_toggled_on() {
     TEST_ASSERT_TRUE_MESSAGE(srt.rfind("1\n00:00:", 0) == 0, srt.c_str());
     TEST_ASSERT_TRUE_MESSAGE(srt.find("Hello there.\n\n2\n") != std::string::npos, srt.c_str());
     TEST_ASSERT_TRUE(read_file(dir, ".vtt").rfind("WEBVTT\n\n", 0) == 0);
+    TEST_ASSERT_TRUE(read_file(dir, ".jsonl").find("\"text\":\"Second line.\"}\n") != std::string::npos);
+    TEST_ASSERT_TRUE(read_file(dir, ".ass").find(",,Hello there.\n") != std::string::npos);
+    TEST_ASSERT_TRUE(read_file(dir, ".rst").rfind("Transcript 20", 0) == 0);
     EXPECT("ok", "debug-log-has recording to " + dir);
 }
 

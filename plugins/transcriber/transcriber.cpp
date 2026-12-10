@@ -66,6 +66,9 @@ public:
             {"srt", "SubRip subtitles (.srt)", Field::Type::Bool, "true"},
             {"vtt", "WebVTT subtitles (.vtt)", Field::Type::Bool, "false"},
             {"txt", "Plain text (.txt)", Field::Type::Bool, "true"},
+            {"jsonl", "JSON lines (.jsonl)", Field::Type::Bool, "false"},
+            {"ass", "Styled subtitles (.ass)", Field::Type::Bool, "false"},
+            {"rst", "reStructuredText (.rst)", Field::Type::Bool, "false"},
         };
         page.on_change = [this](const std::string& key, const std::string& value) { on_change(key, value); };
         host.register_settings_page(page);
@@ -131,6 +134,9 @@ private:
         if (key == "srt") srt_ = on;
         if (key == "vtt") vtt_ = on;
         if (key == "txt") txt_ = on;
+        if (key == "jsonl") jsonl_ = on;
+        if (key == "ass") ass_ = on;
+        if (key == "rst") rst_ = on;
     }
 
     /// Starts a new recording: new files, no cues. Called with mutex_ held.
@@ -151,11 +157,15 @@ private:
                 dirty_ = false;
                 auto cues = transcript_.cues();
                 std::string base = folder_ + "\\" + name_;
-                bool srt = srt_, vtt = vtt_, txt = txt_;
+                bool srt = srt_, vtt = vtt_, txt = txt_, jsonl = jsonl_, ass = ass_, rst = rst_;
+                std::string title = "Transcript " + name_;
                 lock.unlock();
                 if (srt) write(base + ".srt", rty::transcriber::srt(cues));
                 if (vtt) write(base + ".vtt", rty::transcriber::vtt(cues));
                 if (txt) write(base + ".txt", rty::transcriber::text(cues));
+                if (jsonl) write(base + ".jsonl", rty::transcriber::jsonl(cues));
+                if (ass) write(base + ".ass", rty::transcriber::ass(cues));
+                if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
                 lock.lock();
             }
             if (stopping_ && !dirty_) return;
@@ -228,6 +238,9 @@ private:
     bool srt_ = true;                          ///< setting: write .srt
     bool vtt_ = false;                         ///< setting: write .vtt
     bool txt_ = true;                          ///< setting: write .txt
+    bool jsonl_ = false;                       ///< setting: write .jsonl
+    bool ass_ = false;                         ///< setting: write .ass
+    bool rst_ = false;                         ///< setting: write .rst
     bool failing_ = false;                     ///< the writer's own: the last write failed
     std::atomic<DWORD> keys_id_{0};            ///< the shortcut thread, once its queue is made
     std::thread writer_;                       ///< the writing thread
