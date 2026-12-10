@@ -10,3 +10,12 @@
 [submodule "third_party/unity"]
 	path = third_party/unity
 	url = https://github.com/ThrowTheSwitch/Unity
+[submodule "third_party/json"]
+	path = third_party/json
+	url = https://github.com/nlohmann/json
+[submodule "third_party/inja"]
+	path = third_party/inja
+	url = https://github.com/pantor/inja
+[submodule "third_party/miniz"]
+	path = third_party/miniz
+	url = https://github.com/richgel999/miniz
