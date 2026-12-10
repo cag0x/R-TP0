@@ -1,7 +1,7 @@
 # Git hooks and CI checks. Install once: build/venv/bin/pre-commit install (bootstrap.sh does it).
 # Run on everything: build/venv/bin/pre-commit run --all-files
 exclude: ^(third_party|plugins/whisper/whisper\.cpp)/
-default_install_hook_types: [pre-commit, commit-msg]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -34,3 +34,15 @@ repos:
         entry: python3 tools/check_commit_msg.py
         language: system
         stages: [commit-msg]
+      - id: plugin-mk  # a plugin's make rules follow the plugin.mk convention (see the root Makefile)
+        name: plugin make rules follow the convention
+        entry: python3 tools/check_plugin_mk.py
+        language: system
+        files: ^(tests/)?plugins/[^/]+/([^/]*\.mk|[Mm]akefile|GNUmakefile)$
+      - id: branch-name  # <type>/<what>: feat/..., fix/issue-12
+        name: branch name follows the convention
+        entry: python3 tools/check_branch.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
