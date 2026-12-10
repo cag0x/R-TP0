@@ -10,7 +10,9 @@ namespace rty::text {
 
 /// Clips overlap a little, so a clip's text can start with the last words of the one before. Returns `next` without
 /// them: the longest run of up to max_words words that ends `previous` and starts `next`, compared without case or
-/// punctuation ("America," matches "america").
+/// punctuation ("America," matches "america"). The clip's end cuts its last word, so Whisper often mishears it:
+/// words of 4 letters or more match when they are alike ("desire" and "design"), and a run of 2 words or more may
+/// end one word before `previous` does ("rudely at" then "rudely and").
 /// @param previous The text before.
 /// @param next The new text.
 /// @param max_words The longest overlap looked for, in words.

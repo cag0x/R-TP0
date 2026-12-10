@@ -32,14 +32,35 @@ static std::vector<Word> words(const std::string& s) {
     return out;
 }
 
+/// Whether two words are the same, or alike enough to be one word heard twice: 4 letters or more each, and their
+/// longest common subsequence more than 60% of their letters (2 * common / (a + b); "desire" and "design": 0.67).
+/// @param a A word's key.
+/// @param b Another word's key.
+/// @return Whether they count as the same word.
+static bool alike(const std::string& a, const std::string& b) {
+    if (a == b) return true;
+    if (a.size() < 4 || b.size() < 4) return false;
+    std::vector<size_t> row(b.size() + 1, 0);
+    for (char ca : a)
+        for (size_t j = 0, diag = 0; j < b.size(); ++j) {
+            size_t up = row[j + 1];
+            row[j + 1] = ca == b[j] ? diag + 1 : std::max(up, row[j]);
+            diag = up;
+        }
+    return 10 * 2 * row.back() > 6 * (a.size() + b.size());
+}
+
 std::string drop_overlap(const std::string& previous, const std::string& next, int max_words) {
     auto a = words(previous), b = words(next);
-    for (int n = std::min({max_words, (int)a.size(), (int)b.size()}); n > 0; --n) {
-        auto same = [](const Word& x, const Word& y) { return x.key == y.key; };
-        if (!std::equal(a.end() - n, a.end(), b.begin(), same)) continue;
-        size_t cut = b[n - 1].end;
-        while (cut < next.size() && std::isspace((unsigned char)next[cut])) ++cut;
-        return next.substr(cut);
+    auto same = [](const Word& x, const Word& y) { return alike(x.key, y.key); };
+    for (size_t skip = 0; skip <= 1 && skip < a.size(); ++skip) {  // skip: a misheard last word of previous
+        auto end = a.end() - skip;
+        for (int n = std::min({max_words, (int)(a.size() - skip), (int)b.size()}); n >= (skip ? 2 : 1); --n) {
+            if (!std::equal(end - n, end, b.begin(), same)) continue;
+            size_t cut = b[n - 1].end;
+            while (cut < next.size() && std::isspace((unsigned char)next[cut])) ++cut;
+            return next.substr(cut);
+        }
     }
     return next;
 }
