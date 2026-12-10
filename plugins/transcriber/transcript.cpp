@@ -4,6 +4,8 @@
 #include "transcript.h"
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <inja/inja.hpp>
 #include <nlohmann/json.hpp>
 #include "miniz.h"
 
@@ -177,6 +179,35 @@ std::string docx(const std::vector<Cue>& cues, const std::string& title) {
     std::string out = ok ? std::string((const char*)data, size) : "";
     mz_zip_writer_end(&zip);  // frees data too
     return out;
+}
+
+std::string render_template(const std::vector<Cue>& cues, const std::string& title, const std::string& tmpl,
+                            std::string& error) {
+    nlohmann::json data = {{"title", title}, {"cues", nlohmann::json::array()}};
+    for (auto& c : cues)
+        data["cues"].push_back({{"start", timestamp(c.start_ms, ',')},
+                                {"end", timestamp(c.end_ms, ',')},
+                                {"start_ms", c.start_ms},
+                                {"end_ms", c.end_ms},
+                                {"text", c.text},
+                                {"language", c.language},
+                                {"confidence", c.confidence}});
+    try {
+        inja::Environment env;
+        env.set_search_included_templates_in_files(false);  // a template is one file; no reading others
+        return env.render(tmpl, data);
+    } catch (const std::exception& e) {
+        error = e.what();
+        return "";
+    }
+}
+
+std::string template_extension(const std::string& path) {
+    std::filesystem::path p = std::filesystem::u8path(path).filename();
+    for (const char* engine : {".inja", ".jinja", ".j2"})
+        if (p.extension() == engine) p = p.stem();
+    std::string ext = p.extension().u8string();
+    return ext.empty() ? ".txt" : ext;
 }
 
 }  // namespace rty::transcriber

@@ -78,5 +78,19 @@ std::string rst(const std::vector<Cue>& cues, const std::string& title);
 /// @param title The document's title.
 /// @return The file's bytes (a zip), or empty if zipping failed.
 std::string docx(const std::vector<Cue>& cues, const std::string& title);
+/// The cues through a text template (inja, Jinja-style). The template sees `title`, and `cues`: each with `start`
+/// and `end` (`HH:MM:SS,mmm`), `start_ms`, `end_ms`, `text`, `language` and `confidence` (-1 if unknown).
+/// @param cues The cues.
+/// @param title The document's title.
+/// @param tmpl The template's text.
+/// @param error Set to what's wrong when the template can't be rendered.
+/// @return The rendered text, or empty with error set.
+std::string render_template(const std::vector<Cue>& cues, const std::string& title, const std::string& tmpl,
+                            std::string& error);
+/// The extension a template's output gets: the template's own, after `.inja`, `.jinja` or `.j2` is taken off
+/// (`notes.md.inja` -> `.md`, `page.html` -> `.html`).
+/// @param path The template's file name or path.
+/// @return The extension with its dot, or `.txt` if it has none.
+std::string template_extension(const std::string& path);
 
 }  // namespace rty::transcriber

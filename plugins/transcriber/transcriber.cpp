@@ -70,6 +70,7 @@ public:
             {"ass", "Styled subtitles (.ass)", Field::Type::Bool, "false"},
             {"rst", "reStructuredText (.rst)", Field::Type::Bool, "false"},
             {"docx", "Word document (.docx)", Field::Type::Bool, "false"},
+            {"template", "Text template (inja/Jinja file, empty for none)", Field::Type::Text, ""},
         };
         page.on_change = [this](const std::string& key, const std::string& value) { on_change(key, value); };
         host.register_settings_page(page);
@@ -138,6 +139,7 @@ private:
         if (key == "ass") ass_ = on;
         if (key == "rst") rst_ = on;
         if (key == "docx") docx_ = on;
+        if (key == "template") template_ = value;
     }
 
     /// Starts a new recording: new files, no cues. Called with mutex_ held.
@@ -161,6 +163,7 @@ private:
                 bool srt = srt_, vtt = vtt_, txt = txt_, jsonl = jsonl_, ass = ass_, rst = rst_, docx = docx_;
                 std::string title = "Transcript " + name_;
                 bool last = !recording_;  // the write after a stop
+                std::string tmpl = template_;
                 lock.unlock();
                 if (srt) write(base + ".srt", rty::transcriber::srt(cues));
                 if (vtt) write(base + ".vtt", rty::transcriber::vtt(cues));
@@ -169,6 +172,7 @@ private:
                 if (ass) write(base + ".ass", rty::transcriber::ass(cues));
                 if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
                 if (docx) write(base + ".docx", rty::transcriber::docx(cues, title));
+                if (!tmpl.empty()) write_template(tmpl, base, cues, title);
                 if (last) LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
                 lock.lock();
             }
@@ -197,6 +201,25 @@ private:
                 LOG_WARN(log_, "can't write %s", path.c_str());
         }
         failing_ = !ok;
+    }
+
+    /// Renders the template, read afresh so edits apply at once, into base + its extension. Logs a problem once,
+    /// not on every cue.
+    /// @param path The template file, UTF-8.
+    /// @param base The recording's files' path without extension.
+    /// @param cues The cues.
+    /// @param title The document's title.
+    void write_template(const std::string& path, const std::string& base,
+                        const std::vector<rty::transcriber::Cue>& cues, const std::string& title) {
+        std::ifstream in(std::filesystem::path(widen(path)), std::ios::binary);
+        std::string tmpl((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()), error;
+        std::string out = in ? rty::transcriber::render_template(cues, title, tmpl, error) : "";
+        if (!in) error = "can't read it";
+        if (error.empty())
+            write(base + rty::transcriber::template_extension(path), out);
+        else if (error != template_error_)
+            LOG_WARN(log_, "template %s: %s", path.c_str(), error.c_str());
+        template_error_ = error;
     }
 
     /// The shortcut thread: owns the global hotkey (it works while a game has focus) and flips Recording with it, on
@@ -246,7 +269,9 @@ private:
     bool ass_ = false;                         ///< setting: write .ass
     bool rst_ = false;                         ///< setting: write .rst
     bool docx_ = false;                        ///< setting: write .docx
+    std::string template_;                     ///< setting: the text template file, "" for none
     bool failing_ = false;                     ///< the writer's own: the last write failed
+    std::string template_error_;               ///< the writer's own: the template's last problem, "" if none
     std::atomic<DWORD> keys_id_{0};            ///< the shortcut thread, once its queue is made
     std::thread writer_;                       ///< the writing thread
     std::thread keys_;                         ///< the shortcut thread

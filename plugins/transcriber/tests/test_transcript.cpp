@@ -101,7 +101,22 @@ static void test_docx() {
     TEST_ASSERT_TRUE(xml.find(">a &lt; b &amp; c</w:t>") != std::string::npos);
 }
 
+static void test_text_template() {
+    std::string error;
+    ASSERT_STR("# T\n- 00:00:01,500 Hi. (ja)\n",
+               transcriber::render_template({{1500, 2000, "Hi.", "ja"}}, "T",
+                                            "# {{ title }}\n{% for c in cues %}- {{ c.start }} {{ c.text }} "
+                                            "({{ c.language }})\n{% endfor %}",
+                                            error));
+    ASSERT_STR("", error);
+    ASSERT_STR("", transcriber::render_template({}, "T", "{% for %}", error));
+    TEST_ASSERT_TRUE(error.size() > 0);
+    ASSERT_STR(".md", transcriber::template_extension("C:\\t\\notes.md.inja"));
+    ASSERT_STR(".html", transcriber::template_extension("page.html"));
+    ASSERT_STR(".txt", transcriber::template_extension("plain.j2"));
+}
+
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_later_cues_keep_the_streams_spacing);
           RUN_TEST(test_overlapping_clips_dont_overlap_cues); RUN_TEST(test_restarted_stream_is_placed_by_the_clock);
           RUN_TEST(test_only_final_text_counts); RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass);
-          RUN_TEST(test_rst); RUN_TEST(test_docx);)
+          RUN_TEST(test_rst); RUN_TEST(test_docx); RUN_TEST(test_text_template);)

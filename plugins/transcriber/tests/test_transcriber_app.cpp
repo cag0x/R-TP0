@@ -30,6 +30,10 @@ static void test_records_while_toggled_on() {
     EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
     for (const char* f : {"vtt", "jsonl", "ass", "rst", "docx"})
         EXPECT(std::string("ok ") + f + "=true", std::string("plugin-setting transcriber ") + f + " true");
+    std::string tmpl = tmp("transcript.md.inja");
+    std::ofstream(std::filesystem::path(rty::widen(tmpl)), std::ios::binary)
+        << "# {{ title }}\n{% for c in cues %}- {{ c.text }}\n{% endfor %}";
+    EXPECT("ok template=" + tmpl, "plugin-setting transcriber template " + tmpl);
     EXPECT("ok transcriber running", "output transcriber on");
     EXPECT("ok", "result final Not recorded yet.");
     EXPECT("ok recording=true", "plugin-setting transcriber recording true");
@@ -49,6 +53,8 @@ static void test_records_while_toggled_on() {
     TEST_ASSERT_TRUE(read_file(dir, ".jsonl").find("\"text\":\"Second line.\"}\n") != std::string::npos);
     TEST_ASSERT_TRUE(read_file(dir, ".ass").find(",,Hello there.\n") != std::string::npos);
     TEST_ASSERT_TRUE(read_file(dir, ".docx").rfind("PK", 0) == 0);  // a zip
+    std::string md = read_file(dir, ".md");
+    TEST_ASSERT_TRUE_MESSAGE(md.find("\n- Hello there.\n- Second line.\n") != std::string::npos, md.c_str());
     TEST_ASSERT_TRUE(read_file(dir, ".rst").rfind("Transcript 20", 0) == 0);
     EXPECT("ok", "debug-log-has recording to " + dir);
 }
