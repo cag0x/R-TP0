@@ -121,7 +121,9 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 - `r-tp0-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
 - `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
-  scores them. The data is downloaded by each developer, never committed.
+  scores them. The data is downloaded by each developer, never committed. Besides WER and delay, the score has jank
+  metrics (`jank.py`) from the subtitle's timeline: words changed while shown per minute, how long a replaced word
+  was on screen, and each word's lag from being spoken to taking its final form.
   The "TTS test" (`tts_baseline`) speaks `tts_script.tsv` with Windows' own voices: two speakers, an exact
   transcript, no download. `interrogate.py <model>` plays it to the running app through the speakers, one
   exchange at a time, and keeps a running score of what the app heard; below the minimum (`--min`, 80%) the

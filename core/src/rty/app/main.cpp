@@ -41,6 +41,8 @@ static const UINT_PTR QUIT_TIMER = 1;         ///< IPC `quit`: closes the window
 static const UINT_PTR EXIT_PROMPT_TIMER = 2;  ///< hides the Esc prompt after EXIT_PROMPT_MS
 static const UINT EXIT_PROMPT_MS = 3000;      ///< how long a first Esc waits for the second
 static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";  ///< the subtitle after a first Esc
+static const UINT_PTR CLOSE_HOVER_TIMER = 3;  ///< shows the close button once the mouse has been over the subtitle
+static const UINT CLOSE_HOVER_MS = 500;       ///< how long the mouse is over the subtitle before the close button shows
 /// The subtitle in edit mode, when it has no text.
 static const wchar_t* const EDIT_HINT = L"Drag to move the subtitle, drag its sides to change its width";
 static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels
@@ -49,6 +51,8 @@ static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its fir
 /// @return True in edit mode.
 static bool editing();
 static bool g_exit_prompt = false;                 ///< a first Esc was pressed: the subtitle asks to confirm
+static bool g_hover = false;                       ///< the mouse is over the subtitle
+static bool g_close_shown = false;                 ///< the close button is up (after CLOSE_HOVER_MS of hover)
 static std::wstring g_text = L"hello world";       ///< the subtitle's text
 static const rty::logging::Logger g_log("App");    ///< the app's logger
 static rty::render::Style g_style;                 ///< the subtitle's look, from [style]
@@ -422,6 +426,7 @@ static void relayout(HWND hwnd) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
     }
+    if (g_close_shown) rty::render::draw_close_button(image, g_style);
     DeleteObject(g_image.bitmap);
     g_image = image;
 
@@ -611,10 +616,47 @@ static void save_place(HWND hwnd) {
     LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld", r.left, r.top, r.right - r.left);
 }
 
-/// `subtitle`: its place and whether it's in edit mode. `subtitle place <x> <y> <width>`: moves it as a drag does
-/// (and saves). `subtitle hit <x> <y>`: what a mouse press at that screen point would grab.
+/// Whether a screen point is on the close button, while it's up.
 /// @param hwnd The subtitle window.
-/// @param arg Empty, `place <x> <y> <width>` or `hit <x> <y>`.
+/// @param pt The point, in screen pixels.
+/// @return True if a click there closes the app.
+static bool on_close_button(HWND hwnd, POINT pt) {
+    RECT w;
+    GetWindowRect(hwnd, &w);
+    RECT b = rty::render::close_button(w.right - w.left);
+    OffsetRect(&b, w.left, w.top);
+    return g_close_shown && PtInRect(&b, pt);
+}
+
+/// The mouse is over the subtitle: the close button shows once it has stayed CLOSE_HOVER_MS.
+/// @param hwnd The subtitle window.
+/// @param track TME_LEAVE, with TME_NONCLIENT over the edit mode's move and resize area, to hear when it leaves;
+/// 0 for IPC, whose mouse isn't really there.
+static void pointer_over(HWND hwnd, DWORD track) {
+    if (track) {
+        TRACKMOUSEEVENT t{sizeof t, track, hwnd, 0};
+        TrackMouseEvent(&t);
+    }
+    if (g_hover) return;
+    g_hover = true;
+    SetTimer(hwnd, CLOSE_HOVER_TIMER, CLOSE_HOVER_MS, nullptr);
+}
+
+/// The mouse left the subtitle: the close button hides.
+/// @param hwnd The subtitle window.
+static void pointer_gone(HWND hwnd) {
+    g_hover = false;
+    KillTimer(hwnd, CLOSE_HOVER_TIMER);
+    if (!g_close_shown) return;
+    g_close_shown = false;
+    relayout(hwnd);
+}
+
+/// `subtitle`: its place and whether it's in edit mode. `subtitle place <x> <y> <width>`: moves it as a drag does
+/// (and saves). `subtitle hit <x> <y>`: what a mouse press at that screen point would grab. `subtitle hover` and
+/// `subtitle leave`: as if the mouse came over the subtitle or left it. `subtitle click <x> <y>`: a left click there.
+/// @param hwnd The subtitle window.
+/// @param arg Empty, `place <x> <y> <width>`, `hit <x> <y>`, `hover`, `leave` or `click <x> <y>`.
 /// @return The IPC reply.
 static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     long x, y, w;
@@ -625,19 +667,29 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         SetWindowPos(hwnd, nullptr, x, y, w, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
         save_place(hwnd);
     } else if (std::sscanf(arg.c_str(), "hit %ld %ld", &x, &y) == 2) {
+        if (on_close_button(hwnd, {x, y})) return "ok close";
         LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y));
         return std::string("ok ") + (hit == HTCAPTION ? "move"
                                      : hit == HTLEFT  ? "left"
                                      : hit == HTRIGHT ? "right"
                                                       : "none");
+    } else if (std::sscanf(arg.c_str(), "click %ld %ld", &x, &y) == 2) {
+        POINT pt{x, y};
+        ScreenToClient(hwnd, &pt);
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt.x, pt.y));
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    } else if (arg == "hover") {
+        pointer_over(hwnd, 0);
+    } else if (arg == "leave") {
+        pointer_gone(hwnd);
     } else if (!arg.empty()) {
-        return "err usage: subtitle [place <x> <y> <width> | hit <x> <y>]";
+        return "err usage: subtitle [place <x> <y> <width> | hit <x> <y> | hover | leave | click <x> <y>]";
     }
     RECT r;
     GetWindowRect(hwnd, &r);
-    char out[96];
-    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d", r.left, r.top, r.right - r.left,
-                  r.bottom - r.top, editing() ? 1 : 0);
+    char out[112];
+    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d", r.left, r.top,
+                  r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0);
     return out;
 }
 
@@ -957,6 +1009,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
         if (wp == DEVICE_TIMER && g_plugins) refresh_devices();
+        if (wp == CLOSE_HOVER_TIMER) {
+            KillTimer(hwnd, CLOSE_HOVER_TIMER);
+            g_close_shown = true;
+            relayout(hwnd);
+        }
         if (wp == EXIT_PROMPT_TIMER) {  // no second Esc in time: back to the subtitle
             KillTimer(hwnd, EXIT_PROMPT_TIMER);
             g_exit_prompt = false;
@@ -966,8 +1023,32 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) on_escape(hwnd);
         return 0;
+    case WM_MOUSEMOVE:
+        pointer_over(hwnd, TME_LEAVE);
+        return 0;
+    case WM_NCMOUSEMOVE:
+        pointer_over(hwnd, TME_LEAVE | TME_NONCLIENT);
+        break;
+    case WM_MOUSELEAVE:
+    case WM_NCMOUSELEAVE: {  // from the client to the move area (or back) is no leave: the next move tracks again
+        POINT pt;
+        RECT r;
+        GetCursorPos(&pt);
+        GetWindowRect(hwnd, &r);
+        if (!PtInRect(&r, pt) || !IsWindowVisible(hwnd)) pointer_gone(hwnd);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        POINT pt{(short)LOWORD(lp), (short)HIWORD(lp)};
+        ClientToScreen(hwnd, &pt);
+        if (on_close_button(hwnd, pt)) {
+            LOG_INFO(g_log, "exit with the close button");
+            SetTimer(hwnd, QUIT_TIMER, 200, nullptr);  // same path as `quit` and Esc twice
+        }
+        return 0;
+    }
     case WM_NCHITTEST: {  // edit mode: the box moves, its left and right edges change the width; locked otherwise
-        if (!editing()) return HTCLIENT;
+        if (!editing() || on_close_button(hwnd, {(short)LOWORD(lp), (short)HIWORD(lp)})) return HTCLIENT;
         RECT r;
         GetWindowRect(hwnd, &r);
         int x = (short)LOWORD(lp), edge = 8;
