@@ -91,6 +91,7 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 | `make clean` | the app, `r-tp0-bench` and the tests; plugins keep their libraries and only relink |
 | `make clean-plugin <name>` | one plugin and the libraries only it uses (for whisper: whisper.cpp and ggml) |
 | `make clean-all` | everything built, packages included; keeps the configuration, `build/tmp` (test data) and `build/venv` |
+| `make format` | fixes what the git hooks report: clang-format, ruff, whitespace, final newlines |
 | `make distclean` | deletes `build/` entirely, test data and the Python venv too; run `./bootstrap.sh` again after it |
 
 ## Development
@@ -122,10 +123,11 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   own build folder (`build/tmp/dev-setup`; a full build, so it is slow). CI runs it on every pull request.
 - Branches: `main` is the stable branch and `dev` the next version; both are protected. Work happens in a fork, on a
   branch from `dev`, and comes back as a pull request into `dev`; merging `dev` into `main` makes a release.
-- Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) format C and C++ with clang-format
-  (`.clang-format`) and Python with ruff (`ruff.toml`), refuse large files and commits straight to `main`, and check
-  plugins' make rules (on commit), commit subjects' scopes (on commit message) and the branch name (on push). Run
-  them on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
+- Git hooks (installed by `bootstrap.sh`; see `.pre-commit-config.yaml`) check C and C++ formatting with
+  clang-format (`.clang-format`), Python with ruff (`ruff.toml`), whitespace and final newlines, refuse large files
+  and commits straight to `main`, and check plugins' make rules (on commit), commit subjects' scopes (on commit
+  message) and the branch name (on push). They only report, with a diff; they never change your files.
+  `make format` applies the fixes. Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
   check that passes locally passes there; every rule is in one script, used by both.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Test data and models are downloaded by scripts and

@@ -9,7 +9,7 @@
 #            PLUGIN_OUT=<dir> where `make plugin <path>` puts an out-of-tree plugin's DLL (default $(BUILD)/plugins).
 BUILD ?= build
 PLUGIN_OUT ?= $(BUILD)/plugins
-.PHONY: help build plugin clean clean-plugin clean-all distclean
+.PHONY: help build plugin clean clean-plugin clean-all distclean format
 
 ## help: lists the targets, the core's and the plugins'
 help:
@@ -85,6 +85,12 @@ distclean:
 	@case "$(abspath $(BUILD))" in "$(CURDIR)"/?*) ;; *) echo "refusing: BUILD=$(BUILD) is not inside $(CURDIR)"; exit 2;; esac
 	rm -rf "$(abspath $(BUILD))"
 	@echo "deleted $(BUILD). Set up again with ./bootstrap.sh (the git hooks need its venv)."
+
+## format: fixes what the git hooks report (clang-format, ruff, whitespace, final newlines); the hooks never change files
+format:
+	@for hook in clang-format-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer; do \
+	    build/venv/bin/pre-commit run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
+	@git status --short
 
 # Plugins' own rules, last, so `make` with no goal still means `make help`.
 include $(wildcard plugins/*/plugin.mk tests/plugins/*/plugin.mk)

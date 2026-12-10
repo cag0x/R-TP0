@@ -61,6 +61,11 @@ gone "${APP[@]}" "${WHISPER[@]}" plugins/echo-output.dll plugin-builds
 has build.ninja CMakeCache.txt tmp/keep venv/keep
 ok "make clean-all removes everything built, keeps the configuration, tmp and venv"
 
+tree=$(git status --porcelain)
+make --no-print-directory format >/dev/null
+[[ "$(git status --porcelain)" == "$tree" ]] || fail "make format changed files the hooks accept"
+ok "make format leaves a tree the hooks accept as it is"
+
 m distclean
 [[ ! -e "$B" ]] || fail "$B is still there"
 ok "make distclean deletes the build folder"
