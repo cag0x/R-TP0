@@ -103,6 +103,8 @@ static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
 static std::string g_fetch_state = "idle";        ///< for IPC `fetch`
 static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, "<engine>|<path>"
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
+/// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
+static const UINT WM_PLUGIN_FIELD = WM_APP + 15;
 
 /// IPC `result <flags> <text>`: sends a result to the outputs as an engine would.
 /// @param arg `<flags> [text]`; flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
@@ -913,6 +915,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_pipeline) apply_input(hwnd);
         return 0;
     }
+    case WM_PLUGIN_FIELD: {
+        std::unique_ptr<std::string> change((std::string*)lp);
+        std::string reply = g_debug->plugin_setting(*change);
+        if (reply.rfind("ok", 0) != 0) LOG_WARN(g_log, "plugin field %s: %s", change->c_str(), reply.c_str());
+        return 0;
+    }
     case WM_FETCH_DONE: {
         std::unique_ptr<std::string> why((std::string*)lp);
         g_fetch.join();
@@ -1074,6 +1082,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // replaces both.
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
     plugins.subtitle = [] { return rty::plugins::Subtitle{g_style.sentences, g_style.linger_ms}; };
+    plugins.set_field = [hwnd](const std::string& plugin, const std::string& key, const std::string& value) {
+        PostMessageW(hwnd, WM_PLUGIN_FIELD, 0, (LPARAM) new std::string(plugin + " " + key + " " + value));
+    };
     std::wstring plugin_dir;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--plugin-dir") plugin_dir = argv[i + 1];

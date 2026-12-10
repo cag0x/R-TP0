@@ -227,6 +227,11 @@ static void test_plugin_settings_page() {
     EXPECT("ok echo-output running", "output echo-output on");
     EXPECT("ok", "result final hello from the app");
     EXPECT("ok", "debug-log-has hi there: got");
+    EXPECT("ok", "result final set-field mood happy");  // the plugin sets its own field (Host::set_field)
+    std::string mood;
+    for (int i = 0; i < 40 && (mood = send("plugin-setting echo-output mood")) != "ok mood=happy"; ++i) Sleep(50);
+    TEST_ASSERT_EQUAL_STRING("ok mood=happy", mood.c_str());
+    EXPECT("ok", "debug-log-has on_change mood = happy");
     std::string log = app_test::run_log();
     size_t lines = 0;
     for (size_t at = 0; (at = log.find("hi there: got \"hello from the app\"", at)) != std::string::npos; ++at) ++lines;

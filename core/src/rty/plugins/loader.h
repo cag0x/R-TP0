@@ -36,13 +36,16 @@ public:
     /// @param plugins_log The plugins' logger; the plugin's own derives from it.
     /// @param dir The plugin's own folder, holding its settings.ini.
     /// @param subtitle What subtitle() returns.
+    /// @param set_field What set_field() calls, with the plugin's name first.
     PluginHost(const std::string& plugin_name, const logging::Logger& plugins_log, const std::wstring& dir,
-               std::function<Subtitle()> subtitle)
+               std::function<Subtitle()> subtitle,
+               std::function<void(const std::string&, const std::string&, const std::string&)> set_field)
         : name_(plugin_name),
           log_(plugin_name, plugins_log),
           dir_(dir),
           settings_(dir + L"\\settings.ini", log_),
-          subtitle_(std::move(subtitle)) {}
+          subtitle_(std::move(subtitle)),
+          set_field_(std::move(set_field)) {}
     const logging::Logger& log() const override { return log_; }
     /// Keeps the plugin's page after checking it (plugins::check_page); a bad page is logged and dropped.
     /// @param page The page.
@@ -62,6 +65,7 @@ public:
     void trace_event(const std::string& track, double ms, const std::string& text) override {
         trace::event(name_ + "/" + track, ms, text);
     }
+    void set_field(const std::string& key, const std::string& value) override { set_field_(name_, key, value); }
     /// The plugin's settings file.
     /// @return Its store.
     settings::Store& store() { return settings_; }
@@ -80,6 +84,8 @@ private:
     std::wstring dir_;                    ///< the plugin's folder
     settings::Store settings_;            ///< its settings.ini
     std::function<Subtitle()> subtitle_;  ///< what subtitle() returns
+    /// what set_field() calls, with the plugin's name
+    std::function<void(const std::string&, const std::string&, const std::string&)> set_field_;
 };
 
 /// An Engine or Output made by a plugin, freed by that plugin's own destroy.
@@ -118,6 +124,10 @@ public:
         render::Style s;
         return Subtitle{s.sentences, s.linger_ms};
     };
+    /// What a plugin's Host::set_field() calls (plugin, key, value), from any thread; the app queues it to the page.
+    /// The default drops it (no pages: the bench, tests).
+    std::function<void(const std::string& plugin, const std::string& key, const std::string& value)> set_field =
+        [](const std::string&, const std::string&, const std::string&) {};
 
     /// Makes an engine or output with a plugin, and its host.
     /// @tparam T models::Engine or outputs::Output.
@@ -128,8 +138,8 @@ public:
         constexpr Kind kind = std::is_same_v<T, models::Engine> ? Kind::Engine : Kind::Output;
         Instance<T> instance;
         if (!plugin.info || plugin.info->kind != kind) return instance;
-        instance.host =
-            std::make_unique<PluginHost>(plugin.name, log_, settings_dir_ + L"\\" + widen(plugin.name), subtitle);
+        instance.host = std::make_unique<PluginHost>(plugin.name, log_, settings_dir_ + L"\\" + widen(plugin.name),
+                                                     subtitle, set_field);
         instance.object = {(T*)plugin.info->create(*instance.host), plugin.info->destroy};
         return instance;
     }
