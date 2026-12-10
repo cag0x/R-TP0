@@ -61,10 +61,18 @@ gone "${APP[@]}" "${WHISPER[@]}" plugins/echo-output.dll plugin-builds
 has build.ninja CMakeCache.txt tmp/keep venv/keep
 ok "make clean-all removes everything built, keeps the configuration, tmp and venv"
 
-tree=$(git status --porcelain)
+probe=tests/dev_setup_format_probe.py
+trap 'rm -f "$probe"' EXIT
+printf 'x=1\n' >"$probe"
 make --no-print-directory format >/dev/null
-[[ "$(git status --porcelain)" == "$tree" ]] || fail "make format changed files the hooks accept"
-ok "make format leaves a tree the hooks accept as it is"
+[[ "$(cat "$probe")" == "x = 1" ]] || fail "make format did not fix the branch's new file $probe"
+rm "$probe"
+ok "make format fixes the branch's files (an untracked one here)"
+
+tree=$(git status --porcelain)
+make --no-print-directory format-all >/dev/null
+[[ "$(git status --porcelain)" == "$tree" ]] || fail "make format-all changed files the hooks accept"
+ok "make format-all leaves a tree the hooks accept as it is"
 
 m distclean
 [[ ! -e "$B" ]] || fail "$B is still there"

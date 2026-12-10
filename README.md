@@ -91,7 +91,8 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 | `make clean` | the app, `r-tp0-bench` and the tests; plugins keep their libraries and only relink |
 | `make clean-plugin <name>` | one plugin and the libraries only it uses (for whisper: whisper.cpp and ggml) |
 | `make clean-all` | everything built, packages and docs included; keeps the configuration, `build/tmp` (test data) and `build/venv` |
-| `make format` | fixes what the git hooks report: clang-format, ruff, whitespace, final newlines |
+| `make format` | fixes what the git hooks report (clang-format, ruff, whitespace, final newlines) in the branch's files: changed since `origin/dev`, uncommitted or untracked |
+| `make format-all` | the same fixes in every file of the repository |
 | `make docs` | `docs-check`, `docs-build` and `docs-host` in turn |
 | `make docs-check` | fails on any Doxygen warning: an undocumented symbol, parameter or return value, a broken link |
 | `make docs-build` | the documentation's HTML into `build/docs/html` (fails on warnings too) |
@@ -143,7 +144,7 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   clang-format (`.clang-format`), Python with ruff (`ruff.toml`), whitespace and final newlines, refuse large files
   and commits straight to `main`, and check plugins' make rules (on commit), commit subjects' scopes (on commit
   message) and the branch name (on push). They only report, with a diff; they never change your files.
-  `make format` applies the fixes. Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
+  `make format` applies the fixes to your branch's files (`make format-all` to every file). Run the checks on everything with `build/venv/bin/pre-commit run --all-files`. CI's lint job runs the same hooks, so a
   check that passes locally passes there; every rule is in one script, used by both.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Test data and models are downloaded by scripts and

@@ -1,7 +1,7 @@
 # Git hooks and CI checks. Install once: build/venv/bin/pre-commit install (bootstrap.sh does it).
 # Run on everything: build/venv/bin/pre-commit run --all-files
 # The hooks only report: they never change a developer's files. `make format` applies the fixes (the hooks below
-# with stage `manual`), at the same pinned versions.
+# with stage `manual`), at the same pinned versions, to the branch's files; `make format-all` to every file.
 exclude: ^(third_party|plugins/whisper/whisper\.cpp)/
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]

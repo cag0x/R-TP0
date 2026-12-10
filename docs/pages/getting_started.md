@@ -72,7 +72,7 @@ tests that need several modules together in the top-level `tests/`. If you chang
 
 The git hooks check every commit: formatting (clang-format, ruff), whitespace, plugins' make rules and the scopes in
 the commit subject (`core::plugin: ...`, from `.github/scopes.toml`); on push, the branch name (`<type>/<what>`). They
-only report; `make format` applies the formatting fixes. CI runs the same checks, so this tells you beforehand
+only report; `make format` applies the formatting fixes to your branch's files (`make format-all` to every file). CI runs the same checks, so this tells you beforehand
 whether it will pass:
 
 ```sh
