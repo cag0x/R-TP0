@@ -1,8 +1,8 @@
 # The one entry point for building R-TP0: CMake and Ninja do the work; ./bootstrap.sh installs the tools first.
 # `make help` lists every target, the core's and the plugins'. Each target has a `## <target>: <what>` line above it.
 #
-# Plugins may add their own rules in plugins/<folder>/plugin.mk (core/tests/plugins/<folder>/plugin.mk for the core's test plugins),
-# which this file includes. Their targets are named <folder>-<what>, their variables <FOLDER>_<NAME>, and each target
+# Plugins may add their own rules in plugins/<folder>/plugin.mk (examples/<folder>/plugin.mk for the example plugins,
+# core/tests/plugins/<folder>/plugin.mk for the core's test plugins), which this file includes. Their targets are named <folder>-<what>, their variables <FOLDER>_<NAME>, and each target
 # has a `##` line; tools/check_plugin_mk.py checks that on every commit and in CI.
 #
 # Variables: BUILD=<dir> another build folder inside the repository (tests/dev_setup.sh uses one);
@@ -129,4 +129,4 @@ docs-host:
 	@python3 -m http.server $(DOCS_PORT) --bind 127.0.0.1 --directory $(BUILD)/docs/html
 
 # Plugins' own rules, last, so `make` with no goal still means `make help`.
-include $(wildcard plugins/*/plugin.mk core/tests/plugins/*/plugin.mk)
+include $(wildcard plugins/*/plugin.mk examples/*/plugin.mk core/tests/plugins/*/plugin.mk)

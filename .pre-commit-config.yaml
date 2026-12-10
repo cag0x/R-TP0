@@ -70,7 +70,7 @@ repos:
         name: plugin make rules follow the convention
         entry: python3 tools/check_plugin_mk.py
         language: system
-        files: ^(core/tests/)?plugins/[^/]+/([^/]*\.mk|[Mm]akefile|GNUmakefile)$
+        files: ^((core/tests/)?plugins|examples)/[^/]+/([^/]*\.mk|[Mm]akefile|GNUmakefile)$
       - id: docs-check  # every symbol documented, no broken links: `make docs-check` (docs/Doxyfile)
         name: documentation builds without warnings
         entry: make --no-print-directory docs-check

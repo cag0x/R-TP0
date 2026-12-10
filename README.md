@@ -130,11 +130,12 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `%LOCALAPPDATA%\R-TP0`).
 - The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
   name; only user-facing names say R-TP0.
-- Writing a plugin: see `core/src/rty/plugins/plugin_api.h`; `make plugin <path>` builds a plugin folder on its own, as an
+- Writing a plugin: see the plugin-development guide in the documentation (`make docs`) and the example in
+  `examples/hello-world`; `make plugin <path>` builds a plugin folder on its own, as an
   outside author would. A plugin may add make rules in `<folder>/plugin.mk`, which the root Makefile includes:
   targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no
   `include`/`export`/`override`. `tools/check_plugin_mk.py` checks it on each commit and in CI;
-  `core/tests/plugins/echo_output/plugin.mk` is an example.
+  `examples/hello-world/plugin.mk` is an example.
 - `tests/dev_setup.sh` tests the developer setup: every make target and what each clean deletes and keeps, in its
   own build folder (`build/tmp/dev-setup`; a full build, so it is slow). CI runs it on every pull request.
 - Branches: `main` is the stable branch and `dev` the next version; both are protected. Work happens in a fork, on a
