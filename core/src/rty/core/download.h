@@ -1,6 +1,7 @@
 #pragma once
 /// @file
-/// Model downloads: HTTPS through WinINet (proxy settings and redirects as Windows does them), SHA-256 through CNG.
+/// Model downloads: HTTPS through libcurl over several connections at once (with Windows' Schannel and proxy setting),
+/// SHA-256 through CNG.
 #include <atomic>
 #include <cstdint>
 #include <functional>
