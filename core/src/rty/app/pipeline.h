@@ -3,6 +3,9 @@
 /// The live pipeline: what the app runs while Listening is on.
 #include <windows.h>
 #include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -16,8 +19,10 @@ namespace rty::app {
 /// @addtogroup app
 /// @{
 
-/// Live: loopback capture -> CFAR speech detection -> engine -> overlap glue, on its own thread. Each result is
-/// posted to `notify` as `message` with a new models::Result* in lParam, which the receiver deletes.
+/// Live: loopback capture -> CFAR speech detection -> engine -> overlap glue. The detector runs on the capture's
+/// thread as the audio arrives, never stalled by the engine; its clips queue for the pipeline's own thread, which runs
+/// the engine and the glue. Each result is posted to `notify` as `message` with a new models::Result* in lParam, which
+/// the receiver deletes.
 class Pipeline {
 public:
     /// Makes a stopped pipeline.
@@ -61,7 +66,14 @@ public:
     void lose_device_for_test() { capture_.lose_for_test(); }
 
 private:
-    /// The thread: capture, detect, transcribe, post; waits for a lost device and reopens it.
+    /// The capture's sink: on_audio().
+    /// @return It.
+    audio::Capture::Sink sink();
+    /// On the capture's thread: feeds the detector and queues its clips for run().
+    /// @param samples The audio that arrived.
+    /// @param count How many samples.
+    void on_audio(const float* samples, size_t count);
+    /// The thread: transcribes the queued clips and posts them; waits for a lost device and reopens it.
     void run();
     /// Posts a subtitle line of the pipeline's own, such as "Waiting for <device>...".
     /// @param text The line.
@@ -71,26 +83,29 @@ private:
     /// @param arrived When the audio arrived.
     void note_wait(std::chrono::steady_clock::time_point arrived);
 
-    logging::Logger log_;                ///< the pipeline's logger
-    HWND notify_;                        ///< the window results are posted to
-    UINT message_;                       ///< the message they're posted as
-    std::wstring clip_dir_;              ///< where clips are saved at trace level
-    audio::Capture capture_;             ///< the audio capture
-    models::Engine* engine_ = nullptr;   ///< the engine, not owned
-    audio::Device device_;               ///< the device listened to, unless default_output_
-    bool default_output_ = true;         ///< device_ unused: the default output
-    std::atomic<bool> waiting_{false};   ///< for the device to come back
-    std::thread thread_;                 ///< runs run()
-    std::atomic<bool> quit_{false};      ///< asks the thread to end
-    std::mutex mutex_;                   ///< guards config_, config_changed_, stats_, heard_, waits_
-    audio::CfarConfig config_;           ///< the speech detection settings
-    bool config_changed_ = false;        ///< set_config was called; the thread restarts the detector
-    audio::CfarStats stats_;             ///< the detector's stats, for state()
-    std::string heard_;                  ///< the text shown since take_heard() last ran
-    std::vector<float> waits_;           ///< the last 1000 note_wait()s, ms; a ring
-    size_t waits_next_ = 0;              ///< where the next one goes in waits_
-    std::atomic<long long> clips_{0};    ///< clips detected since start()
-    std::atomic<long long> results_{0};  ///< results posted since start()
+    logging::Logger log_;               ///< the pipeline's logger
+    HWND notify_;                       ///< the window results are posted to
+    UINT message_;                      ///< the message they're posted as
+    std::wstring clip_dir_;             ///< where clips are saved at trace level
+    audio::Capture capture_;            ///< the audio capture
+    models::Engine* engine_ = nullptr;  ///< the engine, not owned
+    audio::Device device_;              ///< the device listened to, unless default_output_
+    bool default_output_ = true;        ///< device_ unused: the default output
+    std::atomic<bool> waiting_{false};  ///< for the device to come back
+    std::thread thread_;                ///< runs run()
+    std::atomic<bool> quit_{false};     ///< asks the thread to end
+    std::mutex mutex_;                  ///< guards config_, config_changed_, detector_, queue_, stats_, heard_, waits_
+    std::condition_variable wake_;      ///< wakes run(): clips queued, or quit
+    std::unique_ptr<audio::SpeechDetector> detector_;  ///< fed by on_audio(); null: made from config_ on the next audio
+    std::deque<audio::Clip> queue_;                    ///< clips detected, not transcribed yet
+    audio::CfarConfig config_;                         ///< the speech detection settings
+    bool config_changed_ = false;                      ///< set_config was called; the thread restarts the detector
+    audio::CfarStats stats_;                           ///< the detector's stats, for state()
+    std::string heard_;                                ///< the text shown since take_heard() last ran
+    std::vector<float> waits_;                         ///< the last 1000 note_wait()s, ms; a ring
+    size_t waits_next_ = 0;                            ///< where the next one goes in waits_
+    std::atomic<long long> clips_{0};                  ///< clips detected since start()
+    std::atomic<long long> results_{0};                ///< results posted since start()
 };
 
 /// @}

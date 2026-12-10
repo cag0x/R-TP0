@@ -15,6 +15,7 @@ struct Capture::Impl {
     std::mutex mutex;                              ///< guards samples
     std::vector<float> samples;                    ///< captured, not yet taken; the last MAX_SECONDS at most
     std::chrono::steady_clock::time_point oldest;  ///< when samples' first one arrived
+    Capture::Sink sink;                            ///< gets the audio as it arrives, if set; else it's kept for take()
 
     /// miniaudio's data callback, on its audio thread: keeps the new samples.
     /// @param d The device; its pUserData is the Impl.
@@ -23,6 +24,7 @@ struct Capture::Impl {
     static void on_data(ma_device* d, void*, const void* input, ma_uint32 frames) {
         auto* self = (Impl*)d->pUserData;
         auto* in = (const float*)input;
+        if (self->sink) return self->sink(in, frames);
         std::lock_guard<std::mutex> lock(self->mutex);
         if (self->samples.empty()) self->oldest = std::chrono::steady_clock::now();
         self->samples.insert(self->samples.end(), in, in + frames);
@@ -77,8 +79,9 @@ std::vector<Device> list_devices(std::string& why) {
     return out;
 }
 
-bool Capture::start(const Device* device, std::string& why) {
+bool Capture::start(const Device* device, std::string& why, Sink sink) {
     stop();
+    impl_->sink = std::move(sink);  // the device is stopped: its thread doesn't read it now
     ma_context* ctx = context(device ? device->driver : Driver::Wasapi, why);
     if (!ctx) return false;
     ma_device_id id;
@@ -100,6 +103,8 @@ bool Capture::start(const Device* device, std::string& why) {
     config.capture.channels = 1;  // miniaudio mixes down and resamples for us
     config.sampleRate = SAMPLE_RATE;
     config.dataCallback = Impl::on_data;
+    config.wasapi.usage =
+        ma_wasapi_usage_pro_audio;  // WASAPI only: MMCSS for the capture thread, steady under a game's load
     config.pUserData = impl_.get();
     ma_result r = ma_device_init(ctx, &config, &impl_->device);
     if (r != MA_SUCCESS) return why = std::string("can't open the device: ") + ma_result_description(r), false;

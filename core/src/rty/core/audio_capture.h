@@ -2,6 +2,7 @@
 /// @file
 /// Audio devices, and recording one as engines take it: 16 kHz mono.
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,6 +38,9 @@ std::vector<Device> list_devices(std::string& why);
 class Capture {
 public:
     static constexpr unsigned MAX_SECONDS = 60;  ///< older audio is dropped if nobody takes it
+    /// Gets the audio as it arrives, on the capture's own thread (MMCSS "Pro Audio" with WASAPI): samples, count. It
+    /// must be quick: the device waits for it.
+    using Sink = std::function<void(const float*, size_t)>;
 
     /// A capture that isn't recording.
     Capture();
@@ -52,8 +56,9 @@ public:
     /// Records a device, stopping any recording first.
     /// @param device The device; nullptr: the default output.
     /// @param why Why it can't start, when it can't.
+    /// @param sink If set, gets the audio as it arrives, instead of take().
     /// @return True if it's recording.
-    bool start(const Device* device, std::string& why);
+    bool start(const Device* device, std::string& why, Sink sink = {});
     /// Stops recording; samples not taken yet are dropped.
     void stop();
     /// Whether it's recording.

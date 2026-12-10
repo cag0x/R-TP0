@@ -17,15 +17,15 @@ bool Pipeline::start(models::Engine* engine, const audio::Device* device, const 
     stop();
     default_output_ = !device;
     if (device) device_ = *device;
-    waiting_ = !capture_.start(device, why);  // missing now: the thread waits for it
-    if (waiting_)
-        LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output",
-                 why.c_str());
     engine_ = engine;
     config_ = config;
     quit_ = false;
     clips_ = results_ = 0;
     waits_.clear();
+    waiting_ = !capture_.start(device, why, sink());  // missing now: the thread waits for it
+    if (waiting_)
+        LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output",
+                 why.c_str());
     thread_ = std::thread([this] { run(); });
     if (!waiting_) LOG_INFO(log_, "listening to %s", capture_.device_name().c_str());
     return true;
@@ -33,9 +33,16 @@ bool Pipeline::start(models::Engine* engine, const audio::Device* device, const 
 
 void Pipeline::stop() {
     if (!thread_.joinable()) return;
-    quit_ = true;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        quit_ = true;
+    }
+    wake_.notify_all();
     thread_.join();
     capture_.stop();
+    std::lock_guard<std::mutex> lock(mutex_);
+    detector_.reset();  // the next start() hears new audio
+    queue_.clear();
     LOG_INFO(log_, "stopped");
 }
 
@@ -89,8 +96,29 @@ void Pipeline::post(const std::string& text, uint32_t flags) {
     if (!PostMessageW(notify_, message_, 0, (LPARAM)r)) delete r;
 }
 
+audio::Capture::Sink Pipeline::sink() {
+    return [this](const float* samples, size_t count) { on_audio(samples, count); };
+}
+
+void Pipeline::on_audio(const float* samples, size_t count) {
+    auto arrived = std::chrono::steady_clock::now();
+    std::vector<audio::Clip> clips;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!detector_ || config_changed_) {
+            detector_ = std::make_unique<audio::SpeechDetector>(config_);
+            config_changed_ = false;
+            LOG_DEBUG(log_, "detector (re)started, delay %d ms", config_.delay_ms());
+        }
+        detector_->feed(samples, count, clips);
+        stats_ = detector_->stats();
+        for (auto& c : clips) queue_.push_back(std::move(c));
+    }
+    note_wait(arrived);
+    if (!clips.empty()) wake_.notify_one();
+}
+
 void Pipeline::run() {
-    std::unique_ptr<audio::SpeechDetector> detector;
     text::Gluer glue;
     std::string name = default_output_ ? "the default output" : device_.name;
     if (waiting_) post("Waiting for " + name + "...", models::RESULT_PARTIAL);
@@ -106,35 +134,27 @@ void Pipeline::run() {
             std::string why;
             if (GetTickCount() - last_try >= 500) {
                 last_try = GetTickCount();
-                if (capture_.start(default_output_ ? nullptr : &device_, why)) {
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    detector_.reset();  // a gap in the audio: the detector starts over
+                }
+                if (capture_.start(default_output_ ? nullptr : &device_, why, sink())) {
                     LOG_INFO(log_, "%s is back: listening again", name.c_str());
                     post("", models::RESULT_CLEAR);
                     waiting_ = false;
-                    detector.reset();  // a gap in the audio: the detector starts over
                     glue = text::Gluer();
                 }
             }
             Sleep(50);
             continue;
         }
+        std::deque<audio::Clip> clips;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (!detector || config_changed_) {
-                detector = std::make_unique<audio::SpeechDetector>(config_);
-                config_changed_ = false;
-                LOG_DEBUG(log_, "detector (re)started, delay %d ms", config_.delay_ms());
-            }
-        }
-        std::chrono::steady_clock::time_point arrived;
-        std::vector<float> samples = capture_.take(&arrived);
-        std::vector<audio::Clip> clips;
-        if (!samples.empty()) {
-            detector->feed(samples.data(), samples.size(), clips);
-            note_wait(arrived);
-        }
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stats_ = detector->stats();
+            // The detector runs on the capture's thread (on_audio); clips wake this one, or every 500 ms to check
+            // the device.
+            std::unique_lock<std::mutex> lock(mutex_);
+            wake_.wait_for(lock, std::chrono::milliseconds(500), [this] { return quit_ || !queue_.empty(); });
+            clips.swap(queue_);
         }
         for (auto& clip : clips) {
             ++clips_;
@@ -172,7 +192,6 @@ void Pipeline::run() {
             }
             if (!PostMessageW(notify_, message_, 0, (LPARAM)r)) delete r;
         }
-        Sleep(50);
     }
 }
 
