@@ -79,8 +79,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-          fetch-depth: 0  # make format compares with origin/dev
+          fetch-depth: 0  # full history, for the merge base with origin/dev
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev  # make format compares with it
       - run: ./bootstrap.sh --install
       - run: make build
       - run: cmake --build build --target package
