@@ -73,5 +73,10 @@ std::string ass(const std::vector<Cue>& cues);
 /// @param title The document's title.
 /// @return The file's text.
 std::string rst(const std::vector<Cue>& cues, const std::string& title);
+/// The cues as a Word document (.docx): a title, then each cue as a paragraph after its time.
+/// @param cues The cues.
+/// @param title The document's title.
+/// @return The file's bytes (a zip), or empty if zipping failed.
+std::string docx(const std::vector<Cue>& cues, const std::string& title);
 
 }  // namespace rty::transcriber

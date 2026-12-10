@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <nlohmann/json.hpp>
+#include "miniz.h"
 
 namespace rty::transcriber {
 
@@ -118,6 +119,63 @@ std::string rst(const std::vector<Cue>& cues, const std::string& title) {
         }
         out += "``" + timestamp(c.start_ms, ',').substr(0, 8) + "`` " + t + "\n\n";
     }
+    return out;
+}
+
+/// Text escaped for XML.
+/// @param s UTF-8.
+/// @return With & < > " escaped.
+static std::string xml(const std::string& s) {
+    std::string out;
+    for (char ch : s) {
+        if (ch == '&')
+            out += "&amp;";
+        else if (ch == '<')
+            out += "&lt;";
+        else if (ch == '>')
+            out += "&gt;";
+        else if (ch == '"')
+            out += "&quot;";
+        else
+            out += ch;
+    }
+    return out;
+}
+
+std::string docx(const std::vector<Cue>& cues, const std::string& title) {
+    // The three parts Word needs at least: the content types, the package's relationships, and the document.
+    const char* types =
+        R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>)"
+        R"(<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">)"
+        R"(<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>)"
+        R"(<Default Extension="xml" ContentType="application/xml"/>)"
+        R"(<Override PartName="/word/document.xml" )"
+        R"(ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>)";
+    const char* rels = R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>)"
+                       R"(<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">)"
+                       R"(<Relationship Id="rId1" )"
+                       R"(Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" )"
+                       R"(Target="word/document.xml"/></Relationships>)";
+    std::string doc = R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>)"
+                      R"(<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>)"
+                      R"(<w:p><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t xml:space="preserve">)" +
+                      xml(title) + "</w:t></w:r></w:p>";
+    for (auto& c : cues)
+        doc += R"(<w:p><w:r><w:rPr><w:color w:val="808080"/></w:rPr><w:t xml:space="preserve">)" +
+               timestamp(c.start_ms, ',').substr(0, 8) + R"( </w:t></w:r><w:r><w:t xml:space="preserve">)" +
+               xml(c.text) + "</w:t></w:r></w:p>";
+    doc += "</w:body></w:document>";
+
+    mz_zip_archive zip{};
+    if (!mz_zip_writer_init_heap(&zip, 0, 0)) return "";
+    bool ok = mz_zip_writer_add_mem(&zip, "[Content_Types].xml", types, strlen(types), MZ_DEFAULT_COMPRESSION) &&
+              mz_zip_writer_add_mem(&zip, "_rels/.rels", rels, strlen(rels), MZ_DEFAULT_COMPRESSION) &&
+              mz_zip_writer_add_mem(&zip, "word/document.xml", doc.data(), doc.size(), MZ_DEFAULT_COMPRESSION);
+    void* data = nullptr;
+    size_t size = 0;
+    ok = ok && mz_zip_writer_finalize_heap_archive(&zip, &data, &size);
+    std::string out = ok ? std::string((const char*)data, size) : "";
+    mz_zip_writer_end(&zip);  // frees data too
     return out;
 }
 

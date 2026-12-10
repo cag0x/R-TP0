@@ -8,18 +8,16 @@ using app_test::send;
 using app_test::start_app;
 using app_test::tmp;
 
-// The recording's file with this extension in dir, read whole; "" until it's there (waits up to 2 s).
+// The recording's file with this extension in dir, read whole; "" if there's none.
 static std::string read_file(const std::string& dir, const std::string& ext) {
-    for (int i = 0; i < 40; ++i, Sleep(50)) {
-        std::error_code ec;
-        for (auto& f : std::filesystem::directory_iterator(rty::widen(dir), ec))
-            if (f.path().extension() == rty::widen(ext)) {
-                std::ifstream in(f.path(), std::ios::binary);
-                std::stringstream s;
-                s << in.rdbuf();
-                return s.str();
-            }
-    }
+    std::error_code ec;
+    for (auto& f : std::filesystem::directory_iterator(rty::widen(dir), ec))
+        if (f.path().extension() == rty::widen(ext)) {
+            std::ifstream in(f.path(), std::ios::binary);
+            std::stringstream s;
+            s << in.rdbuf();
+            return s.str();
+        }
     return "";
 }
 
@@ -30,7 +28,7 @@ static void test_records_while_toggled_on() {
     std::filesystem::remove_all(rty::widen(dir), ec);
     EXPECT("ok recording=false", "plugin-setting transcriber recording");  // never resumed after a restart
     EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
-    for (const char* f : {"vtt", "jsonl", "ass", "rst"})
+    for (const char* f : {"vtt", "jsonl", "ass", "rst", "docx"})
         EXPECT(std::string("ok ") + f + "=true", std::string("plugin-setting transcriber ") + f + " true");
     EXPECT("ok transcriber running", "output transcriber on");
     EXPECT("ok", "result final Not recorded yet.");
@@ -40,6 +38,9 @@ static void test_records_while_toggled_on() {
     EXPECT("ok", "result final Second line.");
     EXPECT("ok recording=false", "plugin-setting transcriber recording false");
     EXPECT("ok", "result final Not recorded any more.");
+    std::string written = "ok";  // the writer is on its own thread: wait for its pass with both cues
+    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 2 cues")) != "ok"; ++i) Sleep(50);
+    ASSERT_STR("ok", written);
     ASSERT_STR("Hello there.\nSecond line.\n", read_file(dir, ".txt"));
     std::string srt = read_file(dir, ".srt");
     TEST_ASSERT_TRUE_MESSAGE(srt.rfind("1\n00:00:", 0) == 0, srt.c_str());
@@ -47,6 +48,7 @@ static void test_records_while_toggled_on() {
     TEST_ASSERT_TRUE(read_file(dir, ".vtt").rfind("WEBVTT\n\n", 0) == 0);
     TEST_ASSERT_TRUE(read_file(dir, ".jsonl").find("\"text\":\"Second line.\"}\n") != std::string::npos);
     TEST_ASSERT_TRUE(read_file(dir, ".ass").find(",,Hello there.\n") != std::string::npos);
+    TEST_ASSERT_TRUE(read_file(dir, ".docx").rfind("PK", 0) == 0);  // a zip
     TEST_ASSERT_TRUE(read_file(dir, ".rst").rfind("Transcript 20", 0) == 0);
     EXPECT("ok", "debug-log-has recording to " + dir);
 }

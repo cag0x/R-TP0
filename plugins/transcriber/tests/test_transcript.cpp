@@ -1,5 +1,6 @@
 // Unit test for the transcriber's rules (transcript.h): cue timing and the file formats.
 #include "../transcript.h"
+#include "miniz.h"
 #include "rty_test.h"
 
 using namespace rty;
@@ -83,7 +84,24 @@ static void test_rst() {
     ASSERT_STR("\u65e5\n===\n\n", transcriber::rst({}, "\u65e5"));  // a wide character: underline at least 2
 }
 
+static void test_docx() {
+    std::string zip = transcriber::docx({{1500, 2000, "a < b & c"}}, "T");
+    mz_zip_archive a{};
+    TEST_ASSERT_TRUE(mz_zip_reader_init_mem(&a, zip.data(), zip.size(), 0));
+    TEST_ASSERT_EQUAL(3, mz_zip_reader_get_num_files(&a));
+    TEST_ASSERT_TRUE(mz_zip_reader_locate_file(&a, "[Content_Types].xml", nullptr, 0) >= 0);
+    TEST_ASSERT_TRUE(mz_zip_reader_locate_file(&a, "_rels/.rels", nullptr, 0) >= 0);
+    size_t size = 0;
+    char* doc = (char*)mz_zip_reader_extract_file_to_heap(&a, "word/document.xml", &size, 0);
+    TEST_ASSERT_NOT_NULL(doc);
+    std::string xml(doc, size);
+    mz_free(doc);
+    mz_zip_reader_end(&a);
+    TEST_ASSERT_TRUE(xml.find(">00:00:01 </w:t>") != std::string::npos);
+    TEST_ASSERT_TRUE(xml.find(">a &lt; b &amp; c</w:t>") != std::string::npos);
+}
+
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_later_cues_keep_the_streams_spacing);
           RUN_TEST(test_overlapping_clips_dont_overlap_cues); RUN_TEST(test_restarted_stream_is_placed_by_the_clock);
           RUN_TEST(test_only_final_text_counts); RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass);
-          RUN_TEST(test_rst);)
+          RUN_TEST(test_rst); RUN_TEST(test_docx);)

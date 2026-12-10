@@ -69,6 +69,7 @@ public:
             {"jsonl", "JSON lines (.jsonl)", Field::Type::Bool, "false"},
             {"ass", "Styled subtitles (.ass)", Field::Type::Bool, "false"},
             {"rst", "reStructuredText (.rst)", Field::Type::Bool, "false"},
+            {"docx", "Word document (.docx)", Field::Type::Bool, "false"},
         };
         page.on_change = [this](const std::string& key, const std::string& value) { on_change(key, value); };
         host.register_settings_page(page);
@@ -122,7 +123,6 @@ private:
         if (key == "recording" && on != recording_) {
             recording_ = on;
             if (running_ && on) begin();
-            if (running_ && !on) LOG_INFO(log_, "recording stopped: %s", (folder_ + "\\" + name_).c_str());
             dirty_ = running_;  // a stop writes once more, so nothing is left out
             wake_.notify_one();
         }
@@ -137,6 +137,7 @@ private:
         if (key == "jsonl") jsonl_ = on;
         if (key == "ass") ass_ = on;
         if (key == "rst") rst_ = on;
+        if (key == "docx") docx_ = on;
     }
 
     /// Starts a new recording: new files, no cues. Called with mutex_ held.
@@ -157,8 +158,9 @@ private:
                 dirty_ = false;
                 auto cues = transcript_.cues();
                 std::string base = folder_ + "\\" + name_;
-                bool srt = srt_, vtt = vtt_, txt = txt_, jsonl = jsonl_, ass = ass_, rst = rst_;
+                bool srt = srt_, vtt = vtt_, txt = txt_, jsonl = jsonl_, ass = ass_, rst = rst_, docx = docx_;
                 std::string title = "Transcript " + name_;
+                bool last = !recording_;  // the write after a stop
                 lock.unlock();
                 if (srt) write(base + ".srt", rty::transcriber::srt(cues));
                 if (vtt) write(base + ".vtt", rty::transcriber::vtt(cues));
@@ -166,6 +168,8 @@ private:
                 if (jsonl) write(base + ".jsonl", rty::transcriber::jsonl(cues));
                 if (ass) write(base + ".ass", rty::transcriber::ass(cues));
                 if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
+                if (docx) write(base + ".docx", rty::transcriber::docx(cues, title));
+                if (last) LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
                 lock.lock();
             }
             if (stopping_ && !dirty_) return;
@@ -241,6 +245,7 @@ private:
     bool jsonl_ = false;                       ///< setting: write .jsonl
     bool ass_ = false;                         ///< setting: write .ass
     bool rst_ = false;                         ///< setting: write .rst
+    bool docx_ = false;                        ///< setting: write .docx
     bool failing_ = false;                     ///< the writer's own: the last write failed
     std::atomic<DWORD> keys_id_{0};            ///< the shortcut thread, once its queue is made
     std::thread writer_;                       ///< the writing thread
