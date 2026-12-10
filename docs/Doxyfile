@@ -51,7 +51,5 @@ HTML_EXTRA_STYLESHEET  = /usr/share/doxygen-awesome-css/doxygen-awesome.css \
                          /usr/share/doxygen-awesome-css/doxygen-awesome-sidebar-only.css \
                          docs/rtd.css
 
-# Links into other projects' documentation: the C++ standard library (cppreference.com, Debian's
-# cppreference-doc-en-html) and whisper.cpp/ggml (built next to ours by `make docs`, from the pinned submodule).
-TAGFILES               = /usr/share/devhelp/books/cppreference-doxygen-web.tag.xml=https://en.cppreference.com/w/ \
-                         $(RTY_DOCS_OUT)/third_party/whisper.tag=../third_party/whisper/html
+# Links into the C++ standard library's documentation (cppreference.com, Debian's cppreference-doc-en-html).
+TAGFILES               = /usr/share/devhelp/books/cppreference-doxygen-web.tag.xml=https://en.cppreference.com/w/

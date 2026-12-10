@@ -23,7 +23,7 @@
 
 /// @defgroup plugin_api Plugin API
 /// What a plugin DLL and the app share: plugin_api.h, the engine and output interfaces. A plugin includes only
-/// rty/plugins/plugin_api.h. See @ref plugin_development.
+/// rty/plugins/plugin_api.h.
 
 /// @defgroup host Plugin host and pipeline
 /// rty_host: loading plugins, their settings fields, the listening pipeline (detector -> engine -> outputs), the
