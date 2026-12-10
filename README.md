@@ -77,7 +77,7 @@ The app is cross-compiled from Linux or WSL with MinGW-w64:
 git clone --recursive https://github.com/cag0x/R-TP0
 cd R-TP0
 ./bootstrap.sh --install   # build tools (Debian/Ubuntu), submodules, CMake configure
-cmake --build build
+make build                 # or: cmake --build build
 ```
 
 The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists every build dependency.
@@ -102,7 +102,8 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `%LOCALAPPDATA%\R-TP0`).
 - The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
   name; only user-facing names say R-TP0.
-- Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`.
+- Writing a plugin: see `src/plugins/plugin_api.h` and `build-plugin.sh`. `make plugin <name>` builds one plugin:
+  a folder in `plugins/` (`make plugin whisper`) or the path to a plugin folder outside the repo.
 
 Contributions are welcome. Test data and models are downloaded by scripts and never committed; please keep binary
 files out of pull requests.
