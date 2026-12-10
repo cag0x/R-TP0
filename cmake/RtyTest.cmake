@@ -20,11 +20,12 @@ function(rty_unit_test name)
     add_executable(test_${name} ${src})
     target_link_libraries(test_${name} PRIVATE unity rty_core ${T_UNPARSED_ARGUMENTS})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${src})  # new tests register on the next build
-    file(STRINGS ${src} runs REGEX "RUN_TEST\\([A-Za-z0-9_]+\\)")
+    file(READ ${src} source)
+    string(REGEX MATCHALL "RUN_TEST\\([A-Za-z0-9_]+\\)" runs "${source}")  # every one, several to a line too
     set(names "")
-    foreach(line IN LISTS runs)
-        string(REGEX MATCH "RUN_TEST\\(([A-Za-z0-9_]+)\\)" _ "${line}")
-        list(APPEND names ${CMAKE_MATCH_1})
+    foreach(run IN LISTS runs)
+        string(REGEX REPLACE "RUN_TEST\\(([A-Za-z0-9_]+)\\)" "\\1" run "${run}")
+        list(APPEND names ${run})
     endforeach()
     get_directory_property(listed RTY_CI_LIST)
     if(NOT listed)  # first test of this folder: start its list afresh
