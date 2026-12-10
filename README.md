@@ -113,6 +113,8 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   core's tests and each plugin's tests (a matrix, one job per plugin with tests); then the cross-module tests. Each
   stage runs the previous one's artifacts. Only headless tests (labelled `unit`) run there: each test folder's build
   lists them in `ci-tests.txt`, which `tools/run_tests.sh` runs. A final `tests` job passes only if all of them did.
+  The Debian jobs compile through ccache, cached between runs, so only changed files compile again; a newer push to a
+  pull request cancels its older run.
 - `r-tp0-bench.exe` is the pipeline without the GUI: audio files in, JSON results out, for benchmarks.
 - `tools/baseline/` measures accuracy and delay on public test sets (LibriSpeech, DEMAND, AMI, FLEURS; all
   CC-BY-4.0): `fetch.sh` downloads and checks them, `prepare.py` mixes the noisy sets, `run.sh <model>` runs and
