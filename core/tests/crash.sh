@@ -21,11 +21,11 @@ for kind in "" cpp; do
     check "logs the dump path" 'minidump written to .*crash\.dmp'
     [[ "$(head -c4 "$dir/crash.dmp" 2>/dev/null)" == MDMP ]] && echo "pass: crash.dmp is a minidump" ||
         { echo "FAIL: no minidump"; fail=1; }
-    trace="$("$(dirname "$0")/../tools/symbolize.sh" "$dir/run.log" "$(dirname "$exe")")"
+    trace="$("$(dirname "$0")/../../tools/symbolize.sh" "$dir/run.log" "$(dirname "$exe")")"
     echo "$trace"
     grep -q 'command' <<<"$trace" && echo "pass: symbolized trace reaches the IPC command handler" ||
         { echo "FAIL: trace not symbolized"; fail=1; }
-    report="$("$(dirname "$0")/../tools/readdump.py" "$dir/crash.dmp" "$(dirname "$exe")")"
+    report="$("$(dirname "$0")/../../tools/readdump.py" "$dir/crash.dmp" "$(dirname "$exe")")"
     want="$([[ -z "$kind" ]] && echo 'access violation writing 0x10' || echo 'uncaught C++ exception')"
     grep -q "crash: $want" <<<"$report" && echo "pass: readdump finds: $want" || { echo "FAIL: readdump: $want"; fail=1; }
     grep -q 'handle_command at core/src/rty/app/main.cpp' <<<"$report" && echo "pass: readdump names the crashing function" ||

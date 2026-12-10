@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/app/plugin_page.h.
+/// @ingroup app
 #include "rty/app/plugin_page.h"
 #include <algorithm>
 #include <commctrl.h>

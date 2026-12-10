@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/app/color_picker.h.
+/// @ingroup app
 #include "rty/app/color_picker.h"
 #include "rty/core/utf8.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
@@ -12,24 +15,51 @@ namespace rty::app {
 
 namespace {
 
-const double PI = 3.14159265358979323846;
+const double PI = 3.14159265358979323846;  ///< pi
 // Layout, in client pixels.
-const int DISC_CX = 150, DISC_CY = 170, DISC_R = 120;
-const int LABEL_X = 296, BAR_X = 330, BAR_W = 150, BAR_H = 18, BOX_X = 494, BOX_W = 60;
-const int MODE_Y = 24, ROW_Y0 = 76, ROW_H = 38, HEX_Y = ROW_Y0 + 4 * ROW_H, PREVIEW_Y = HEX_Y + 42;
-const int CLIENT_W = 580, CLIENT_H = 370;
-const int MODE_ID = 100, BOX_ID = 200, HEX_ID = 300;  // + index
-const DWORD DWMWA_DARK_MODE = 20;                     // DWMWA_USE_IMMERSIVE_DARK_MODE
+const int DISC_CX = 150;               ///< the circle's center, x
+const int DISC_CY = 170;               ///< the circle's center, y
+const int DISC_R = 120;                ///< the circle's radius
+const int LABEL_X = 296;               ///< the rows' labels, left edge
+const int BAR_X = 330;                 ///< the sliders, left edge
+const int BAR_W = 150;                 ///< a slider's width
+const int BAR_H = 18;                  ///< a slider's height
+const int BOX_X = 494;                 ///< the number boxes, left edge
+const int BOX_W = 60;                  ///< a number box's width
+const int MODE_Y = 24;                 ///< the HSV/HSL/RGB buttons, top edge
+const int ROW_Y0 = 76;                 ///< the first row's top edge
+const int ROW_H = 38;                  ///< a row's height
+const int HEX_Y = ROW_Y0 + 4 * ROW_H;  ///< the hex box's top edge, after three components and alpha
+const int PREVIEW_Y = HEX_Y + 42;      ///< the preview swatch's top edge
+const int CLIENT_W = 580;              ///< the window's client width
+const int CLIENT_H = 370;              ///< the window's client height
+const int MODE_ID = 100;               ///< + index: a mode button's control id
+const int BOX_ID = 200;                ///< + row: a number box's control id
+const int HEX_ID = 300;                ///< the hex box's control id
+const DWORD DWMWA_DARK_MODE = 20;      ///< DWMWA_USE_IMMERSIVE_DARK_MODE
 
-const char* const MODE_NAMES[] = {"hsv", "hsl", "rgb"};
-const wchar_t* const MODE_LABELS[] = {L"HSV", L"HSL", L"RGB"};
-const char* const ROW_KEYS[3][3] = {{"h", "s", "v"}, {"h", "s", "l"}, {"r", "g", "b"}};
-const double ROW_MAX[3][3] = {{360, 100, 100}, {360, 100, 100}, {255, 255, 255}};
+const char* const MODE_NAMES[] = {"hsv", "hsl", "rgb"};                                  ///< by Mode, for IPC
+const wchar_t* const MODE_LABELS[] = {L"HSV", L"HSL", L"RGB"};                           ///< by Mode, the buttons
+const char* const ROW_KEYS[3][3] = {{"h", "s", "v"}, {"h", "s", "l"}, {"r", "g", "b"}};  ///< by Mode, row: for IPC
+const double ROW_MAX[3][3] = {{360, 100, 100}, {360, 100, 100}, {255, 255, 255}};        ///< by Mode, row: box maximum
 
+/// A row's top edge.
+/// @param row 0-2 the components, 3 alpha.
+/// @return Its y, in client pixels.
 int row_y(int row) { return ROW_Y0 + row * ROW_H; }
+/// A color for GDI+.
+/// @param c The color.
+/// @return It, alpha kept.
 Gdiplus::Color gdip(color::Rgba c) { return Gdiplus::Color(c.a, c.r, c.g, c.b); }
+/// A GDI color for GDI+.
+/// @param c The color.
+/// @return It, opaque.
 Gdiplus::Color gdip(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
+/// Fills a rectangle with a checkerboard, the background that shows transparency.
+/// @param g Where to draw.
+/// @param r The rectangle.
+/// @param dark True for the dark theme's greys.
 void fill_checker(Gdiplus::Graphics& g, const Gdiplus::Rect& r, bool dark) {
     Gdiplus::SolidBrush light(dark ? Gdiplus::Color(255, 72, 72, 72) : Gdiplus::Color(255, 255, 255, 255));
     Gdiplus::SolidBrush shade(dark ? Gdiplus::Color(255, 44, 44, 44) : Gdiplus::Color(255, 204, 204, 204));
@@ -188,7 +218,8 @@ void ColorPicker::set_component(int row, double value) {
     }
 }
 
-// From an RGB color (a typed hex, an RGB slider), keeping hue and saturation where the color has none.
+/// From an RGB color (a typed hex, an RGB slider), keeping hue and saturation where the color has none.
+/// @param c The color.
 void ColorPicker::set_rgb(color::Rgba c) {
     color::Hsv n = color::to_hsv(c);
     if (n.s == 0) n.h = hsv_.h;  // grey: no hue of its own
@@ -198,7 +229,10 @@ void ColorPicker::set_rgb(color::Rgba c) {
     if (mode_ == Mode::Hsl) hsl_ = color::to_hsl(hsv_);
 }
 
-// The color at position t (0..1) along a bar, the other components as they are now.
+/// The color at position t (0..1) along a bar, the other components as they are now.
+/// @param row 0-2 a component bar, 3 alpha.
+/// @param t The position, 0 at the left.
+/// @return The color there.
 color::Rgba ColorPicker::bar_color(int row, double t) const {
     if (row == 3) {
         color::Rgba c = color();
@@ -328,7 +362,7 @@ void ColorPicker::drag_to(int target, int x, int y) {
     changed(-1);
 }
 
-// The circle: hue around, saturation outward, at the current value (or lightness in HSL mode).
+/// The circle: hue around, saturation outward, at the current value (or lightness in HSL mode).
 void ColorPicker::update_disc() {
     bool hsl = mode_ == Mode::Hsl;
     double third = hsl ? hsl_.l : hsv_.v;

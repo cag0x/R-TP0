@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/settings.h.
+/// @ingroup core_system
 #include "rty/core/settings.h"
 #include <windows.h>
 #include <shlobj.h>
@@ -7,6 +10,10 @@
 
 namespace rty::settings {
 
+/// A value as settings.ini keeps it: if it wouldn't survive as it is (leading or trailing blanks, a leading quote, a
+/// line break), in quotes, with backslashes, quotes and line breaks escaped (`\\`, `\"`, `\n`, `\r`).
+/// @param v The value.
+/// @return The value as written.
 static std::string quote(const std::string& v) {
     bool plain = v.empty() || (v.front() != ' ' && v.back() != ' ' && v.front() != '\t' && v.back() != '\t' &&
                                v.front() != '"' && v.find_first_of("\n\r") == std::string::npos);
@@ -25,6 +32,9 @@ static std::string quote(const std::string& v) {
     return out + '"';
 }
 
+/// The reverse of quote().
+/// @param v A value as read from settings.ini.
+/// @return The value.
 static std::string unquote(const std::string& v) {
     if (v.size() < 2 || v.front() != '"' || v.back() != '"') return v;
     std::string out;
@@ -39,6 +49,12 @@ static std::string unquote(const std::string& v) {
     return out;
 }
 
+/// inih's callback: keeps one value.
+/// @param user The Ini being read.
+/// @param section The value's section.
+/// @param key Its key.
+/// @param value The value, still quoted.
+/// @return 1: go on.
 static int on_value(void* user, const char* section, const char* key, const char* value) {
     ((Ini*)user)->set(section, key, unquote(value));
     return 1;

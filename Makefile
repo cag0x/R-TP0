@@ -6,10 +6,12 @@
 # has a `##` line; tools/check_plugin_mk.py checks that on every commit and in CI.
 #
 # Variables: BUILD=<dir> another build folder inside the repository (tests/dev_setup.sh uses one);
-#            PLUGIN_OUT=<dir> where `make plugin <path>` puts an out-of-tree plugin's DLL (default $(BUILD)/plugins).
+#            PLUGIN_OUT=<dir> where `make plugin <path>` puts an out-of-tree plugin's DLL (default $(BUILD)/plugins);
+#            DOCS_PORT=<port> where `make docs-host` serves the documentation (default 8000).
 BUILD ?= build
 PLUGIN_OUT ?= $(BUILD)/plugins
-.PHONY: help build plugin clean clean-plugin clean-all distclean format
+DOCS_PORT ?= 8000
+.PHONY: help build plugin clean clean-plugin clean-all distclean format docs docs-check docs-build docs-host
 
 ## help: lists the targets, the core's and the plugins'
 help:
@@ -72,12 +74,12 @@ clean-plugin:
 	    ninja -C "$(OUT_OF_TREE)" -t clean && rm -rf "$(OUT_OF_TREE)"; \
 	else echo "no plugin $(NAME): not in plugins/ and not built from a folder of that name"; exit 2; fi
 
-## clean-all: everything built, packages included; keeps the configuration, BUILD/tmp (test data) and BUILD/venv
+## clean-all: everything built, packages and docs included; keeps the configuration, BUILD/tmp (test data) and BUILD/venv
 clean-all:
 	@if [ -f $(BUILD)/build.ninja ]; then ninja -C $(BUILD) -t clean; fi
 	@for d in $(BUILD)/plugin-builds/*/; do [ -f "$$d/build.ninja" ] && ninja -C "$$d" -t clean; done; true
 	rm -rf $(BUILD)/plugin-builds $(BUILD)/stage $(BUILD)/_CPack_Packages $(BUILD)/symbols $(BUILD)/r-tp0-*.zip \
-	       $(BUILD)/r-tp0-*-setup.exe
+	       $(BUILD)/r-tp0-*-setup.exe $(BUILD)/docs $(BUILD)/docs-check
 
 ## distclean: deletes BUILD entirely, test data, the Python venv and the git hooks' tools too (then ./bootstrap.sh)
 # The guard keeps a stray BUILD=/ or BUILD=.. from deleting anything outside the repository.
@@ -91,6 +93,34 @@ format:
 	@for hook in clang-format-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer; do \
 	    build/venv/bin/pre-commit run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
 	@git status --short
+
+# Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
+DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
+          RTY_DOCS_OUT=$(abspath $(BUILD))/docs doxygen
+
+## docs: checks the documentation, builds it and serves it (docs-check, docs-build, docs-host)
+docs:
+	@$(MAKE) --no-print-directory docs-check && $(MAKE) --no-print-directory docs-build && \
+	 $(MAKE) --no-print-directory docs-host
+
+## docs-check: fails on any Doxygen warning (an undocumented symbol, a parameter or return value, a broken link)
+# Into a folder it then deletes: with GENERATE_HTML = NO, Doxygen skips the member docs and misses their warnings.
+docs-check:
+	@rm -rf $(BUILD)/docs-check && mkdir -p $(BUILD)/docs-check
+	@{ cat docs/Doxyfile; echo "OUTPUT_DIRECTORY = $(abspath $(BUILD))/docs-check"; } | $(DOXYGEN) - && \
+	 rm -rf $(BUILD)/docs-check && echo "docs: no warnings"
+
+## docs-build: the HTML into BUILD/docs/html; fails on warnings like docs-check
+docs-build:
+	@mkdir -p $(BUILD)/docs
+	$(DOXYGEN) docs/Doxyfile
+	@echo "built $(BUILD)/docs/html/index.html"
+
+## docs-host: serves BUILD/docs/html at http://localhost:DOCS_PORT (Ctrl+C stops it; WSL forwards it to Windows)
+docs-host:
+	@test -f $(BUILD)/docs/html/index.html || { echo "no documentation built yet: make docs-build"; exit 2; }
+	@echo "serving http://localhost:$(DOCS_PORT)/ (Ctrl+C stops)"
+	@python3 -m http.server $(DOCS_PORT) --bind 127.0.0.1 --directory $(BUILD)/docs/html
 
 # Plugins' own rules, last, so `make` with no goal still means `make help`.
 include $(wildcard plugins/*/plugin.mk core/tests/plugins/*/plugin.mk)

@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/render.h.
+/// @ingroup core_render
 #include "rty/core/render.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
@@ -36,9 +39,16 @@ std::vector<std::vector<std::wstring>> wrap(const std::wstring& text, int max_wi
 
 namespace {
 
+/// A color as GDI+ takes it.
+/// @param c The color.
+/// @return The same color.
 Gdiplus::Color gdip(color::Rgba c) { return Gdiplus::Color(c.a, c.r, c.g, c.b); }
 
-// A DIB section the caller owns, and its pixels.
+/// A DIB section the caller owns, and its pixels.
+/// @param width Its width in pixels.
+/// @param height Its height in pixels.
+/// @param bits Gets its pixels: 32-bit, top-down rows.
+/// @return The DIB section, or nullptr.
 HBITMAP make_dib(int width, int height, void** bits) {
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;

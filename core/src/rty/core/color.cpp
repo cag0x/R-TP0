@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/color.h.
+/// @ingroup core_render
 #include "rty/core/color.h"
 #include <algorithm>
 #include <cctype>
@@ -9,10 +12,19 @@ namespace rty::color {
 
 namespace {
 
+/// A color's channels in 0..1, with what HSV and HSL both need.
 struct Unit {
-    double r, g, b, max, min, d;  // channels in 0..1, their max, min and spread
+    double r;    ///< red, 0..1
+    double g;    ///< green, 0..1
+    double b;    ///< blue, 0..1
+    double max;  ///< the largest channel
+    double min;  ///< the smallest channel
+    double d;    ///< max - min: the chroma
 };
 
+/// A color's channels in 0..1.
+/// @param c The color.
+/// @return Its channels, their max, min and spread.
 Unit unit(Rgba c) {
     Unit u{c.r / 255.0, c.g / 255.0, c.b / 255.0, 0, 0, 0};
     u.max = std::max({u.r, u.g, u.b});
@@ -21,6 +33,9 @@ Unit unit(Rgba c) {
     return u;
 }
 
+/// The hue, the same in HSV and HSL.
+/// @param u The color.
+/// @return 0..360; 0 for greys.
 double hue(const Unit& u) {
     if (u.d == 0) return 0;
     double h = u.max == u.r   ? std::fmod((u.g - u.b) / u.d, 6.0)
@@ -30,9 +45,17 @@ double hue(const Unit& u) {
     return h < 0 ? h + 360 : h;
 }
 
+/// A channel in 0..1 as a byte, clamped and rounded.
+/// @param x The channel.
+/// @return 0..255.
 uint8_t to_byte(double x) { return (uint8_t)std::lround(std::clamp(x, 0.0, 1.0) * 255); }
 
-// Shared tail of HSV and HSL: chroma c, hue h, and the offset m that lifts every channel.
+/// Shared tail of HSV and HSL: an RGB color from its chroma, hue and lift.
+/// @param c The chroma, 0..1.
+/// @param h The hue, in degrees.
+/// @param m The offset that lifts every channel, 0..1.
+/// @param alpha The alpha.
+/// @return The color.
 Rgba from_chroma(double c, double h, double m, uint8_t alpha) {
     h = std::fmod(h, 360.0);
     if (h < 0) h += 360;

@@ -1,8 +1,14 @@
+/// @file
+/// Implementation of rty/core/hotkey.h.
+/// @ingroup core_system
 #include "rty/core/hotkey.h"
 #include <cctype>
 
 namespace rty::hotkey {
 
+/// The name of a key in a shortcut's text form, e.g. "F5", "PageUp".
+/// @param vk The key's virtual-key code.
+/// @return Its name, or "" for a key without one.
 static std::string key_name(UINT vk) {
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, (char)vk);
     if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
@@ -20,6 +26,9 @@ static std::string key_name(UINT vk) {
     return "";
 }
 
+/// ASCII lower case.
+/// @param s The text.
+/// @return It in lower case.
 static std::string lower(std::string s) {
     for (auto& c : s) c = (char)std::tolower((unsigned char)c);
     return s;

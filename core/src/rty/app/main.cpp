@@ -1,3 +1,6 @@
+/// @file
+/// The app: the subtitle window, the Input and Shortcuts pages, IPC commands, settings, and wWinMain.
+/// @ingroup app
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/ipc.h"
@@ -34,61 +37,76 @@
 #include <stdexcept>
 #include <string>
 
-static const UINT_PTR QUIT_TIMER = 1, EXIT_PROMPT_TIMER = 2;
-static const UINT EXIT_PROMPT_MS = 3000;  // how long a first Esc waits for the second
-static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";
+static const UINT_PTR QUIT_TIMER = 1;         ///< IPC `quit`: closes the window once the reply is sent
+static const UINT_PTR EXIT_PROMPT_TIMER = 2;  ///< hides the Esc prompt after EXIT_PROMPT_MS
+static const UINT EXIT_PROMPT_MS = 3000;      ///< how long a first Esc waits for the second
+static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";  ///< the subtitle after a first Esc
+/// The subtitle in edit mode, when it has no text.
 static const wchar_t* const EDIT_HINT = L"Drag to move the subtitle, drag its sides to change its width";
-static const int MIN_WIDTH = 200, DEFAULT_HEIGHT = 80;
-// Edit mode: while the debug window is up, the subtitle can be moved and resized.
+static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels
+static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its first text
+/// Edit mode: while the debug window is up, the subtitle can be moved and resized.
+/// @return True in edit mode.
 static bool editing();
-static bool g_exit_prompt = false;  // a first Esc was pressed: the subtitle asks to confirm
-static std::wstring g_text = L"hello world";
-static const rty::logging::Logger g_log("App");
-static rty::render::Style g_style;
-static rty::app::DebugWindow* g_debug = nullptr;
-static rty::render::Image g_image;  // what the subtitle window shows now
-static rty::plugins::Loader* g_plugins = nullptr;
-// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
+static bool g_exit_prompt = false;                 ///< a first Esc was pressed: the subtitle asks to confirm
+static std::wstring g_text = L"hello world";       ///< the subtitle's text
+static const rty::logging::Logger g_log("App");    ///< the app's logger
+static rty::render::Style g_style;                 ///< the subtitle's look, from [style]
+static rty::app::DebugWindow* g_debug = nullptr;   ///< the debug window; lives all of wWinMain
+static rty::render::Image g_image;                 ///< what the subtitle window shows now
+static rty::plugins::Loader* g_plugins = nullptr;  ///< the loaded plugins; lives all of wWinMain
+/// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
-static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;
-static rty::outputs::Router* g_router = nullptr;
-static rty::app::Pipeline* g_pipeline = nullptr;
-static rty::outputs::OnScreenOutput* g_on_screen = nullptr;
-static const UINT_PTR LINGER_TIMER = 40;             // drives the subtitle's linger time-out
-static const UINT_PTR DEVICE_TIMER = 41;             // re-reads the audio device list
-static const UINT WM_PIPELINE_RESULT = WM_APP + 10;  // lParam: a models::Result* from the pipeline thread
-static const UINT WM_INPUT_APPLY = WM_APP + 11;      // the Input page changed: start, stop or restart listening
+static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;  ///< the plugins' outputs
+static rty::outputs::Router* g_router = nullptr;             ///< sends results to every output that's on
+static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, when it runs
+static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
+static const UINT_PTR LINGER_TIMER = 40;                     ///< drives the subtitle's linger time-out
+static const UINT_PTR DEVICE_TIMER = 41;                     ///< re-reads the audio device list
+static const UINT WM_PIPELINE_RESULT = WM_APP + 10;          ///< lParam: a models::Result* from the pipeline thread
+static const UINT WM_INPUT_APPLY = WM_APP + 11;  ///< the Input page changed: start, stop or restart listening
 
-// The Input page: what to listen to, with which engine and model, and whether to listen now.
+/// The Input page: what to listen to, with which engine and model, and whether to listen now.
 struct InputChoice {
-    std::string source, engine, model;
-    bool listen = false;
+    std::string source;   ///< the Listen to choice's label
+    std::string engine;   ///< the engine plugin's name
+    std::string model;    ///< the Model choice's label
+    bool listen = false;  ///< the Listening checkbox
+    /// Whether two choices are the same.
+    /// @param o The other one.
+    /// @return True if every field matches.
     bool operator==(const InputChoice& o) const {
         return source == o.source && engine == o.engine && model == o.model && listen == o.listen;
     }
 };
-static InputChoice g_input, g_input_applied;
-static rty::settings::Store* g_settings = nullptr;  // settings.ini; lives all of wWinMain
-static std::string g_loaded_model;                  // "<engine>|<path>" last loaded, so a restart doesn't reload it
-static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;  // choice label -> device
-static std::vector<std::pair<std::string, std::wstring>> g_models;         // choice label -> model file
-static const char* const DEFAULT_SOURCE = "Default output (what you hear)";
-static const char* const NO_MODEL = "(no model files found)";
-// The engines' catalog models not on disk: choice label -> where to get one and where it goes.
+static InputChoice g_input;                         ///< the Input page as it is
+static InputChoice g_input_applied;                 ///< what the pipeline was last brought in line with
+static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all of wWinMain
+static std::string g_loaded_model;                  ///< "<engine>|<path>" last loaded, so a restart doesn't reload it
+static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
+static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
+static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice
+static const char* const NO_MODEL = "(no model files found)";                ///< the Model choice when there's none
+/// The engines' catalog models not on disk: choice label -> where to get one and where it goes.
 struct CatalogModel {
-    std::string label, name, url, sha256;
-    std::wstring path;  // %LOCALAPPDATA%\R-TP0\models\<file>
+    std::string label;   ///< the Model choice's label
+    std::string name;    ///< the model's name in the engine's catalog
+    std::string url;     ///< where to download it
+    std::string sha256;  ///< its hash, checked after the download
+    std::wstring path;   ///< `%LOCALAPPDATA%\R-TP0\models\<file>`
 };
-static std::vector<CatalogModel> g_catalog;
-static const UINT WM_FETCH_DONE = WM_APP + 13;  // lParam: a std::string*, why the download failed (empty: it's in)
-static std::thread g_fetch;                     // the model download, one at a time
-static std::atomic<bool> g_fetch_stop{false};
-static std::mutex g_fetch_mutex;
-static std::string g_fetch_state = "idle";        // for IPC `fetch`
-static const UINT WM_MODEL_LOADED = WM_APP + 14;  // wParam: loaded; lParam: a std::string*, "<engine>|<path>"
-static std::thread g_load;                        // a model loading, so the windows stay responsive
+static std::vector<CatalogModel> g_catalog;       ///< the models on offer, not on disk
+static const UINT WM_FETCH_DONE = WM_APP + 13;    ///< lParam: a std::string*, why the download failed (empty: it's in)
+static std::thread g_fetch;                       ///< the model download, one at a time
+static std::atomic<bool> g_fetch_stop{false};     ///< asks the download to stop (the app is closing)
+static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
+static std::string g_fetch_state = "idle";        ///< for IPC `fetch`
+static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, "<engine>|<path>"
+static std::thread g_load;                        ///< a model loading, so the windows stay responsive
 
-// `result <flags> <text>`: flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
+/// IPC `result <flags> <text>`: sends a result to the outputs as an engine would.
+/// @param arg `<flags> [text]`; flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
+/// @return The IPC reply.
 static std::string result_command(const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string flags = arg.substr(0, sp);
@@ -114,6 +132,11 @@ static std::string result_command(const std::string& arg) {
     return "ok";
 }
 
+/// A loaded plugin's object by the plugin's name.
+/// @tparam T Engine or Output.
+/// @param all The instances.
+/// @param name The plugin's name.
+/// @return Its object, or nullptr.
 template <class T>
 static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::string& name) {
     for (auto& i : all)
@@ -123,11 +146,17 @@ static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::strin
 using rty::narrow;
 using rty::widen;
 
-// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
-static std::mutex g_listen_mutex;
+static std::mutex g_listen_mutex;  ///< guards g_listen
+/// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
 static rty::audio::CfarConfig g_listen;
 
-// shortcut: devices and models are listed once at startup; restart the app after plugging in a device.
+/// The Input page: Listen to, Engine, Model (files on disk and the engines' catalog) and Listening.
+/// shortcut: model files are listed once at startup (devices are re-read every second); restart the app to see a
+/// model file copied in by hand.
+/// @param hwnd The subtitle window, told when the page changes.
+/// @param exe_dir The folder r-tp0.exe is in, searched for models.
+/// @param plugins The loaded plugins, for their engines and catalogs.
+/// @return The page.
 static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir,
                                              const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
@@ -206,8 +235,10 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     return page;
 }
 
-// Downloads a catalog model on its own thread, the progress shown as the subtitle. When it's in (WM_FETCH_DONE),
-// the Input page is applied again, so listening starts.
+/// Downloads a catalog model on its own thread, the progress shown as the subtitle. When it's in (WM_FETCH_DONE),
+/// the Input page is applied again, so listening starts.
+/// @param hwnd The subtitle window, told when it's done.
+/// @param m The model.
 static void start_fetch(HWND hwnd, const CatalogModel& m) {
     if (g_fetch.joinable()) return;  // one at a time: when it's done the Input page is applied again
     LOG_INFO(g_log, "downloading the model %s from %s", m.name.c_str(), m.url.c_str());
@@ -235,8 +266,10 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
     });
 }
 
-// The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
-// to the exe.
+/// The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
+/// to the exe.
+/// @param plugins The loaded plugins, for their models.
+/// @return The text.
 static std::wstring about_text(const rty::plugins::Loader& plugins) {
     std::string text = "R-TP0 " RTY_VERSION
                        "\nA real-time protocol droid: live subtitles for Windows.\n"
@@ -268,7 +301,9 @@ static std::wstring about_text(const rty::plugins::Loader& plugins) {
     return out;
 }
 
-// The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
+/// The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
+/// @param label The Listen to choice's label.
+/// @return The device; for one not listed now, its name and kind come from the label.
 static rty::audio::Device source_device(const std::string& label) {
     for (auto& s : g_sources)
         if (s.first == label) return s.second;
@@ -276,8 +311,8 @@ static rty::audio::Device source_device(const std::string& label) {
     return {label.substr(label.find(": ") + 2), output};
 }
 
-// Devices come and go: every second, the list is read again and the Input page's choices follow it.
-// shortcut: polls (a WASAPI enumeration, ~1 ms); IMMNotificationClient would be instant, if a second is too slow.
+/// Devices come and go: every second, the list is read again and the Input page's choices follow it.
+/// shortcut: polls (a WASAPI enumeration, ~1 ms); IMMNotificationClient would be instant, if a second is too slow.
 static void refresh_devices() {
     std::string why;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
@@ -297,7 +332,8 @@ static void refresh_devices() {
     g_debug->set_choices("input", "source", choices);
 }
 
-// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
+/// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
+/// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
     if (g_input == g_input_applied) return;
     g_input_applied = g_input;
@@ -347,7 +383,9 @@ static void apply_input(HWND hwnd) {
     MessageBoxW(hwnd, widen(why).c_str(), L"R-TP0", MB_ICONWARNING);
 }
 
-// `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
+/// IPC `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
+/// @param arg `<engine> <audio file>`.
+/// @return The IPC reply: the counts, then ` | ` and each clip's time, length and text.
 static std::string detect_command(const std::string& arg) {
     size_t sp = arg.find(' ');
     auto* engine = instance(g_engines, arg.substr(0, sp));
@@ -375,8 +413,9 @@ static std::string detect_command(const std::string& arg) {
     return out;
 }
 
-// Redraws the subtitle with per-pixel transparency. The box height fits the text and grows downward: the top edge
-// stays put.
+/// Redraws the subtitle with per-pixel transparency. The box height fits the text and grows downward: the top edge
+/// stays put.
+/// @param hwnd The subtitle window.
 static void relayout(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
@@ -402,20 +441,24 @@ static void relayout(HWND hwnd) {
     ReleaseDC(nullptr, screen);
 }
 
-// The Shortcuts page: global hotkeys (they work while a game has focus). The hotkey id is the index + 1.
+/// The Shortcuts page: global hotkeys (they work while a game has focus). The hotkey id is the index + 1.
 struct Shortcut {
-    const char* key;
-    const char* label;
-    const char* default_combo;
+    const char* key;            ///< its settings key and IPC name
+    const char* label;          ///< what the page shows
+    const char* default_combo;  ///< the hotkey until the user sets another
 };
+/// Every shortcut, in the page's order.
 static const Shortcut SHORTCUTS[] = {
     {"debug", "Show/hide this window", "Ctrl+Alt+U"},
     {"listen", "Start/stop listening", "Ctrl+Alt+L"},
     {"subtitle", "Show/hide the subtitle", "Ctrl+Alt+S"},
     {"clear", "Clear the subtitle", "Ctrl+Alt+X"},
 };
-static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  // wParam: index into SHORTCUTS; told after the page is up
+static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHORTCUTS; told after the page is up
 
+/// The Shortcuts page: a hotkey field per SHORTCUTS entry.
+/// @param hwnd The window the hotkeys are registered to.
+/// @return The page.
 static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
     rty::plugins::SettingsPage page;
     page.title = "Shortcuts";
@@ -436,6 +479,9 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
     return page;
 }
 
+/// Does what a shortcut does, as if it was pressed.
+/// @param key A SHORTCUTS key.
+/// @return The IPC reply.
 static std::string run_shortcut(const std::string& key) {
     if (key == "debug") {
         g_debug->set_visible(!g_debug->visible());
@@ -456,7 +502,8 @@ static std::string run_shortcut(const std::string& key) {
     return "ok " + key;
 }
 
-// The Settings page's style, kept in [style].
+/// The Settings page's style, kept in [style]; values that aren't valid are logged and skipped.
+/// @param settings The settings file.
 static void load_style(const rty::settings::Store& settings) {
     g_style.font = widen(settings.get("style", "font", narrow(g_style.font)));
     for (auto& f : rty::render::INT_FIELDS) {
@@ -478,13 +525,19 @@ static void load_style(const rty::settings::Store& settings) {
     }
 }
 
+/// Writes the style to [style].
+/// @param settings The settings file.
 static void save_style(rty::settings::Store& settings) {
     settings.set("style", "font", narrow(g_style.font));
     for (auto& f : rty::render::INT_FIELDS) settings.set("style", f.key, std::to_string(g_style.*f.field));
     for (auto& f : rty::render::COLOR_FIELDS) settings.set("style", f.key, rty::color::format(g_style.*f.field));
 }
 
-// `get <key>` / `set <key> <value>` for the subtitle style.
+/// IPC `get <key>` / `set <key> <value>` for the subtitle style.
+/// @param hwnd The subtitle window, redrawn after a set.
+/// @param set True for set.
+/// @param arg `<key>` or `<key> <value>`.
+/// @return The IPC reply.
 static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string key = arg.substr(0, sp);
@@ -528,8 +581,10 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
 
 static bool editing() { return g_debug && g_debug->visible(); }
 
-// The subtitle's place: [subtitle] x, y (its top left) and width, saved when a move ends. A saved place on no monitor
-// now (one was unplugged, or the layout changed) falls back to the default: centered, its top at 3/4 of the screen.
+/// The subtitle's place: [subtitle] x, y (its top left) and width, saved when a move ends. A saved place on no monitor
+/// now (one was unplugged, or the layout changed) falls back to the default: centered, its top at 3/4 of the screen.
+/// @param settings The settings file.
+/// @return The window's rectangle; its height is DEFAULT_HEIGHT until the text sets it.
 static RECT subtitle_place(const rty::settings::Store& settings) {
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = sw * 6 / 10;
     RECT place{(sw - w) / 2, sh * 3 / 4, (sw - w) / 2 + w, sh * 3 / 4 + DEFAULT_HEIGHT};
@@ -548,6 +603,8 @@ static RECT subtitle_place(const rty::settings::Store& settings) {
     return place;
 }
 
+/// Saves the subtitle's place to [subtitle] after a move or resize.
+/// @param hwnd The subtitle window.
 static void save_place(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
@@ -557,8 +614,11 @@ static void save_place(HWND hwnd) {
     LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld", r.left, r.top, r.right - r.left);
 }
 
-// `subtitle`: its place and whether it's in edit mode. `subtitle place <x> <y> <width>`: moves it as a drag does
-// (and saves). `subtitle hit <x> <y>`: what a mouse press at that screen point would grab.
+/// `subtitle`: its place and whether it's in edit mode. `subtitle place <x> <y> <width>`: moves it as a drag does
+/// (and saves). `subtitle hit <x> <y>`: what a mouse press at that screen point would grab.
+/// @param hwnd The subtitle window.
+/// @param arg Empty, `place <x> <y> <width>` or `hit <x> <y>`.
+/// @return The IPC reply.
 static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     long x, y, w;
     if (std::sscanf(arg.c_str(), "place %ld %ld %ld", &x, &y, &w) == 3) {
@@ -584,7 +644,8 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     return out;
 }
 
-// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits.
+/// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits.
+/// @param hwnd The subtitle window.
 static void on_escape(HWND hwnd) {
     if (g_exit_prompt) {
         LOG_INFO(g_log, "exit confirmed with Esc");
@@ -596,7 +657,10 @@ static void on_escape(HWND hwnd) {
     relayout(hwnd);
 }
 
-// Handles one IPC command on the UI thread. Returns the reply line.
+/// Handles one IPC command on the UI thread.
+/// @param hwnd The subtitle window.
+/// @param line The command line, without the token.
+/// @return The reply line.
 static std::string handle_command(HWND hwnd, const std::string& line) {
     size_t sp = line.find(' ');
     std::string name = line.substr(0, sp);
@@ -827,6 +891,8 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     return "err unknown command: " + name;
 }
 
+/// The subtitle window's procedure: drawing, timers, hotkeys, edit mode, and the app's own messages.
+/// @wndproc
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_IPC_COMMAND: {
@@ -920,8 +986,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// `r-tp0.exe --send <command...>`: send one command to the running instance, print the reply.
-// Exit code: 0 reply "ok...", 1 reply "err...", 2 no running instance.
+/// `r-tp0.exe --send <command...>`: send one command to the running instance, print the reply.
+/// @param argc The argument count.
+/// @param argv The arguments; the command starts after `--send`.
+/// @return The exit code: 0 reply "ok...", 1 reply "err...", 2 no running instance.
 static int send_mode(int argc, wchar_t** argv) {
     std::wstring line;
     for (int i = 2; i < argc; ++i) line += (i > 2 ? L" " : L"") + std::wstring(argv[i]);
@@ -933,7 +1001,13 @@ static int send_mode(int argc, wchar_t** argv) {
     return reply.rfind("ok", 0) == 0 ? 0 : reply.find("no running instance") != std::string::npos ? 2 : 1;
 }
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+/// The entry point: `--send` mode, or the app (single instance; `--settings-dir <dir>` for tests).
+/// @param inst The app's instance.
+/// @param prev Unused.
+/// @param cmd Unused; the arguments are read with CommandLineToArgvW.
+/// @param show Unused.
+/// @return The exit code.
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     int argc;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argc >= 3 && std::wstring(argv[1]) == L"--send") return send_mode(argc, argv);

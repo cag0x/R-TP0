@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/logging.h.
+/// @ingroup core_system
 #include "rty/core/logging.h"
 #include <windows.h>
 #include <algorithm>
@@ -9,11 +12,12 @@
 
 namespace rty::logging {
 
-static std::atomic<Level> g_level{Level::Info};
-static std::atomic<int> g_verbosity{MAX_VERBOSITY};
-static std::mutex g_mutex;  // guards g_file and keeps whole lines together across threads
-static FILE* g_file = nullptr;
-static Sink g_sink = nullptr;
+static std::atomic<Level> g_level{Level::Info};      ///< lines below it are dropped
+static std::atomic<int> g_verbosity{MAX_VERBOSITY};  ///< how much each line shows (see MAX_VERBOSITY)
+static std::mutex g_mutex;                           ///< guards g_file and keeps whole lines together across threads
+static FILE* g_file = nullptr;                       ///< run.log, or nullptr
+static Sink g_sink = nullptr;                        ///< the debug window's Log page, or nullptr
+/// By Level.
 static const char* const NAMES[] = {"trace", "debug", "info", "warn", "error", "off"};
 
 bool open_file(const std::wstring& path) {
@@ -45,6 +49,8 @@ bool level_from_name(const std::string& name, Level& out) {
 
 const char* level_name(Level level) { return NAMES[(int)level]; }
 
+/// Writes a finished line to the file and the sink.
+/// @param line The line, with its newline.
 static void emit(const std::string& line) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_file) {

@@ -1,13 +1,15 @@
-// The whisper engine plugin: speech in any language -> English text, with whisper.cpp on the GPU (Vulkan).
-//
-// GPU safety: the card and its driver enforce their own thermal and power limits, and nothing here touches clocks,
-// voltages or fans. What this plugin does control, it keeps conservative:
-// - VRAM: the GPU is used only if the model fits in free VRAM with `vram_reserve_mb` to spare (for games and the
-//   desktop); otherwise the load is refused with the reason, rather than starving other apps or the driver.
-// - The model is loaded once; each transcription runs on a whisper_state (its own buffers) from a pool of up to
-//   parallel_runs, so that many can run at once. A load waits for running transcriptions (model_mutex_).
-// - Bounded jobs: at most MAX_SECONDS of audio per process() call, so each GPU job is short.
-// - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
+/// @file
+/// The whisper engine plugin: speech in any language -> English text, with whisper.cpp on the GPU (Vulkan).
+///
+/// GPU safety: the card and its driver enforce their own thermal and power limits, and nothing here touches clocks,
+/// voltages or fans. What this plugin does control, it keeps conservative:
+/// - VRAM: the GPU is used only if the model fits in free VRAM with `vram_reserve_mb` to spare (for games and the
+/// desktop); otherwise the load is refused with the reason, rather than starving other apps or the driver.
+/// - The model is loaded once; each transcription runs on a whisper_state (its own buffers) from a pool of up to
+/// parallel_runs, so that many can run at once. A load waits for running transcriptions (model_mutex_).
+/// - Bounded jobs: at most MAX_SECONDS of audio per process() call, so each GPU job is short.
+/// - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
+/// @ingroup plugin_whisper
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -25,16 +27,20 @@ namespace {
 
 using rty::plugins::Field;
 
-constexpr size_t SAMPLE_RATE = 16000;
-constexpr size_t MAX_SECONDS = 30;  // whisper's own window; also caps each GPU job
-constexpr uint64_t MiB = 1024 * 1024;
+constexpr size_t SAMPLE_RATE = 16000;  ///< whisper's input, and the app's audio
+constexpr size_t MAX_SECONDS = 30;     ///< whisper's own window; also caps each GPU job
+constexpr uint64_t MiB = 1024 * 1024;  ///< bytes in a mebibyte
 
-// whisper.cpp and ggml log through one global callback. They write lines in pieces, so pieces are joined first.
-std::mutex g_log_mutex;
-const rty::logging::Logger* g_log = nullptr;
-std::string g_log_line;
+/// whisper.cpp and ggml log through one global callback. They write lines in pieces, so pieces are joined first.
+std::mutex g_log_mutex;                       ///< guards g_log and g_log_line
+const rty::logging::Logger* g_log = nullptr;  ///< the first engine's logger, or nullptr
+std::string g_log_line;                       ///< the line being joined
 
-void whisper_log(ggml_log_level level, const char* text, void*) {
+/// whisper.cpp's and ggml's log callback: joins the pieces, then logs whole lines (whisper's chatter at debug).
+/// @param level The piece's level.
+/// @param text The piece.
+/// @param user Unused.
+void whisper_log(ggml_log_level level, const char* text, void* user) {
     std::lock_guard<std::mutex> lock(g_log_mutex);
     if (!g_log) return;
     g_log_line += text;
@@ -49,16 +55,26 @@ void whisper_log(ggml_log_level level, const char* text, void*) {
     g_log_line.clear();
 }
 
-// The model file, read through _wfopen so any Unicode path works.
+// The model file, read through _wfopen so any Unicode path works: whisper_model_loader's callbacks.
+/// Reads from the model file.
+/// @param f The FILE*.
+/// @param out Where to.
+/// @param n How many bytes.
+/// @return The bytes read.
 size_t file_read(void* f, void* out, size_t n) { return fread(out, 1, n, (FILE*)f); }
+/// Whether the model file is at its end.
+/// @param f The FILE*.
+/// @return True at the end.
 bool file_eof(void* f) { return feof((FILE*)f) != 0; }
+/// Closes the model file.
+/// @param f The FILE*.
 void file_close(void* f) { fclose((FILE*)f); }
 
 }  // namespace
 
-// Multilingual models only: every one is used to translate into English. large-v3-turbo is in on request (user,
-// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating.
-// vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
+/// Multilingual models only: every one is used to translate into English. large-v3-turbo is in on request (user,
+/// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating.
+/// vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
 const rty::models::ModelInfo rty_plugin_models[] = {
     {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
      "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 250 * MiB},
@@ -80,8 +96,11 @@ const size_t rty_plugin_model_count = std::size(rty_plugin_models);
 
 namespace {
 
+/// The engine: whisper.cpp behind the Engine interface, with its settings page and a pool of transcription states.
 class WhisperEngine : public rty::models::Engine {
 public:
+    /// Registers the settings page; the first engine also becomes whisper.cpp's log target.
+    /// @param host The app's side.
     explicit WhisperEngine(rty::plugins::Host& host) : host_(host), log_(host.log()) {
         {
             std::lock_guard<std::mutex> lock(g_log_mutex);
@@ -196,9 +215,14 @@ public:
         return true;
     }
 
-    // With language "auto": short clips are often unsure of their language, so a clip that is at least
-    // language_confidence_ sure uses its own detection, and an unsure one the language a running average of the
-    // detections favours.
+    /// With language "auto": short clips are often unsure of their language, so a clip that is at least
+    /// language_confidence_ sure uses its own detection, and an unsure one the language a running average of the
+    /// detections favours.
+    /// @param state A state to detect with.
+    /// @param samples The clip, 16 kHz mono.
+    /// @param count Its sample count.
+    /// @param threads CPU threads for the mel spectrogram.
+    /// @return The language's code, e.g. "en"; "auto" if detection failed.
     std::string pick_language(whisper_state* state, const float* samples, size_t count, int threads) {
         std::vector<float> probs(whisper_lang_max_id() + 1);
         if (whisper_pcm_to_mel_with_state(ctx_, state, samples, (int)count, threads) != 0 ||
@@ -323,7 +347,8 @@ public:
     }
 
 private:
-    // Another transcription state, if it fits with vram_reserve_mb left free. Called with mutex_ held.
+    /// Another transcription state, if it fits with vram_reserve_mb left free. Called with mutex_ held.
+    /// @return The state, or nullptr if it doesn't fit (warned once).
     whisper_state* new_state() {
         size_t free_before = 0, free_after = 0, total = 0;
         if (gpu_) {
@@ -353,6 +378,8 @@ private:
         return state;
     }
 
+    /// Warns, once per load or parallel_runs change, that fewer transcriptions run at once than parallel_runs asks for.
+    /// @param why Why no more fit.
     void warn_parallel(const char* why) {
         if (warned_parallel_) return;
         warned_parallel_ = true;
@@ -362,12 +389,14 @@ private:
                  parallel_, states_, why);
     }
 
+    /// Frees the model, after running transcriptions finish.
     void unload() {
         std::unique_lock<std::shared_mutex> model(model_mutex_);
         std::lock_guard<std::mutex> lock(mutex_);
         free_model();
     }
 
+    /// Frees the model and its states; nothing if none is loaded. Called with both locks held.
     void free_model() {
         if (!ctx_) return;
         for (auto* state : idle_) whisper_free_state(state);  // all idle: model_mutex_ is held exclusively
@@ -381,15 +410,22 @@ private:
         LOG_INFO(log_, "model unloaded, its memory freed");
     }
 
+    /// Whether a ggml device is a GPU, discrete or integrated.
+    /// @param d The device.
+    /// @return True for a GPU.
     static bool is_gpu(ggml_backend_dev_t d) {
         auto type = ggml_backend_dev_type(d);
         return type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU;
     }
+    /// A device's label in "Run on".
+    /// @param d The device.
+    /// @return "<name>: <description>".
     static std::string label(ggml_backend_dev_t d) {
         return std::string(ggml_backend_dev_name(d)) + ": " + ggml_backend_dev_description(d);
     }
 
-    // "Run on": the user's choice of device, listing this PC's GPUs. Used at the next model load.
+    /// "Run on": the user's choice of device, listing this PC's GPUs. Used at the next model load.
+    /// @return The field.
     static Field run_on_field() {
         Field f{"device", "Run on (next load)", Field::Type::Choice, "auto"};
         f.choices = {"auto", "cpu"};
@@ -398,9 +434,13 @@ private:
         return f;
     }
 
-    // The GPU to use: the one the user chose, or for "auto" the first discrete one, else the first integrated one;
-    // only if it has room for the model plus the reserve. Sets index to its place among GPUs, as whisper's
-    // gpu_device counts. Logs every device and the decision.
+    /// The GPU to use: the one the user chose, or for "auto" the first discrete one, else the first integrated one;
+    /// only if it has room for the model plus the reserve. Sets index to its place among GPUs, as whisper's
+    /// gpu_device counts. Logs every device and the decision.
+    /// @param path The model file.
+    /// @param file_bytes Its size, for a model not in the catalog.
+    /// @param index Gets the GPU's place among GPUs.
+    /// @return The GPU, or nullptr for the CPU.
     ggml_backend_dev_t pick_gpu(const std::wstring& path, uint64_t file_bytes, int& index) {
         uint64_t need = file_bytes + file_bytes / 4 + 300 * MiB;  // unknown model: file + buffers, roughly
         std::string name = rty::narrow(path.substr(path.find_last_of(L"\\/") + 1));
@@ -448,27 +488,28 @@ private:
         return gpu;
     }
 
-    rty::logging::Logger log_;
-    rty::plugins::Host& host_;
-    std::shared_mutex model_mutex_;  // shared by transcriptions, exclusive for load/unload
-    std::mutex mutex_;               // guards the settings, tracked_ and the state pool
-    std::condition_variable free_states_;
-    std::vector<whisper_state*> idle_;
-    int states_ = 0, parallel_ = 1;
-    int max_states_ = 1 << 30;          // lowered when VRAM runs out
-    ggml_backend_dev_t gpu_ = nullptr;  // the GPU the model is on, or nullptr for the CPU
-    size_t state_bytes_ = 0;            // VRAM of the last state made, to check the next one fits
-    bool warned_parallel_ = false;
-    whisper_context* ctx_ = nullptr;
-    std::string language_ = "auto";
-    bool translate_ = true;
-    std::string device_ = "auto";  // "auto", "cpu", or a GPU's label
-    uint64_t vram_reserve_ = 1024 * MiB;
-    int threads_ = 4;
-    float no_speech_ = 0.6f;
-    bool keep_language_ = true;
-    float language_confidence_ = 0.7f;
-    std::vector<float> tracked_;  // running average of language probabilities, by whisper language id
+    rty::logging::Logger log_;             ///< the plugin's logger
+    rty::plugins::Host& host_;             ///< the app's side
+    std::shared_mutex model_mutex_;        ///< shared by transcriptions, exclusive for load/unload
+    std::mutex mutex_;                     ///< guards the settings, tracked_ and the state pool
+    std::condition_variable free_states_;  ///< signalled when a state goes back to idle_
+    std::vector<whisper_state*> idle_;     ///< states not in use
+    int states_ = 0;                       ///< states made, idle or in use
+    int parallel_ = 1;                     ///< parallel_runs: transcriptions at once, wanted
+    int max_states_ = 1 << 30;             ///< lowered when VRAM runs out
+    ggml_backend_dev_t gpu_ = nullptr;     ///< the GPU the model is on, or nullptr for the CPU
+    size_t state_bytes_ = 0;               ///< VRAM of the last state made, to check the next one fits
+    bool warned_parallel_ = false;         ///< warned since the last load or parallel_runs change
+    whisper_context* ctx_ = nullptr;       ///< the loaded model, or nullptr
+    std::string language_ = "auto";        ///< the spoken language's code, or "auto"
+    bool translate_ = true;                ///< translate into English, or transcribe
+    std::string device_ = "auto";          ///< "auto", "cpu", or a GPU's label
+    uint64_t vram_reserve_ = 1024 * MiB;   ///< VRAM left free for games and the desktop
+    int threads_ = 4;                      ///< CPU threads
+    float no_speech_ = 0.6f;            ///< no-speech chance above which a segment may be dropped (whisper::not_speech)
+    bool keep_language_ = true;         ///< "auto": an unsure clip uses the tracked language
+    float language_confidence_ = 0.7f;  ///< "auto": how sure a clip must be to use its own language
+    std::vector<float> tracked_;        ///< running average of language probabilities, by whisper language id
 };
 
 }  // namespace

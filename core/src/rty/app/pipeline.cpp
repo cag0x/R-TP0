@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/app/pipeline.h.
+/// @ingroup app
 #include "rty/app/pipeline.h"
 #include <memory>
 #include <utility>

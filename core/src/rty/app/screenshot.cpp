@@ -1,9 +1,13 @@
+/// @file
+/// Implementation of rty/app/screenshot.h.
+/// @ingroup app
 #include "rty/app/screenshot.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 
 namespace rty {
 
+/// GDI+'s PNG encoder.
 static const CLSID PNG_ENCODER = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
 
 bool save_dib_png(HBITMAP dib, const std::wstring& path) {

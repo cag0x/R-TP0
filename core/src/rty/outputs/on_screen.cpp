@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/outputs/on_screen.h.
+/// @ingroup host
 #include "rty/outputs/on_screen.h"
 #include <chrono>
 #include <utility>
@@ -6,7 +9,9 @@ namespace rty::outputs {
 
 using namespace models;
 
-// Splits text into sentences: (text, ended). Only the last piece can be unended.
+/// Splits text into sentences. Only the last piece can be unended.
+/// @param s The text.
+/// @return The sentences: (text, whether it ended).
 static std::vector<std::pair<std::string, bool>> split_sentences(const std::string& s) {
     std::vector<std::pair<std::string, bool>> out;
     std::string cur;

@@ -12,6 +12,7 @@ packages=(
     nsis                                                            # Windows installer
     python3 python3-venv                                            # tools/readdump.py, tools/baseline
     python3-tk libportaudio2 libasound2-plugins                     # tools/viewer: plot window, playback
+    doxygen doxygen-awesome-css cppreference-doc-en-html            # make docs: Doxygen, its theme, std:: links
 )
 
 missing=()

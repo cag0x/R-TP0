@@ -90,8 +90,12 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
 | `make plugin <name>` | one plugin: a folder in `plugins/` (`make plugin whisper`) or a plugin folder's path, built on its own |
 | `make clean` | the app, `r-tp0-bench` and the tests; plugins keep their libraries and only relink |
 | `make clean-plugin <name>` | one plugin and the libraries only it uses (for whisper: whisper.cpp and ggml) |
-| `make clean-all` | everything built, packages included; keeps the configuration, `build/tmp` (test data) and `build/venv` |
+| `make clean-all` | everything built, packages and docs included; keeps the configuration, `build/tmp` (test data) and `build/venv` |
 | `make format` | fixes what the git hooks report: clang-format, ruff, whitespace, final newlines |
+| `make docs` | `docs-check`, `docs-build` and `docs-host` in turn |
+| `make docs-check` | fails on any Doxygen warning: an undocumented symbol, parameter or return value, a broken link |
+| `make docs-build` | the documentation's HTML into `build/docs/html` (fails on warnings too) |
+| `make docs-host` | serves `build/docs/html` at http://localhost:8000 (`DOCS_PORT=<port>` for another); Ctrl+C stops it |
 | `make distclean` | deletes `build/` entirely, test data and the Python venv too; run `./bootstrap.sh` again after it |
 
 ## Development

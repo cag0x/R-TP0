@@ -1,14 +1,19 @@
+/// @file
+/// Implementation of rty/core/audio_play.h.
+/// @ingroup core_audio
 #include "rty/core/audio_play.h"
 #include <mutex>
 #include "miniaudio.h"
 
 namespace rty::audio {
 
-static std::mutex g_mutex;
-static ma_engine g_engine;
-static ma_sound g_sound;
-static bool g_engine_ok = false, g_sound_ok = false;
+static std::mutex g_mutex;        ///< guards everything below
+static ma_engine g_engine;        ///< miniaudio's engine on the default output, made on the first play
+static ma_sound g_sound;          ///< the file playing
+static bool g_engine_ok = false;  ///< g_engine is made
+static bool g_sound_ok = false;   ///< g_sound is loaded
 
+/// Stops and frees g_sound; g_mutex must be held.
 static void stop_locked() {
     if (!g_sound_ok) return;
     ma_sound_uninit(&g_sound);

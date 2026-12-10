@@ -1,11 +1,14 @@
+/// @file
+/// Implementation of rty/core/trace.h.
+/// @ingroup core_system
 #include "rty/core/trace.h"
 #include <utility>
 
 namespace rty::trace {
 
 namespace {
-thread_local Recorder* t_recorder = nullptr;
-thread_local double t_offset = 0;
+thread_local Recorder* t_recorder = nullptr;  ///< this thread's Scope's recorder
+thread_local double t_offset = 0;             ///< this thread's Scope's offset
 }  // namespace
 
 void Recorder::add(Mark mark) {

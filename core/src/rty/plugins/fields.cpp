@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/plugins/fields.h.
+/// @ingroup host
 #include "rty/plugins/fields.h"
 #include <algorithm>
 #include <cerrno>

@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/cfar.h.
+/// @ingroup core_audio
 #include "rty/core/cfar.h"
 #include <algorithm>
 #include <cmath>
@@ -9,6 +12,10 @@
 
 namespace rty::audio {
 
+/// The smallest-of detector's false-alarm probability (see cfar_alpha()).
+/// @param half n, the reference cells on each side.
+/// @param t T = alpha / n.
+/// @return pfa_SO.
 static double pfa_so(int half, double t) {
     double sum = 0, binom = 1;  // C(half-1+j, j)
     for (int j = 0; j < half; ++j) {
@@ -38,30 +45,39 @@ double cfar_alpha(CfarConfig::Method method, int n, int k, double pfa) {
     return (lo + hi) / 2;
 }
 
+/// A power in decibels, never minus infinity.
+/// @param power The power, relative to full scale.
+/// @return It in dBFS.
 static double db(double power) { return 10 * std::log10(power + 1e-12); }
 
+/// The detector's state: the window of cells, the clip being made, and its stats.
 struct SpeechDetector::Impl {
-    CfarConfig c;
-    size_t cell_samples;
-    int n, k;
-    double alpha;
-    ma_hpf hpf;
-    ma_lpf lpf;
-    std::vector<float> cell_audio, filtered;
-    std::deque<double> powers;                    // the window: reference, guard, CUT, guard, reference
-    std::deque<std::vector<float>> window_audio;  // the same cells' audio, so clips line up with decisions
-    std::deque<std::vector<float>> backlog;
-    bool active = false;
-    Clip clip;
-    int clip_cells = 0, quiet_cells = 0;
-    long long decided = 0;  // the CUT's index in the stream
-    size_t cut = 0;         // the CUT's place in powers: grows until the window behind it is full
-    std::map<int, double> partial_alpha;
-    std::vector<CellTrace>* trace = nullptr;
-    bool last_alarm = false;  // alpha for the smaller N at the start of a stream
-    int tail_in_backlog = 0;  // cells at the front of the backlog that end the previous clip
-    CfarStats stats;
+    CfarConfig c;                                 ///< the settings
+    size_t cell_samples;                          ///< samples per cell
+    int n;                                        ///< N, the reference cells of a full window
+    int k;                                        ///< OS: the rank used, of N
+    double alpha;                                 ///< the threshold factor for a full window
+    ma_hpf hpf;                                   ///< the band filter's high pass, 300 Hz
+    ma_lpf lpf;                                   ///< the band filter's low pass, 3400 Hz
+    std::vector<float> cell_audio;                ///< the cell being filled
+    std::vector<float> filtered;                  ///< cell_audio after the band filter
+    std::deque<double> powers;                    ///< the window: reference, guard, CUT, guard, reference
+    std::deque<std::vector<float>> window_audio;  ///< the same cells' audio, so clips line up with decisions
+    std::deque<std::vector<float>> backlog;       ///< cells before a clip starts, at most backlog_ms
+    bool active = false;                          ///< a clip is being made
+    Clip clip;                                    ///< the clip being made
+    int clip_cells = 0;                           ///< cells in it, backlog not counted
+    int quiet_cells = 0;                          ///< cells since its last alarm
+    long long decided = 0;                        ///< the CUT's index in the stream
+    size_t cut = 0;                           ///< the CUT's place in powers: grows until the window behind it is full
+    std::map<int, double> partial_alpha;      ///< alpha for the smaller N at the start of a stream, by N
+    std::vector<CellTrace>* trace = nullptr;  ///< set_trace()'s list
+    bool last_alarm = false;                  ///< the last cell's decision, to mark threshold crossings
+    int tail_in_backlog = 0;                  ///< cells at the front of the backlog that end the previous clip
+    CfarStats stats;                          ///< what stats() returns
 
+    /// A detector that has heard nothing yet.
+    /// @param config Its settings.
     explicit Impl(const CfarConfig& config) : c(config) {
         cell_samples = (size_t)SAMPLE_RATE * c.cell_ms / 1000;
         n = 2 * c.reference_cells;
@@ -77,6 +93,8 @@ struct SpeechDetector::Impl {
         ma_lpf_uninit(&lpf, nullptr);
     }
 
+    /// A cell is full: measures its power, then decides the CUT if the cells ahead of it are in.
+    /// @param out Clips that end are appended here.
     void cell_done(std::vector<Clip>& out) {
         filtered.resize(cell_audio.size());
         const float* measured = cell_audio.data();
@@ -142,7 +160,7 @@ struct SpeechDetector::Impl {
         stats.in_clip = active;
     }
 
-    // The next cell becomes the CUT; once the window behind it is full, the oldest cell leaves.
+    /// The next cell becomes the CUT; once the window behind it is full, the oldest cell leaves.
     void advance() {
         ++decided;
         if ((int)cut < c.lag_reference() + c.guard_cells) {
@@ -153,6 +171,9 @@ struct SpeechDetector::Impl {
         }
     }
 
+    /// The threshold factor for a window with fewer reference cells than N, worked out once per size.
+    /// @param n_now The reference cells in use.
+    /// @return alpha for them.
     double alpha_for(int n_now) {
         if (n_now == n) return alpha;
         auto& a = partial_alpha[n_now];
@@ -163,7 +184,9 @@ struct SpeechDetector::Impl {
         return a;
     }
 
-    // Sends the clip (unless it's too little speech) and returns its last overlap_ms, as cells, for the next one.
+    /// Sends the clip, unless it's too little speech, and starts a new one.
+    /// @param out The clip is appended here.
+    /// @return Its last overlap_ms, as cells, for the next clip; empty if it wasn't sent.
     std::deque<std::vector<float>> finish(std::vector<Clip>& out) {
         std::deque<std::vector<float>> tail;
         if (clip.speech_ms >= c.min_speech_ms) {
@@ -178,7 +201,10 @@ struct SpeechDetector::Impl {
         return tail;
     }
 
-    // One decided cell: the clip rules (backlog, post, max, min speech).
+    /// One decided cell: the clip rules (backlog, post, max, min speech).
+    /// @param audio The cell's audio.
+    /// @param alarm Whether it's speech.
+    /// @param out Clips that end are appended here.
     void segment(std::vector<float> audio, bool alarm, std::vector<Clip>& out) {
         if (!active) {
             if (!alarm) {
