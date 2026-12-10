@@ -170,16 +170,13 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     if (local) dirs.push_back(std::wstring(local) + L"\\R-TP0\\models");
     for (auto& dir : dirs) {
-        WIN32_FIND_DATAW f;
-        HANDLE h = FindFirstFileW((dir + L"\\*.bin").c_str(), &f);
-        if (h == INVALID_HANDLE_VALUE) continue;
-        do {
-            std::string label = rty::narrow(f.cFileName);
-            bool seen = false;
-            for (auto& m : g_models) seen = seen || m.first == label;
-            if (!seen) g_models.push_back({label, dir + L"\\" + f.cFileName});
-        } while (FindNextFileW(h, &f));
-        FindClose(h);
+        std::error_code ec;
+        for (auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            if (_wcsicmp(entry.path().extension().c_str(), L".bin") != 0) continue;
+            std::string label = rty::narrow(entry.path().filename());
+            if (std::none_of(g_models.begin(), g_models.end(), [&](auto& m) { return m.first == label; }))
+                g_models.push_back({label, entry.path()});
+        }
     }
     // The engines' catalogs: the models not found above, offered for download, with their size and license.
     for (auto& p : plugins.plugins()) {
@@ -282,8 +279,7 @@ static std::wstring about_text(const rty::plugins::Loader& plugins) {
                         " license\n";
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring path(exe);
-    path = path.substr(0, path.find_last_of(L'\\')) + L"\\THIRD_PARTY_NOTICES.txt";
+    std::wstring path = std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt");
     if (FILE* f = _wfopen(path.c_str(), L"rb")) {
         text += "\n";
         char buf[4096];
@@ -347,7 +343,8 @@ static void apply_input(HWND hwnd) {
     const CatalogModel* fetchable = nullptr;
     for (auto& c : g_catalog)
         if (c.label == g_input.model) fetchable = &c;
-    if (fetchable && GetFileAttributesW(fetchable->path.c_str()) != INVALID_FILE_ATTRIBUTES) model = &fetchable->path;
+    std::error_code ec;
+    if (fetchable && std::filesystem::exists(fetchable->path, ec)) model = &fetchable->path;
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
     std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
@@ -1067,7 +1064,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // Only now, as the single running instance: opening the run log wipes the previous run's.
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
-    CreateDirectoryW(dir.c_str(), nullptr);
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
     if (!rty::logging::open_file(dir + L"\\run.log")) {
         MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"R-TP0", MB_ICONWARNING);
     }
@@ -1085,8 +1083,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     } else {
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        std::wstring exe_dir(exe);
-        plugins.load_dir(exe_dir.substr(0, exe_dir.find_last_of(L'\\')) + L"\\plugins");
+        plugins.load_dir(std::filesystem::path(exe).replace_filename(L"plugins"));
         // The user's own extra plugins (per user, like everything else).
         if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA"))
             plugins.load_dir(std::wstring(local) + L"\\R-TP0\\plugins");
@@ -1135,10 +1132,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     {
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        std::wstring exe_dir(exe);
         // Listening isn't kept: it would load a model onto the GPU at every start.
         debug.add_plugin_page(
-            "input", rty::plugins::persisted(input_page(hwnd, exe_dir.substr(0, exe_dir.find_last_of(L'\\')), plugins),
+            "input", rty::plugins::persisted(input_page(hwnd, std::filesystem::path(exe).parent_path(), plugins),
                                              settings, "input", g_log, {"listen"}));
     }
     debug.add_plugin_page("listening",

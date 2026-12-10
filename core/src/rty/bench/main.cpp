@@ -103,8 +103,7 @@ int wmain(int argc, wchar_t** argv) {
     _setmode(_fileno(stdout), _O_BINARY);  // "\n" line ends, UTF-8 bytes as they are
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring exe_dir(exe);
-    exe_dir = exe_dir.substr(0, exe_dir.find_last_of(L'\\'));
+    std::wstring exe_dir = std::filesystem::path(exe).parent_path();
 
     std::wstring plugin_dir = exe_dir + L"\\plugins", settings_dir = exe_dir + L"\\bench-settings", log_path, model;
     std::string engine_name, level = "info";

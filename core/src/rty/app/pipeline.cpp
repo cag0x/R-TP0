@@ -2,6 +2,7 @@
 /// Implementation of rty/app/pipeline.h.
 /// @ingroup app
 #include "rty/app/pipeline.h"
+#include <filesystem>
 #include <memory>
 #include <utility>
 #include "rty/core/audio_file.h"
@@ -108,7 +109,8 @@ void Pipeline::run() {
         for (auto& clip : clips) {
             ++clips_;
             if (log_.enabled(logging::Level::Trace)) {
-                CreateDirectoryW(clip_dir_.c_str(), nullptr);
+                std::error_code ec;
+                std::filesystem::create_directory(clip_dir_, ec);
                 wchar_t name[32];
                 swprintf(name, 32, L"\\clip-%03lld.wav", clips_.load() % 1000);
                 using rty::narrow;

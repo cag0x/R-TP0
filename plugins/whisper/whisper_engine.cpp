@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <iterator>
 #include <condition_variable>
 #include <mutex>
@@ -443,7 +444,7 @@ private:
     /// @return The GPU, or nullptr for the CPU.
     ggml_backend_dev_t pick_gpu(const std::wstring& path, uint64_t file_bytes, int& index) {
         uint64_t need = file_bytes + file_bytes / 4 + 300 * MiB;  // unknown model: file + buffers, roughly
-        std::string name = rty::narrow(path.substr(path.find_last_of(L"\\/") + 1));
+        std::string name = rty::narrow(std::filesystem::path(path).filename());
         for (auto& m : rty_plugin_models)
             if (name == std::string("ggml-") + m.name + ".bin") need = m.vram_bytes;
         std::vector<ggml_backend_dev_t> gpus;  // in whisper's gpu_device order
