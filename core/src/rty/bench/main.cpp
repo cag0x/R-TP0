@@ -8,6 +8,9 @@
 ///             [--list <file>] [<audio file>...]
 /// ```
 ///
+/// Each line has the clips and the timeline: [ms, the whole subtitle text] each time it changed, for the jank
+/// metrics (tools/baseline/jank.py).
+///
 /// `--trace` writes `<dir>\<id>.trace.json` per file: the detector's every cell ([power dB, threshold dB, alarm]), the
 /// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
 ///
@@ -226,7 +229,13 @@ int wmain(int argc, wchar_t** argv) {
                     c.start_ms, c.end_ms, c.speech_end_ms, c.speech_ms, c.overlapped ? "true" : "false",
                     c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
                 clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
-                         ",\"glued\":" + json(c.glued) + "}";
+                         ",\"partial\":" + json(c.partial) + ",\"glued\":" + json(c.glued) + "}";
+            }
+            std::string timeline;
+            for (auto& s : run.timeline) {
+                char ms[32];
+                std::snprintf(ms, sizeof ms, "[%.1f,", s.ms);
+                timeline += (timeline.empty() ? "" : ",") + std::string(ms) + json(s.text) + "]";
             }
             if (!trace_dir.empty()) {
                 std::string name;  // the id as a file name
@@ -255,8 +264,10 @@ int wmain(int argc, wchar_t** argv) {
                 }
             }
             std::lock_guard<std::mutex> lock(print);
-            std::printf("{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s]}\n",
-                        json(id).c_str(), run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str());
+            std::printf(
+                "{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s],\"timeline\":[%s]}\n",
+                json(id).c_str(), run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str(),
+                timeline.c_str());
             std::fflush(stdout);
         }
     };

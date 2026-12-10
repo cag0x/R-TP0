@@ -28,6 +28,7 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
     detector.set_trace(&run.cells);
     trace::Recorder marks;
     text::Gluer glue;
+    std::string committed;  // the glued finals so far
     double now = 0;
     const size_t block = audio::SAMPLE_RATE / 20;  // 50 ms, as the live loop takes it
     for (size_t at = 0; at < audio.size(); at += block) {
@@ -56,8 +57,15 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
             r.overlapped = c.overlapped;
             r.continues = c.talk_continues;
             r.emit_ms = now;
-            r.text = models::join_text(results);
+            for (auto& x : results) {
+                std::string& to = x.flags & models::RESULT_PARTIAL ? r.partial : r.text;
+                to += (to.empty() ? "" : " ") + x.text;
+            }
             r.glued = glue.add(r.text, c.overlapped);
+            if (!r.glued.empty()) committed += (committed.empty() ? "" : " ") + r.glued;
+            std::string shown = committed + (committed.empty() || r.partial.empty() ? "" : " ") + r.partial;
+            if (run.timeline.empty() ? !shown.empty() : shown != run.timeline.back().text)
+                run.timeline.push_back({now, shown});
             run.clips.push_back(std::move(r));
         }
     }
