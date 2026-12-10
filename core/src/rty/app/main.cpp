@@ -1073,6 +1073,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
     // replaces both.
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
+    plugins.subtitle = [] { return rty::plugins::Subtitle{g_style.sentences, g_style.linger_ms}; };
     std::wstring plugin_dir;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--plugin-dir") plugin_dir = argv[i + 1];

@@ -14,7 +14,8 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
 
 - **rty_core** (`core/src/rty/core`) is what everything builds on, with no GUI and no knowledge of plugins: logging,
   settings.ini, audio capture and files, the CFAR speech detector, gluing overlapping texts, rendering the subtitle,
-  colors, hotkeys and model downloads.
+  colors, hotkeys and model downloads; also rty::outputs::SubtitleText, the subtitle's text rules, so output plugins
+  can show what the subtitle shows.
 - **rty_host** (`core/src/rty/plugins`, `core/src/rty/pipeline`) loads plugins and keeps their settings, and runs
   audio through the detector and an engine: the Listening settings and the offline runner.
 - **The plugin API** is three headers: `plugins/plugin_api.h`, `models/engine.h` and `outputs/output.h`. A plugin
@@ -22,8 +23,8 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
 - **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its tabs, the live pipeline, IPC
   and the crash handler.
 - **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out.
-- **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan. Outputs are plugins too; the
-  on-screen subtitle is the one built in.
+- **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, and the VRChat chatbox
+  output (`vrchat-osc`, OSC over UDP). Outputs are plugins too; the on-screen subtitle is the one built in.
 
 ## From sound to subtitle
 
@@ -42,7 +43,7 @@ capture --> detector --> engine --> glue --> UI thread --> router --> on-screen 
 4. **Glue** (rty::text): clips overlap, so the words a clip repeats from the one before are dropped.
 5. **The router** (rty::outputs::Router), on the UI thread, hands each result to every output that is on: the
    on-screen subtitle (rty::outputs::OnScreenOutput, which decides which sentences show and when they fade) and the
-   output plugins.
+   output plugins (the VRChat chatbox mirrors the subtitle with the same rules, rty::plugins::Host::subtitle()).
 
 The **offline runner** (`pipeline/offline.h`) is the same path over a recorded file, on a simulated clock: each
 engine run advances it by its measured time, so delays match live use while silence is skipped. `r-tp0-bench` and

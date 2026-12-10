@@ -28,6 +28,8 @@ text leaves your PC, and there is no account, subscription or cloud service.
   | Ctrl+Alt+S | Show/hide the subtitle |
   | Ctrl+Alt+X | Clear the subtitle |
 
+- **VRChat chatbox:** the subtitle's text in VRChat's chatbox over OSC, kept short and steady (turn it on under
+  **Outputs**; VRChat's OSC must be on).
 - **Plugins:** speech engines and outputs are DLLs with their own settings pages.
 - **Settings** are kept per user in `%APPDATA%\R-TP0\settings.ini`.
 

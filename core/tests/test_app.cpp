@@ -26,7 +26,7 @@ static void test_starts_with_plugins() {
     std::string plugins = send("plugins");
     for (const char* want : {"echo-engine engine 1.0", "echo-output output 1.0",
                              "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
-                             "bad-abi.dll REJECTED built for plugin ABI 6, this app needs 5",
+                             "bad-abi.dll REJECTED built for plugin ABI 7, this app needs 6",
                              "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
                              "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
                              "not-a-dll.dll REJECTED can't load it"})
