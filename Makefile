@@ -1,27 +1,90 @@
-# Shortcuts for the CMake build. CMake does the work; ./bootstrap.sh installs the tools first.
-#   make build            the app, r-tp0-bench and the bundled plugins (configures build/ the first time)
-#   make plugin <name>    one plugin: a folder in plugins/ (e.g. whisper) or the path to a plugin folder outside it
-.PHONY: build plugin
+# The one entry point for building R-TP0: CMake and Ninja do the work; ./bootstrap.sh installs the tools first.
+# `make help` lists every target, the core's and the plugins'. Each target has a `## <target>: <what>` line above it.
+#
+# Plugins may add their own rules in plugins/<folder>/plugin.mk (tests/plugins/<folder>/plugin.mk for test plugins),
+# which this file includes. Their targets are named <folder>-<what>, their variables <FOLDER>_<NAME>, and each target
+# has a `##` line; tools/check_plugin_mk.py checks that on every commit and in CI.
+#
+# Variables: BUILD=<dir> another build folder inside the repository (tests/dev_setup.sh uses one);
+#            PLUGIN_OUT=<dir> where `make plugin <path>` puts an out-of-tree plugin's DLL (default $(BUILD)/plugins).
+BUILD ?= build
+PLUGIN_OUT ?= $(BUILD)/plugins
+.PHONY: help build plugin clean clean-plugin clean-all distclean
 
-build: build/build.ninja
-	cmake --build build
+## help: lists the targets, the core's and the plugins'
+help:
+	@sed -n 's/^## //p' $(MAKEFILE_LIST)
 
-build/build.ninja:
-	cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
+## build: the app, r-tp0-bench, the tests and the plugins in plugins/ (configures BUILD the first time)
+build: $(BUILD)/build.ninja
+	cmake --build $(BUILD)
 
-# `make plugin whisper`: the word after `plugin` is its argument, not a goal of its own.
-ifeq ($(firstword $(MAKECMDGOALS)),plugin)
+$(BUILD)/build.ninja:
+	cmake -B $(BUILD) -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake
+
+# `make plugin whisper`, `make clean-plugin whisper`: the word after the goal is its argument, not a goal of its own.
+ifneq ($(filter plugin clean-plugin,$(firstword $(MAKECMDGOALS))),)
 NAME := $(word 2,$(MAKECMDGOALS))
 ifneq ($(NAME),)
 .PHONY: $(NAME)
 $(eval $(NAME):;@:)
 endif
 endif
+# The CMake target of a plugin in plugins/, from its rty_add_plugin(); empty for a folder outside plugins/.
+TARGET = $(shell sed -n 's/^rty_add_plugin.\([^ ]*\).*/\1/p' "plugins/$(NAME)/CMakeLists.txt" 2>/dev/null)
+NEED_NAME = @test -n "$(NAME)" || { echo "usage: make $@ <name>   (a folder in plugins/ or a plugin folder's path)"; exit 2; }
+OUT_OF_TREE = $(BUILD)/plugin-builds/$(notdir $(abspath $(NAME)))
 
-plugin: build/build.ninja
-	@test -n "$(NAME)" || { echo "usage: make plugin <name>   (a folder in plugins/ or a plugin folder's path)"; exit 2; }
+## plugin <name>: one plugin: a folder in plugins/ (make plugin whisper) or a plugin folder's path, built on its own
+plugin:
+	$(NEED_NAME)
 	@if [ -f "plugins/$(NAME)/CMakeLists.txt" ]; then \
-	    target=$$(sed -n 's/^rty_add_plugin(\([^ ]*\).*/\1/p' "plugins/$(NAME)/CMakeLists.txt"); \
-	    test -n "$$target" || { echo "plugins/$(NAME) has no rty_add_plugin()"; exit 2; }; \
-	    cmake --build build --target "$$target"; \
-	else ./build-plugin.sh "$(NAME)"; fi
+	    test -n "$(TARGET)" || { echo "plugins/$(NAME) has no rty_add_plugin()"; exit 2; }; \
+	    $(MAKE) --no-print-directory $(BUILD)/build.ninja && cmake --build $(BUILD) --target "$(TARGET)"; \
+	elif [ -f "$(NAME)/CMakeLists.txt" ]; then \
+	    cmake -S cmake/plugin-host -B "$(OUT_OF_TREE)" -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake \
+	          -DRTY_PLUGIN_DIR="$(abspath $(NAME))" -DRTY_PLUGIN_OUTPUT_DIR="$(abspath $(PLUGIN_OUT))" >/dev/null && \
+	    cmake --build "$(OUT_OF_TREE)" && echo "built into $(PLUGIN_OUT)"; \
+	else echo "no plugin $(NAME): not a folder in plugins/ nor a folder with a CMakeLists.txt"; exit 2; fi
+
+# The app's own outputs: the programs, and whatever the build puts in tests/ and test-plugins/ (the test programs and
+# the tests' fixture plugins), as Ninja lists them.
+CORE = r-tp0.exe r-tp0-bench.exe \
+       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^(tests/[^/:]*\.exe|test-plugins/[^/:]*\.dll)')
+
+## clean: the app, r-tp0-bench and the tests; plugins keep their libraries (and only relink)
+clean:
+	@test -f $(BUILD)/build.ninja || { echo "nothing to clean: $(BUILD) is not configured"; exit 0; }; \
+	ninja -C $(BUILD) -t clean $(CORE)
+
+# What a plugin in plugins/ owns: every output under BUILD/plugins/<folder>/ and its DLL. Not `ninja -t clean
+# <target>`: that follows the plugin's link to rty_core and would delete the core too.
+PLUGIN_FILES = $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^(plugins/$(NAME)/[^:]*|[^:]*/$(TARGET)\.dll)')
+
+## clean-plugin <name>: one plugin and the libraries only it uses (for whisper: whisper.cpp and ggml)
+clean-plugin:
+	$(NEED_NAME)
+	@if [ -f "plugins/$(NAME)/CMakeLists.txt" ]; then \
+	    test -n "$(TARGET)" || { echo "plugins/$(NAME) has no rty_add_plugin()"; exit 2; }; \
+	    cd $(BUILD) && n=0 && for f in $(PLUGIN_FILES); do [ -f "$$f" ] && rm -f "$$f" && n=$$((n + 1)); done; \
+	    echo "removed $$n files of plugin $(NAME)"; \
+	elif [ -d "$(OUT_OF_TREE)" ]; then \
+	    ninja -C "$(OUT_OF_TREE)" -t clean && rm -rf "$(OUT_OF_TREE)"; \
+	else echo "no plugin $(NAME): not in plugins/ and not built from a folder of that name"; exit 2; fi
+
+## clean-all: everything built, packages included; keeps the configuration, BUILD/tmp (test data) and BUILD/venv
+clean-all:
+	@if [ -f $(BUILD)/build.ninja ]; then ninja -C $(BUILD) -t clean; fi
+	@for d in $(BUILD)/plugin-builds/*/; do [ -f "$$d/build.ninja" ] && ninja -C "$$d" -t clean; done; true
+	rm -rf $(BUILD)/plugin-builds $(BUILD)/stage $(BUILD)/_CPack_Packages $(BUILD)/symbols $(BUILD)/r-tp0-*.zip \
+	       $(BUILD)/r-tp0-*-setup.exe
+
+## distclean: deletes BUILD entirely, test data, the Python venv and the git hooks' tools too (then ./bootstrap.sh)
+# The guard keeps a stray BUILD=/ or BUILD=.. from deleting anything outside the repository.
+distclean:
+	@case "$(abspath $(BUILD))" in "$(CURDIR)"/?*) ;; *) echo "refusing: BUILD=$(BUILD) is not inside $(CURDIR)"; exit 2;; esac
+	rm -rf "$(abspath $(BUILD))"
+	@echo "deleted $(BUILD). Set up again with ./bootstrap.sh (the git hooks need its venv)."
+
+# Plugins' own rules, last, so `make` with no goal still means `make help`.
+include $(wildcard plugins/*/plugin.mk tests/plugins/*/plugin.mk)

@@ -67,10 +67,10 @@ void Loader::load(const std::wstring& path) {
         return reject("not an R-TP0 plugin (wrong magic)");
     if (info->abi_version != ABI_VERSION)
         return reject("built for plugin ABI " + std::to_string(info->abi_version) + ", this app needs " +
-                      std::to_string(ABI_VERSION) + ": rebuild it with ./build-plugin.sh");
+                      std::to_string(ABI_VERSION) + ": rebuild it with make plugin <its folder>");
     if (std::strncmp(info->compiler, __VERSION__, sizeof info->compiler) != 0)
         return reject(std::string("built with compiler \"") + info->compiler + "\", this app with \"" + __VERSION__ +
-                      "\": rebuild it with ./build-plugin.sh");
+                      "\": rebuild it with make plugin <its folder>");
     if (info->kind != Kind::Engine && info->kind != Kind::Output) return reject("unknown plugin kind");
     if (find(info->name)) return reject(std::string("a plugin named ") + info->name + " is already loaded");
 

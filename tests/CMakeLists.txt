@@ -71,6 +71,7 @@ if(RTY_WHISPER)  # needs models\ggml-small-q5_1.bin (its cases are ignored witho
 endif()
 add_test(NAME bench COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bench.sh $<TARGET_FILE:r-tp0-bench>)
 set_tests_properties(bench PROPERTIES LABELS gpu)
-# A plugin built on its own with build-plugin.sh, as an outside plugin author would.
-add_test(NAME build_plugin COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/build_plugin.sh ${CMAKE_BINARY_DIR}/tmp/ext-plugins)
+# A plugin built on its own with `make plugin <path>`, as an outside plugin author would (tests/plugins/echo_output/plugin.mk).
+add_test(NAME build_plugin COMMAND make -C ${CMAKE_SOURCE_DIR} --no-print-directory BUILD=${CMAKE_BINARY_DIR}
+         echo_output-check)
 set_tests_properties(build_plugin PROPERTIES LABELS build)
