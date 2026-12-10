@@ -1,0 +1,32 @@
+# Issues a pull request into dev fixes wait for the release: GitHub closes `Closes #n` issues only on a merge into the
+# default branch (main), so on a merge into dev each issue named with Closes/Fixes/Resolves #n in the description
+# gets the `awaiting release` label and a comment; release.yml closes them when dev merges into main.
+# pull_request_target runs this file from dev with a write token, so it works for pull requests from forks; it checks
+# out nothing and reads the description only from an environment variable.
+name: Issues
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [dev]
+
+permissions:
+  issues: write
+
+jobs:
+  awaiting-release:
+    if: github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          issues="$(grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' <<<"$BODY" | grep -oE '[0-9]+$' | sort -u)" || true
+          [[ -n "$issues" ]] || exit 0
+          gh label create "awaiting release" --repo "$GITHUB_REPOSITORY" --force --color fbca04 \
+            --description "Fixed in dev; closes when dev merges into main"
+          for n in $issues; do
+            gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --add-label "awaiting release"
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "Fixed in #$PR; ships in the next release."
+          done
