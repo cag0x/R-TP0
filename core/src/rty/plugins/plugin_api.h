@@ -22,7 +22,7 @@ namespace rty::plugins {
 /// @{
 
 /// Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 5;
+constexpr uint32_t ABI_VERSION = 6;
 
 /// What a plugin makes: the object its create() returns.
 enum class Kind : uint32_t {
@@ -61,6 +61,14 @@ struct SettingsPage {
     std::function<void(const std::string& key, const std::string& value)> on_change;
 };
 
+/// The subtitle's text settings (Subtitle page), so an output can show what the subtitle shows: keep its text in an
+/// outputs::SubtitleText, and drop the oldest sentence after linger_ms without new text, as OnScreenOutput::tick()
+/// does.
+struct Subtitle {
+    int sentences;  ///< the newest whole sentences shown
+    int linger_ms;  ///< with no new text, the oldest sentence goes after this; 0: never
+};
+
 /// What the app offers each plugin.
 class Host {
 public:
@@ -86,6 +94,9 @@ public:
     /// The folder of the plugin's settings.ini, for any other files of the plugin's; made on the first call.
     /// @return Its full path.
     virtual std::wstring data_dir() const = 0;
+    /// The subtitle's current text settings. UI thread only (Output::on_result() runs there).
+    /// @return The settings.
+    virtual Subtitle subtitle() const = 0;
 
     /// Whether debug marks are being recorded: tools/viewer shows them when tracing (r-tp0-bench --trace). Skip
     /// building marks when false; trace_value() and trace_event() cost nothing then anyway.

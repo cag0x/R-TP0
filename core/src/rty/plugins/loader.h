@@ -2,10 +2,12 @@
 /// @file
 /// Loading plugin DLLs, checking them, and the Host each plugin instance talks to.
 #include <windows.h>
+#include <functional>
 #include <memory>
 #include <type_traits>
 #include <string>
 #include <vector>
+#include "rty/core/render.h"
 #include "rty/core/settings.h"
 #include "rty/core/trace.h"
 #include "rty/core/utf8.h"
@@ -33,8 +35,14 @@ public:
     /// @param plugin_name The plugin's name.
     /// @param plugins_log The plugins' logger; the plugin's own derives from it.
     /// @param dir The plugin's own folder, holding its settings.ini.
-    PluginHost(const std::string& plugin_name, const logging::Logger& plugins_log, const std::wstring& dir)
-        : name_(plugin_name), log_(plugin_name, plugins_log), dir_(dir), settings_(dir + L"\\settings.ini", log_) {}
+    /// @param subtitle What subtitle() returns.
+    PluginHost(const std::string& plugin_name, const logging::Logger& plugins_log, const std::wstring& dir,
+               std::function<Subtitle()> subtitle)
+        : name_(plugin_name),
+          log_(plugin_name, plugins_log),
+          dir_(dir),
+          settings_(dir + L"\\settings.ini", log_),
+          subtitle_(std::move(subtitle)) {}
     const logging::Logger& log() const override { return log_; }
     /// Keeps the plugin's page after checking it (plugins::check_page); a bad page is logged and dropped.
     /// @param page The page.
@@ -46,6 +54,7 @@ public:
         settings_.set("settings", key, value);
     }
     std::wstring data_dir() const override;
+    Subtitle subtitle() const override { return subtitle_(); }
     bool tracing() const override { return trace::active(); }
     void trace_value(const std::string& track, double ms, double value) override {
         trace::value(name_ + "/" + track, ms, value);
@@ -70,6 +79,7 @@ private:
     std::unique_ptr<SettingsPage> page_;  ///< the registered page, or nullptr
     std::wstring dir_;                    ///< the plugin's folder
     settings::Store settings_;            ///< its settings.ini
+    std::function<Subtitle()> subtitle_;  ///< what subtitle() returns
 };
 
 /// An Engine or Output made by a plugin, freed by that plugin's own destroy.
@@ -103,6 +113,11 @@ public:
     /// @param name Its name.
     /// @return It, or nullptr if no loaded plugin has that name.
     const Plugin* find(const std::string& name) const;
+    /// What each plugin's Host::subtitle() returns; set it before create(). By default the subtitle's defaults.
+    std::function<Subtitle()> subtitle = [] {
+        render::Style s;
+        return Subtitle{s.sentences, s.linger_ms};
+    };
 
     /// Makes an engine or output with a plugin, and its host.
     /// @tparam T models::Engine or outputs::Output.
@@ -113,7 +128,8 @@ public:
         constexpr Kind kind = std::is_same_v<T, models::Engine> ? Kind::Engine : Kind::Output;
         Instance<T> instance;
         if (!plugin.info || plugin.info->kind != kind) return instance;
-        instance.host = std::make_unique<PluginHost>(plugin.name, log_, settings_dir_ + L"\\" + widen(plugin.name));
+        instance.host =
+            std::make_unique<PluginHost>(plugin.name, log_, settings_dir_ + L"\\" + widen(plugin.name), subtitle);
         instance.object = {(T*)plugin.info->create(*instance.host), plugin.info->destroy};
         return instance;
     }
