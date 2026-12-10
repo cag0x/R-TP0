@@ -74,3 +74,8 @@ add_subdirectory(whisper.cpp EXCLUDE_FROM_ALL)
 
 rty_add_plugin(whisper-engine KIND engine VERSION 1.9.6 LICENSE MIT SOURCES whisper_engine.cpp)
 target_link_libraries(whisper-engine PRIVATE whisper)
+
+# Its own tests, in the main build only (`make plugin <path>` builds a plugin without the test helpers).
+if(COMMAND rty_unit_test)
+    add_subdirectory(tests)
+endif()

@@ -10,7 +10,6 @@
 // - Release: the model and its VRAM are freed on unload, on loading another model, and when the plugin is destroyed.
 #include <windows.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <iterator>
@@ -19,6 +18,7 @@
 #include <shared_mutex>
 #include "ggml-backend.h"
 #include "rty/plugins/plugin_api.h"
+#include "speech_filter.h"
 #include "whisper.h"
 
 namespace {
@@ -302,18 +302,7 @@ public:
             logprob = n_tokens ? logprob / n_tokens : -10;
             LOG_TRACE(log_, "segment %d %lld..%lld ms (%s): \"%s\" tokens:%s", i, (long long)t0, (long long)t1, lang,
                       r.text.c_str(), tokens.c_str());
-            // Not speech: a sound tag ([BLANK_AUDIO], (laughing), *laughs*), no word at all ("-", "..."), or OpenAI
-            // whisper's own rule: a high no-speech chance *and* unsure words (mean token log-probability below -1).
-            // The chance alone is high for real speech in short clips.
-            bool tag =
-                r.text.size() >= 2 &&
-                ((r.text.front() == '[' || r.text.front() == '(') && (r.text.back() == ']' || r.text.back() == ')') &&
-                     r.text.find_first_of("])") == r.text.size() - 1 ||
-                 r.text.front() == '*' && r.text.back() == '*' && r.text.find('*', 1) == r.text.size() - 1);
-            tag = tag || std::none_of(r.text.begin(), r.text.end(), [](char c) {
-                      return std::isalnum((unsigned char)c) || (unsigned char)c >= 0x80;  // UTF-8 letters count
-                  });
-            bool drop = r.text.empty() || tag || (no_speech > no_speech_limit && logprob < -1.0);
+            bool drop = rty::whisper::not_speech(r.text, no_speech, no_speech_limit, logprob);
             LOG_DEBUG(log_, "%s \"%s\" (no-speech %.0f%%, mean logprob %.2f)", drop ? "dropped" : "kept",
                       r.text.c_str(), no_speech * 100, logprob);
             if (drop) continue;
