@@ -1,0 +1,23 @@
+# Assigns each pull request to the owners of the scopes in its title (.github/scopes.toml), e.g.
+# `core::plugin, app::ipc: ...`. pull_request_target runs this file and the script from the base branch, never the
+# pull request's code, so a pull request from a fork can be assigned too.
+name: Assign
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          who="$(python3 tools/check_commit_msg.py --owners "$TITLE")"
+          [[ -z "$who" ]] || gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-assignee "$who"

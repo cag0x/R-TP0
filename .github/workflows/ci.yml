@@ -1,18 +1,53 @@
-# Every push and pull request: build on Debian with the same toolchain as ./bootstrap.sh, then run the unit tests on
-# Windows (they are Windows programs). Tests that start the app or need a GPU run on developers' machines only.
+# Every push to main or dev and every pull request: the format and lint hooks (.pre-commit-config.yaml), a build on
+# Debian with the same toolchain as ./bootstrap.sh, then the unit tests on Windows (they are Windows programs). Tests
+# that start the app or need a GPU run on developers' machines only.
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: pre-commit, the same hooks and versions as the git hooks
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r tools/requirements-dev.txt
+          SKIP=no-commit-to-branch /tmp/venv/bin/pre-commit run --all-files --show-diff-on-failure
+
+  source:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only dev merges into main (main is the stable branch; work goes into dev)
+        if: github.base_ref == 'main' && (github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: echo "pull requests into main come from dev; open this one against dev" && exit 1
+      - run: echo "ok"
+
+  scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The pull request title and every commit subject start with a scope (tools/check_commit_msg.py)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mapfile -t subjects < <(git log --format=%s "$BASE..$HEAD")
+          python3 tools/check_commit_msg.py --text "$TITLE" "${subjects[@]}"
+
   build:
     runs-on: ubuntu-latest
     container: debian:trixie
     steps:
       - run: apt-get update && apt-get install -y git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -20,11 +55,11 @@ jobs:
       - run: cmake --build build
       - run: cmake --build build --target package
       - run: cmake --build build --target installer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: unit-tests
           path: build/tests/test_*.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package
           path: |
@@ -35,7 +70,7 @@ jobs:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: unit-tests
       - name: Run every unit test program
