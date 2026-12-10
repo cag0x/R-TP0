@@ -24,7 +24,13 @@ jobs:
       - name: Only dev merges into main (main is the stable branch; work goes into dev)
         if: github.base_ref == 'main' && (github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository)
         run: echo "pull requests into main come from dev; open this one against dev" && exit 1
-      - run: echo "ok"
+      - name: Branches into dev are named <type>/<what>, e.g. feat/dev-tooling, fix/issue-1
+        if: github.base_ref == 'dev'
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          [[ "$BRANCH" =~ ^(feat|fix|docs|ci|build|refactor|test)/[a-z0-9._-]+$ || "$BRANCH" == dependabot/* ]] || {
+            echo "branch '$BRANCH': name it <type>/<what>, type feat, fix, docs, ci, build, refactor or test"; exit 1; }
 
   scope:
     if: github.event_name == 'pull_request'

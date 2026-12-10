@@ -14,6 +14,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    hooks that format and check each commit.
 2. Fork the repository on GitHub and work in your fork, on a branch from `dev`, not `main`: `main` is the stable
    branch and only changes when `dev` is released. Branches can't be pushed to the main repository itself.
+   Name the branch `<type>/<what>`, type `feat`, `fix`, `docs`, `ci`, `build`, `refactor` or `test`:
+   `feat/vrchat-chatbox`, `fix/issue-12`. CI checks the name.
 3. Keep each commit small and about one thing, with a message that says what changed and why. The subject, and the
    pull request's title, start with one or more scopes: `core::plugin: Plugins can mark settings as advanced`,
    `core::plugin, app::ipc: ...`. The scopes and their owners are in `.github/scopes.toml`; a git hook and CI check
