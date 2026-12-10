@@ -4,11 +4,11 @@
 # The first part of a scope must be one of the top-level entries; the parts after it are free.
 
 [core]
-about = "src/core, src/plugins, src/pipeline, src/outputs, src/models: core::audio, core::plugin, ..."
+about = "core/src/rty/{core,plugins,pipeline,outputs,models} and core/tests: core::audio, core::plugin, ..."
 owners = ["cag0x"]
 
 [app]
-about = "the GUI app, src/app: app::ipc, app::subtitle, ..."
+about = "the GUI app, core/src/rty/app: app::ipc, app::subtitle, ..."
 owners = ["cag0x"]
 
 [plugin]
@@ -16,11 +16,11 @@ about = "a plugin in plugins/: plugin::whisper"
 owners = ["cag0x"]
 
 [bench]
-about = "r-tp0-bench, src/bench"
+about = "r-tp0-bench, core/src/rty/bench"
 owners = ["cag0x"]
 
 [tests]
-about = "tests/"
+about = "tests/ (cross-module tests) and test infrastructure"
 owners = ["cag0x"]
 
 [tools]

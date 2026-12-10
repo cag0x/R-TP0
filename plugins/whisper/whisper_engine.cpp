@@ -18,7 +18,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include "ggml-backend.h"
-#include "plugins/plugin_api.h"
+#include "rty/plugins/plugin_api.h"
 #include "whisper.h"
 
 namespace {

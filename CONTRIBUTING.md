@@ -23,6 +23,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    them, and each scope's owners are assigned to the pull request.
 4. Run the tests: `ctest --test-dir build -L unit`, and `-L app` if you changed the app (see the README); if you
    changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
+   Put a test next to the code it tests: `core/tests/` for the core, the plugin's folder for a plugin, and the
+   top-level `tests/` only for tests that need the core and a plugin, or several plugins, together.
 5. Open a pull request from your fork into `dev`. CI checks the format, builds, and runs the unit tests on Windows; it has to pass.
 
 The hooks check formatting with clang-format (C and C++) and ruff (Python) and show what is wrong; they never edit
@@ -34,7 +36,7 @@ your files. `make format` applies the fixes. To check everything by hand: `build
 - New dependencies must have a permissive license (MIT, BSD, Apache-2.0, zlib or similar); add them to
   `bootstrap.sh`, the README and the license notices in `cmake/Package.cmake`.
 - Never commit binaries, models, recordings or test data; scripts download them.
-- Plugins talk to the app only through `src/plugins/plugin_api.h`. A plugin's own make rules go in its
+- Plugins talk to the app only through `core/src/rty/plugins/plugin_api.h`. A plugin's own make rules go in its
   `plugin.mk` and follow the convention at the top of the root Makefile (checked by `tools/check_plugin_mk.py`).
 
 By contributing, you agree that your contribution is licensed under the project's [MIT license](LICENSE).
