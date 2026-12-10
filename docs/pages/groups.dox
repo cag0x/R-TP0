@@ -41,3 +41,7 @@
 /// @defgroup plugin_whisper Whisper engine
 /// @ingroup plugins
 /// Speech in any language to English text, with whisper.cpp on the GPU (Vulkan).
+
+/// @defgroup plugin_vrchat_osc VRChat chatbox
+/// @ingroup plugins
+/// What the subtitle shows, in VRChat's chatbox over OSC (UDP).

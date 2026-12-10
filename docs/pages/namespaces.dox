@@ -46,5 +46,8 @@
 /// @namespace rty::trace
 /// Debug marks on the audio's timeline, for tools/viewer.
 
+/// @namespace rty::vrchat
+/// The VRChat chatbox plugin's own code.
+
 /// @namespace rty::whisper
 /// The whisper engine plugin's own code.

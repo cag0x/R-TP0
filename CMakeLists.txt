@@ -28,6 +28,7 @@ option(RTY_WHISPER "Build the whisper engine plugin (whisper.cpp + Vulkan; slow 
 if(RTY_WHISPER)
     add_subdirectory(plugins/whisper)
 endif()
+add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
 
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")

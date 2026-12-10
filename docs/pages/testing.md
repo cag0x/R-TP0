@@ -23,7 +23,7 @@ own app with a settings folder in `build/tmp`, never your real settings.
 |---|---|---|
 | `core/tests/` | the core's unit tests, its app tests (`test_app.cpp`), `crash.sh`, and the loader's fixture plugins (`plugins/`: echo, bad-*) | `build/tests` |
 | `plugins/<name>/tests/` | one plugin's own tests, without the app | `build/plugins/<name>/tests` |
-| `tests/` | only what needs several modules: the core with a plugin, the whole repository (`test_whisper`, `bench.sh`, `dev_setup.sh`, `build_plugin`) | `build/cross-tests` |
+| `tests/` | only what needs several modules: the core with a plugin, the whole repository (`test_whisper`, `test_vrchat_osc`, `bench.sh`, `dev_setup.sh`, `build_plugin`) | `build/cross-tests` |
 
 ## Writing a unit test
 
