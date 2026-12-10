@@ -1,0 +1,71 @@
+// Unit test for the transcriber's rules (transcript.h): cue timing and the file formats.
+#include "../transcript.h"
+#include "rty_test.h"
+
+using namespace rty;
+using rty::transcriber::Cue;
+using rty::transcriber::Transcript;
+
+static models::Result final_at(const std::string& text, int64_t start_ms, int64_t end_ms) {
+    models::Result r;
+    r.flags = models::RESULT_FINAL;
+    r.text = text;
+    r.start_ms = start_ms;
+    r.end_ms = end_ms;
+    return r;
+}
+
+static void test_first_cue_ends_when_it_arrives() {
+    Transcript t;
+    t.start(10000);
+    TEST_ASSERT_TRUE(t.on_result(final_at("Hello.", 50000, 52000), 15000));  // 5 s into the recording, 2 s long
+    TEST_ASSERT_EQUAL(3000, t.cues()[0].start_ms);
+    TEST_ASSERT_EQUAL(5000, t.cues()[0].end_ms);
+}
+static void test_later_cues_keep_the_streams_spacing() {
+    Transcript t;
+    t.start(0);
+    t.on_result(final_at("One.", 1000, 2000), 3000);   // placed at 2000..3000
+    t.on_result(final_at("Two.", 4000, 5000), 99999);  // the clock doesn't matter now: 5000..6000
+    TEST_ASSERT_EQUAL(5000, t.cues()[1].start_ms);
+    TEST_ASSERT_EQUAL(6000, t.cues()[1].end_ms);
+}
+static void test_overlapping_clips_dont_overlap_cues() {
+    Transcript t;
+    t.start(0);
+    t.on_result(final_at("One.", 0, 2000), 2000);
+    t.on_result(final_at("Two.", 1500, 3000), 3000);  // starts with 500 ms of the previous clip
+    TEST_ASSERT_EQUAL(2000, t.cues()[1].start_ms);
+}
+static void test_restarted_stream_is_placed_by_the_clock() {
+    Transcript t;
+    t.start(0);
+    t.on_result(final_at("One.", 60000, 61000), 1000);
+    t.on_result(final_at("Two.", 500, 1500), 20000);  // listening restarted: the stream counts from 0 again
+    TEST_ASSERT_EQUAL(19000, t.cues()[1].start_ms);
+}
+static void test_only_final_text_counts() {
+    Transcript t;
+    t.start(0);
+    models::Result partial = final_at("maybe", 0, 100);
+    partial.flags = models::RESULT_PARTIAL;
+    TEST_ASSERT_FALSE(t.on_result(partial, 100));
+    TEST_ASSERT_FALSE(t.on_result(final_at("  ", 0, 100), 100));
+    TEST_ASSERT_TRUE(t.on_result(final_at(" two\nlines ", 0, 100), 100));
+    ASSERT_STR("two lines", t.cues()[0].text);
+    t.start(200);  // a new recording starts empty
+    TEST_ASSERT_EQUAL(0, t.cues().size());
+}
+static void test_formats() {
+    std::vector<Cue> cues = {{0, 1500, "Hello."}, {3723004, 3724000, "a --> b"}};
+    ASSERT_STR("01:02:03,004", transcriber::timestamp(3723004, ','));
+    ASSERT_STR("1\n00:00:00,000 --> 00:00:01,500\nHello.\n\n2\n01:02:03,004 --> 01:02:04,000\na --> b\n\n",
+               transcriber::srt(cues));
+    ASSERT_STR("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello.\n\n01:02:03.004 --> 01:02:04.000\na -> b\n\n",
+               transcriber::vtt(cues));
+    ASSERT_STR("Hello.\na --> b\n", transcriber::text(cues));
+}
+
+RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_later_cues_keep_the_streams_spacing);
+          RUN_TEST(test_overlapping_clips_dont_overlap_cues); RUN_TEST(test_restarted_stream_is_placed_by_the_clock);
+          RUN_TEST(test_only_final_text_counts); RUN_TEST(test_formats);)

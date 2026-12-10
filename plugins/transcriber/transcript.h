@@ -1,0 +1,62 @@
+#pragma once
+/// @file
+/// What the transcriber writes: the recording's cues, timed from the toggle, and each file format made from them.
+/// No files, threads or clock of its own, so plugins/transcriber/tests can test it.
+/// @ingroup plugin_transcriber
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "rty/models/engine.h"
+
+namespace rty::transcriber {
+
+/// One settled piece of the transcript.
+struct Cue {
+    int64_t start_ms = 0;  ///< from the start of the recording
+    int64_t end_ms = 0;    ///< from the start of the recording
+    std::string text;      ///< UTF-8, one line
+};
+
+/// Collects a recording's final results as cues timed from the recording's start (the toggle), not from the audio
+/// stream. The first cue, and the first after the stream starts over (listening restarted), is placed by the clock:
+/// it ends when it arrives. The cues after it keep the stream's own spacing.
+class Transcript {
+public:
+    /// Starts a recording with no cues.
+    /// @param now_ms The clock when recording was switched on.
+    void start(int64_t now_ms);
+    /// Adds a final result with text as a cue; anything else is ignored.
+    /// @param r The result.
+    /// @param now_ms The clock now.
+    /// @return True if a cue was added.
+    bool on_result(const models::Result& r, int64_t now_ms);
+    /// The cues so far.
+    /// @return Oldest first.
+    const std::vector<Cue>& cues() const { return cues_; }
+
+private:
+    int64_t start_ = 0;            ///< the clock at start()
+    int64_t offset_ = 0;           ///< added to a result's stream times to get recording times
+    int64_t last_stream_ms_ = -1;  ///< the last result's stream start; -1: none since start()
+    std::vector<Cue> cues_;        ///< the cues
+};
+
+/// A time as SubRip and WebVTT write it.
+/// @param ms Milliseconds, 0 or more.
+/// @param decimal ',' for SubRip, '.' for WebVTT.
+/// @return `HH:MM:SS,mmm`.
+std::string timestamp(int64_t ms, char decimal);
+/// The cues as a SubRip (.srt) file.
+/// @param cues The cues.
+/// @return The file's text.
+std::string srt(const std::vector<Cue>& cues);
+/// The cues as a WebVTT (.vtt) file.
+/// @param cues The cues.
+/// @return The file's text.
+std::string vtt(const std::vector<Cue>& cues);
+/// The cues as plain text, one line each.
+/// @param cues The cues.
+/// @return The file's text.
+std::string text(const std::vector<Cue>& cues);
+
+}  // namespace rty::transcriber
