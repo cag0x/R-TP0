@@ -1,4 +1,6 @@
 #pragma once
+/// @file
+/// The live pipeline: what the app runs while Listening is on.
 #include <windows.h>
 #include <atomic>
 #include <mutex>
@@ -11,48 +13,79 @@
 
 namespace rty::app {
 
-// Live: loopback capture -> CFAR speech detection -> engine -> overlap glue, on its own thread. Each result is
-// posted to `notify` as `message` with a new models::Result* in lParam, which the receiver deletes.
+/// @addtogroup app
+/// @{
+
+/// Live: loopback capture -> CFAR speech detection -> engine -> overlap glue, on its own thread. Each result is
+/// posted to `notify` as `message` with a new models::Result* in lParam, which the receiver deletes.
 class Pipeline {
 public:
-    // At trace level each clip is saved as clip_dir\\clip-NNN.wav (NNN wraps at 1000) for replaying with `transcribe`.
+    /// Makes a stopped pipeline.
+    /// @param notify The window results are posted to.
+    /// @param message The message they're posted as.
+    /// @param parent The logger this one derives from.
+    /// @param clip_dir At trace level each clip is saved there as clip-NNN.wav (NNN wraps at 1000), for replaying
+    /// with `transcribe`.
     Pipeline(HWND notify, UINT message, const logging::Logger& parent, std::wstring clip_dir)
         : log_("Pipeline", parent), notify_(notify), message_(message), clip_dir_(std::move(clip_dir)) {}
+    /// Stops it.
     ~Pipeline() { stop(); }
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
 
-    // device: nullptr for the default output. If the device is missing (unplugged, disabled), or goes away later,
-    // the pipeline waits for it, says so on the subtitle, and continues by itself when it's back.
+    /// Starts listening, stopping first if it runs. If the device is missing (unplugged, disabled), or goes away
+    /// later, the pipeline waits for it, says so on the subtitle, and continues by itself when it's back.
+    /// @param engine The engine, with its model loaded; it must outlive the pipeline's run.
+    /// @param device The device, or nullptr for the default output.
+    /// @param config The speech detection settings.
+    /// @param why Why the device can't be opened now, when the pipeline starts by waiting for it.
+    /// @return True: it runs, or waits for the device.
     bool start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config, std::string& why);
+    /// Stops listening and joins the thread; nothing if it isn't running.
     void stop();
+    /// Whether it runs (or waits for its device).
+    /// @return True if the thread is up.
     bool running() const { return thread_.joinable(); }
-    void set_config(const audio::CfarConfig& config);  // takes effect at the next audio block (detector restarts)
-    std::string state();                               // for IPC: device, detector stats, clips, results
-    std::string take_heard();                          // for IPC: the text shown since the last call
-    void lose_device_for_test() { capture_.lose_for_test(); }  // IPC `live lose`: as if the device was unplugged
+    /// New speech detection settings; they take effect at the next audio block (the detector restarts).
+    /// @param config The settings.
+    void set_config(const audio::CfarConfig& config);
+    /// For IPC: how listening goes.
+    /// @return running, waiting, the detector's level, threshold and alarm, in_clip, and the clip and result counts.
+    std::string state();
+    /// For IPC: the text shown since the last call.
+    /// @return The text, and it's forgotten.
+    std::string take_heard();
+    /// IPC `live lose`: as if the device was unplugged.
+    void lose_device_for_test() { capture_.lose_for_test(); }
 
 private:
+    /// The thread: capture, detect, transcribe, post; waits for a lost device and reopens it.
     void run();
-    void post(const std::string& text, uint32_t flags);  // a subtitle line of the pipeline's own
+    /// Posts a subtitle line of the pipeline's own, such as "Waiting for <device>...".
+    /// @param text The line.
+    /// @param flags models::Result flags.
+    void post(const std::string& text, uint32_t flags);
 
-    logging::Logger log_;
-    HWND notify_;
-    UINT message_;
-    std::wstring clip_dir_;
-    audio::Capture capture_;
-    models::Engine* engine_ = nullptr;
-    audio::Device device_;
-    bool default_output_ = true;        // device_ unused: the default output
-    std::atomic<bool> waiting_{false};  // for the device to come back
-    std::thread thread_;
-    std::atomic<bool> quit_{false};
-    std::mutex mutex_;  // guards config_, config_changed_, stats_, heard_
-    audio::CfarConfig config_;
-    bool config_changed_ = false;
-    audio::CfarStats stats_;
-    std::string heard_;
-    std::atomic<long long> clips_{0}, results_{0};
+    logging::Logger log_;                ///< the pipeline's logger
+    HWND notify_;                        ///< the window results are posted to
+    UINT message_;                       ///< the message they're posted as
+    std::wstring clip_dir_;              ///< where clips are saved at trace level
+    audio::Capture capture_;             ///< the audio capture
+    models::Engine* engine_ = nullptr;   ///< the engine, not owned
+    audio::Device device_;               ///< the device listened to, unless default_output_
+    bool default_output_ = true;         ///< device_ unused: the default output
+    std::atomic<bool> waiting_{false};   ///< for the device to come back
+    std::thread thread_;                 ///< runs run()
+    std::atomic<bool> quit_{false};      ///< asks the thread to end
+    std::mutex mutex_;                   ///< guards config_, config_changed_, stats_, heard_
+    audio::CfarConfig config_;           ///< the speech detection settings
+    bool config_changed_ = false;        ///< set_config was called; the thread restarts the detector
+    audio::CfarStats stats_;             ///< the detector's stats, for state()
+    std::string heard_;                  ///< the text shown since take_heard() last ran
+    std::atomic<long long> clips_{0};    ///< clips detected since start()
+    std::atomic<long long> results_{0};  ///< results posted since start()
 };
+
+/// @}
 
 }  // namespace rty::app

@@ -1,0 +1,57 @@
+# R-TP0's documentation: `make docs-check` fails on any warning (an undocumented or half-documented symbol, a broken
+# reference), `make docs-build` builds it into build/docs/html, `make docs-host` serves it; `make docs` does all three.
+# Only settings that differ from Doxygen's defaults are here (`doxygen -x docs/Doxyfile` shows them). Run from the
+# repository's root.
+
+PROJECT_NAME           = R-TP0
+PROJECT_NUMBER         = $(RTY_VERSION)
+PROJECT_BRIEF          = "Live subtitles and translation for Windows"
+OUTPUT_DIRECTORY       = $(RTY_DOCS_OUT)
+
+# Ours only: the core, the plugins (headers and sources: a plugin's classes live in its .cpp), the pages. Third-party
+# code has its own documentation (docs/third_party.Doxyfile), linked through TAGFILES but never part of ours.
+INPUT                  = docs/pages core/src/rty plugins CONTRIBUTING.md SECURITY.md
+FILE_PATTERNS          = *.h *.cpp *.md *.dox
+RECURSIVE              = YES
+EXCLUDE                = plugins/whisper/whisper.cpp
+EXCLUDE_PATTERNS       = */tests/*
+USE_MDFILE_AS_MAINPAGE = docs/pages/index.md
+STRIP_FROM_PATH        = core/src .
+STRIP_FROM_INC_PATH    = core/src
+
+# Pedantic: everything is documented, private members and file-local helpers too, every parameter and return value.
+EXTRACT_PRIVATE        = YES
+EXTRACT_PRIV_VIRTUAL   = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+EXTRACT_ANON_NSPACES   = YES
+JAVADOC_AUTOBRIEF      = YES
+# Win32 message handlers share their parameters: `@winmsg` documents msg, wp, lp and the result; `@wndproc` adds
+# hwnd; `@subclassproc` adds a SetWindowSubclass callback's id and ref.
+ALIASES                = "winmsg=@param msg The message.^^@param wp Its WPARAM.^^@param lp Its LPARAM.^^@return The message's result." \
+                         "wndproc=@param hwnd The window.^^@winmsg" \
+                         "subclassproc=@wndproc^^@param id The subclass's id.^^@param ref The object that subclassed it."
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_NO_PARAMDOC       = YES
+WARN_IF_UNDOC_ENUM_VAL = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+WARN_FORMAT            = "$file:$line: $text"
+
+# Look: doxygen-awesome-css's sidebar layout (Debian's doxygen-awesome-css, MIT), in Read the Docs colors.
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
+HTML_COLORSTYLE        = LIGHT
+HTML_EXTRA_STYLESHEET  = /usr/share/doxygen-awesome-css/doxygen-awesome.css \
+                         /usr/share/doxygen-awesome-css/doxygen-awesome-sidebar-only.css \
+                         docs/rtd.css
+
+# Links into other projects' documentation: the C++ standard library (cppreference.com, Debian's
+# cppreference-doc-en-html) and whisper.cpp/ggml (built next to ours by `make docs`, from the pinned submodule).
+TAGFILES               = /usr/share/devhelp/books/cppreference-doxygen-web.tag.xml=https://en.cppreference.com/w/ \
+                         $(RTY_DOCS_OUT)/third_party/whisper.tag=../third_party/whisper/html

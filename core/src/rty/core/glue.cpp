@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/glue.h.
+/// @ingroup core_text
 #include "rty/core/glue.h"
 #include <algorithm>
 #include <cctype>
@@ -5,11 +8,15 @@
 
 namespace rty::text {
 
+/// A word of a text, as drop_overlap() compares it.
 struct Word {
-    std::string key;  // lower case, letters and digits only
-    size_t end;       // where it ends in the original text
+    std::string key;  ///< lower case, letters and digits only
+    size_t end;       ///< where it ends in the original text
 };
 
+/// Splits a text into words at white space.
+/// @param s The text.
+/// @return Its words, in order.
 static std::vector<Word> words(const std::string& s) {
     std::vector<Word> out;
     for (size_t i = 0; i < s.size();) {

@@ -1,9 +1,14 @@
+/// @file
+/// Implementation of rty/app/ipc.h.
+/// @ingroup app
 #include "rty/app/ipc.h"
 #include <winsock2.h>
 #include <bcrypt.h>
 #include <cstdio>
 #include <thread>
 
+/// Where the token is kept, the folder made if needed.
+/// @return `%LOCALAPPDATA%\R-TP0\ipc-token`.
 static std::wstring token_path() {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
@@ -11,6 +16,8 @@ static std::wstring token_path() {
     return dir + L"\\ipc-token";
 }
 
+/// The running app's token, for the client.
+/// @return The token; "" if there's none.
 static std::string read_token() {
     char buf[80] = "";
     if (FILE* f = _wfopen(token_path().c_str(), L"rb")) {
@@ -21,7 +28,8 @@ static std::string read_token() {
     return buf;
 }
 
-// A new random token for this run, written where only this user can read it.
+/// A new random token for this run, written where only this user can read it.
+/// @return The token, 64 hex digits.
 static std::string new_token() {
     unsigned char bytes[32];
     BCryptGenRandom(nullptr, bytes, sizeof bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
@@ -35,6 +43,8 @@ static std::string new_token() {
     return hex;
 }
 
+/// The IPC address.
+/// @return 127.0.0.1, port IPC_PORT.
 static sockaddr_in loopback() {
     sockaddr_in a{};
     a.sin_family = AF_INET;
@@ -43,12 +53,17 @@ static sockaddr_in loopback() {
     return a;
 }
 
+/// Starts Winsock 2.2.
+/// @return True if it started.
 static bool wsa_init() {
     WSADATA d;
     return WSAStartup(MAKEWORD(2, 2), &d) == 0;
 }
 
-// Reads one '\n'-terminated line. Returns false when the peer closed before a full line.
+/// Reads one '\\n'-terminated line.
+/// @param s The socket.
+/// @param out Gets the line, without the line break.
+/// @return False when the peer closed before a full line.
 static bool read_line(SOCKET s, std::string& out) {
     out.clear();
     char c;
@@ -59,6 +74,9 @@ static bool read_line(SOCKET s, std::string& out) {
     return false;
 }
 
+/// Sends all of data, or as much as the socket takes before it fails.
+/// @param s The socket.
+/// @param data The bytes.
 static void send_all(SOCKET s, const std::string& data) {
     for (size_t sent = 0; sent < data.size();) {
         int n = send(s, data.data() + sent, (int)(data.size() - sent), 0);

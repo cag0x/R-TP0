@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/plugins/loader.h.
+/// @ingroup host
 #include "rty/plugins/loader.h"
 #include <shlobj.h>
 #include "rty/core/utf8.h"
@@ -8,7 +11,7 @@ namespace rty::plugins {
 
 Loader::~Loader() {
     for (auto& p : plugins_)
-        if (p.module) FreeLibrary(p.module);
+        if (p.dll) FreeLibrary(p.dll);
 }
 
 void Loader::load_dir(const std::wstring& dir) {
@@ -24,7 +27,9 @@ void Loader::load_dir(const std::wstring& dir) {
     FindClose(h);
 }
 
-// Windows' own description of an error code, e.g. "%1 is not a valid Win32 application."
+/// Windows' own description of an error code, e.g. "%1 is not a valid Win32 application."
+/// @param code The error code, from GetLastError().
+/// @return The description.
 static std::string error_text(DWORD code) {
     wchar_t* text = nullptr;
     FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
@@ -41,8 +46,8 @@ void Loader::load(const std::wstring& path) {
     p.name = narrow(path.substr(path.find_last_of(L"\\/") + 1));
     auto reject = [&](const std::string& why) {
         p.error = why;
-        if (p.module) FreeLibrary(p.module);
-        p.module = nullptr;
+        if (p.dll) FreeLibrary(p.dll);
+        p.dll = nullptr;
         p.info = nullptr;
         LOG_WARN(log_, "rejected %s: %s", narrow(path).c_str(), why.c_str());
         plugins_.push_back(p);
@@ -52,14 +57,13 @@ void Loader::load(const std::wstring& path) {
     // A broken file must be rejected, not answered with Windows' "Bad Image" dialog (0xC000012F).
     DWORD old_mode;
     SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &old_mode);
-    p.module =
-        LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    p.dll = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     DWORD load_error = GetLastError();
     SetThreadErrorMode(old_mode, nullptr);
-    if (!p.module)
+    if (!p.dll)
         return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) +
                       ")");
-    auto info_fn = (InfoFunction)(void*)GetProcAddress(p.module, INFO_EXPORT);
+    auto info_fn = (InfoFunction)(void*)GetProcAddress(p.dll, INFO_EXPORT);
     if (!info_fn) return reject("not an R-TP0 plugin (no rty_plugin_info export)");
     const Info* info = info_fn();
     // Only the first three fields are read before they pass: they're the ones that never move.

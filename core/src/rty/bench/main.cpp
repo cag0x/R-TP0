@@ -1,17 +1,21 @@
-// r-tp0-bench: the app's pipeline without the GUI, for benchmarks and scoring. Loads the engine plugins, runs audio
-// files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
-//
-//   r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
-//             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
-//             [--list <file>] [<audio file>...]
-//
-// --trace writes <dir>\<id>.trace.json per file: the detector's every cell ([power dB, threshold dB, alarm]), the
-// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
-//
-// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
-// include the contention, and the wall time goes to stderr.
-// <page> is a plugin's name or "listening". --list reads one file per line, or "<id>\t<file>". Exit code: 0 when
-// every file ran, 1 if any failed, 2 for a usage error.
+/// @file
+/// r-tp0-bench: the app's pipeline without the GUI, for benchmarks and scoring. Loads the engine plugins, runs audio
+/// files through detector -> engine -> glue on a simulated real-time clock, and prints one JSON line per file.
+///
+/// ```
+/// r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
+///             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
+///             [--list <file>] [<audio file>...]
+/// ```
+///
+/// `--trace` writes `<dir>\<id>.trace.json` per file: the detector's every cell ([power dB, threshold dB, alarm]), the
+/// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
+///
+/// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
+/// include the contention, and the wall time goes to stderr.
+/// `<page>` is a plugin's name or "listening". `--list` reads one file per line, or `<id>\t<file>`. Exit code: 0 when
+/// every file ran, 1 if any failed, 2 for a usage error.
+/// @ingroup bench
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
@@ -39,8 +43,11 @@
 using rty::narrow;
 using rty::widen;
 
-static const rty::logging::Logger g_log("Bench");
+static const rty::logging::Logger g_log("Bench");  ///< the bench's logger
 
+/// A JSON string.
+/// @param s The text, UTF-8.
+/// @return It quoted and escaped.
 static std::string json(const std::string& s) {
     std::string out = "\"";
     for (unsigned char c : s) {
@@ -58,7 +65,12 @@ static std::string json(const std::string& s) {
     return out + "\"";
 }
 
-// Every field once, as the app does when a page appears: its override or its default. Overrides used are erased.
+/// Every field once, as the app does when a page appears: its override or its default. Overrides used are erased.
+/// @param page The page.
+/// @param overrides `<page>.<key>` -> value, from `--set`.
+/// @param prefix The page's name in overrides.
+/// @param why What's wrong, on failure.
+/// @return False if a value isn't valid.
 static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::string, std::string>& overrides,
                        const std::string& prefix, std::string& why) {
     for (auto& f : page.fields) {
@@ -71,6 +83,9 @@ static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::str
     return true;
 }
 
+/// Prints what's wrong and the usage to stderr.
+/// @param why What's wrong.
+/// @return 2, the usage error's exit code.
 static int usage(const char* why) {
     std::fprintf(stderr,
                  "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
@@ -80,6 +95,10 @@ static int usage(const char* why) {
     return 2;
 }
 
+/// The entry point; see the file comment for the arguments.
+/// @param argc The argument count.
+/// @param argv The arguments.
+/// @return 0 when every file ran, 1 if any failed, 2 for a usage error.
 int wmain(int argc, wchar_t** argv) {
     _setmode(_fileno(stdout), _O_BINARY);  // "\n" line ends, UTF-8 bytes as they are
     wchar_t exe[MAX_PATH];

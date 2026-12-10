@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/app/debug_window.h.
+/// @ingroup app
 #include "rty/app/debug_window.h"
 #include "rty/core/utf8.h"
 #include <commctrl.h>
@@ -9,18 +12,21 @@
 
 namespace rty::app {
 
-static const UINT WM_LOG_FLUSH = WM_APP + 2;
-static const UINT WM_PICKER_DONE = WM_APP + 3;  // wParam: OK pressed, lParam: picker id
-static const UINT WM_OUTPUTS_REFRESH = WM_APP + 4;
-static const int FONT_COMBO_ID = 100, INT_EDIT_ID = 200, COLOR_BUTTON_ID = 300;  // + index into the field table
-static const int LOG_TRIM_CHARS = 1'000'000;
-// The user's settings come first: Settings, Outputs, one tab per plugin page, then the technical Log, and About.
+static const UINT WM_LOG_FLUSH = WM_APP + 2;        ///< new log lines are waiting in pending_
+static const UINT WM_PICKER_DONE = WM_APP + 3;      ///< wParam: OK pressed, lParam: picker id
+static const UINT WM_OUTPUTS_REFRESH = WM_APP + 4;  ///< the router changed: refill the Outputs list
+static const int FONT_COMBO_ID = 100;               ///< the font list's control id
+static const int INT_EDIT_ID = 200;                 ///< + index into INT_FIELDS
+static const int COLOR_BUTTON_ID = 300;             ///< + index into COLOR_FIELDS
+static const int LOG_TRIM_CHARS = 1'000'000;        ///< the Log page drops its oldest half past this size
+/// The user's settings come first: Settings, Outputs, one tab per plugin page, then the technical Log, and About.
 static const wchar_t* const TAB_NAMES[] = {L"Settings", L"Outputs", L"Log", L"About"};
-static const int HEAD_TABS = 2;  // plugin pages go after these
-static DebugWindow* s_instance = nullptr;
-static const DWORD DWMWA_DARK_MODE = 20;  // DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the name
+static const int HEAD_TABS = 2;            ///< plugin pages go after these
+static DebugWindow* s_instance = nullptr;  ///< the one window, for the logger's sink
+static const DWORD DWMWA_DARK_MODE = 20;   ///< DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the name
 
-// The Windows "Choose your app mode" setting: dark when AppsUseLightTheme is 0.
+/// The Windows "Choose your app mode" setting: dark when AppsUseLightTheme is 0.
+/// @return True if apps should be dark.
 static bool system_prefers_dark() {
     DWORD light = 1, size = sizeof light;
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
@@ -28,16 +34,29 @@ static bool system_prefers_dark() {
     return light == 0;
 }
 
-static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW*, DWORD, LPARAM fonts) {
+/// EnumFontFamiliesExW's callback: collects the font names, without the vertical ('@') variants.
+/// @param lf The font.
+/// @param tm Its metrics, unused.
+/// @param type Its type, unused.
+/// @param fonts The std::set<std::wstring> to add to.
+/// @return 1, to go on.
+static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW* tm, DWORD type, LPARAM fonts) {
     if (lf->lfFaceName[0] != L'@') ((std::set<std::wstring>*)fonts)->insert(lf->lfFaceName);  // '@': vertical variants
     return 1;
 }
 
+/// ASCII lower case.
+/// @param s The text.
+/// @return It in lower case.
 static std::string lower(std::string s) {
     for (auto& c : s) c = (char)tolower((unsigned char)c);
     return s;
 }
 
+/// A tab's title.
+/// @param tabs The tab control.
+/// @param i The tab's index.
+/// @return Its title, UTF-8.
 static std::string tab_text(HWND tabs, int i) {
     wchar_t text[128] = L"";
     TCITEMW t{};
@@ -206,7 +225,8 @@ void DebugWindow::sync_settings() {
     syncing_ = false;
 }
 
-// Opens our picker for c; one picker at a time, so an open one is cancelled first.
+/// Opens our picker for c; one picker at a time, so an open one is cancelled first.
+/// @param c The color control.
 void DebugWindow::pick_color(ColorControl& c) {
     open_picker(
         c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color", style_.*c.field->field,
@@ -218,7 +238,11 @@ void DebugWindow::pick_color(ColorControl& c) {
         });
 }
 
-// One picker at a time: an open one is cancelled first.
+/// Opens the color picker. One picker at a time: an open one is cancelled first.
+/// @param title The picker's title.
+/// @param initial The color it starts at.
+/// @param live Called with each color while the user picks.
+/// @param done Called when it closes, with true for OK; returns the line to log and the IPC reply.
 void DebugWindow::open_picker(const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                               std::function<std::string(bool)> done) {
     if (picker_) {
@@ -465,8 +489,9 @@ LRESULT DebugWindow::color_control(HDC dc, bool field) {
     return (LRESULT)(field ? field_brush_ : bg_brush_);
 }
 
-// The tab control has no dark style, so in dark mode it's drawn here: flat strip, selected tab raised.
-LRESULT CALLBACK DebugWindow::tab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+/// The tab control has no dark style, so in dark mode it's drawn here: flat strip, selected tab raised.
+/// @subclassproc
+LRESULT CALLBACK DebugWindow::tab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     auto* self = (DebugWindow*)ref;
     if (self->dark_ && msg == WM_ERASEBKGND) return 1;
     if (self->dark_ && msg == WM_PAINT) {
@@ -476,8 +501,9 @@ LRESULT CALLBACK DebugWindow::tab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
-// The list's header reports its drawing to the list, not to us: its dark style keeps dark text unless set here.
-LRESULT CALLBACK DebugWindow::list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+/// The list's header reports its drawing to the list, not to us: its dark style keeps dark text unless set here.
+/// @subclassproc
+LRESULT CALLBACK DebugWindow::list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     auto* self = (DebugWindow*)ref;
     if (msg == WM_NOTIFY && ((NMHDR*)lp)->code == NM_CUSTOMDRAW && self->dark_) {
         auto* draw = (NMCUSTOMDRAW*)lp;
@@ -555,7 +581,8 @@ bool DebugWindow::select_tab(const std::string& name) {
 
 std::string DebugWindow::tab() const { return lower(tab_text(tabs_, TabCtrl_GetCurSel(tabs_))); }
 
-// Logger thread side: queue the line and wake the UI thread once per batch.
+/// Logger thread side: queue the line and wake the UI thread once per batch.
+/// @param line The log line.
 void DebugWindow::sink(const std::string& line) {
     DebugWindow* self = s_instance;
     if (!self) return;
@@ -564,7 +591,7 @@ void DebugWindow::sink(const std::string& line) {
     self->pending_ += line;
 }
 
-// UI thread side: append the queued lines to the Log page.
+/// UI thread side: append the queued lines to the Log page.
 void DebugWindow::flush_log() {
     std::string text;
     {
@@ -644,7 +671,8 @@ LRESULT CALLBACK DebugWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     return self ? self->handle(msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// Pages pass their children's notifications up to the main window.
+/// Pages pass their children's notifications up to the main window.
+/// @wndproc
 LRESULT CALLBACK DebugWindow::page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_COMMAND || msg == WM_NOTIFY || msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLOREDIT ||
         msg == WM_CTLCOLORLISTBOX || msg == WM_DRAWITEM)

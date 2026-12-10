@@ -1,4 +1,6 @@
 #pragma once
+/// @file
+/// Loading plugin DLLs, checking them, and the Host each plugin instance talks to.
 #include <windows.h>
 #include <memory>
 #include <type_traits>
@@ -11,22 +13,32 @@
 
 namespace rty::plugins {
 
+/// @addtogroup host
+/// @{
+
+/// A plugin DLL found by Loader::load_dir: loaded and checked, or rejected and why.
 struct Plugin {
-    std::wstring path;
-    std::string name;            // from its Info, or the file name if it was rejected
-    const Info* info = nullptr;  // nullptr: rejected
-    std::string error;           // why it was rejected
-    HMODULE module = nullptr;
+    std::wstring path;           ///< the DLL
+    std::string name;            ///< from its Info, or the file name if it was rejected
+    const Info* info = nullptr;  ///< nullptr: rejected
+    std::string error;           ///< why it was rejected
+    /// The loaded DLL; nullptr when rejected.
+    HMODULE dll = nullptr;
 };
 
-// The Host each plugin instance gets. Must outlive the instance.
+/// The Host each plugin instance gets. Must outlive the instance.
 class PluginHost : public Host {
 public:
-    // dir: the plugin's own folder, holding its settings.ini.
+    /// A host for one instance of a plugin.
+    /// @param plugin_name The plugin's name.
+    /// @param plugins_log The plugins' logger; the plugin's own derives from it.
+    /// @param dir The plugin's own folder, holding its settings.ini.
     PluginHost(const std::string& plugin_name, const logging::Logger& plugins_log, const std::wstring& dir)
         : name_(plugin_name), log_(plugin_name, plugins_log), dir_(dir), settings_(dir + L"\\settings.ini", log_) {}
     const logging::Logger& log() const override { return log_; }
-    void register_settings_page(const SettingsPage& page) override;  // checked; a bad page is logged and dropped
+    /// Keeps the plugin's page after checking it (plugins::check_page); a bad page is logged and dropped.
+    /// @param page The page.
+    void register_settings_page(const SettingsPage& page) override;
     std::string setting(const std::string& key, const std::string& fallback) const override {
         return settings_.get("settings", key, fallback);
     }
@@ -41,41 +53,61 @@ public:
     void trace_event(const std::string& track, double ms, const std::string& text) override {
         trace::event(name_ + "/" + track, ms, text);
     }
+    /// The plugin's settings file.
+    /// @return Its store.
     settings::Store& store() { return settings_; }
 
+    /// The plugin's name.
+    /// @return The name.
     const std::string& name() const { return name_; }
+    /// The page the plugin registered.
+    /// @return The page, or nullptr if it registered none (or a bad one).
     const SettingsPage* page() const { return page_.get(); }
 
 private:
-    std::string name_;
-    logging::Logger log_;
-    std::unique_ptr<SettingsPage> page_;
-    std::wstring dir_;
-    settings::Store settings_;
+    std::string name_;                    ///< the plugin's name
+    logging::Logger log_;                 ///< the plugin's logger
+    std::unique_ptr<SettingsPage> page_;  ///< the registered page, or nullptr
+    std::wstring dir_;                    ///< the plugin's folder
+    settings::Store settings_;            ///< its settings.ini
 };
 
-// An Engine or Output made by a plugin, freed by that plugin's own destroy.
+/// An Engine or Output made by a plugin, freed by that plugin's own destroy.
+/// @tparam T models::Engine or outputs::Output.
 template <class T>
 struct Instance {
-    std::unique_ptr<PluginHost> host;
-    std::unique_ptr<T, void (*)(void*)> object{nullptr, nullptr};
+    std::unique_ptr<PluginHost> host;                              ///< the object's host; outlives the object
+    std::unique_ptr<T, void (*)(void*)> object{nullptr, nullptr};  ///< the object, or nullptr if not made
 };
 
-// Loads every plugin DLL it's pointed at and keeps the ones that pass the checks.
-// Rejected plugins are listed with the reason and unloaded; the app never calls into them.
+/// Loads every plugin DLL it's pointed at and keeps the ones that pass the checks.
+/// Rejected plugins are listed with the reason and unloaded; the app never calls into them.
 class Loader {
 public:
-    // settings_dir: where each plugin gets its folder, settings_dir\\<name>.
+    /// A loader with no plugins yet.
+    /// @param parent The logger this one derives from.
+    /// @param settings_dir Where each plugin gets its folder, `settings_dir\<name>`.
     Loader(const logging::Logger& parent, std::wstring settings_dir)
         : log_("Plugins", parent), settings_dir_(std::move(settings_dir)) {}
-    ~Loader();  // unloads the plugins: every Instance must be gone by then
+    ~Loader();  ///< unloads the plugins: every Instance must be gone by then
     Loader(const Loader&) = delete;
     Loader& operator=(const Loader&) = delete;
 
-    void load_dir(const std::wstring& dir);  // every *.dll in dir; a missing dir is fine
+    /// Loads every *.dll in a folder; a missing folder is fine.
+    /// @param dir The folder.
+    void load_dir(const std::wstring& dir);
+    /// Every plugin found, loaded or rejected.
+    /// @return The plugins, in load order.
     const std::vector<Plugin>& plugins() const { return plugins_; }
-    const Plugin* find(const std::string& name) const;  // loaded plugins only
+    /// A loaded plugin by name.
+    /// @param name Its name.
+    /// @return It, or nullptr if no loaded plugin has that name.
+    const Plugin* find(const std::string& name) const;
 
+    /// Makes an engine or output with a plugin, and its host.
+    /// @tparam T models::Engine or outputs::Output.
+    /// @param plugin The plugin.
+    /// @return The instance; empty if the plugin was rejected or makes the other kind.
     template <class T>
     Instance<T> create(const Plugin& plugin) const {
         constexpr Kind kind = std::is_same_v<T, models::Engine> ? Kind::Engine : Kind::Output;
@@ -87,11 +119,15 @@ public:
     }
 
 private:
+    /// Loads one DLL and checks it; adds it to plugins_ either way.
+    /// @param path The DLL.
     void load(const std::wstring& path);
 
-    logging::Logger log_;
-    std::wstring settings_dir_;
-    std::vector<Plugin> plugins_;
+    logging::Logger log_;          ///< the plugins' logger
+    std::wstring settings_dir_;    ///< where the plugins' folders go
+    std::vector<Plugin> plugins_;  ///< every plugin found
 };
+
+/// @}
 
 }  // namespace rty::plugins

@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/audio_file.h.
+/// @ingroup core_audio
 #include "rty/core/audio_file.h"
 #include "miniaudio.h"
 

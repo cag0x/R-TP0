@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/pipeline/listening.h.
+/// @ingroup host
 #include "rty/pipeline/listening.h"
 #include <memory>
 #include <string>

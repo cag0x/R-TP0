@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/outputs/router.h.
+/// @ingroup host
 #include "rty/outputs/router.h"
 
 namespace rty::outputs {

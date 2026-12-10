@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/download.h.
+/// @ingroup core_system
 #include "rty/core/download.h"
 #include <windows.h>
 #include <bcrypt.h>

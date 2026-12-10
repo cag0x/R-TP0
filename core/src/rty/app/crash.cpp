@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/app/crash.h.
+/// @ingroup app
 #include "rty/app/crash.h"
 #include <windows.h>
 #include <dbghelp.h>
@@ -7,9 +10,12 @@
 
 namespace rty::app {
 
-static std::wstring g_dump_path;
-static logging::Logger* g_log = nullptr;
+static std::wstring g_dump_path;          ///< install_crash_handler()'s dump_path
+static logging::Logger* g_log = nullptr;  ///< the crash handler's logger
 
+/// Where a code address is, as tools/symbolize.sh reads it.
+/// @param pc The address.
+/// @return The module's file name and the offset in it, e.g. "r-tp0.exe+0x1a2b".
 static std::string where(DWORD64 pc) {
     HMODULE module = nullptr;
     wchar_t path[MAX_PATH] = L"?";
@@ -22,7 +28,11 @@ static std::string where(DWORD64 pc) {
     return narrow(name.substr(name.find_last_of(L'\\') + 1)) + offset;
 }
 
-// shortcut: if the crash happens while the log lock is held, this deadlocks instead of exiting; fine until it happens.
+/// shortcut: if the crash happens while the log lock is held, this deadlocks instead of exiting; fine until it happens.
+/// Logs the reason and the stack trace, and writes the minidump.
+/// @param context The crashed thread's registers, where the stack walk starts.
+/// @param exception The exception, for the minidump; nullptr if there's none (std::terminate).
+/// @param reason What happened, for the log.
 static void dump(CONTEXT* context, EXCEPTION_POINTERS* exception, const char* reason) {
     LOG_ERROR(*g_log, "crashed: %s", reason);
     CONTEXT c = *context;  // walked with the x64 unwind tables MinGW emits
@@ -50,6 +60,9 @@ static void dump(CONTEXT* context, EXCEPTION_POINTERS* exception, const char* re
     if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
 }
 
+/// The unhandled-exception filter: any SEH exception nothing handled, uncaught C++ exceptions included.
+/// @param e The exception.
+/// @return EXCEPTION_EXECUTE_HANDLER: the process ends.
 static LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
     char reason[128];
     const EXCEPTION_RECORD* r = e->ExceptionRecord;
@@ -64,6 +77,7 @@ static LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
     return EXCEPTION_EXECUTE_HANDLER;  // ends the process, exit code = the exception code
 }
 
+/// The std::terminate handler: a C++ exception that left a noexcept function or a thread.
 static void on_terminate() {
     CONTEXT c;
     RtlCaptureContext(&c);

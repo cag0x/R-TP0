@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/core/audio_capture.h.
+/// @ingroup core_audio
 #include "rty/core/audio_capture.h"
 #include <mutex>
 #include "rty/core/audio_file.h"
@@ -5,13 +8,18 @@
 
 namespace rty::audio {
 
+/// The capture's miniaudio device and the samples it delivered.
 struct Capture::Impl {
-    ma_device device;  // must not move once initialised: Impl lives on the heap
-    bool started = false;
-    std::mutex mutex;
-    std::vector<float> samples;
+    ma_device device;            ///< must not move once initialised: Impl lives on the heap
+    bool started = false;        ///< whether device is initialised and running
+    std::mutex mutex;            ///< guards samples
+    std::vector<float> samples;  ///< captured, not yet taken; the last MAX_SECONDS at most
 
-    static void on_data(ma_device* d, void*, const void* input, ma_uint32 frames) {  // miniaudio's audio thread
+    /// miniaudio's data callback, on its audio thread: keeps the new samples.
+    /// @param d The device; its pUserData is the Impl.
+    /// @param input The captured frames: mono floats at 16 kHz.
+    /// @param frames How many.
+    static void on_data(ma_device* d, void*, const void* input, ma_uint32 frames) {
         auto* self = (Impl*)d->pUserData;
         auto* in = (const float*)input;
         std::lock_guard<std::mutex> lock(self->mutex);
@@ -24,6 +32,9 @@ struct Capture::Impl {
 Capture::Capture() : impl_(std::make_unique<Impl>()) {}
 Capture::~Capture() { stop(); }
 
+/// The WASAPI context every capture shares, started on the first call.
+/// @param why Why it couldn't start, when it couldn't.
+/// @return The context, or nullptr.
 static ma_context* context(std::string& why) {
     ma_backend wasapi = ma_backend_wasapi;  // loopback exists only on WASAPI
     ma_context_config context_config = ma_context_config_init();

@@ -1,3 +1,6 @@
+/// @file
+/// Implementation of rty/pipeline/offline.h.
+/// @ingroup host
 #include "rty/pipeline/offline.h"
 #include <algorithm>
 #include <chrono>
