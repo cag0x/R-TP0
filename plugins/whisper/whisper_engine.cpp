@@ -128,15 +128,19 @@ const rty::models::ModelInfo rty_plugin_models[] = {
     {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
      "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 220 * MiB},
     {"base-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 260 * MiB},
+     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 260 * MiB, "Fast",
+     "For older PCs"},
     {"small-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
-     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 460 * MiB},
+     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 460 * MiB, "Balanced",
+     "Good for most games and videos", true},
     {"medium-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
-     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 940 * MiB},
+     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 940 * MiB, "Accurate",
+     "More accurate, needs a good graphics card"},
     {"large-v2-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v2-q5_0.bin",
      "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 1620 * MiB},
     {"large-v3-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
-     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 1620 * MiB},
+     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 1620 * MiB, "Most accurate",
+     "Needs a strong graphics card"},
     // Turbo: large-v3 with 4 decoder layers, much faster; tuned for transcription, weak at translating to English.
     {"large-v3-turbo-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
      "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "MIT", 574041195, 980 * MiB},
@@ -571,7 +575,7 @@ private:
                 {"auto", "cpu"},
                 false,
                 "Much faster. Turn off only if games stutter while subtitles run",
-                "Speed"};
+                "Speed and graphics card"};
         f.choice_labels = {"Automatic", "Processor only"};
         std::vector<ggml_backend_dev_t> gpus;
         for (size_t i = 0; i < ggml_backend_dev_count(); ++i)

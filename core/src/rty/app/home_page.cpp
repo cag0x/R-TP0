@@ -23,8 +23,6 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
     std::string engine;
     input_.get("engine", engine);
     engine_ = find(engine);
-    std::string keys;  // the shortcut, to name it on the Start card
-    if (PluginPage* shortcuts = find("shortcuts")) shortcuts->get("listen", keys);
 
     view_.group(L"");
     start_ = view_.row(L"", L"");
@@ -36,7 +34,6 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
             input_.set("listen", on == "true" ? "false" : "true", why);
         },
         true);
-    shortcut_ = widen(keys);
 
     view_.group(L"What to listen to");
     if (const Field* source = input_.field("source")) add_choice(input_, *source);
@@ -94,9 +91,9 @@ void HomePage::refresh() {
     input_.get("listen", on);
     bool listening = on == "true";
     view_.set_label(start_, listening ? L"Listening" : L"R-TP0 is off");
-    std::wstring keys = shortcut_.empty() ? L"" : L" or " + shortcut_;
-    view_.set_description(start_, listening ? L"Subtitles show what's said. Stop" + keys + L" ends it."
-                                            : L"Start" + keys + L" shows subtitles of what's said.");
+    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak."
+                                            : L"Press Start, then play something with speech. Subtitles appear at "
+                                              L"the bottom of your screen.");
     SetWindowTextW(start_button_, listening ? L"Stop" : L"Start");
     InvalidateRect(start_button_, nullptr, TRUE);
 

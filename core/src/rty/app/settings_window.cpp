@@ -120,8 +120,7 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
 
 SettingsWindow::~SettingsWindow() {
     picker_.reset();
-    home_.reset();  // before the plugin pages they show
-    model_.reset();
+    home_.reset();  // before the plugin pages it shows
     s_instance = nullptr;
     DestroyWindow(wnd_);
     DeleteObject(bg_brush_);
@@ -240,16 +239,47 @@ void SettingsWindow::open_picker(const std::wstring& title, color::Rgba initial,
         [this, id](bool ok) { PostMessageW(wnd_, WM_PICKER_DONE, ok, id); }, log_);
 }
 
-void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page) {
+/// Finds the "input" page, for Speech model's cards.
+/// @param pages The plugin pages.
+/// @return It, or nullptr.
+static PluginPage* input_page(std::vector<std::unique_ptr<PluginPage>>& pages) {
+    for (auto& p : pages)
+        if (p->plugin() == "input") return p.get();
+    return nullptr;
+}
+
+void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page,
+                                     const std::vector<ModelCard>& models) {
+    std::function<void(Page&, bool)> extra;
+    if (!models.empty() && !models_) {  // the first engine's page is Speech model
+        models_ = std::make_unique<ModelCards>(models, model_source, [this] { return input_page(plugin_pages_); });
+        model_engine_ = plugin;
+        extra = [this](Page& view, bool advanced) { models_->add(view, advanced); };
+    }
     plugin_pages_.push_back(std::make_unique<PluginPage>(
         inst_, wnd_, fonts_, palette_, plugin, page,
         [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
-        log_));
+        log_, extra, extra && models_->has_more()));
     apply_theme();
     rebuild_nav();
     layout();
     LOG_INFO(log_, "added the settings page \"%s\" of %s", page.title.c_str(), plugin.c_str());
+}
+
+void SettingsWindow::add_model_page(const std::string& plugin, const std::vector<ModelCard>& models) {
+    if (models.empty() || models_) return;
+    models_ = std::make_unique<ModelCards>(models, model_source, [this] { return input_page(plugin_pages_); });
+    model_engine_ = plugin;
+    model_view_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
+    models_->add(*model_view_, false);
+    if (models_->has_more()) {
+        model_view_->advanced_row(L"Technical settings most people never need to change.");
+        models_->add(*model_view_, true);
+    }
+    apply_theme();
+    rebuild_nav();
+    layout();
 }
 
 void SettingsWindow::clear_plugin_pages() {
@@ -257,8 +287,10 @@ void SettingsWindow::clear_plugin_pages() {
         picker_->finish(false);
         picker_.reset();
     }
-    home_.reset();  // they follow the pages about to go
-    model_.reset();
+    home_.reset();  // it follows the pages about to go
+    models_.reset();
+    model_view_.reset();
+    model_engine_.clear();
     plugin_pages_.clear();
     rebuild_nav();  // a plugin's page was shown: the first row is
 }
@@ -304,14 +336,14 @@ void SettingsWindow::set_about(const std::wstring& text) { SetWindowTextW(about_
 void SettingsWindow::set_plugins_text(const std::wstring& text) { SetWindowTextW(plugins_edit_, text.c_str()); }
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
-    if ((plugin == "home" && home_) || (plugin == "speech model" && model_)) {
+    if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_)) {
         std::string out = "ok";
-        for (auto& row : plugin == "home" ? home_->describe() : model_->describe())
+        for (auto& row : plugin == "home" ? home_->describe() : model_view_->describe())
             out += (out == "ok" ? " " : " | ") + row;
         return out;
     }
     for (auto& p : plugin_pages_) {
-        if (p->plugin() != plugin) continue;
+        if (p->plugin() != (plugin == "speech model" ? model_engine_ : plugin)) continue;
         std::string out = "ok";
         for (auto& row : p->describe()) out += (out == "ok" ? " " : " | ") + row;
         return out;
@@ -348,9 +380,9 @@ std::string SettingsWindow::advanced(const std::string& arg) {
 }
 
 bool SettingsWindow::set_choices(const std::string& plugin, const std::string& key,
-                                 const std::vector<std::string>& choices) {
+                                 const std::vector<std::string>& choices, const std::vector<std::string>& labels) {
     for (auto& p : plugin_pages_)
-        if (p->plugin() == plugin) return p->set_choices(key, choices);
+        if (p->plugin() == plugin) return p->set_choices(key, choices, labels);
     return false;
 }
 
@@ -527,7 +559,7 @@ void SettingsWindow::apply_theme() {
     for (auto& c : bools_) SetWindowTheme(c.check, explorer, nullptr);
     for (auto& p : plugin_pages_) p->set_palette(palette_);
     if (home_) home_->set_palette(palette_);
-    if (model_) model_->set_palette(palette_);
+    if (model_view_) model_view_->set_palette(palette_);
     if (picker_) picker_->set_theme(theme());
 
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -616,29 +648,22 @@ void SettingsWindow::rebuild_nav() {
     nav_entries_.clear();
     // Home shows the "input" page's fields and the engine's languages: made again as the pages it shows come.
     home_.reset();
-    model_.reset();
     auto find = [this](const std::string& plugin) -> PluginPage* {
         for (auto& q : plugin_pages_)
             if (q->plugin() == plugin) return q.get();
         return nullptr;
     };
-    PluginPage* engine = nullptr;
     if (PluginPage* input = find("input")) {
-        auto go = [this](const std::string& page) { select_page(page); };
-        home_ = std::make_unique<HomePage>(inst_, wnd_, fonts_, palette_, *input, find, go);
-        std::string name;
-        input->get("engine", name);
-        engine = find(name);
-        if (model_cards) {
-            model_ = std::make_unique<ModelPage>(inst_, wnd_, fonts_, palette_, *input, model_cards,
-                                                 engine ? widen(engine->title()) : L"", go);
-            auto home = input->on_update;  // Home's; Speech model follows the same changes
-            input->on_update = [this, home](const std::string& key) {
-                if (home) home(key);
-                if (model_) model_->refresh();
-            };
-        }
+        home_ = std::make_unique<HomePage>(inst_, wnd_, fonts_, palette_, *input, find,
+                                           [this](const std::string& page) { select_page(page); });
+        auto home = input->on_update;  // Home's; Speech model follows the same changes
+        input->on_update = [this, home](const std::string& key) {
+            if (home) home(key);
+            if (models_) models_->refresh();
+        };
+        if (models_) models_->refresh();
     }
+    PluginPage* engine = model_engine_.empty() ? nullptr : find(model_engine_);
     auto add = [&](const std::wstring& name, wchar_t icon, HWND page, const wchar_t* under = nullptr) {
         if (page) nav_entries_.push_back({name, under ? under + std::wstring(ARROW) + name : name, icon, page});
     };
@@ -647,13 +672,13 @@ void SettingsWindow::rebuild_nav() {
     add(L"Speech detection", 0, plugin_page("listening"), L"Home");
     add(L"Subtitles", 0xE8F2, settings_page_);
     add(L"Where subtitles go", 0xE72A, outputs_page_);
-    add(L"Speech model", 0xE720, model_ ? model_->hwnd() : nullptr);
-    if (engine) add(widen(engine->title()), 0, engine->hwnd(), L"Speech model");
+    // shortcut: one engine's page is Speech model; a second engine needs the Engine choice back on it.
+    add(L"Speech model", 0xE720, engine ? engine->hwnd() : model_view_ ? model_view_->hwnd() : nullptr);
     add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
     add(L"Plugins", 0xEA86, plugins_page_);
     for (auto& p : plugin_pages_) {
         const std::string& n = p->plugin();
-        if (n != "input" && n != "listening" && p.get() != engine && n != "shortcuts")
+        if (n != "input" && n != "listening" && n != model_engine_ && n != "shortcuts")
             add(widen(p->title()), 0, p->hwnd(), L"Plugins");
     }
     add(L"About and help", 0xE946, about_page_);
@@ -675,7 +700,7 @@ void SettingsWindow::show_page(int index) {
     for (auto& w : {settings_page_, outputs_page_, plugins_page_, about_page_}) ShowWindow(w, SW_HIDE);
     for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
-    if (model_) ShowWindow(model_->hwnd(), SW_HIDE);
+    if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);
     if (index >= 0 && index < (int)nav_entries_.size()) ShowWindow(nav_entries_[index].page, SW_SHOW);
     layout();  // a page just added hasn't been placed yet; this also repaints the title
 }

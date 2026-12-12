@@ -122,8 +122,9 @@ static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all
 static std::string g_loaded_model;                  ///< "<engine>|<path>" last loaded, so a restart doesn't reload it
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
-static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice
-static const char* const NO_MODEL = "(no model files found)";                ///< the Model choice when there's none
+static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
+static const char* const DEFAULT_SOURCE_LABEL = "Sound on this PC (what you hear)";  ///< what it shows (#79)
+static const char* const NO_MODEL = "(no model files found)";  ///< the Model choice when there's none
 /// The engines' catalog models not on disk: choice label -> where to get one and where it goes.
 struct CatalogModel {
     std::string label;   ///< the Model choice's label
@@ -267,9 +268,10 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
              0,
              {},
              false,
-             "Where the voices come from. \"Default output\" is everything you hear: games, videos, calls",
+             "Where the voices come from. \"Sound on this PC\" is everything you hear: games, videos, calls",
              "What to listen to"};
     source.choices.push_back(DEFAULT_SOURCE);
+    source.choice_labels.push_back(DEFAULT_SOURCE_LABEL);
     for (auto& s : g_sources) source.choices.push_back(s.first);
     // A saved pick whose device is away now stays a choice: listening waits for it to come back.
     std::string saved = g_settings->get("input", "source", "");
@@ -500,7 +502,7 @@ static void refresh_devices() {
     g_sources = now;
     std::vector<std::string> choices = {DEFAULT_SOURCE};
     for (auto& s : g_sources) choices.push_back(s.first);
-    g_window->set_choices("input", "source", choices);
+    g_window->set_choices("input", "source", choices, {DEFAULT_SOURCE_LABEL});
 }
 
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
@@ -1848,31 +1850,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         },
         g_log);
     g_window = &debug;
-    debug.model_cards = [] {
-        std::vector<rty::app::ModelCard> out;
+    debug.model_source.status = [](const std::string& name) -> std::wstring {
         for (auto& f : g_model_facts) {
+            if (f.name != name) continue;
             std::error_code ec;
-            rty::app::ModelCard c{f.value, widen(f.name), L"", L""};
-            if (std::filesystem::exists(f.path, ec))
-                c.status = L"\u2713 Downloaded";
-            else if (f.name == g_fetching)
-                c.status = L"Downloading\u2026";
-            else {
-                wchar_t size[32];  // "190 MB", "1.1 GB"
-                if (f.download_bytes >= 1000000000)
-                    swprintf(size, 32, L"%.1f GB download", (double)f.download_bytes / 1e9);
-                else
-                    swprintf(size, 32, L"%u MB download", (unsigned)((f.download_bytes + 500000) / 1000000));
-                c.status = size;
-            }
-            if (f.vram_bytes) {
-                wchar_t gb[32];
-                swprintf(gb, 32, L"needs %.1f GB of graphics memory", f.vram_bytes / 1e9);
-                c.needs = gb;
-            }
-            out.push_back(c);
+            std::wstring status = std::filesystem::exists(f.path, ec) ? L"\u2713 Downloaded"
+                                  : f.name == g_fetching ? L"Downloading\u2026"
+                                                         : rty::app::size_text(f.download_bytes) + L" download";
+            if (f.vram_bytes) status += L" \u00b7 needs " + rty::app::size_text(f.vram_bytes) + L" of graphics memory";
+            return status;
         }
-        return out;
+        return L"";
+    };
+    debug.model_source.choice = [](const std::string& name) -> std::string {
+        for (auto& f : g_model_facts)
+            if (f.name == name) return f.value;
+        return "";
     };
     debug.on_visible = [hwnd](bool) { relayout(hwnd); };  // the edit hint comes and goes
     // The debug window, only for developers (`--debug`): made now, so it shows the log from here on.
@@ -1948,8 +1941,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                                                           : add(g_denoisers);
         if (!host)
             LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
-        else if (host->page())
-            debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log));
+        else {
+            std::vector<rty::app::ModelCard> models;  // an engine's catalog: its page is Speech model
+            for (size_t i = 0; p.info->kind == Kind::Engine && p.info->models && i < p.info->model_count; ++i) {
+                const auto& m = p.info->models[i];
+                models.push_back({m.name, m.title ? widen(m.title) : L"", m.description ? widen(m.description) : L"",
+                                  m.recommended});
+            }
+            if (host->page())
+                debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log),
+                                      models);
+            else
+                debug.add_model_page(p.name, models);
+        }
     }
     // Themes: built-in Light and Dark, then theme files from settings_dir\themes and each plugin's themes folder.
     {

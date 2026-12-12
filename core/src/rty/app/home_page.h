@@ -66,7 +66,6 @@ private:
     PluginPage* engine_ = nullptr;                ///< the chosen engine's page, or nullptr
     Page::RowId start_ = -1;                      ///< "R-TP0 is off" / "Listening", with Start or Stop
     HWND start_button_ = nullptr;                 ///< Start or Stop
-    std::wstring shortcut_;                       ///< the Start/Stop shortcut ("Ctrl+Alt+L"), or "" for none
     std::vector<Choice> choices_;                 ///< the drop-downs, to refresh
     std::function<void(const std::string&)> go_;  ///< shows another page
 };

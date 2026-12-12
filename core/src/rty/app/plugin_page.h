@@ -35,8 +35,12 @@ public:
     /// @param page The page the plugin registered; copied.
     /// @param pick_color Opens the color picker for a Color field.
     /// @param parent_log The logger this one derives from.
+    /// @param extra Adds the app's own rows (Speech model's cards): called with false before the fields, with true
+    /// before the advanced ones; nullptr for none.
+    /// @param extra_advanced Whether @p extra adds advanced rows, so the page has the advanced toggle.
     PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, const std::string& plugin,
-               const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log);
+               const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log,
+               const std::function<void(Page&, bool advanced)>& extra = nullptr, bool extra_advanced = false);
     PluginPage(const PluginPage&) = delete;
     PluginPage& operator=(const PluginPage&) = delete;
 
@@ -72,12 +76,12 @@ public:
     /// @return False if there is no such field or the value isn't valid.
     bool set(const std::string& key, const std::string& value, std::string& why);
     /// A Choice field's list, changed while the page is up (devices come and go). The current value stays in the list
-    /// even if it's not among choices, so a pick isn't lost while its device is away. Its choice_labels are dropped:
-    /// they named the old list.
+    /// even if it's not among choices, so a pick isn't lost while its device is away.
     /// @param key The field's key.
     /// @param choices The new list.
+    /// @param labels What the first choices show (the rest show themselves); replaces the old list's labels.
     /// @return False if there is no such Choice field.
-    bool set_choices(const std::string& key, std::vector<std::string> choices);
+    bool set_choices(const std::string& key, std::vector<std::string> choices, std::vector<std::string> labels = {});
     /// Whether the page has advanced fields, so "Show advanced settings".
     /// @return True if it has.
     bool has_advanced() const { return view_.has_advanced(); }

@@ -42,7 +42,8 @@ static bool is_slider(const Field& f) {
 
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette,
                        const std::string& plugin, const plugins::SettingsPage& page, PickColor pick_color,
-                       const logging::Logger& parent_log)
+                       const logging::Logger& parent_log, const std::function<void(Page&, bool advanced)>& extra,
+                       bool extra_advanced)
     : log_(plugin, parent_log),
       plugin_(plugin),
       page_(page),
@@ -70,9 +71,12 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
             }
         }
     };
+    if (extra) extra(view_, false);
     pass(false);
-    if (std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
+    if (extra_advanced ||
+        std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
         view_.advanced_row(L"Technical settings most people never need to change.");
+        if (extra) extra(view_, true);
         pass(true);
     }
     // Starts from the fields' defaults: the app replaces them with saved values first (plugins::persisted).
@@ -261,13 +265,14 @@ void PluginPage::apply(Row& row, const std::string& value, bool announce) {
     if (on_update) on_update(row.field->key);
 }
 
-bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices) {
+bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices,
+                             std::vector<std::string> labels) {
     for (size_t i = 0; i < rows_.size(); ++i) {
         Row& row = rows_[i];
         if (row.field->key != key || row.field->type != Field::Type::Choice) continue;
         if (std::find(choices.begin(), choices.end(), row.value) == choices.end()) choices.push_back(row.value);
-        page_.fields[i].choices = choices;      // row.field points here
-        page_.fields[i].choice_labels.clear();  // they named the old choices
+        page_.fields[i].choices = choices;  // row.field points here
+        page_.fields[i].choice_labels = std::move(labels);
         if (row.control) {
             syncing_ = true;
             SendMessageW(row.control, CB_RESETCONTENT, 0, 0);

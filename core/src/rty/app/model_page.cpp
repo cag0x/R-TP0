@@ -2,48 +2,65 @@
 /// Implementation of rty/app/model_page.h.
 /// @ingroup app
 #include "rty/app/model_page.h"
+#include <cwchar>
+#include "rty/core/utf8.h"
 
 namespace rty::app {
 
-/// A card's description: its status, and what it needs.
-/// @param c The card.
-/// @return "181 MB download · needs 0.9 GB of graphics memory".
-static std::wstring card_text(const ModelCard& c) { return c.needs.empty() ? c.status : c.status + L" · " + c.needs; }
-
-ModelPage::ModelPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, PluginPage& input,
-                     Cards cards, const std::wstring& engine, std::function<void(const std::string&)> go)
-    : view_(inst, parent, fonts, palette), input_(input), cards_(std::move(cards)) {
-    view_.group(L"Model");
-    for (auto& c : cards_()) {
-        Page::RowId row = view_.row(c.title, card_text(c));
-        std::string value = c.value;
-        HWND radio = view_.add_radio(row, false, [this, value] {
-            std::string why;
-            input_.set("model", value, why);
-        });
-        shown_.push_back({c.value, row, radio});
-    }
-    if (!engine.empty()) {
-        view_.group(L"Speed and graphics card");
-        Page::RowId row = view_.row(engine + L" settings", L"Which graphics card it uses, and how much it leaves free");
-        view_.add_link(row, [go, engine] { go(narrow(engine)); });
-    }
-    refresh();
+std::wstring size_text(uint64_t bytes) {
+    wchar_t text[32];
+    const double MiB = 1024.0 * 1024.0, GiB = MiB * 1024.0;
+    if ((double)bytes >= GiB)
+        swprintf(text, 32, L"%.1f GB", (double)bytes / GiB);
+    else
+        swprintf(text, 32, L"%.0f MB", (double)bytes / MiB);
+    return text;
 }
 
-void ModelPage::refresh() {
-    std::string picked;
-    input_.get("model", picked);
-    std::vector<ModelCard> now = cards_();
-    for (auto& s : shown_) {
-        if (s.value == picked) view_.set_radio(s.radio);
-        for (auto& c : now)
-            if (c.value == s.value) view_.set_description(s.row, card_text(c));
+ModelCards::ModelCards(std::vector<ModelCard> models, ModelSource source, std::function<PluginPage*()> input)
+    : models_(std::move(models)), source_(std::move(source)), input_(std::move(input)) {}
+
+bool ModelCards::has_more() const {
+    for (auto& m : models_)
+        if (m.title.empty()) return true;
+    return false;
+}
+
+std::wstring ModelCards::describe(const ModelCard& m) const {
+    std::wstring status = source_.status ? source_.status(m.name) : L"";
+    return m.description.empty() ? status : m.description + L"\n" + status;
+}
+
+void ModelCards::add(Page& view, bool advanced) {
+    view_ = &view;
+    if (advanced && !has_more()) return;
+    view.group(advanced ? L"More models" : L"Model", advanced);
+    for (auto& m : models_) {
+        if (m.title.empty() != advanced) continue;
+        std::wstring title = advanced ? widen(m.name) : m.title;
+        if (m.recommended) title += L" (recommended)";
+        Page::RowId row = view.row(title, describe(m));
+        std::string name = m.name;
+        HWND radio = view.add_radio(row, false, [this, name] {
+            PluginPage* input = input_();
+            std::string why;
+            if (input && source_.choice) input->set("model", source_.choice(name), why);
+        });
+        shown_.push_back({&m, row, radio});
     }
-    bool any = false;
-    for (auto& s : shown_) any |= s.value == picked;
-    if (!any)  // a model chosen elsewhere that has no card (a file put there by hand): none picked
-        for (auto& s : shown_) SendMessageW(s.radio, BM_SETCHECK, BST_UNCHECKED, 0);
+}
+
+void ModelCards::refresh() {
+    if (!view_) return;
+    std::string picked;
+    if (PluginPage* input = input_()) input->get("model", picked);
+    for (auto& s : shown_) {
+        // The titled cards and More models are two radio sets: the picked one is checked, every other one not.
+        bool on = source_.choice && !picked.empty() && source_.choice(s.model->name) == picked;
+        SendMessageW(s.radio, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+        InvalidateRect(s.radio, nullptr, TRUE);
+        view_->set_description(s.row, describe(*s.model));
+    }
 }
 
 }  // namespace rty::app

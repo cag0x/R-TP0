@@ -1,9 +1,11 @@
 #pragma once
 /// @file
-/// The Speech model page (issue #79): the models as radio cards, each with what it costs (a download, graphics
-/// memory), and a link to the engine's own settings. A view over the "input" page's model field.
+/// Speech model's model cards (issue #79): the engine's catalog as radio cards, each with what it costs (a download,
+/// graphics memory). They go on the engine's own settings page, which the navigation calls Speech model, above its
+/// fields; the models without a title go under "Show advanced settings" as More models.
 /// @ingroup app
 #include <windows.h>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -15,58 +17,63 @@ namespace rty::app {
 /// @addtogroup app
 /// @{
 
-/// A model as the Speech model page shows it.
+/// A size as Explorer shows it, in 1024-based units: "181 MB", "1.0 GB". Every size the app shows goes through it.
+/// @param bytes The size.
+/// @return Its text.
+std::wstring size_text(uint64_t bytes);
+
+/// A model of the engine's catalog, as its card shows it.
 struct ModelCard {
-    std::string value;    ///< the "input" page's model choice it stands for
-    std::wstring title;   ///< its name ("small-q5_1")
-    std::wstring status;  ///< "✓ Downloaded", "Downloading…" or "181 MB download"
-    std::wstring needs;   ///< "needs 0.9 GB of graphics memory", or "" when unknown
+    std::string name;          ///< its catalog name ("small-q5_1")
+    std::wstring title;        ///< its name for users ("Balanced"), or "" for one of More models
+    std::wstring description;  ///< the line under the title, or ""
+    bool recommended = false;  ///< the one to pick when unsure
 };
 
-/// Speech model: built on the kit from the model cards and the "input" page.
-class ModelPage {
+/// What the cards ask the app.
+struct ModelSource {
+    /// A model's status and cost now: "181 MB download · needs 460 MB of graphics memory", "✓ Downloaded · ...".
+    std::function<std::wstring(const std::string& name)> status;
+    /// The "input" page's Model choice for a model: what picking its card sets.
+    std::function<std::string(const std::string& name)> choice;
+};
+
+/// The model cards, on a page that someone else owns.
+class ModelCards {
 public:
-    /// The models now, in the order shown.
-    using Cards = std::function<std::vector<ModelCard>()>;
+    /// Remembers the models; add() puts them on a page.
+    /// @param models The engine's catalog, in its order.
+    /// @param source The app's side.
+    /// @param input Finds the "input" page (it may come after the cards), or nullptr while there's none.
+    ModelCards(std::vector<ModelCard> models, ModelSource source, std::function<PluginPage*()> input);
 
-    /// Makes the page (hidden).
-    /// @param inst The app.
-    /// @param parent The settings window.
-    /// @param fonts The shell's fonts; must outlive the page.
-    /// @param palette The colors.
-    /// @param input The "input" page: its model field. Must outlive this page.
-    /// @param cards The models, asked again on each refresh() for their status.
-    /// @param engine The engine's settings page title ("Whisper speech model"), "" for none.
-    /// @param go Shows a page of the settings window by its name.
-    ModelPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, PluginPage& input, Cards cards,
-              const std::wstring& engine, std::function<void(const std::string&)> go);
-    ModelPage(const ModelPage&) = delete;
-    ModelPage& operator=(const ModelPage&) = delete;
-
-    /// The page's window.
-    /// @return It.
-    HWND hwnd() const { return view_.hwnd(); }
-    /// Follows a theme change.
-    /// @param palette The new colors.
-    void set_palette(const Palette& palette) { view_.set_palette(palette); }
-    /// Shows the picked model and each one's status now (a download finished).
+    /// Adds the cards to a page: call with false before the page's own fields, with true before its advanced ones.
+    /// @param view The page.
+    /// @param advanced False: the titled models; true: More models.
+    void add(Page& view, bool advanced);
+    /// Whether some models have no title, so More models has cards.
+    /// @return True if so.
+    bool has_more() const;
+    /// Shows the picked model and each one's status now.
     void refresh();
-    /// The page's rows, for IPC and tests.
-    /// @return Them, as Page::describe().
-    std::vector<std::string> describe() const { return view_.describe(); }
 
 private:
-    /// A card's row and radio button.
-    struct Card {
-        std::string value;  ///< its model choice
-        Page::RowId row;    ///< its row
-        HWND radio;         ///< its radio button
+    /// A card on the page.
+    struct Shown {
+        const ModelCard* model;  ///< its model
+        Page::RowId row;         ///< its row
+        HWND radio;              ///< its radio button
     };
+    /// A card's description: its line, then its status.
+    /// @param m The model.
+    /// @return The text.
+    std::wstring describe(const ModelCard& m) const;
 
-    Page view_;                ///< the page's window and rows
-    PluginPage& input_;        ///< the model field
-    Cards cards_;              ///< the models' status, asked on refresh
-    std::vector<Card> shown_;  ///< the cards, in order
+    std::vector<ModelCard> models_;       ///< the catalog
+    ModelSource source_;                  ///< the app's side
+    std::function<PluginPage*()> input_;  ///< finds the "input" page
+    Page* view_ = nullptr;                ///< the page they're on
+    std::vector<Shown> shown_;            ///< the cards, in order
 };
 
 /// @}
