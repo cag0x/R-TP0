@@ -19,6 +19,9 @@ extern "C" __declspec(dllexport) const rty::plugins::Info* rty_plugin_info() {
 #endif
         rty_plugin_create,
         rty_plugin_destroy,
+        "@RTY_DISPLAY_NAME@",
+        "@RTY_DESCRIPTION@",
+        "@RTY_ICON@",
     };
     return &info;
 }

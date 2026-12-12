@@ -13,10 +13,31 @@ namespace rty::app {
 
 using plugins::Field;
 
+/// Whether a field is drawn as a drop-down: a Choice, or an Int with named steps.
+/// @param f The field.
+/// @return True for a drop-down.
+static bool is_combo(const Field& f) {
+    return f.type == Field::Type::Choice || (f.type == Field::Type::Int && !f.choices.empty());
+}
+/// Whether a field is drawn as a text box: Text, and for now Folder and File (their Open/Change buttons come with the
+/// new pages, #79).
+/// @param f The field.
+/// @return True for a text box.
+static bool is_text(const Field& f) {
+    return f.type == Field::Type::Text || f.type == Field::Type::Folder || f.type == Field::Type::File;
+}
+/// What a drop-down shows for a field's choice.
+/// @param f The field.
+/// @param i The choice's place.
+/// @return Its label, or the value itself.
+static std::wstring choice_text(const Field& f, size_t i) {
+    return widen(i < f.choice_labels.size() ? f.choice_labels[i] : f.choices[i]);
+}
+
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::string& plugin,
                        const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log)
     : log_(plugin, parent_log), plugin_(plugin), page_(page), pick_color_(std::move(pick_color)) {
-    const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
+    const int row_h = 36, x0 = 16, y0 = 16;
     wnd_ =
         CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
     SetWindowLongPtrW(wnd_, GWLP_USERDATA, (LONG_PTR)this);  // the page proc passes scrolling here
@@ -27,40 +48,69 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         return hw;
     };
 
+    // The label column fits the longest label, so none is cut off.
+    HDC dc = GetDC(wnd_);
+    HGDIOBJ old = SelectObject(dc, font);
+    for (auto& f : page_.fields) {
+        std::wstring text = widen(f.label);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
+        label_w_ = std::max(label_w_, (int)size.cx + 16);
+    }
+    SelectObject(dc, old);
+    ReleaseDC(wnd_, dc);
+    tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
+                               0, 0, wnd_, nullptr, inst, nullptr);
+    SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, 400);
     rows_.reserve(page_.fields.size());
     for (size_t i = 0; i < page_.fields.size(); ++i) {
         const Field& f = page_.fields[i];
-        int x = x0 + label_w, y = y0 + (int)i * row_h;
+        int x = x0 + label_w_, y = y0 + (int)i * row_h;
         Row row{&f};
-        row.label = make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE, x0, y, label_w, 24);
-        switch (f.type) {
-        case Field::Type::Text:
-            row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", ES_AUTOHSCROLL, x, y, 260, 24);
-            break;
-        case Field::Type::Int:
-            row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", f.min >= 0 ? ES_NUMBER : 0, x, y, 90, 24);
-            row.extra = make(0, UPDOWN_CLASSW, nullptr,
-                             UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0);
-            SendMessageW(row.extra, UDM_SETBUDDY, (WPARAM)row.control, 0);
-            SendMessageW(row.extra, UDM_SETRANGE32, f.min, f.max);
-            break;
-        case Field::Type::Bool:  // no text on the box itself: themed checkboxes ignore the dark text color
-            row.control = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x, y, 24, 24);
-            break;
-        case Field::Type::Choice:
+        // SS_NOTIFY: a static control gets its tooltip only if it takes mouse messages.
+        row.label = make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE | SS_NOTIFY, x0, y, label_w_, 24);
+        if (is_combo(f)) {
             row.control = make(0, WC_COMBOBOXW, L"", WS_VSCROLL | CBS_DROPDOWNLIST, x, y, 260, 300);
-            for (auto& c : f.choices) SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)widen(c).c_str());
-            break;
-        case Field::Type::Color:
-            row.control = make(0, L"STATIC", L"", SS_OWNERDRAW, x, y, 48, 24);
-            row.extra = make(0, L"BUTTON", L"Change…", BS_PUSHBUTTON, x + 56, y, 90, 24);
-            break;
-        case Field::Type::Hotkey:  // the Windows hotkey control: click it and press the keys; Backspace clears
-            row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, L"", 0, x, y, 180, 24);
-            // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
-            SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S,
-                         MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
-            break;
+            for (size_t c = 0; c < f.choices.size(); ++c)
+                SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(f, c).c_str());
+        } else
+            switch (f.type) {
+            case Field::Type::Text:
+            case Field::Type::Folder:
+            case Field::Type::File:
+                row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", ES_AUTOHSCROLL, x, y, 260, 24);
+                break;
+            case Field::Type::Int:
+                row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", f.min >= 0 ? ES_NUMBER : 0, x, y, 90, 24);
+                row.extra = make(0, UPDOWN_CLASSW, nullptr,
+                                 UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0);
+                SendMessageW(row.extra, UDM_SETBUDDY, (WPARAM)row.control, 0);
+                SendMessageW(row.extra, UDM_SETRANGE32, f.min, f.max);
+                if (!f.unit.empty()) row.unit = make(0, L"STATIC", widen(f.unit).c_str(), SS_CENTERIMAGE, x, y, 60, 24);
+                break;
+            case Field::Type::Bool:  // no text on the box itself: themed checkboxes ignore the dark text color
+                row.control = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x, y, 24, 24);
+                break;
+            case Field::Type::Choice:  // drawn above
+                break;
+            case Field::Type::Color:
+                row.control = make(0, L"STATIC", L"", SS_OWNERDRAW, x, y, 48, 24);
+                row.extra = make(0, L"BUTTON", L"Change…", BS_PUSHBUTTON, x + 56, y, 90, 24);
+                break;
+            case Field::Type::Hotkey:  // the Windows hotkey control: click it and press the keys; Backspace clears
+                row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, L"", 0, x, y, 180, 24);
+                // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
+                SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S,
+                             MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
+                break;
+            }
+        if (!f.description.empty()) {
+            std::wstring tip = widen(f.description);
+            for (HWND h : {row.label, row.control}) {
+                TTTOOLINFOW ti{sizeof ti, TTF_IDISHWND | TTF_SUBCLASS, wnd_, (UINT_PTR)h};
+                ti.lpszText = tip.data();  // copied by the tooltip
+                SendMessageW(tooltip_, TTM_ADDTOOLW, 0, (LPARAM)&ti);
+            }
         }
         rows_.push_back(row);
     }
@@ -80,10 +130,13 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
     }
 }
 
-PluginPage::~PluginPage() { DestroyWindow(wnd_); }
+PluginPage::~PluginPage() {
+    DestroyWindow(tooltip_);  // a popup: not destroyed with the page
+    DestroyWindow(wnd_);
+}
 
 void PluginPage::arrange() {
-    const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
+    const int label_w = label_w_, row_h = 36, x0 = 16, y0 = 16;
     int y = advanced_box_ ? y0 + row_h : y0;
     for (auto& row : rows_)
         if (!row.field->advanced || advanced_) y += row_h;
@@ -103,16 +156,19 @@ void PluginPage::arrange() {
     }
     for (auto& row : rows_) {
         bool shown = !row.field->advanced || advanced_;
-        for (HWND h : {row.label, row.control, row.extra})
+        for (HWND h : {row.label, row.control, row.extra, row.unit})
             if (h) ShowWindow(h, shown ? SW_SHOW : SW_HIDE);
         if (!shown) continue;
         place(row.label, x0, y);
         place(row.control, x0 + label_w, y);
-        if (row.field->type ==
-            Field::Type::Int) {  // the arrows sit right of the box (attached once: it shrank it then)
+        if (row.field->type == Field::Type::Int &&
+            row.extra) {  // the arrows sit right of the box (attached once: it shrank it then)
             RECT r;
             GetWindowRect(row.control, &r);
             place(row.extra, x0 + label_w + (r.right - r.left), y);
+            RECT a;
+            GetWindowRect(row.extra, &a);
+            if (row.unit) place(row.unit, x0 + label_w + (r.right - r.left) + (a.right - a.left) + 6, y);
         }
         if (row.field->type == Field::Type::Color) place(row.extra, x0 + label_w + 56, y);
         y += row_h;
@@ -164,17 +220,24 @@ void PluginPage::set_advanced(bool on) {
 
 void PluginPage::show(Row& row) {
     syncing_ = true;
+    if (is_combo(*row.field)) {
+        auto& c = row.field->choices;
+        auto at = std::find(c.begin(), c.end(), row.value);
+        SendMessageW(row.control, CB_SETCURSEL, at == c.end() ? (WPARAM)-1 : (WPARAM)(at - c.begin()), 0);
+        syncing_ = false;
+        return;
+    }
     switch (row.field->type) {
     case Field::Type::Text:
+    case Field::Type::Folder:
+    case Field::Type::File:
     case Field::Type::Int:
         SetWindowTextW(row.control, widen(row.value).c_str());
         break;
     case Field::Type::Bool:
         SendMessageW(row.control, BM_SETCHECK, row.value == "true" ? BST_CHECKED : BST_UNCHECKED, 0);
         break;
-    case Field::Type::Choice:
-        SendMessageW(row.control, CB_SETCURSEL,
-                     SendMessageW(row.control, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)widen(row.value).c_str()), 0);
+    case Field::Type::Choice:  // shown above
         break;
     case Field::Type::Color:
         InvalidateRect(row.control, nullptr, TRUE);
@@ -197,6 +260,10 @@ void PluginPage::show(Row& row) {
 }
 
 std::string PluginPage::read(const Row& row) const {
+    if (is_combo(*row.field)) {
+        int sel = (int)SendMessageW(row.control, CB_GETCURSEL, 0, 0);
+        return sel < 0 || sel >= (int)row.field->choices.size() ? row.value : row.field->choices[sel];
+    }
     switch (row.field->type) {
     case Field::Type::Hotkey: {
         WORD k = (WORD)SendMessageW(row.control, HKM_GETHOTKEY, 0, 0);
@@ -210,13 +277,6 @@ std::string PluginPage::read(const Row& row) const {
     }
     case Field::Type::Bool:
         return SendMessageW(row.control, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false";
-    case Field::Type::Choice: {
-        int sel = (int)SendMessageW(row.control, CB_GETCURSEL, 0, 0);
-        if (sel < 0) return row.value;
-        std::wstring text(SendMessageW(row.control, CB_GETLBTEXTLEN, sel, 0), L'\0');
-        SendMessageW(row.control, CB_GETLBTEXT, sel, (LPARAM)text.data());
-        return narrow(text);
-    }
     default: {
         std::wstring text(GetWindowTextLengthW(row.control), L'\0');
         GetWindowTextW(row.control, text.data(), (int)text.size() + 1);
@@ -254,11 +314,11 @@ bool PluginPage::on_command(WORD code, HWND control) {
         }
         if (control != row.control) continue;
         if (syncing_) return true;
-        bool changed = (row.field->type == Field::Type::Bool && code == BN_CLICKED) ||
-                       (row.field->type == Field::Type::Choice && code == CBN_SELCHANGE) ||
-                       ((row.field->type == Field::Type::Text || row.field->type == Field::Type::Int ||
-                         row.field->type == Field::Type::Hotkey) &&
-                        code == EN_CHANGE);
+        bool changed =
+            (row.field->type == Field::Type::Bool && code == BN_CLICKED) ||
+            (is_combo(*row.field) && code == CBN_SELCHANGE) ||
+            ((is_text(*row.field) || row.field->type == Field::Type::Int || row.field->type == Field::Type::Hotkey) &&
+             code == EN_CHANGE);
         std::string value, why;
         // Half-typed or out of range: keep the last valid value until the text is valid again.
         if (changed && check_value(*row.field, read(row), value, why)) apply(row, value, true);
@@ -280,8 +340,8 @@ bool PluginPage::draw_item(const DRAWITEMSTRUCT& d, const Theme& theme) {
 
 void PluginPage::apply_theme(const wchar_t* explorer, const wchar_t* cfd) {
     for (auto& row : rows_) {
-        bool field_style = row.field->type == Field::Type::Text || row.field->type == Field::Type::Int ||
-                           row.field->type == Field::Type::Choice;
+        bool field_style =
+            is_text(*row.field) || row.field->type == Field::Type::Int || row.field->type == Field::Type::Choice;
         SetWindowTheme(row.control, field_style ? cfd : explorer, nullptr);
         if (row.extra) SetWindowTheme(row.extra, explorer, nullptr);
     }
@@ -294,10 +354,12 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
         Row& row = rows_[i];
         if (row.field->key != key || row.field->type != Field::Type::Choice) continue;
         if (std::find(choices.begin(), choices.end(), row.value) == choices.end()) choices.push_back(row.value);
-        page_.fields[i].choices = choices;  // row.field points here
+        page_.fields[i].choices = choices;      // row.field points here
+        page_.fields[i].choice_labels.clear();  // they named the old choices
         syncing_ = true;
         SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
-        for (auto& c : choices) SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)widen(c).c_str());
+        for (size_t c = 0; c < choices.size(); ++c)
+            SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
         syncing_ = false;
         show(row);
         return true;
@@ -312,6 +374,12 @@ bool PluginPage::get(const std::string& key, std::string& out) const {
         return true;
     }
     return false;
+}
+
+const Field* PluginPage::field(const std::string& key) const {
+    for (auto& row : rows_)
+        if (row.field->key == key) return row.field;
+    return nullptr;
 }
 
 bool PluginPage::set(const std::string& key, const std::string& value, std::string& why) {

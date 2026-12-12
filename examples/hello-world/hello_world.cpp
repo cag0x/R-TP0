@@ -16,7 +16,16 @@ public:
     explicit HelloWorld(rty::plugins::Host& host) : log_(host.log()) {
         rty::plugins::SettingsPage page;
         page.title = "Hello world";
-        page.fields = {{"greeting", "Greeting", rty::plugins::Field::Type::Text, "Hello"}};
+        // key, label, type, default, min, max, choices, advanced, and a one-sentence description in plain words
+        page.fields = {{"greeting",
+                        "Greeting",
+                        rty::plugins::Field::Type::Text,
+                        "Hello",
+                        0,
+                        0,
+                        {},
+                        false,
+                        "What the plugin says before each sentence"}};
         page.on_change = [this](const std::string& key, const std::string& value) {
             if (key == "greeting") greeting_ = value;
         };

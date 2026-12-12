@@ -66,6 +66,8 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 |---|---|
 | `plugins` | every plugin found: `<name> engine\|output <version>`, or `<name> REJECTED <why>` |
 | `plugin-setting <plugin> <key> [<value>]` | reads or sets a field on a plugin's page, as the page would |
+| `plugin-field <plugin> <key>` | how a field is described: `ok type=.. \| label=.. \| description=.. \| group=.. \| unit=.. \| style=number\|slider \| depends_on=.. \| primary=0\|1 \| advanced=0\|1 \| choices=a;b \| labels=A;B \| filter=..` |
+| `plugin-info <plugin>` | a loaded plugin's plain name, description and icon: `ok display_name=.. \| description=.. \| icon=E8BD` |
 | `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings" |
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |

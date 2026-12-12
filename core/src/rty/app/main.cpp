@@ -216,17 +216,43 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
             g_catalog.push_back({label, m.name, url, m.sha256, g_models_dir + L"\\" + widen(file)});
         }
     }
-    F source{"source", "Listen to", F::Type::Choice, DEFAULT_SOURCE};
+    F source{"source",
+             "Sound",
+             F::Type::Choice,
+             DEFAULT_SOURCE,
+             0,
+             0,
+             {},
+             false,
+             "Where the voices come from. \"Default output\" is everything you hear: games, videos, calls",
+             "What to listen to"};
     source.choices.push_back(DEFAULT_SOURCE);
     for (auto& s : g_sources) source.choices.push_back(s.first);
     // A saved pick whose device is away now stays a choice: listening waits for it to come back.
     std::string saved = g_settings->get("input", "source", "");
     if (!saved.empty() && std::find(source.choices.begin(), source.choices.end(), saved) == source.choices.end())
         source.choices.push_back(saved);
-    F engine{"engine", "Engine", F::Type::Choice, g_engines.empty() ? "(none)" : g_engines[0].host->name()};
-    for (auto& e : g_engines) engine.choices.push_back(e.host->name());
-    if (g_engines.empty()) engine.choices.push_back("(none)");
-    F model{"model", "Model", F::Type::Choice, NO_MODEL};
+    F engine{
+        "engine", "Engine", F::Type::Choice, g_engines.empty() ? "(none)" : g_engines[0].host->name(), 0,
+        0,        {},       false,           "What turns speech into text; plugins can add more",      "Speech model"};
+    for (auto& e : g_engines) {  // shown by its plain name ("Whisper speech model"), saved by its plugin name
+        engine.choices.push_back(e.host->name());
+        engine.choice_labels.push_back(e.host->name());
+        for (auto& p : plugins.plugins())
+            if (p.info && p.name == e.host->name() && *p.info->display_name)
+                engine.choice_labels.back() = p.info->display_name;
+    }
+    if (g_engines.empty()) engine.choices = engine.choice_labels = {"(none)"};
+    F model{"model",
+            "Model",
+            F::Type::Choice,
+            NO_MODEL,
+            0,
+            0,
+            {},
+            false,
+            "Bigger models make fewer mistakes but need a stronger graphics card",
+            "Speech model"};
     for (auto& m : g_models) model.choices.push_back(m.first);
     for (auto& c : g_catalog) model.choices.push_back(c.label);
     if (model.choices.empty())
@@ -240,7 +266,17 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         if (m.first.find("small") != std::string::npos) model.default_value = m.first;
     rty::plugins::SettingsPage page;
     page.title = "Input";
-    page.fields = {source, engine, model, F{"listen", "Listening", F::Type::Bool, "false"}};
+    page.fields = {source, engine, model,
+                   F{"listen",
+                     "Listening",
+                     F::Type::Bool,
+                     "false",
+                     0,
+                     0,
+                     {},
+                     false,
+                     "Starts or stops subtitles; Ctrl+Alt+L does the same",
+                     "Start"}};
     page.on_change = [hwnd](const std::string& key, const std::string& value) {
         if (key == "source")
             g_input.source = value;
@@ -551,13 +587,15 @@ struct Shortcut {
     const char* key;            ///< its settings key and IPC name
     const char* label;          ///< what the page shows
     const char* default_combo;  ///< the hotkey until the user sets another
+    const char* description;    ///< the page's one plain sentence for it
 };
 /// Every shortcut, in the page's order.
 static const Shortcut SHORTCUTS[] = {
-    {"debug", "Show/hide this window", "Ctrl+Alt+U"},
-    {"listen", "Start/stop listening", "Ctrl+Alt+L"},
-    {"subtitle", "Show/hide the subtitle", "Ctrl+Alt+S"},
-    {"clear", "Clear the subtitle", "Ctrl+Alt+X"},
+    {"debug", "Open this window", "Ctrl+Alt+U", "Opens or hides this window, also from inside a game"},
+    {"listen", "Start or stop subtitles", "Ctrl+Alt+L", "Works everywhere, also inside games"},
+    {"subtitle", "Show or hide the subtitle", "Ctrl+Alt+S",
+     "Hides the subtitle without stopping; press again to show it"},
+    {"clear", "Clear the subtitle", "Ctrl+Alt+X", "Removes the text on the subtitle right away"},
 };
 static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHORTCUTS; told after the page is up
 
@@ -568,7 +606,8 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
     rty::plugins::SettingsPage page;
     page.title = "Shortcuts";
     for (auto& s : SHORTCUTS)
-        page.fields.push_back({s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo});
+        page.fields.push_back(
+            {s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo, 0, 0, {}, false, s.description});
     page.on_change = [hwnd](const std::string& key, const std::string& value) {
         for (size_t i = 0; i < std::size(SHORTCUTS); ++i) {
             if (key != SHORTCUTS[i].key) continue;
@@ -1025,7 +1064,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
-         name == "devices" || name == "shortcut") &&
+         name == "devices" || name == "shortcut" || name == "plugin-info") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
@@ -1100,7 +1139,15 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         return out;
     }
+    if (name == "plugin-info") {  // a loaded plugin's plain name, description and icon
+        for (auto& p : g_plugins->plugins())
+            if (p.info && p.name == arg)
+                return std::string("ok display_name=") + p.info->display_name +
+                       " | description=" + p.info->description + " | icon=" + p.info->icon;
+        return "err no loaded plugin named " + arg;
+    }
     if (name == "plugin-setting") return g_debug->plugin_setting(arg);
+    if (name == "plugin-field") return g_debug->plugin_field(arg);
     if (name == "advanced") return g_debug->advanced(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {

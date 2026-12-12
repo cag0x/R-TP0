@@ -382,6 +382,30 @@ std::string DebugWindow::plugin_setting(const std::string& arg) {
     return "err no settings page for plugin " + plugin;
 }
 
+std::string DebugWindow::plugin_field(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    if (sp == std::string::npos) return "err usage: plugin-field <plugin> <key>";
+    std::string plugin = arg.substr(0, sp), key = arg.substr(sp + 1);
+    for (auto& p : plugin_pages_) {
+        if (p->plugin() != plugin) continue;
+        const plugins::Field* f = p->field(key);
+        if (!f) return "err no field " + key;
+        static const char* const TYPES[] = {"text", "int", "bool", "choice", "color", "hotkey", "folder", "file"};
+        auto join = [](const std::vector<std::string>& v) {
+            std::string out;
+            for (auto& s : v) out += (out.empty() ? "" : ";") + s;
+            return out;
+        };
+        return "ok type=" + std::string(TYPES[(int)f->type]) + " | label=" + f->label +
+               " | description=" + f->description + " | group=" + f->group + " | unit=" + f->unit +
+               " | style=" + (f->style == plugins::Field::Style::Slider ? "slider" : "number") +
+               " | depends_on=" + f->depends_on + " | primary=" + (f->primary ? "1" : "0") +
+               " | advanced=" + (f->advanced ? "1" : "0") + " | choices=" + join(f->choices) +
+               " | labels=" + join(f->choice_labels) + " | filter=" + f->filter;
+    }
+    return "err no settings page for plugin " + plugin;
+}
+
 void DebugWindow::apply_color(ColorControl& c, color::Rgba color, bool announce) {
     style_.*c.field->field = color;
     InvalidateRect(c.swatch, nullptr, TRUE);

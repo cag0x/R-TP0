@@ -11,30 +11,61 @@ namespace rty::pipeline {
 plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&)> on_config) {
     using F = plugins::Field;
     audio::CfarConfig d;  // defaults
-    auto num = [](const char* key, const char* label, int value, int min, int max) {
-        return F{key, label, F::Type::Int, std::to_string(value), min, max};
+    auto num = [](const char* key, const char* label, int value, int min, int max, const char* unit, const char* group,
+                  const char* description) {
+        F f{key, label, F::Type::Int, std::to_string(value), min, max, {}, true, description, group};
+        f.unit = unit;
+        return f;
     };
     plugins::SettingsPage page;
     page.title = "Listening";
-    F method{"method", "CFAR method", F::Type::Choice, "OS", 0, 0, {"CA", "GO", "SO", "OS"}};
+    F method{"method",
+             "Method",
+             F::Type::Choice,
+             "OS",
+             0,
+             0,
+             {"CA", "GO", "SO", "OS"},
+             true,
+             "How the background level is estimated: OS (ordered statistic) copes best with music",
+             "Detector (CFAR)"};
+    F filter{"band_filter",
+             "Voice filter",
+             F::Type::Bool,
+             "true",
+             0,
+             0,
+             {},
+             true,
+             "Ignores rumble and hiss outside the voice range",
+             "Simple"};
     page.fields = {
+        num("min_level_db", "Ignore sound quieter than", d.min_level_db, -100, 0, "dBFS", "Simple",
+            "In dBFS: 0 is the loudest possible"),
+        filter,
+        num("max_ms", "Longest clip", d.max_ms, 500, 30000, "ms", "Clips", "Speech longer than this is cut into parts"),
+        num("min_speech_ms", "Shortest speech", d.min_speech_ms, 0, 5000, "ms", "Clips",
+            "Shorter sounds are dropped as noise"),
+        num("backlog_ms", "Before speech", d.backlog_ms, 0, 5000, "ms", "Clips", "Sound kept before speech starts"),
+        num("post_ms", "After speech", d.post_ms, 0, 5000, "ms", "Clips", "Sound kept after speech ends"),
+        num("overlap_ms", "Overlap between clips", d.overlap_ms, 0, 3000, "ms", "Clips",
+            "So a word split between two clips isn't lost"),
+        num("min_clip_ms", "Pad short clips to", d.min_clip_ms, 0, 30000, "ms", "Clips",
+            "Clips shorter than this get the sound just before them added, which helps the model; 0 turns it off"),
         method,
-        num("cell_ms", "Cell width (ms)", d.cell_ms, 5, 100),
-        num("reference_cells", "Reference cells (x2, both sides)", d.reference_cells, 1, 200),
-        num("lookahead_ms", "Look-ahead (ms): the delay", d.lookahead_ms, 0, 2000),
-        num("guard_cells", "Guard cells per side", d.guard_cells, 0, 50),
-        num("pfa_exponent", "Pfa = 10^-x, x", d.pfa_exponent, 1, 12),
-        num("os_rank_percent", "OS rank (%)", d.os_rank_percent, 1, 100),
-        num("min_level_db", "Minimum level (dBFS)", d.min_level_db, -100, 0),
-        F{"band_filter", "Voice band filter", F::Type::Bool, "true"},
-        num("backlog_ms", "Backlog (ms)", d.backlog_ms, 0, 5000),
-        num("post_ms", "Post-recording (ms)", d.post_ms, 0, 5000),
-        num("max_ms", "Longest clip (ms)", d.max_ms, 500, 30000),
-        num("min_speech_ms", "Shortest speech (ms)", d.min_speech_ms, 0, 5000),
-        num("overlap_ms", "Overlap between clips (ms)", d.overlap_ms, 0, 3000),
-        num("min_clip_ms", "Shortest clip, earlier audio added (ms)", d.min_clip_ms, 0, 30000),
+        num("cell_ms", "Cell width", d.cell_ms, 5, 100, "ms", "Detector (CFAR)",
+            "The time each step of the background level covers"),
+        num("reference_cells", "Reference cells", d.reference_cells, 1, 200, "", "Detector (CFAR)",
+            "Cells on each side that set the background level"),
+        num("guard_cells", "Guard cells", d.guard_cells, 0, 50, "", "Detector (CFAR)",
+            "Cells beside the tested one that are left out of the background level"),
+        num("pfa_exponent", "False alarm rate (Pfa = 10^-x)", d.pfa_exponent, 1, 12, "", "Detector (CFAR)",
+            "Higher reads less noise as speech, but may miss quiet voices"),
+        num("os_rank_percent", "OS rank", d.os_rank_percent, 1, 100, "%", "Detector (CFAR)",
+            "Which of the sorted cells sets the background level, for the OS method"),
+        num("lookahead_ms", "Look-ahead", d.lookahead_ms, 0, 2000, "ms", "Detector (CFAR)",
+            "How far ahead it listens: the delay before text appears"),
     };
-    for (auto& f : page.fields) f.advanced = true;  // all of it is the detector's tuning
     auto config = std::make_shared<audio::CfarConfig>();
     page.on_change = [config, on_config](const std::string& key, const std::string& value) {
         auto& c = *config;

@@ -68,6 +68,10 @@ public:
     /// @param out Gets the value.
     /// @return False if there is no such field.
     bool get(const std::string& key, std::string& out) const;
+    /// A field of the page, as registered.
+    /// @param key The field's key.
+    /// @return The field, or nullptr if there is none.
+    const plugins::Field* field(const std::string& key) const;
     /// For IPC: sets a value as if the user entered it.
     /// @param key The field's key.
     /// @param value The value.
@@ -75,7 +79,8 @@ public:
     /// @return False if there is no such field or the value isn't valid.
     bool set(const std::string& key, const std::string& value, std::string& why);
     /// A Choice field's list, changed while the page is up (devices come and go). The current value stays in the list
-    /// even if it's not among choices, so a pick isn't lost while its device is away.
+    /// even if it's not among choices, so a pick isn't lost while its device is away. Its choice_labels are dropped:
+    /// they named the old list.
     /// @param key The field's key.
     /// @param choices The new list.
     /// @return False if there is no such Choice field.
@@ -102,6 +107,7 @@ private:
         HWND label = nullptr;         ///< the field's label
         HWND control = nullptr;       ///< edit, checkbox, combo, or the color swatch
         HWND extra = nullptr;         ///< Int: the up/down arrows; Color: the "Change…" button
+        HWND unit = nullptr;          ///< Int: its unit after the arrows ("ms"), or nullptr
         std::string value;            ///< the value the plugin has
     };
     /// Puts row.value into its control.
@@ -124,6 +130,8 @@ private:
     HWND wnd_ = nullptr;             ///< the page's window
     std::vector<Row> rows_;          ///< a row per field, in page order
     HWND advanced_box_ = nullptr;    ///< "Show advanced settings", or nullptr if no field is advanced
+    HWND tooltip_ = nullptr;         ///< shows each field's description over its label and control
+    int label_w_ = 170;              ///< the label column's width: the longest label's, at least 170
     HWND advanced_label_ = nullptr;  ///< its label
     bool advanced_ = false;          ///< it's ticked
     int scroll_ = 0;                 ///< pixels scrolled down

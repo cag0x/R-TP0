@@ -91,9 +91,59 @@ static void test_no_on_change() {
     TEST_ASSERT_FALSE(check_page(p, why));
 }
 
+static Field steps() {  // an Int shown as named steps
+    Field f{"wait", "Wait", Field::Type::Int, "1500", 1000, 5000, {"1000", "1500", "5000"}};
+    f.choice_labels = {"1 second", "1.5 seconds", "5 seconds"};
+    return f;
+}
+static void test_int_steps_only_their_values() {
+    ASSERT_STR("1500", norm(steps(), "01500"));
+    ASSERT_STR("REJECTED must be one of: 1000 1500 5000", norm(steps(), "2000"));
+}
+static void test_int_steps_page() {
+    auto p = page();
+    p.fields.push_back(steps());
+    std::string why;
+    TEST_ASSERT_TRUE_MESSAGE(check_page(p, why), why.c_str());
+    p.fields.back().choices[1] = "01500";
+    TEST_ASSERT_FALSE(check_page(p, why));
+    ASSERT_STR("wait: choice 01500 must be written as 1500", why);
+    p.fields.back().choices[1] = "9000";
+    TEST_ASSERT_FALSE(check_page(p, why));
+    ASSERT_STR("wait: choice 9000 must be a whole number from 1000 to 5000", why);
+}
+static void test_choice_labels_one_per_choice() {
+    auto p = page();
+    p.fields[2].choice_labels = {"Calm"};
+    std::string why;
+    TEST_ASSERT_FALSE(check_page(p, why));
+    ASSERT_STR("mood: choice_labels must match choices one to one", why);
+}
+static void test_depends_on() {
+    auto p = page();
+    p.fields[4].depends_on = "sound";  // host under the sound Bool, which is above it: fine
+    std::string why;
+    TEST_ASSERT_TRUE_MESSAGE(check_page(p, why), why.c_str());
+    p.fields[4].depends_on = "mood";  // not a Bool
+    TEST_ASSERT_FALSE(check_page(p, why));
+    ASSERT_STR("host: depends_on must name a Bool field above it", why);
+    p.fields[4].depends_on = "";
+    p.fields[0].depends_on = "sound";  // below it
+    TEST_ASSERT_FALSE(check_page(p, why));
+    p.fields[0].depends_on = "nothing";
+    TEST_ASSERT_FALSE(check_page(p, why));
+}
+static void test_folder_and_file() {
+    Field folder{"folder", "Folder", Field::Type::Folder, "C:\\Users"}, file{"t", "Template", Field::Type::File, ""};
+    ASSERT_STR("D:\\x", norm(folder, "D:\\x"));
+    ASSERT_STR("", norm(file, ""));
+    TEST_ASSERT_TRUE(rejected(file, "a\nb"));
+}
+
 RTY_TESTS(RUN_TEST(test_int_in_range); RUN_TEST(test_int_bounds_inclusive); RUN_TEST(test_int_out_of_range);
           RUN_TEST(test_int_leading_zeros); RUN_TEST(test_bad_ints_rejected); RUN_TEST(test_negative_ints);
           RUN_TEST(test_bool_field); RUN_TEST(test_choice_field); RUN_TEST(test_color_normalized);
           RUN_TEST(test_text_field); RUN_TEST(test_hotkey_normalized); RUN_TEST(test_good_page);
           RUN_TEST(test_duplicate_key); RUN_TEST(test_bad_default); RUN_TEST(test_choice_without_choices);
-          RUN_TEST(test_no_on_change);)
+          RUN_TEST(test_no_on_change); RUN_TEST(test_int_steps_only_their_values); RUN_TEST(test_int_steps_page);
+          RUN_TEST(test_choice_labels_one_per_choice); RUN_TEST(test_depends_on); RUN_TEST(test_folder_and_file);)

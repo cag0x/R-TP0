@@ -343,6 +343,30 @@ static void test_plugin_settings_page() {
     EXPECT("ok tint=#FF8000C0", "plugin-setting echo-output tint #ff8000c0");
     EXPECT("err no field nope", "plugin-setting echo-output nope 1");
     EXPECT("err no settings page for plugin echo-engine", "plugin-setting echo-engine x");
+    // ABI 8: how a field is described, and what the plugin is called
+    EXPECT(
+        "ok type=int | label=Repeat | description=How often each line is logged | group=Echo | unit=times | "
+        "style=slider | depends_on= | primary=0 | advanced=0 | choices= | labels= | filter=",
+        "plugin-field echo-output repeat");
+    EXPECT(
+        "ok type=int | label=Pause | description= | group= | unit= | style=number | depends_on= | primary=0 | "
+        "advanced=0 | choices=0;1500;3000 | labels=Never;1.5 seconds;3 seconds | filter=",
+        "plugin-field echo-output pause_ms");
+    EXPECT("ok pause_ms=1500", "plugin-setting echo-output pause_ms 1500");  // a step: drawn as a drop-down
+    EXPECT("err pause_ms must be one of: 0 1500 3000", "plugin-setting echo-output pause_ms 1000");
+    EXPECT(
+        "ok type=int | label=Volume | description= | group= | unit= | style=number | depends_on=loud | "
+        "primary=0 | advanced=1 | choices= | labels= | filter=",
+        "plugin-field echo-output volume");
+    EXPECT(
+        "ok type=folder | label=Folder | description= | group= | unit= | style=number | depends_on= | "
+        "primary=0 | advanced=0 | choices= | labels= | filter=",
+        "plugin-field echo-output folder");
+    EXPECT("err no field nope", "plugin-field echo-output nope");
+    EXPECT("err usage: plugin-field <plugin> <key>", "plugin-field echo-output");
+    EXPECT("ok display_name=Echo | description=Logs every result. | icon=E8BD", "plugin-info echo-output");
+    EXPECT("ok display_name= | description= | icon=", "plugin-info echo-engine");  // none given: empty
+    EXPECT("err no loaded plugin named nope", "plugin-info nope");
     EXPECT("ok", "debug-log-has [echo-output][DebugWindow][App]");
     EXPECT("ok", "debug-log-has setting repeat = 3");
     EXPECT("ok echo-output running", "output echo-output on");
