@@ -121,23 +121,25 @@ void file_close(void* f) { fclose((FILE*)f); }
 
 /// Multilingual models only: every one is used to translate into English. large-v3-turbo is in on request (user,
 /// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating.
-/// vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
+/// vram_bytes: measured (issue #21): the most graphics memory the process used while transcribing, minus what was in
+/// use before (nvidia-smi every 100 ms, r-tp0-bench on jfk.wav x4, the median of 3 runs, rounded up to 10 MiB), on an
+/// RTX 5070 through Vulkan, with one transcription state (parallel_runs 1); each further parallel run adds a state.
 const rty::models::ModelInfo rty_plugin_models[] = {
     {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
-     "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 250 * MiB},
+     "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 220 * MiB},
     {"base-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 350 * MiB},
+     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 260 * MiB},
     {"small-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
-     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 700 * MiB},
+     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 460 * MiB},
     {"medium-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
-     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 1400 * MiB},
+     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 940 * MiB},
     {"large-v2-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v2-q5_0.bin",
-     "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 2400 * MiB},
+     "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 1620 * MiB},
     {"large-v3-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
-     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 2400 * MiB},
+     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 1620 * MiB},
     // Turbo: large-v3 with 4 decoder layers, much faster; tuned for transcription, weak at translating to English.
     {"large-v3-turbo-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
-     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "MIT", 574041195, 1600 * MiB},
+     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "MIT", 574041195, 980 * MiB},
 };
 const size_t rty_plugin_model_count = std::size(rty_plugin_models);
 
