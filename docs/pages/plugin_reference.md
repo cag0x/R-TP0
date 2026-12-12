@@ -137,8 +137,11 @@ rty::models::Engine turns clips of speech into results:
 - process(): one clip, 16 kHz mono float samples; append the results to `out`. It runs on the pipeline's thread
   (or r-tp0-bench's), one clip at a time, and may take as long as the model needs: the app measures it.
 
-The catalog's rty::models::ModelInfo entries are what the Input page offers to download: a name, an HTTPS URL, the
-file's SHA-256 (checked after the download), the model's license, its size and about how much GPU memory it needs.
+The catalog's rty::models::ModelInfo entries are what the Speech model page and the first run offer to download: a
+name, an HTTPS URL, the file's SHA-256 (checked after the download), the model's license, its size and about how much
+GPU memory it needs. A `title` ("Balanced") and a `description` ("Good for most games and videos") give a model a
+card of its own; mark one `recommended`. Models without a title are listed by name under "Show advanced settings" as
+More models. The engine's settings page is Speech model itself: the cards come first, then its fields.
 Files the user puts in `%LOCALAPPDATA%\R-TP0\models` are offered too.
 
 ## Detectors and denoisers

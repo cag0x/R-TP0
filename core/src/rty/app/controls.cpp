@@ -2,8 +2,10 @@
 /// Implementation of rty/app/controls.h.
 /// @ingroup app
 #include "rty/app/controls.h"
+#include <cwctype>
 #include <algorithm>
 #include <commctrl.h>
+#include <windowsx.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <uxtheme.h>
@@ -127,11 +129,15 @@ HWND Page::make(const wchar_t* cls, const std::wstring& text, DWORD style, DWORD
 
 void Page::group(const std::wstring& heading, bool advanced) { groups_.push_back({heading, advanced}); }
 
-Page::RowId Page::row(const std::wstring& label, const std::wstring& description, RowId parent) {
+Page::RowId Page::row(const std::wstring& label, const std::wstring& description, RowId parent, wchar_t icon) {
     if (groups_.empty()) group(L"");
     Row r;
     r.group = (int)groups_.size() - 1;
     r.parent = parent;
+    if (icon) {
+        r.icon = make(L"STATIC", std::wstring(1, icon), SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
+        SendMessageW(r.icon, WM_SETFONT, (WPARAM)fonts_.icons, FALSE);
+    }
     // A label's static comes right before its controls, so screen readers name them by it.
     r.label = make(L"STATIC", label, SS_LEFT | SS_NOPREFIX);
     if (!description.empty()) {
@@ -140,6 +146,29 @@ Page::RowId Page::row(const std::wstring& label, const std::wstring& description
     }
     rows_.push_back(r);
     return (RowId)rows_.size() - 1;
+}
+
+void Page::set_label(RowId row, const std::wstring& text) {
+    if (text_of(rows_[row].label) == text) return;
+    SetWindowTextW(rows_[row].label, text.c_str());
+    arrange();
+}
+
+void Page::set_description(RowId row, const std::wstring& text) {
+    Row& r = rows_[row];
+    if (!r.description && text.empty()) return;
+    if (!r.description) {
+        r.description = make(L"STATIC", text, SS_LEFT | SS_NOPREFIX);
+        SendMessageW(r.description, WM_SETFONT, (WPARAM)fonts_.small, FALSE);
+    } else if (text_of(r.description) == text) {
+        return;  // unchanged: no layout (a live description may be set often)
+    } else if (text.empty()) {
+        DestroyWindow(r.description);
+        r.description = nullptr;
+    } else {
+        SetWindowTextW(r.description, text.c_str());
+    }
+    arrange();  // it may wrap to more or fewer lines
 }
 
 HWND Page::add(RowId row, Control c) {
@@ -250,12 +279,174 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
     return add(row, std::move(c));
 }
 
+std::wstring advanced_text(const std::vector<std::wstring>& names) {
+    const std::wstring general = L"Technical settings most people never need to change.";
+    std::wstring text;
+    for (size_t i = 0; i < names.size() && i < 3; ++i) {
+        std::wstring n = names[i];
+        if (i == 2 && names.size() > 3) {
+            text += L", and more";
+            break;
+        }
+        if (i > 0 && n.size() > 1 && iswupper(n[0]) && iswlower(n[1])) n[0] = towlower(n[0]);  // not "VAD"
+        text += (i ? L", " : L"") + n;
+    }
+    return text.empty() || text.size() > 70 ? general : text;
+}
+
+HWND Page::add_pill(RowId row, const std::wstring& text) {
+    HWND wnd = add_drawn(row, 0, text, [this, text](HDC dc, const RECT& r, const Palette& p) {
+        int h = px(22), y = (r.top + r.bottom - h) / 2;
+        HBRUSH fill = CreateSolidBrush(p.field);
+        HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, r.left, y, r.right, y + h, h, h);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(fill);
+        RECT t{r.left, y, r.right, y + h};
+        HGDIOBJ of = SelectObject(dc, fonts_.small);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, p.text);
+        DrawTextW(dc, text.c_str(), -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, of);
+    });
+    if (Control* c = find(wnd)) {  // as wide as its text in the small font, and some room each side
+        HDC dc = GetDC(wnd);
+        HGDIOBJ of = SelectObject(dc, fonts_.small);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
+        SelectObject(dc, of);
+        ReleaseDC(wnd, dc);
+        c->width = size.cx + px(20);
+    }
+    arrange();
+    return wnd;
+}
+
 /// What key chips show now, as keys: "" for "None".
 /// @param chips The chips.
 /// @return The keys.
 static std::string shown_keys(HWND chips) {
     std::wstring text = text_of(chips);
     return text == L"None" ? "" : narrow(text);
+}
+
+HWND Page::add_radio(RowId row, bool selected, std::function<void()> chosen) {
+    // A radio button custom-drawn as a circle: screen readers read it as one of a set, named by the row's label.
+    bool first = true;  // the set's first starts a group: arrow keys move inside it
+    for (auto& r : rows_)
+        for (auto& c : r.controls) first &= !(c.kind == "radio" && r.group == rows_[row].group);
+    Control c;
+    c.wnd = make(L"BUTTON", text_of(rows_[row].label), WS_TABSTOP | BS_RADIOBUTTON | (first ? WS_GROUP : 0));
+    SendMessageW(c.wnd, BM_SETCHECK, selected ? BST_CHECKED : BST_UNCHECKED, 0);
+    c.width = px(20);
+    c.kind = "radio";
+    c.clicked = std::move(chosen);
+    return add(row, std::move(c));
+}
+
+void Page::set_radio(HWND radio) {
+    int group = -1;
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.wnd == radio) group = r.group;
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.kind == "radio" && r.group == group) {
+                SendMessageW(c.wnd, BM_SETCHECK, c.wnd == radio ? BST_CHECKED : BST_UNCHECKED, 0);
+                InvalidateRect(c.wnd, nullptr, TRUE);
+            }
+}
+
+HWND Page::add_link(RowId row, std::function<void()> opened, bool external) {
+    Control c;
+    c.wnd = make(L"BUTTON", text_of(rows_[row].label), WS_TABSTOP | BS_PUSHBUTTON);
+    c.width = px(32);
+    c.kind = "link";
+    c.external = external;
+    c.clicked = std::move(opened);
+    return add(row, std::move(c));
+}
+
+LRESULT Page::draw_radio(NMCUSTOMDRAW& draw) {
+    if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    FillRect(draw.hdc, &draw.rc, surface_);
+    bool on = SendMessageW(draw.hdr.hwndFrom, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    Gdiplus::Graphics g(draw.hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    float d = (float)px(20), x = (float)draw.rc.left, y = (float)(draw.rc.top + draw.rc.bottom) / 2 - d / 2;
+    if (on) {  // an accent ring around a dot in the text-on-accent color
+        Gdiplus::SolidBrush ring(gp(palette_.accent)), dot(gp(palette_.accent_text));
+        g.FillEllipse(&ring, x, y, d, d);
+        float inner = (float)px((draw.uItemState & CDIS_HOT) ? 10 : 8);
+        g.FillEllipse(&dot, x + (d - inner) / 2, y + (d - inner) / 2, inner, inner);
+    } else {
+        Gdiplus::Pen edge(gp(palette_.muted), (float)px(1));
+        Gdiplus::SolidBrush fill(gp(palette_.field));
+        g.FillEllipse(&fill, x, y, d - 1, d - 1);
+        g.DrawEllipse(&edge, x, y, d - 1, d - 1);
+    }
+    if ((draw.uItemState & CDIS_FOCUS) && focus_cues(draw.hdr.hwndFrom)) {
+        Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+        g.DrawEllipse(&pen, x - px(3), y - px(3), d + px(5), d + px(5));
+    }
+    return CDRF_SKIPDEFAULT;
+}
+
+LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
+    if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    FillRect(draw.hdc, &draw.rc, surface_);
+    Gdiplus::Graphics g(draw.hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    bool hot = draw.uItemState & CDIS_HOT, pressed = draw.uItemState & CDIS_SELECTED;
+    bool ring = (draw.uItemState & CDIS_FOCUS) && focus_cues(draw.hdr.hwndFrom);
+    SetBkMode(draw.hdc, TRANSPARENT);
+    HGDIOBJ old;
+    if (c.kind == "accent" || c.kind == "button") {
+        // accent: the accent color, its text on it; button: the field color with a border edge (greta), as the
+        // dialogs' Back. Either lighter while the mouse is over it.
+        bool accent = c.kind == "accent";
+        Gdiplus::RectF r((float)draw.rc.left + 2, (float)draw.rc.top + 2, (float)(draw.rc.right - draw.rc.left) - 5,
+                         (float)(draw.rc.bottom - draw.rc.top) - 5);
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(4), path);
+        Gdiplus::SolidBrush fill(gp(accent ? palette_.accent : palette_.field));
+        g.FillPath(&fill, &path);
+        if (hot || pressed) {
+            Gdiplus::SolidBrush veil(accent ? Gdiplus::Color(pressed ? 60 : 30, 255, 255, 255) : gp(palette_.selected));
+            g.FillPath(&veil, &path);
+        }
+        if (!accent && !ring) {
+            Gdiplus::Pen edge(gp(palette_.border), 1.0f);
+            g.DrawPath(&edge, &path);
+        }
+        if (ring) {
+            Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+            g.DrawPath(&pen, &path);
+        }
+        SetTextColor(draw.hdc, accent ? palette_.accent_text : palette_.text);
+        old = SelectObject(draw.hdc, fonts_.text);
+        DrawTextW(draw.hdc, text_of(c.wnd).c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    } else {  // a link: the chevron, as in Windows' Settings
+        if (hot || ring) {
+            Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
+                             (float)(draw.rc.bottom - draw.rc.top) - 3);
+            Gdiplus::GraphicsPath path;
+            rounded(r, (float)px(4), path);
+            Gdiplus::SolidBrush fill(gp(palette_.selected));
+            if (hot) g.FillPath(&fill, &path);
+            if (ring) {
+                Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+                g.DrawPath(&pen, &path);
+            }
+        }
+        SetTextColor(draw.hdc, palette_.text);
+        old = SelectObject(draw.hdc, fonts_.icons);
+        const wchar_t chevron = c.external ? 0xE8A7 : 0xE76C;  // OpenInNewWindow, ChevronRight: in both icon fonts
+        DrawTextW(draw.hdc, &chevron, 1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    }
+    SelectObject(draw.hdc, old);
+    return CDRF_SKIPDEFAULT;
 }
 
 HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const std::string&)> changed) {
@@ -452,10 +643,11 @@ void Page::set_advanced(bool on) {
     arrange();
 }
 
-void Page::info(Info kind, const std::wstring& text) {
-    if (kind == info_ && text == info_text_) return;
-    info_ = text.empty() ? Info::None : kind;
+void Page::info(Info kind, const std::wstring& text, const std::wstring& title) {
+    if (kind == info_ && text == info_text_ && title == info_title_) return;
+    info_ = text.empty() && title.empty() ? Info::None : kind;
     info_text_ = info_ == Info::None ? L"" : text;
+    info_title_ = info_ == Info::None ? L"" : title;
     arrange();
 }
 
@@ -478,62 +670,88 @@ bool Page::row_shown(const Row& r) const {
 void Page::arrange() {
     RECT client;
     GetClientRect(wnd_, &client);
-    const int width = std::max((int)client.right - px(RIGHT_GAP), px(300));
-    HDC dc = GetDC(wnd_);
-    int y = 0;
-    info_rect_ = {};
-    if (info_ != Info::None) {  // text beside the icon, wrapped
-        int h = wrapped_height(dc, fonts_.text, info_text_, width - px(PAD * 2 + 32)) + px(24);
-        info_rect_ = {0, y, width, y + std::max(h, px(48))};
-        y = info_rect_.bottom + px(GROUP_GAP);
-    }
-    for (size_t g = 0; g < groups_.size(); ++g) {
-        Group& group = groups_[g];
-        group.card = group.heading_rect = {};
-        bool any = false;
-        for (auto& r : rows_) any |= r.group == (int)g && row_shown(r);
-        if (!any) continue;
-        if (y > 0) y += g == 0 || groups_[g].heading.empty() ? px(4) : px(GROUP_GAP - 4);
-        if (!group.heading.empty()) {
-            group.heading_rect = {0, y, width, y + px(HEADING)};
-            y += px(HEADING);
+    // Room for the scroll bar only when the page scrolls: laid out without it first, again with it if too tall.
+    for (int gap = 0;; gap = px(RIGHT_GAP)) {
+        const int width = std::max((int)client.right - gap, px(300));
+        HDC dc = GetDC(wnd_);
+        int y = 0;
+        info_rect_ = {};
+        if (info_ != Info::None) {  // text beside the icon, wrapped
+            int text_w = width - px(PAD * 2 + 32);
+            int h = wrapped_height(dc, fonts_.text, info_text_, text_w) + px(24) +
+                    (info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w) + px(4));
+            info_rect_ = {0, y, width, y + std::max(h, px(48))};
+            y = info_rect_.bottom + px(GROUP_GAP);
         }
-        group.card = {0, y, width, y};
-        for (auto& r : rows_) {
-            if (r.group != (int)g) continue;
-            r.shown = row_shown(r);
-            if (!r.shown) continue;
-            int indent = r.parent >= 0 ? px(NEST) : 0;
-            // Drop-downs give way when the controls pass 55 % of the row; a path only down to its label's width (at
-            // least 30 % of the row stays for the label and its description).
-            const int inner = width - px(PAD * 2) - indent;
-            const int path_avail = inner - std::max(text_width(r.label, text_of(r.label)) + px(PAD), inner * 30 / 100);
-            int controls = 0;
-            for (auto& c : r.controls) {
-                c.shown_w = c.width;  // a path: its width is the most, a short one takes only its text's
-                if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
-                controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
+        for (size_t g = 0; g < groups_.size(); ++g) {
+            Group& group = groups_[g];
+            group.card = group.heading_rect = {};
+            bool any = false;
+            for (auto& r : rows_) any |= r.group == (int)g && row_shown(r);
+            if (!any) continue;
+            if (y > 0) y += g == 0 || groups_[g].heading.empty() ? px(4) : px(GROUP_GAP - 4);
+            if (!group.heading.empty()) {
+                group.heading_rect = {0, y, width, y + px(HEADING)};
+                y += px(HEADING);
             }
-            for (auto& c : r.controls) {
-                if (c.kind != "dropdown" && c.kind != "path") continue;
-                int min = c.kind == "dropdown" ? px(DROPDOWN_MIN) : px(120);
-                int avail = c.kind == "dropdown" ? inner * 55 / 100 : path_avail;
-                int give = std::min(c.shown_w - min, controls - avail);
-                if (give <= 0) continue;
-                c.shown_w -= give;
-                controls -= give;
+            group.card = {0, y, width, y};
+            // The card's drop-downs share one width, its widest (greta): their left edges line up.
+            int dropdown_w = 0;
+            for (auto& r : rows_)
+                if (r.group == (int)g && row_shown(r))
+                    for (auto& c : r.controls)
+                        if (c.kind == "dropdown") dropdown_w = std::max(dropdown_w, c.width);
+            for (auto& r : rows_) {
+                if (r.group != (int)g) continue;
+                r.shown = row_shown(r);
+                if (!r.shown) continue;
+                int indent = r.parent >= 0 ? px(NEST) : 0;
+                // Drop-downs give way when the controls pass 55 % of the row; a path only down to its label's width (at
+                // least 30 % of the row stays for the label and its description).
+                const int inner = width - px(PAD * 2) - indent;
+                const int path_avail =
+                    inner - std::max(text_width(r.label, text_of(r.label)) + px(PAD), inner * 30 / 100);
+                int controls = 0;
+                for (auto& c : r.controls) {
+                    c.shown_w = c.kind == "dropdown"
+                                    ? dropdown_w
+                                    : c.width;  // a path: its width is the most, a short one takes only its text's
+                    if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
+                    controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
+                }
+                if (r.icon) controls += px(36);
+                for (auto& c : r.controls) {
+                    if (c.kind != "dropdown" && c.kind != "path") continue;
+                    int min = c.kind == "dropdown" ? px(DROPDOWN_MIN) : px(120);
+                    int avail = c.kind == "dropdown" ? inner * 55 / 100 : path_avail;
+                    int give = std::min(c.shown_w - min, controls - avail);
+                    if (give <= 0) continue;
+                    c.shown_w -= give;
+                    controls -= give;
+                }
+                int text_w = width - px(PAD * 2) - indent - controls - px(PAD);
+                int label_h = wrapped_height(dc, fonts_.text, text_of(r.label), text_w);
+                int desc_h = r.description ? wrapped_height(dc, fonts_.small, text_of(r.description), text_w) : 0;
+                int h = std::max(px(r.description ? ROW_MIN_DESC : ROW_MIN), label_h + desc_h + px(24));
+                r.rect = {0, y, width, y + h};
+                y += h;
             }
-            int text_w = width - px(PAD * 2) - indent - controls - px(PAD);
-            int label_h = wrapped_height(dc, fonts_.text, text_of(r.label), text_w);
-            int desc_h = r.description ? wrapped_height(dc, fonts_.small, text_of(r.description), text_w) : 0;
-            int h = std::max(px(r.description ? ROW_MIN_DESC : ROW_MIN), label_h + desc_h + px(24));
-            r.rect = {0, y, width, y + h};
-            y += h;
+            // ... and when one gave way to its long label, the others give the same.
+            int common = dropdown_w;
+            for (auto& r : rows_)
+                if (r.group == (int)g && r.shown)
+                    for (auto& c : r.controls)
+                        if (c.kind == "dropdown") common = std::min(common, c.shown_w);
+            for (auto& r : rows_)
+                if (r.group == (int)g && r.shown)
+                    for (auto& c : r.controls)
+                        if (c.kind == "dropdown") c.shown_w = common;
+            group.card.bottom = y;
         }
-        group.card.bottom = y;
+        ReleaseDC(wnd_, dc);
+        height_ = y + px(GROUP_GAP);
+        if (gap || height_ <= (int)client.bottom) break;
     }
-    ReleaseDC(wnd_, dc);
-    height_ = y + px(GROUP_GAP);
 
     RECT rc;
     GetClientRect(wnd_, &rc);
@@ -558,7 +776,13 @@ void Page::arrange() {
         int indent = r.parent >= 0 ? px(NEST) : 0;
         int right = r.rect.right - px(PAD);
         int mid = (r.rect.top + r.rect.bottom) / 2;
-        for (auto it = r.controls.rbegin(); it != r.controls.rend(); ++it) {  // right to left
+        int text_x = px(PAD) + indent;
+        for (auto it = r.controls.rbegin(); it != r.controls.rend(); ++it) {  // right to left; a radio at the left
+            if (it->kind == "radio") {
+                place(it->wnd, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
+                text_x += px(32);
+                continue;
+            }
             if (it->value) {
                 place(it->value, right - px(SLIDER_VALUE_W), mid - px(CONTROL_H) / 2, px(SLIDER_VALUE_W), px(CONTROL_H),
                       show);
@@ -574,7 +798,11 @@ void Page::arrange() {
             }
             right -= w + px(8);
         }
-        int text_x = px(PAD) + indent, text_w = right - text_x - px(8);
+        if (r.icon) {  // after a radio, before the label
+            place(r.icon, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
+            text_x += px(36);
+        }
+        int text_w = right - text_x - px(8);
         HDC hdc = GetDC(wnd_);
         int label_h = wrapped_height(hdc, fonts_.text, text_of(r.label), text_w);
         int desc_h = r.description ? wrapped_height(hdc, fonts_.small, text_of(r.description), text_w) : 0;
@@ -630,7 +858,12 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             c->typed(text_of(c->wnd));
         } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
             c->clicked();
-        } else if ((c->kind == "button" || c->kind == "accent") && code == BN_CLICKED && c->clicked) {
+        } else if (c->kind == "radio" && code == BN_CLICKED) {
+            bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            set_radio(c->wnd);
+            if (!was && c->clicked) c->clicked();
+        } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link") && code == BN_CLICKED &&
+                   c->clicked) {
             c->clicked();
         }
         return 0;
@@ -656,6 +889,9 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         Control* c = find(n->hwndFrom);
         if (c && c->kind == "toggle") return draw_toggle(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
+        if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
+        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link"))
+            return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
     case WM_DRAWITEM: {
@@ -695,6 +931,20 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(wnd_, &ps);
         paint(dc);
         EndPaint(wnd_, &ps);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {  // a click on a radio card or a link row is a click on its control
+        POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp) + scroll_};
+        for (auto& r : rows_) {
+            if (!r.shown || !PtInRect(&r.rect, at)) continue;
+            for (auto& c : r.controls)
+                if (c.kind == "radio" || c.kind == "link") {
+                    SetFocus(c.wnd);
+                    SendMessageW(c.wnd, BM_CLICK, 0, 0);
+                    break;
+                }
+            break;
+        }
         return 0;
     }
     case WM_SIZE:
@@ -772,6 +1022,14 @@ void Page::paint(HDC dc) {
         RECT tr = {info_rect_.left + px(PAD + 32), info_rect_.top - scroll_ + px(12), info_rect_.right - px(PAD),
                    info_rect_.bottom - scroll_ - px(12)};
         SetTextColor(dc, palette_.text);
+        if (!info_title_.empty()) {  // the bold first line, then the text under it
+            SelectObject(dc, fonts_.heading);
+            RECT measure = tr;
+            DrawTextW(dc, info_title_.c_str(), -1, &measure, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+            DrawTextW(dc, info_title_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
+            tr.top = measure.bottom + px(4);
+            SelectObject(dc, fonts_.text);
+        }
         DrawTextW(dc, info_text_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, old);
     }

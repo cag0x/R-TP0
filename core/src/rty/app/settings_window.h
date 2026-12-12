@@ -6,6 +6,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "rty/app/home_page.h"
+#include "rty/app/model_page.h"
 #include "rty/app/plugin_page.h"
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
@@ -70,6 +72,18 @@ public:
     std::function<void(const Palette&)> on_theme;
     /// Called after the theme changed, with the theme (its [subtitle] is "From the theme"), after on_theme.
     std::function<void(const presets::Preset&)> on_theme_preset;
+    /// Applies a setup picked on Home, by its id, as the tray does.
+    std::function<void(const std::string&)> on_setup;
+    /// What Speech model's cards ask the app; set before the engine's page comes.
+    ModelSource model_source;
+    /// Shows each model's status again (a download started or ended).
+    void refresh_models() {
+        if (models_) models_->refresh();
+    }
+    /// Speech model for an engine without a settings page of its own: its cards alone.
+    /// @param plugin The engine plugin's name.
+    /// @param models Its catalog.
+    void add_model_page(const std::string& plugin, const std::vector<ModelCard>& models);
     /// The fonts of the shell, shared with the debug window.
     /// @return The fonts.
     const Fonts& fonts() const { return fonts_; }
@@ -86,7 +100,9 @@ public:
     /// Adds a plugin's settings page as a navigation row (see rebuild_nav for where).
     /// @param plugin The plugin's name.
     /// @param page The page it registered.
-    void add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page);
+    /// @param models An engine's catalog: its page becomes Speech model, the cards above its fields.
+    void add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page,
+                         const std::vector<ModelCard>& models = {});
     /// Removes every plugin page's row; call it before the plugins are unloaded.
     void clear_plugin_pages();
     /// IPC `plugin-setting <plugin> <key> [value]`: reads, or sets as the user would.
@@ -121,8 +137,10 @@ public:
     /// @param plugin The page's plugin.
     /// @param key The field's key.
     /// @param choices The new list.
+    /// @param labels What the first choices show; the rest show themselves.
     /// @return False if there is no such page or field.
-    bool set_choices(const std::string& plugin, const std::string& key, const std::vector<std::string>& choices);
+    bool set_choices(const std::string& plugin, const std::string& key, const std::vector<std::string>& choices,
+                     const std::vector<std::string>& labels = {});
     void sync_settings();  ///< refresh the Settings controls after the style changed elsewhere (IPC)
 
     /// The themes to offer besides "system": built-in Light and Dark, then the theme files.
@@ -296,7 +314,11 @@ private:
     std::unique_ptr<ColorPicker> picker_;                              ///< the open color picker, or nullptr
     std::function<std::string(bool)> picker_done_;  ///< logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
-    bool syncing_ = false;  ///< true while sync_settings writes controls: their change events are ours
+    bool syncing_ = false;                ///< true while sync_settings writes controls: their change events are ours
+    std::unique_ptr<ModelCards> models_;  ///< Speech model's cards, on model_engine_'s page or model_view_
+    std::string model_engine_;            ///< the engine whose page is Speech model
+    std::unique_ptr<Page> model_view_;    ///< Speech model for an engine without a page
+    std::unique_ptr<HomePage> home_;      ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
 };
 

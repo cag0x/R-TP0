@@ -60,7 +60,8 @@ static void test_settings_window() {
     EXPECT("ok settings=visible cues=hidden", "settings show");  // reopening hides it again
     EXPECT("ok page=home", "settings-page home");
     EXPECT(
-        "ok home | speech detection | subtitles | where subtitles go | shortcuts | plugins | echo output | "
+        "ok home | speech detection | subtitles | where subtitles go | speech model | shortcuts | plugins | echo "
+        "output | "
         "level detector | about and help",
         "settings-page list");                                 // no Speech model: the echo engine has no page
     EXPECT("ok page=speech detection", "settings-page next");  // Ctrl+Tab
@@ -578,6 +579,23 @@ static void test_log_levels() {
     EXPECT_LOG(R"(\n[\d:.]+ debug \[Ipc\]\[App\] verbosity 2  ->  ok verbosity=2)");
 }
 
+// #79: Home shows the "input" page's fields on the kit, and follows them whoever changes them.
+static void test_home_page() {
+    start_app("home");
+    EXPECT(
+        "ok R-TP0 is off: accent | Setup \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: dropdown | "
+        "More \u203a Speech detection: link | "
+        "More \u203a Speech model: link | More \u203a Shortcuts: link",
+        "page home");
+    EXPECT("ok listen=true", "plugin-setting input listen true");  // as the shortcut or the tray would
+    EXPECT("ok Listening: accent", "page home");
+    EXPECT("ok listen=false", "plugin-setting input listen false");
+    EXPECT("ok R-TP0 is off: accent", "page home");
+    EXPECT("ok page=speech detection", "settings-page speech detection");
+    // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
+    EXPECT("ok Model \u203a Test model: radio drawn", "page speech model");
+}
+
 static void test_shortcuts_page() {
     start_app("shortcuts");
     EXPECT("ok debug=Ctrl+Alt+U", "plugin-setting shortcuts debug");
@@ -760,5 +778,6 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
               RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
               RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)
