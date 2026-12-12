@@ -137,6 +137,7 @@ static void test_capture_loopback() {
     std::string got = send("capture take echo-engine");
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(got, std::regex(R"(seconds=(0\.[89]|1\.\d).*text=echo 1\d{4} samples)")),
                              got.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(app_test::log_has("text=echo"), "run.log keeps what was heard at info");
     EXPECT("ok stopped", "capture stop");
     EXPECT("ok recording", "capture start");
     Sleep(1000);

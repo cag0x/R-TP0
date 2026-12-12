@@ -1405,7 +1405,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             if (!samples.empty()) engine->process(samples.data(), samples.size(), results);
             std::string out = head;
             for (auto& r : results) out += r.text + " ";
-            LOG_INFO(g_log, "%s", out.c_str());
+            LOG_INFO(g_log, "capture take: %.1f s, %zu results", samples.size() / (double)rty::audio::SAMPLE_RATE,
+                     results.size());
+            LOG_TRACE(g_log, "%s", out.c_str());  // the text only at trace (privacy)
             return out;
         }
         return "err usage: capture start [<source>]|stop|take <engine>|save <wav path>";

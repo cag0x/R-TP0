@@ -176,10 +176,12 @@ void Pipeline::run() {
             std::string glued = glue.add(text, clip.overlapped);
             for (auto& r : results)
                 LOG_TRACE(log_, "  result %d..%d ms: \"%s\"", (int)r.start_ms, (int)r.end_ms, r.text.c_str());
-            LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms%s%s: \"%s\"%s", clips_.load(),
-                     clip.start_ms / 1000.0, clip.samples.size() / (double)audio::SAMPLE_RATE, clip.speech_ms,
-                     clip.overlapped ? ", overlapped" : "", clip.talk_continues ? ", continues" : "", text.c_str(),
-                     glued != text ? (" -> \"" + glued + "\"").c_str() : "");
+            LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms%s%s", clips_.load(), clip.start_ms / 1000.0,
+                     clip.samples.size() / (double)audio::SAMPLE_RATE, clip.speech_ms,
+                     clip.overlapped ? ", overlapped" : "", clip.talk_continues ? ", continues" : "");
+            // What was heard only at trace: run.log must not keep a record of the user's calls (privacy).
+            LOG_TRACE(log_, "clip %lld text: \"%s\"%s", clips_.load(), text.c_str(),
+                      glued != text ? (" -> \"" + glued + "\"").c_str() : "");
             if (glued.empty()) continue;
             auto* r = new models::Result(results.empty() ? models::Result() : results[0]);
             r->text = glued;
