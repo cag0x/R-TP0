@@ -42,7 +42,10 @@ configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
 target_include_directories(r-tp0 PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_include_directories(r-tp0-bench PRIVATE ${CMAKE_BINARY_DIR}/generated)
 include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
-set_source_files_properties(core/src/rty/app/app.rc core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
+set_source_files_properties(core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
+# app.rc also embeds app.manifest (DPI awareness): a change to it must rebuild the resource.
+set_source_files_properties(core/src/rty/app/app.rc PROPERTIES OBJECT_DEPENDS
+                            "${RTY_ICON};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest")
 
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.
