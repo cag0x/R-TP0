@@ -1,0 +1,21 @@
+/**
+@page guides Guides
+
+The developer guides, in reading order.
+
+- @subpage getting_started
+- @subpage writing_a_plugin
+- @subpage plugin_reference
+- @subpage architecture
+- @subpage testing
+- @subpage ipc
+- @subpage debugging
+- @subpage releasing
+
+@page project Project
+
+How to take part.
+
+- @subpage md_CONTRIBUTING
+- @subpage md_SECURITY
+*/

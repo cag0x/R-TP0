@@ -107,10 +107,13 @@ format-all:
 # Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
 DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
           RTY_DOCS_OUT=$(abspath $(BUILD))/docs doxygen
-# whisper.cpp's API (docs/whisper.Doxyfile), which ours links into through its tag file; rebuilt when its headers change.
+# The look both sites share (docs/Doxyfile, docs/whisper.Doxyfile).
+DOCS_LOOK = docs/header.html docs/footer.html docs/rtd.css docs/rtd.js assets/logo/c2.svg assets/logo/c2-16.svg
+# whisper.cpp's API (docs/whisper.Doxyfile), which ours links into through its tag file; rebuilt when its headers or
+# the look change.
 WHISPER_TAG = $(BUILD)/docs/html/whisper/whisper.tag
 WHISPER_HEADERS = $(addprefix plugins/whisper/whisper.cpp/,include/whisper.h ggml/include/ggml.h ggml/include/ggml-backend.h)
-$(WHISPER_TAG): docs/whisper.Doxyfile $(WHISPER_HEADERS)
+$(WHISPER_TAG): docs/whisper.Doxyfile docs/whisper_main.md $(DOCS_LOOK) $(WHISPER_HEADERS)
 	@mkdir -p $(BUILD)/docs/html
 	@RTY_WHISPER_HEADERS="$(WHISPER_HEADERS)" $(DOXYGEN) docs/whisper.Doxyfile
 

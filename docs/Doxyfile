@@ -20,6 +20,8 @@ USE_MDFILE_AS_MAINPAGE = docs/pages/index.md
 EXAMPLE_PATH           = examples
 STRIP_FROM_PATH        = core/src .
 STRIP_FROM_INC_PATH    = core/src
+# The source pages show the files as they are, comments included.
+STRIP_CODE_COMMENTS    = NO
 
 # Pedantic: everything is documented, private members and file-local helpers too, every parameter and return value.
 EXTRACT_PRIVATE        = YES
@@ -42,16 +44,31 @@ WARN_IF_UNDOC_ENUM_VAL = YES
 WARN_AS_ERROR          = FAIL_ON_WARNINGS
 WARN_FORMAT            = "$file:$line: $text"
 
-# Look: doxygen-awesome-css's sidebar layout (Debian's doxygen-awesome-css, MIT), in Read the Docs colors.
+# Look: Read the Docs' layout and colors (docs/rtd.css, docs/rtd.js) on doxygen-awesome-css's sidebar layout, with its
+# light/dark switch, copy buttons and paragraph links (Debian's doxygen-awesome-css 2.3.4, MIT, made for Doxygen 1.9:
+# bootstrap.sh and CI install both from Debian, and the Makefile warns about any other Doxygen). The header and footer
+# are Doxygen 1.9.8's own with our scripts and footer line; DoxygenLayout.xml groups the tree: the pages (Guides and
+# Project, from docs/pages/guides.dox), then the API reference.
 GENERATE_LATEX         = NO
 HAVE_DOT               = NO
 GENERATE_TREEVIEW      = YES
 DISABLE_INDEX          = NO
 FULL_SIDEBAR           = NO
+TREEVIEW_WIDTH         = 300
 HTML_COLORSTYLE        = LIGHT
+PROJECT_LOGO           = assets/logo/c2.svg
+LAYOUT_FILE            = docs/DoxygenLayout.xml
+HTML_HEADER            = docs/header.html
+HTML_FOOTER            = docs/footer.html
 HTML_EXTRA_STYLESHEET  = /usr/share/doxygen-awesome-css/doxygen-awesome.css \
                          /usr/share/doxygen-awesome-css/doxygen-awesome-sidebar-only.css \
+                         /usr/share/doxygen-awesome-css/doxygen-awesome-sidebar-only-darkmode-toggle.css \
                          docs/rtd.css
+HTML_EXTRA_FILES       = /usr/share/doxygen-awesome-css/doxygen-awesome-darkmode-toggle.js \
+                         /usr/share/doxygen-awesome-css/doxygen-awesome-fragment-copy-button.js \
+                         /usr/share/doxygen-awesome-css/doxygen-awesome-paragraph-link.js \
+                         docs/rtd.js \
+                         assets/logo/c2-16.svg
 
 # Links into the C++ standard library's documentation (cppreference.com, Debian's cppreference-doc-en-html), and into
 # whisper.cpp's, built next to ours in html/whisper (the Makefile builds it first).
