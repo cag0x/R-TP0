@@ -773,6 +773,23 @@ static void test_home_page() {
     EXPECT("err no row", "scroll nothing like it");
 }
 
+// #79: a warning shows on Home until it's fixed or closed; an older one comes back; its button fixes it.
+static void test_home_warning() {
+    start_app("home-warning");
+    EXPECT("ok none", "warning");
+    EXPECT("ok R-TP0 is off", "page home");
+    EXPECT("ok model |", "warning set model|The speech model didn't load|Pick another model.|Try again");
+    EXPECT("ok shortcut:listen |", "warning set shortcut:listen|Ctrl+Alt+L is taken|Another program.|Change shortcut");
+    EXPECT("ok info: Ctrl+Alt+L is taken: Change shortcut close | R-TP0 is off", "page home");
+    EXPECT("ok model |", "warning close");  // closed: the older one is back
+    EXPECT("ok none", "warning clear model");
+    EXPECT("ok R-TP0 is off", "page home");
+    EXPECT("ok shortcut:listen |", "warning set shortcut:listen|Ctrl+Alt+L is taken|Another program.|Change shortcut");
+    EXPECT("ok shortcut:listen |", "warning click");  // Change shortcut: to the Shortcuts page
+    EXPECT("ok page=shortcuts", "settings-page");
+    EXPECT("ok none", "warning clear shortcut:listen");
+}
+
 static void test_shortcuts_page() {
     start_app("shortcuts");
     EXPECT("ok debug=Ctrl+Alt+U", "plugin-setting shortcuts debug");
@@ -1093,6 +1110,7 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
               RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker);
               RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_home_page); RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)
