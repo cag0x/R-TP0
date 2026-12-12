@@ -21,7 +21,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    pull request's title, start with one or more scopes: `core::plugin: Plugins can mark settings as advanced`,
    `core::plugin, app::ipc: ...`. The scopes and their owners are in `.github/scopes.toml`; a git hook and CI check
    them, and each scope's owners are assigned to the pull request.
-4. Run the tests: `ctest --test-dir build -L unit`, and `-L app` if you changed the app (see the README); if you
+4. Run the tests: `ctest --test-dir build -L unit`, and `-L app` if you changed the app (see the testing guide); if you
    changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
    Put a test next to the code it tests: `core/tests/` for the core, the plugin's folder for a plugin, and the
    top-level `tests/` only for tests that need the core and a plugin, or several plugins, together.
