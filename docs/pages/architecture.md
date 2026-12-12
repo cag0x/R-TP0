@@ -23,8 +23,8 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
 - **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its tabs, the live pipeline, IPC
   and the crash handler.
 - **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out.
-- **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, and the VRChat chatbox
-  output (`vrchat-osc`, OSC over UDP). Outputs are plugins too; the on-screen subtitle is the one built in.
+- **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, the VRChat chatbox
+  output (`vrchat-osc`, OSC over UDP) and the transcriber output (`transcriber`, the transcript as files). Outputs are plugins too; the on-screen subtitle is the one built in.
 
 ## From sound to subtitle
 

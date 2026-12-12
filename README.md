@@ -30,6 +30,11 @@ text leaves your PC, and there is no account, subscription or cloud service.
 
 - **VRChat chatbox:** the subtitle's text in VRChat's chatbox over OSC, kept short and steady (turn it on under
   **Outputs**; VRChat's OSC must be on).
+- **Transcriber:** while recording (Ctrl+Alt+R, or its **Transcriber** tab), the transcript as files in a folder you
+  pick: SRT, WebVTT and ASS subtitles, plain text, JSON lines, reStructuredText, a Word document, and your own text
+  templates (inja, Jinja-style). Turn it on under **Outputs**.
+- **Scripts:** Python scripts can listen to the results, or change and drop them before the outputs get them, over
+  the app's local connection (`scripts\` next to the app, `tools/results/` in the source; see the IPC guide).
 - **Plugins:** speech engines and outputs are DLLs with their own settings pages.
 - **Settings** are kept per user in `%APPDATA%\R-TP0\settings.ini`.
 
