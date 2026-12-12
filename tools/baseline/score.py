@@ -8,6 +8,11 @@ BLEU    translation quality against the English reference (sacrebleu); higher is
 delay   from the end of a clip's speech to its text on the simulated clock: median and 90th percentile.
 RTF     engine time / audio time; below 1 keeps up with live audio.
 changes/min, shown, lag: how the subtitle feels (jank), see jank.py.
+passed  LibriSpeech sets only: seconds of reference speech inside the detector's clips, of all of it; higher is
+        better. The reference speech is the 20 ms cells of the libri_clean file (the noise sets mix noise into the
+        same files) louder than its quiet floor (10th percentile) + 12 dB.
+false   LibriSpeech sets only: seconds of clips with no reference speech in them (false alarms); lower is better.
+        Neither is measured when the whole file is one clip (r-tp0-bench --detector none).
 """
 
 import json
@@ -17,6 +22,7 @@ from pathlib import Path
 import jiwer
 import numpy as np
 import sacrebleu
+import soundfile as sf
 from whisper_normalizer.english import EnglishTextNormalizer
 
 sys.path.insert(0, str(Path(__file__).parent))  # run with -I: jank.py beside it
@@ -32,6 +38,33 @@ def read_refs(path):
 
 def pct(values, q):
     return float(np.percentile(values, q)) if values else float("nan")
+
+
+CELL_MS = 20
+
+
+def speech_cells(uid):
+    """The clean file's speech: one bool per 20 ms cell (see passed in the module doc)."""
+    x, rate = sf.read(SETS / "libri_clean" / f"{uid}.wav", dtype="float32")
+    n = rate * CELL_MS // 1000
+    db = 10 * np.log10(np.mean(x[: len(x) // n * n].reshape(-1, n) ** 2, axis=1) + 1e-12)
+    return db > np.percentile(db, 10) + 12
+
+
+def detection(runs, ids):
+    """Seconds of reference speech, of it inside clips, and of clips without any (see passed / false)."""
+    speech = passed = false = 0.0
+    for uid in ids:
+        cells = speech_cells(uid)
+        inside = np.zeros(len(cells), bool)
+        for c in runs[uid]["clips"]:
+            a, b = c["start_ms"] // CELL_MS, min(c["end_ms"] // CELL_MS, len(cells))
+            inside[a:b] = True
+            if b > a and not cells[a:b].any():
+                false += (b - a) * CELL_MS / 1000
+        speech += cells.sum() * CELL_MS / 1000
+        passed += (cells & inside).sum() * CELL_MS / 1000
+    return speech, passed, false
 
 
 def score(results_dir, name):
@@ -64,6 +97,9 @@ def score(results_dir, name):
         "lag_p50": pct(lags, 50),
         "lag_p90": pct(lags, 90),
     }
+    whole = all(len(runs[u]["clips"]) == 1 and runs[u]["clips"][0]["start_ms"] == 0 for u in ids)
+    if name.startswith("libri") and ids and not whole:
+        row["speech_s"], row["passed_s"], row["false_s"] = detection(runs, ids)
     if name.startswith("fleurs"):
         row["bleu"] = sacrebleu.corpus_bleu(hyps, [[refs[uid] for uid in ids]]).score
         row["chrf"] = sacrebleu.corpus_chrf(hyps, [[refs[uid] for uid in ids]]).score
@@ -91,18 +127,23 @@ def table(rows):
     lines = [
         (
             "| set | WER % (sub/del/ins of words) | BLEU | chrF | delay p50 / p90 (ms) | RTF "
-            "| changes/min | shown p50 / p90 (ms) | lag p50 / p90 (ms) |"
+            "| changes/min | shown p50 / p90 (ms) | lag p50 / p90 (ms) | passed s (%) | false s |"
         ),
-        "|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         wer = f"{r['wer']:.1f} ({r['sub']}/{r['dele']}/{r['ins']} of {r['words']})" if "wer" in r else ""
         bleu = f"{r['bleu']:.1f}" if "bleu" in r else ""
         chrf = f"{r['chrf']:.1f}" if "chrf" in r else ""
         miss = f" ({r['missing']} missing)" if r["missing"] else ""
+        det = (
+            f"{r['passed_s']:.0f} of {r['speech_s']:.0f} ({100 * r['passed_s'] / r['speech_s']:.0f}%) | {r['false_s']:.1f}"
+            if "passed_s" in r
+            else " | "
+        )
         lines.append(
             f"| {r['set']}{miss} | {wer} | {bleu} | {chrf} | "
-            f"{ms(r, 'delay')} | {r['rtf']:.3f} | {r['changes_per_min']:.1f} | {ms(r, 'shown')} | {ms(r, 'lag')} |"
+            f"{ms(r, 'delay')} | {r['rtf']:.3f} | {r['changes_per_min']:.1f} | {ms(r, 'shown')} | {ms(r, 'lag')} | {det} |"
         )
     return "\n".join(lines)
 

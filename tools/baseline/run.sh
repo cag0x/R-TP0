@@ -3,20 +3,27 @@
 #   tools/baseline/run.sh <model file> [<label>] [-- <r-tp0-bench options, e.g. --set listening.post_ms=300>]
 # Results: build/tmp/baseline/results/<label>/<set>.jsonl and scores.json; the table is printed.
 # Needs: cmake --build build, tools/baseline/fetch.sh, build/venv/bin/python tools/baseline/prepare.py.
+# SETS=<dir> runs other copies of the sets (e.g. denoised, tools/baseline/denoise); ENGINE_SETS=<dir> gives the engine
+# that dir's copy of each file while the detector hears SETS' (r-tp0-bench --list's third column). Scored against
+# build/tmp/baseline/sets' references either way.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 model="$1"; shift
 label="$(basename "$model" .bin)"
 [[ $# -gt 0 && $1 != -- ]] && { label="$1"; shift; }
 [[ ${1:-} == -- ]] && shift
-sets="$root/build/tmp/baseline/sets" out="$root/build/tmp/baseline/results/$label"
+sets="${SETS:-$root/build/tmp/baseline/sets}" engine_sets="${ENGINE_SETS:-}" out="$root/build/tmp/baseline/results/$label"
 [[ -d $sets ]] || { echo "no sets: run fetch.sh and prepare.py first" >&2; exit 1; }
 mkdir -p "$out"
 for dir in "$sets"/*/; do
     name="$(basename "$dir")"
     list="$out/$name.list"
     : > "$list"
-    for wav in "$dir"*.wav; do printf '%s\t%s\n' "$(basename "$wav" .wav)" "$(wslpath -w "$wav")" >> "$list"; done
+    for wav in "$dir"*.wav; do
+        printf '%s\t%s' "$(basename "$wav" .wav)" "$(wslpath -w "$wav")" >> "$list"
+        [[ -z $engine_sets ]] || printf '\t%s' "$(wslpath -w "$engine_sets/$name/$(basename "$wav")")" >> "$list"
+        printf '\n' >> "$list"
+    done
     extra=()
     [[ $name == fleurs_* ]] || extra=(--set whisper-engine.language=en)  # English speech: no language guessing
     echo "$label: $name" >&2

@@ -77,4 +77,9 @@ Tests say whether something works; how well the speech pipeline works is measure
 delay per set, and the jank metrics (`jank.py`, from the subtitle's timeline): words changed while shown per minute,
 how long a replaced word was on screen, and each word's lag from being spoken to taking its final form. Run it before
 and after a change to the detector or an engine, and put the numbers in the pull request. `ctest -R jank` runs
-`jank.py`'s self-test.
+`jank.py`'s self-test. On the LibriSpeech sets the score also has the detector's share: seconds of speech inside its
+clips (measured against the clean copy of each file) and seconds of clips with no speech (false alarms).
+`SETS=<dir> run.sh` runs other copies of the sets, and `ENGINE_SETS=<dir>` gives the engine those while the detector
+hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
+`fetch.sh` gets them, `denoise.py <name>` writes a denoised copy of the sets, `matrix.sh <model>` runs every
+combination and `summary.py <model>` prints the tables.
