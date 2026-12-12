@@ -2134,7 +2134,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         pill(hwnd, PillKind::Warning,  // the same words as Home's bar: the keys, then the action they were for
              *combo + " is taken by another app. Pick other keys for " + SHORTCUTS[wp].label + ".");
         rty::app::set_warning({std::string("shortcut:") + SHORTCUTS[wp].key,
-                               widen(*combo) + L" is taken by another app", L"Another program already uses these keys.",
+                               widen(*combo) + L" is taken by another app",
+                               L"Pick other keys for " + widen(SHORTCUTS[wp].label),  // which one (greta)
                                L"Change shortcut"});
         return 0;
     }
