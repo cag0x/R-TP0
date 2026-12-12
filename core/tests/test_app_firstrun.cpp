@@ -1,12 +1,36 @@
 // The first run in the real app (issue #81): walked over IPC `firstrun`, closed, and marked done.
+// The Model step downloads from http_server.h on 127.0.0.1 (--catalog-url) into its own --models-dir, as in
+// test_app_download.cpp: no internet, nothing in the user's folders.
+#include <chrono>
 #include "app_test.h"
+#include "http_server.h"
 
 using app_test::send;
 using app_test::start_app;
 using app_test::tmp;
 
+// A fresh models folder for a test, holding the given model files (empty: nothing loads them in these tests).
+static std::wstring models_dir(const std::string& name, std::initializer_list<const char*> files) {
+    std::wstring dir = app_test::build_dir() + L"\\tmp\\app-" + rty::widen(name) + L"-models";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    for (auto* f : files) app_test::write_file(dir + L"\\" + rty::widen(f), "");
+    return dir;
+}
+
+// Waits up to ms for the first run's state to contain text; returns the last reply.
+static std::string wait_for(const std::string& command, const std::string& text, int ms) {
+    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    std::string got;
+    while ((got = send(command)).find(text) == std::string::npos && std::chrono::steady_clock::now() < end) Sleep(50);
+    return got;
+}
+
 static void test_walk_and_skip() {
-    start_app("firstrun");  // --settings-dir: not shown by itself
+    // --settings-dir: not shown by itself. echo-tiny on disk: the Model step goes on without downloading.
+    start_app("firstrun", false, L"test-plugins",
+              L"--debug --models-dir \"" + models_dir("firstrun", {"echo-tiny.bin"}) + L"\"");
     EXPECT("ok visible=0", "firstrun");
     EXPECT("err the first run isn't shown", "firstrun next");
     EXPECT("ok visible=1 step=1/6 title=Subtitles for everything you hear | buttons=Skip setup,Get started",
@@ -15,17 +39,24 @@ static void test_walk_and_skip() {
     EXPECT("ok visible=1 step=3/6 title=Where do the voices come from? | buttons=Skip setup,Back,Next | ",
            "firstrun next");
     EXPECT_HAS("| picked=1 | meters=", "firstrun");  // Sound on this PC; the outputs are metered
-    EXPECT_HAS("| Sound on this PC: radio drawn", "firstrun");
+    EXPECT_HAS("| Sound on this PC: radio drawn drawn", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-3.png"));
     EXPECT("err no card 99 on this step", "firstrun pick 99");
     EXPECT_HAS("| picked=1", "firstrun pick 1");
     EXPECT("ok source=Default output (what you hear)", "plugin-setting input source");
+    // A card per model the catalog names: echo's one.
+    EXPECT("ok visible=1 step=5/6 title=Download the speech model | buttons=Skip setup,Back,Next | ", "firstrun next");
+    EXPECT_HAS("| model=echo-tiny | info=", "firstrun");
+    EXPECT_HAS("| Test model: radio drawn drawn", "firstrun");
+    EXPECT("ok model=echo-tiny.bin", "plugin-setting input model");  // the file on disk, picked
     EXPECT("ok visible=1 step=6/6 title=Try it | buttons=Back,Finish | ", "firstrun next");
+    EXPECT_HAS("| start=on", "firstrun");
     EXPECT_HAS("Ready: accent", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-6.png"));
     EXPECT_HAS("Good to know › Start and stop anywhere, also in games: drawn", "firstrun");
     EXPECT_HAS("Good to know › Find R-TP0 again: drawn", "firstrun");
     EXPECT("err no Skip setup on the last step", "firstrun skip");
+    EXPECT("ok visible=1 step=5/6", "firstrun back");
     EXPECT("ok visible=1 step=3/6", "firstrun back");
     EXPECT("ok visible=1 step=1/6", "firstrun back");
     EXPECT("ok visible=1 step=1/6", "firstrun back");  // nothing before Welcome
@@ -35,6 +66,7 @@ static void test_walk_and_skip() {
                      std::string::npos);
     EXPECT("ok visible=1 step=1/6", "firstrun show");  // again, as from About and help
     EXPECT("ok visible=1 step=3/6", "firstrun next");
+    EXPECT("ok visible=1 step=5/6", "firstrun next");
     EXPECT("ok visible=1 step=6/6", "firstrun next");
     EXPECT("ok visible=0", "firstrun next");  // Finish
     EXPECT("ok", "debug-log-has First run finished");
@@ -49,20 +81,69 @@ static void test_first_start_shows_it() {
 // The Languages step, with the shipped Whisper engine: its drop-downs set the engine's settings; Try it names all
 // three choices: the source, the languages as the engine's page names them, the model.
 static void test_summary_names_the_languages() {
-    start_app("firstrun-summary", false, L"plugins");  // the shipped Whisper engine
+    // The shipped Whisper engine; Balanced on disk, so the Model step picks it and doesn't download.
+    start_app("firstrun-summary", false, L"plugins",
+              L"--debug --models-dir \"" + models_dir("firstrun-summary", {"ggml-small-q5_1.bin"}) + L"\"");
     EXPECT("ok visible=1 step=1/6", "firstrun show");
     EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT("ok visible=1 step=4/6 title=Which languages? | buttons=Skip setup,Back,Next | ", "firstrun next");
     EXPECT_HAS("| People speak: dropdown | Show subtitles in: dropdown", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-4.png"));
-    EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English", "firstrun next");
+    EXPECT("ok visible=1 step=5/6 title=Download the speech model", "firstrun next");
+    EXPECT_HAS("| Fast: radio drawn | Balanced: radio drawn drawn | Accurate: radio drawn | Most accurate: radio drawn",
+               "firstrun");                        // the pills: a size, or Recommended and ✓ Downloaded
+    EXPECT_HAS("| model=small-q5_1", "firstrun");  // on disk: picked, whatever the graphics card
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-5.png"));
+    EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English · Balanced model", "firstrun next");
+    EXPECT("ok visible=1 step=5/6", "firstrun back");
     EXPECT("ok visible=1 step=4/6", "firstrun back");
     EXPECT("ok visible=1 step=4/6", "firstrun choose language ja");
     EXPECT("ok visible=1 step=4/6", "firstrun choose translate false");
     EXPECT("err no klingon for language", "firstrun choose language klingon");
     EXPECT("ok language=ja", "plugin-setting whisper-engine language");  // set as the engine's page sets it
+    EXPECT("ok visible=1 step=5/6", "firstrun next");
     EXPECT_HAS(" | summary=Sound on this PC · 日本語 · Japanese ·", "firstrun next");
 }
 
+// The Model step's download: Next starts it and the step shows it; Cancel stops it; Try it's Start waits for it;
+// closing the window doesn't stop it. echo-tiny, 16 MiB over 8 connections of 256 KiB/s: about 8 s.
+static void test_model_download() {
+    test_http::Server server(16 << 20, 256 << 10);
+    start_app("firstrun-model", false, L"test-plugins",
+              L"--debug --catalog-url http://127.0.0.1:" + std::to_wstring(server.port) + L" --models-dir \"" +
+                  models_dir("firstrun-model", {}) + L"\"");
+    EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=3/6", "firstrun next");
+    EXPECT("ok visible=1 step=5/6", "firstrun next");
+    EXPECT("err no download on this step", "firstrun cancel");
+    EXPECT_HAS("| buttons=Skip setup,Back,Download | ", "firstrun");   // not on disk
+    EXPECT_HAS("| buttons=Skip setup,Back,Next | ", "firstrun next");  // starts it: the same step, with its row
+    EXPECT_HAS("| downloading", "firstrun");
+    EXPECT_HAS("Downloading Test model: drawn button", "firstrun");
+    std::string got = wait_for("fetch", "% of 16 MB, ", 5000);
+    Sleep(600);  // the step shows it twice a second
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-5-download.png"));
+    EXPECT_HAS("step=5/6", "firstrun cancel");
+    EXPECT("ok cancelled", "fetch");
+    got = send("firstrun");
+    TEST_ASSERT_TRUE_MESSAGE(got.find("| downloading") == std::string::npos, got.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(got.find("Back,Download | ") != std::string::npos, got.c_str());
+    // Again; on to Try it while it runs: Start waits. Skip setup closes the window; the download goes on.
+    EXPECT_HAS("| downloading", "firstrun next");
+    EXPECT_HAS("step=6/6", "firstrun next");
+    got = wait_for("firstrun", "| start=waiting", 2000);
+    TEST_ASSERT_TRUE_MESSAGE(got.find("| start=waiting") != std::string::npos, got.c_str());
+    EXPECT("ok visible=1 step=5/6", "firstrun back");
+    EXPECT("ok visible=0", "firstrun skip");
+    got = wait_for("fetch", "ok done echo-tiny", 20000);
+    TEST_ASSERT_EQUAL_STRING("ok done echo-tiny, verified (SHA-256)", got.c_str());
+    EXPECT("ok listen=false", "plugin-setting input listen");  // downloading didn't start listening
+    // Shown again: the model is in, ticked and picked.
+    EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=3/6", "firstrun next");
+    EXPECT_HAS("| model=echo-tiny", "firstrun next");
+    EXPECT_HAS("| start=on", "firstrun next");
+}
+
 RTY_APP_TESTS(RUN_TEST(test_walk_and_skip); RUN_TEST(test_first_start_shows_it);
-              RUN_TEST(test_summary_names_the_languages);)
+              RUN_TEST(test_summary_names_the_languages); RUN_TEST(test_model_download);)

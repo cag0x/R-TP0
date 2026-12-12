@@ -4,8 +4,10 @@
 #include "rty/app/first_run.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 #include "rty/app/app_icon.h"
+#include "rty/app/model_page.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -90,8 +92,12 @@ FirstRun::~FirstRun() {
 }
 
 void FirstRun::show() {
-    steps_ = {WELCOME, SOUND, LANGUAGES, TRY};  // an engine without language settings has no Languages step
-    if (!hooks_.languages || hooks_.languages().empty()) steps_.erase(steps_.begin() + 2);
+    // An engine without language settings has no Languages step; one without a catalog no Model step.
+    steps_ = {WELCOME, SOUND};
+    if (hooks_.languages && !hooks_.languages().empty()) steps_.push_back(LANGUAGES);
+    if (hooks_.models && !hooks_.models().empty()) steps_.push_back(MODEL);
+    steps_.push_back(TRY);
+    model_pick_.clear();
     go(WELCOME);
     // Centered on the screen the cursor is on.
     MONITORINFO mi{sizeof mi};
@@ -150,6 +156,8 @@ void FirstRun::go(Step step) {
     meters_.clear();  // their captures stop
     cards_.clear();
     dropdowns_.clear();
+    download_row_ = -1;
+    download_bar_ = nullptr;
     picked_ = -1;
     page_.reset();
     start_ = nullptr;
@@ -175,6 +183,11 @@ void FirstRun::go(Step step) {
         text_ = L"You can change these any time on the Home page.";
         build_languages();
         break;
+    case MODEL:
+        title_ = L"Download the speech model";
+        text_ = L"The model is what understands speech. It's downloaded once and stays on your PC.";
+        build_model();
+        break;
     case TRY:
         title_ = L"Try it";
         text_ = L"Press Start and play a video with speech. Subtitles appear at the bottom of your screen.";
@@ -185,6 +198,7 @@ void FirstRun::go(Step step) {
     }
     bool last = step_ == steps_.back();
     SetWindowTextW(next_, step == WELCOME ? L"Get started" : last ? L"Finish" : L"Next");
+    name_next();
     ShowWindow(back_, step == WELCOME ? SW_HIDE : SW_SHOW);
     ShowWindow(skip_, last ? SW_HIDE : SW_SHOW);
     layout();
@@ -195,6 +209,7 @@ void FirstRun::build_try() {
     page_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
     page_->group(L"");
     Page::RowId ready = page_->row(L"Ready", hooks_.summary ? hooks_.summary() : L"");
+    ready_row_ = ready;
     start_ = page_->add_button(
         ready, L"Start",
         [this] {
@@ -244,41 +259,21 @@ void FirstRun::build_try() {
     });
     page_->arrange();
     ShowWindow(page_->hwnd(), SW_SHOW);
+    SetTimer(wnd_, METER_TIMER, 50, nullptr);  // follows a download still running
 }
 
-HWND FirstRun::add_side(Page::RowId row, const std::wstring& pill, const float* level) {
-    int pill_w = pill.empty() ? 0 : width_of(fonts_.small, pill) + px(20);
-    int w = pill_w + (level ? px(120) + (pill_w ? px(12) : 0) : 0);
-    auto paint = [this, pill, pill_w, level](HDC dc, const RECT& r, const Palette& p) {
-        int x = r.left;
-        if (pill_w) {  // a rounded pill in the field color
-            int h = px(22), y = (r.top + r.bottom - h) / 2;
-            HBRUSH fill = CreateSolidBrush(p.field);
-            HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
-            RoundRect(dc, x, y, x + pill_w, y + h, h, h);
-            SelectObject(dc, ob);
-            SelectObject(dc, op);
-            DeleteObject(fill);
-            RECT t{x, y, x + pill_w, y + h};
-            HGDIOBJ of = SelectObject(dc, fonts_.small);
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, p.text);
-            DrawTextW(dc, pill.c_str(), -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(dc, of);
-            x += pill_w + px(12);
-        }
-        if (level) {  // the track, and the level in the "fine" color
-            RECT track{x, (r.top + r.bottom) / 2 - px(3), r.right, (r.top + r.bottom) / 2 + px(3)};
-            HBRUSH t = CreateSolidBrush(p.border), f = CreateSolidBrush(p.ok);
-            FillRect(dc, &track, t);
-            RECT fill = track;
-            fill.right = track.left + (int)((track.right - track.left) * std::clamp(*level, 0.0f, 1.0f));
-            FillRect(dc, &fill, f);
-            DeleteObject(t);
-            DeleteObject(f);
-        }
-    };
-    return page_->add_drawn(row, MulDiv(w, 100, px(100)), pill.empty() ? L"Level" : pill, paint);
+HWND FirstRun::add_level(Page::RowId row, const float* level) {
+    // The track, and the level in the "fine" color.
+    return page_->add_drawn(row, 120, L"Level", [level](HDC dc, const RECT& r, const Palette& p) {
+        RECT track{r.left, (r.top + r.bottom) / 2 - px(3), r.right, (r.top + r.bottom) / 2 + px(3)};
+        HBRUSH t = CreateSolidBrush(p.border), f = CreateSolidBrush(p.ok);
+        FillRect(dc, &track, t);
+        RECT fill = track;
+        fill.right = track.left + (int)((track.right - track.left) * std::clamp(*level, 0.0f, 1.0f));
+        FillRect(dc, &fill, f);
+        DeleteObject(t);
+        DeleteObject(f);
+    });
 }
 
 void FirstRun::add_card(Page::RowId row, bool selected, std::function<void()> chosen) {
@@ -315,6 +310,170 @@ void FirstRun::meter(size_t i) {
     if (!m.capture->start(m.source.device ? &*m.source.device : nullptr, why, sink))
         m.capture.reset();  // a device that can't open shows an empty bar
     if (m.source.microphone && m.row >= 0) page_->set_description(m.row, about(m));
+}
+
+namespace {
+
+/// A download's progress as the Model step shows it, from IPC `fetch`'s "downloading <name>: 42% of 181 MB, 3.1
+/// MB/s, ...": "42% of 181 MB, about 2 minutes left"; the time once the rate is measured.
+/// @param state The download's state.
+/// @return The text; "" if it isn't downloading.
+std::wstring progress_text(const std::string& state) {
+    size_t colon = state.find(": ");
+    int percent = 0;
+    unsigned long mb = 0;
+    double rate = 0;
+    if (state.rfind("downloading ", 0) != 0 || colon == std::string::npos) return L"";
+    int n = std::sscanf(state.c_str() + colon + 2, "%d%% of %lu MB, %lf MB/s", &percent, &mb, &rate);
+    if (n < 2) return widen(state.substr(colon + 2));
+    std::wstring out = std::to_wstring(percent) + L"% of " + size_text(uint64_t(mb) << 20);
+    if (n < 3 || rate <= 0) return out;
+    double seconds = mb * (100 - percent) / 100.0 / rate;
+    int minutes = int(seconds / 60 + 0.5);
+    return out + (minutes < 1    ? L", less than a minute left"
+                  : minutes == 1 ? L", about 1 minute left"
+                                 : L", about " + std::to_wstring(minutes) + L" minutes left");
+}
+
+/// Whether a model fits a graphics card: what it needs, and 1 GB left for the rest (a game).
+/// @param m The model.
+/// @param gpu The card.
+/// @return True if it does.
+bool fits(const FirstRunModel& m, const Gpu& gpu) { return m.vram_bytes + (1ull << 30) <= gpu.total_bytes; }
+
+}  // namespace
+
+size_t FirstRun::advise(const std::vector<FirstRunModel>& models, std::wstring& advice, size_t& recommended) const {
+    auto at = [&](const std::string& id) -> size_t {
+        for (size_t i = 0; i < models.size(); ++i)
+            if (models[i].id == id) return i;
+        return models.size();
+    };
+    // The catalog's recommended model (Balanced), a smaller one if it doesn't fit; without a graphics card, the first.
+    size_t pick = 0;
+    for (size_t i = 0; i < models.size(); ++i)
+        if (models[i].recommended) pick = i;
+    std::optional<Gpu> gpu = hooks_.gpu ? hooks_.gpu() : std::nullopt;
+    if (!gpu) {
+        pick = 0;
+        advice =
+            L"No graphics card found: models run on the processor, slowly. We picked " + models[0].card + L" for you.";
+    } else {
+        while (pick > 0 && !fits(models[pick], *gpu)) --pick;
+        std::wstring name = widen(gpu->name);
+        bool all = std::all_of(models.begin(), models.end(), [&](auto& m) { return fits(m, *gpu); });
+        advice = all ? L"Your graphics card (" + name + L") runs every model."
+                     : L"Your graphics card (" + name + L") has " + size_text(gpu->total_bytes) + L": " +
+                           models.back().card + L" may be slow, or leave little for games.";
+        advice += L" We picked " + models[pick].card + L" for you.";
+    }
+    recommended = pick;
+    std::string now = hooks_.model ? hooks_.model() : "";
+    if (!model_pick_.empty() && at(model_pick_) < models.size()) return at(model_pick_);  // the user's pick
+    if (at(now) < models.size() && models[at(now)].on_disk) return at(now);  // the model in use, downloaded
+    for (size_t i = models.size(); i-- > 0;)
+        if (models[i].on_disk) return i;  // a downloaded one, not to download another
+    return pick;
+}
+
+void FirstRun::build_model() {
+    page_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
+    models_ = hooks_.models ? hooks_.models() : std::vector<FirstRunModel>{};
+    std::wstring advice;
+    size_t advised = 0, pick = advise(models_, advice, advised);
+    page_->info(Page::Info::Message, advice);
+    page_->group(L"");
+    for (size_t i = 0; i < models_.size(); ++i) {
+        const FirstRunModel& m = models_[i];
+        Page::RowId row = page_->row(m.card, m.description);
+        std::string id = m.id;
+        add_card(row, i == pick, [this, id] {
+            model_pick_ = id;
+            name_next();
+        });
+        if (i == advised) page_->add_pill(row, L"Recommended");
+        page_->add_pill(row, m.on_disk ? L"\u2713 Downloaded" : size_text(m.download_bytes));
+    }
+    if (pick < models_.size()) model_pick_ = models_[pick].id;
+    // While a download runs: what it is, its bar and Cancel.
+    download_seen_ = hooks_.download_state ? hooks_.download_state() : "idle";
+    if (download_seen_.rfind("downloading ", 0) == 0) {
+        page_->group(L"");
+        size_t colon = download_seen_.find(": ");
+        std::string name = download_seen_.substr(12, colon - 12);
+        std::wstring card = widen(name);
+        for (auto& m : models_)
+            if (m.id == name) card = m.card;
+        download_row_ = page_->row(L"Downloading " + card, progress_text(download_seen_));
+        download_done_ = colon == std::string::npos ? 0 : std::atoi(download_seen_.c_str() + colon + 2) / 100.0f;
+        download_bar_ =
+            page_->add_drawn(download_row_, 160, L"Progress", [this](HDC dc, const RECT& r, const Palette& p) {
+                RECT track{r.left, (r.top + r.bottom) / 2 - px(2), r.right, (r.top + r.bottom) / 2 + px(2)};
+                HBRUSH t = CreateSolidBrush(p.border), f = CreateSolidBrush(p.accent);
+                FillRect(dc, &track, t);
+                RECT fill = track;
+                fill.right = track.left + (int)((track.right - track.left) * download_done_);
+                FillRect(dc, &fill, f);
+                DeleteObject(t);
+                DeleteObject(f);
+            });
+        page_->add_button(download_row_, L"Cancel", [this] {
+            if (hooks_.cancel_download) hooks_.cancel_download();
+        });
+    }
+    page_->arrange();
+    ShowWindow(page_->hwnd(), SW_SHOW);
+    SetTimer(wnd_, METER_TIMER, 50, nullptr);  // follows the download
+}
+
+void FirstRun::name_next() {
+    if (step_ != MODEL) return;
+    bool download = download_row_ < 0;  // while one runs, Next goes on
+    for (auto& m : models_)
+        if (m.id == model_pick_ && m.on_disk) download = false;
+    SetWindowTextW(next_, download ? L"Download" : L"Next");
+    InvalidateRect(next_, nullptr, TRUE);
+}
+
+bool FirstRun::next_from_model() {
+    std::string state = hooks_.download_state ? hooks_.download_state() : "idle";
+    if (state.rfind("downloading ", 0) == 0) return true;  // it goes on while we go on; Try it waits for it
+    for (auto& m : models_) {
+        if (m.id != model_pick_) continue;
+        if (m.on_disk) {
+            if (hooks_.set_model) hooks_.set_model(m.id);
+            return true;
+        }
+        if (!hooks_.download || !hooks_.download(m.id)) return true;  // another download runs: Try it waits for it
+        go(MODEL);                                                    // the same step, now with the download's row
+        return false;
+    }
+    return true;
+}
+
+void FirstRun::follow_download() {
+    std::string state = hooks_.download_state ? hooks_.download_state() : "idle";
+    bool running = state.rfind("downloading ", 0) == 0;
+    size_t colon = state.find(": ");
+    std::wstring detail = progress_text(state);
+    if (step_ == TRY && start_) {  // Start waits for the model
+        EnableWindow(start_, !running);
+        std::wstring summary = hooks_.summary ? hooks_.summary() : L"";
+        page_->set_description(ready_row_, running ? L"Waiting for the model: " + detail : summary);
+    }
+    if (step_ != MODEL || state == download_seen_) return;
+    bool was = download_seen_.rfind("downloading ", 0) == 0;
+    download_seen_ = state;
+    if (running != was) {  // started or ended: the cards (✓ Downloaded) and the row change
+        go(MODEL);
+        if (state.rfind("err ", 0) == 0) page_->info(Page::Info::Error, widen(state.substr(4)));
+        return;
+    }
+    if (running && download_row_ >= 0) {
+        page_->set_description(download_row_, detail);
+        download_done_ = std::clamp(std::atoi(state.c_str() + colon + 2) / 100.0f, 0.0f, 1.0f);
+        InvalidateRect(download_bar_, nullptr, FALSE);
+    }
 }
 
 void FirstRun::build_languages() {
@@ -356,7 +515,8 @@ void FirstRun::build_sound() {
                 }
             meter(i);
         });
-        m->bar = add_side(row, src.recommended ? L"Recommended" : L"", &m->shown);
+        if (src.recommended) page_->add_pill(row, L"Recommended");
+        m->bar = add_level(row, &m->shown);
         meters_.push_back(std::move(m));
     }
     for (size_t i = 0; i < meters_.size(); ++i)
@@ -373,6 +533,8 @@ void FirstRun::close(bool skipped) {
     cards_.clear();
     page_.reset();  // a step's meters and captures stop with its page
     start_ = nullptr;
+    download_row_ = -1;  // the download goes on: only Cancel stops it
+    download_bar_ = nullptr;
     if (hooks_.done) hooks_.done(skipped);
 }
 
@@ -493,7 +655,7 @@ std::string FirstRun::command(const std::string& arg) {
         } else if (arg == "next") {
             if (step_ == steps_.back())
                 close(false);
-            else
+            else if (step_ != MODEL || next_from_model())
                 go(neighbour(true));
         }
     } else if (arg.rfind("pick ", 0) == 0) {
@@ -502,6 +664,10 @@ std::string FirstRun::command(const std::string& arg) {
         page_->set_radio(cards_[n - 1].radio);
         picked_ = n - 1;
         cards_[n - 1].chosen();
+    } else if (arg == "cancel") {
+        if (step_ != MODEL || download_row_ < 0) return "err no download on this step";
+        if (hooks_.cancel_download) hooks_.cancel_download();
+        follow_download();
     } else if (arg.rfind("choose ", 0) == 0) {
         size_t sp = arg.find(' ', 7);
         std::string key = arg.substr(7, sp == std::string::npos ? sp : sp - 7);
@@ -518,7 +684,7 @@ std::string FirstRun::command(const std::string& arg) {
         }
         return "err no drop-down " + key + " on this step";
     } else if (!arg.empty() && arg != "state")
-        return "err usage: firstrun [state | show | next | back | skip | pick <n> | choose <key> <value>]";
+        return "err usage: firstrun [state | show | next | back | skip | pick <n> | choose <key> <value> | cancel]";
     std::string out = std::string("ok visible=") + (visible() ? "1" : "0") + " step=" + std::to_string((int)step_) +
                       "/6 title=" + narrow(title_);
     std::string buttons;
@@ -529,6 +695,12 @@ std::string FirstRun::command(const std::string& arg) {
     }
     out += " | buttons=" + buttons;
     if (step_ == TRY && hooks_.summary) out += " | summary=" + narrow(hooks_.summary());
+    if (step_ == TRY && start_) out += std::string(" | start=") + (IsWindowEnabled(start_) ? "on" : "waiting");
+    if (step_ == MODEL && page_) {
+        out += " | model=" + model_pick_;
+        if (download_row_ >= 0) out += " | downloading";
+        if (!page_->info_text().empty()) out += " | info=" + narrow(page_->info_text());
+    }
     if (!cards_.empty()) out += " | picked=" + std::to_string(picked_ + 1);
     if (step_ == SOUND) {
         int running = 0;
@@ -564,7 +736,8 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
         brush = CreateSolidBrush(palette_.surface);
         return (LRESULT)brush;
     }
-    case WM_TIMER:                                    // the levels: the loudest since the last draw, falling slowly
+    case WM_TIMER:  // the levels: the loudest since the last draw, falling slowly
+        if (wp == METER_TIMER && ticks_ % 10 == 9) follow_download();
         if (wp == METER_TIMER && ++ticks_ % 20 == 0)  // once a second: Windows' default output may have changed
             for (auto& m : meters_)
                 if (!m->source.device) page_->set_description(m->row, about(*m));

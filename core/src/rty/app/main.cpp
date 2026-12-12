@@ -359,6 +359,18 @@ static void post_status(HWND hwnd, const std::string& text,
     PostMessageW(hwnd, WM_PIPELINE_RESULT, 1, (LPARAM) new rty::models::Result{text, flags});
 }
 
+/// The Input page's Model choice for a catalog model: its download entry, or its file's name if it was on disk at
+/// start.
+/// @param name The model's name in the catalog.
+/// @return The choice; "" if it's neither.
+static std::string model_choice(const std::string& name) {
+    for (auto& c : g_catalog)
+        if (c.name == name) return c.label;
+    for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
+        if (c.info->name == name && !c.path.empty()) return rty::narrow(std::filesystem::path(c.path).filename());
+    return "";
+}
+
 /// Downloads a catalog model on its own thread, the progress shown as the subtitle. When it's in (WM_FETCH_DONE),
 /// the Input page is applied again, so listening starts. One at a time: while one runs, this only says so.
 /// @param hwnd The subtitle window, told when it's done.
@@ -518,10 +530,12 @@ static void refresh_devices() {
 /// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
     if (g_input == g_input_applied) return;
+    bool was_listening = g_input_applied.listen;
     g_input_applied = g_input;
     g_pipeline->stop();
     if (!g_input.listen) {
-        cancel_fetch(hwnd);  // turning listening off cancels a download
+        // Turning listening off cancels a download; one the first run started goes on while not listening.
+        if (was_listening) cancel_fetch(hwnd);
         return;
     }
     std::string why;
@@ -2103,6 +2117,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             if (!language.empty()) source += L" · " + widen(language) + (translate == "false" ? L"" : L" → English");
         }
         std::string model = g_input.model.substr(0, g_input.model.find(" ("));  // the label without its size
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))   // its card's name: "Balanced"
+            if (c.info->title && model_choice(c.info->name) == g_input.model) model = c.info->title;
         return model.empty() ? source : source + L" · " + widen(model) + L" model";
     };
     hooks.scene = [](int w, int h) {
@@ -2144,6 +2160,49 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     };
     hooks.listening = [] { return g_input.listen; };
     hooks.toggle_listening = [] { run_shortcut("listen"); };
+    hooks.models = [] {
+        std::vector<rty::app::FirstRunModel> out, all;
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs)) {
+            if (c.engine != g_input.engine) continue;
+            std::string file = c.info->url;
+            file = file.substr(file.rfind('/') + 1);
+            std::error_code ec;
+            bool on_disk = !c.path.empty() || std::filesystem::exists(g_models_dir + L"\\" + widen(file), ec);
+            rty::app::FirstRunModel m{c.info->name,           widen(c.info->name), L"",
+                                      c.info->download_bytes, c.info->vram_bytes,  on_disk,
+                                      c.info->recommended};
+            all.push_back(m);
+            if (!c.info->title) continue;  // the Speech model page's "More models"
+            m.card = widen(c.info->title);
+            m.description = widen(c.info->description ? c.info->description : "");
+            out.push_back(m);
+        }
+        std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.download_bytes < b.download_bytes; });
+        return out.empty() ? all : out;
+    };
+    hooks.gpu = [] { return rty::gpu_info(); };
+    hooks.model = [] {
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
+            if (model_choice(c.info->name) == g_input.model) return std::string(c.info->name);
+        return std::string();
+    };
+    hooks.set_model = [](const std::string& name) {
+        std::string choice = model_choice(name);
+        if (!choice.empty()) g_window->plugin_setting("input model " + choice);
+    };
+    hooks.download = [hwnd](const std::string& name) {
+        for (auto& c : g_catalog)
+            if (c.name == name) {
+                g_window->plugin_setting("input model " + c.label);
+                return start_fetch(hwnd, c);
+            }
+        return false;
+    };
+    hooks.download_state = [] {
+        std::lock_guard<std::mutex> lock(g_fetch_mutex);
+        return g_fetch_state;
+    };
+    hooks.cancel_download = [hwnd] { cancel_fetch(hwnd); };
     hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };
     hooks.done = [&settings](bool skipped) {
         settings.set("app", "first_run", "done");

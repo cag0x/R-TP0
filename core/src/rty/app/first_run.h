@@ -13,6 +13,7 @@
 #include "rty/app/controls.h"
 #include "rty/app/shell.h"
 #include "rty/core/audio_capture.h"
+#include "rty/core/gpu.h"
 
 namespace rty::app {
 
@@ -38,6 +39,17 @@ struct FirstRunChoice {
     std::string value;                 ///< the value now
 };
 
+/// A speech model the Model step offers.
+struct FirstRunModel {
+    std::string id;               ///< the Input page's Model choice for it
+    std::wstring card;            ///< "Balanced"
+    std::wstring description;     ///< "Good for most games and videos"
+    uint64_t download_bytes = 0;  ///< its download
+    uint64_t vram_bytes = 0;      ///< the graphics memory it needs while transcribing
+    bool on_disk = false;         ///< downloaded already
+    bool recommended = false;     ///< the engine's pick when unsure
+};
+
 /// What the first run asks the app and tells it. The app fills these in; the window keeps no settings itself.
 struct FirstRunHooks {
     std::function<std::wstring()> summary;                 ///< Try it's line: "Sound on this PC · ... · Balanced model"
@@ -47,7 +59,17 @@ struct FirstRunHooks {
     /// The Languages step's drop-downs: the engine's language settings; none leaves the step out.
     std::function<std::vector<FirstRunChoice>()> languages;
     std::function<void(const std::string& key, const std::string& value)> set_language;  ///< sets one, as its page does
-    std::function<std::wstring()> default_output;  ///< the name of Windows' default output now; "" if unknown
+    std::function<std::wstring()> default_output;          ///< the name of Windows' default output now; "" if unknown
+    std::function<std::vector<FirstRunModel>()> models;    ///< the Model step's cards, smallest first
+    std::function<std::optional<Gpu>()> gpu;               ///< the graphics card, for the advice; none: the processor
+    std::function<std::string()> model;                    ///< the Model choice now (a FirstRunModel id)
+    std::function<void(const std::string& id)> set_model;  ///< sets it, as the Input page does
+    std::function<bool(const std::string& id)> download;   ///< sets it and starts its download; false if one runs
+    /// The download: "idle", "downloading <name>: 42% of 181 MB, ...", "done ...", "cancelled" or "err ..." (IPC
+    /// `fetch`).
+    std::function<std::string()> download_state;
+    std::function<void()> cancel_download;  ///< Cancel: stops it (closing the window doesn't)  ///< the name of
+                                            ///< Windows' default output now; "" if unknown
     /// Welcome's picture: the subtitle as it will look, over a scene (the Subtitles page's preview); the caller
     /// frees it. nullptr for none.
     std::function<HBITMAP(int width, int height)> scene;
@@ -101,7 +123,7 @@ public:
     bool translate(MSG& msg);
     /// IPC `firstrun`.
     /// @param arg "" or `state`, `show`, `next`, `back`, `skip`, `pick <n>` (the step's n-th card, from 1),
-    ///        `choose <key> <value>` (a drop-down of the step).
+    ///        `choose <key> <value>` (a drop-down of the step), `cancel` (the Model step's download).
     /// @return The reply: the state after it, `ok visible=<0|1> step=<n>/6 title=<title> | buttons=<...> | <rows>`,
     ///         with ` | summary=<...>` on Try it, ` | picked=<n>` on a step of cards, ` | meters=<n running>` on
     ///         Sound.
@@ -126,6 +148,23 @@ private:
     void close(bool skipped);
     /// Builds Try it's controls.
     void build_try();
+    /// Builds the Model step: the advice for this PC, a card per model with its size, and the download's progress
+    /// and Cancel while one runs.
+    void build_model();
+    /// Next on the Model step: picks the model; one not on disk starts downloading and the step stays, showing it.
+    /// @return True to go on to the next step.
+    bool next_from_model();
+    /// Names the Model step's accent button: Download for a picked model not on disk, else Next.
+    void name_next();
+    /// Follows the download on the Model step and Try it (twice a second): the progress, and the step again when it
+    /// starts or ends.
+    void follow_download();
+    /// The model card picked, the advice's pick, or one on disk.
+    /// @param models The cards.
+    /// @param advice Gets the info bar's text.
+    /// @param recommended Gets the advice's pick: the card called Recommended.
+    /// @return The card's place.
+    size_t advise(const std::vector<FirstRunModel>& models, std::wstring& advice, size_t& recommended) const;
     /// Builds the Languages step: the engine's language drop-downs.
     void build_languages();
     /// Builds the Sound step: a card per source with its level, the outputs metered at once, a microphone once
@@ -134,12 +173,11 @@ private:
     /// Starts metering a card's source.
     /// @param i The card's place.
     void meter(size_t i);
-    /// Adds the right side of a card: a pill ("Recommended", a size) and, for a meter, the level bar.
+    /// Adds a card's level bar: the source's loudness now.
     /// @param row The card's row.
-    /// @param pill The pill's text; "" for none.
-    /// @param level The level to draw (0..1), or nullptr for no bar.
-    /// @return The drawn control (InvalidateRect it to redraw the bar).
-    HWND add_side(Page::RowId row, const std::wstring& pill, const float* level);
+    /// @param level Its level, 0..1, read when the bar is drawn.
+    /// @return The bar's control.
+    HWND add_level(Page::RowId row, const float* level);
     /// Adds a card to the step's set.
     /// @param row Its row.
     /// @param selected It's the one picked.
@@ -173,6 +211,7 @@ private:
     Step step_ = WELCOME;         ///< the step shown
     std::unique_ptr<Page> page_;  ///< the step's controls; none on Welcome
     HWND start_ = nullptr;        ///< Try it's Start or Stop
+    Page::RowId ready_row_ = -1;  ///< Try it's Ready row
     std::wstring title_;          ///< the step's title
     std::wstring text_;           ///< the text under it
     std::wstring after_;          ///< Welcome's text under the picture
@@ -195,6 +234,12 @@ private:
     };
     std::vector<std::unique_ptr<Meter>> meters_;              ///< the Sound step's, one per card
     std::vector<std::pair<FirstRunChoice, HWND>> dropdowns_;  ///< the Languages step's, with their controls
+    std::vector<FirstRunModel> models_;                       ///< the Model step's cards
+    std::string model_pick_;                                  ///< the model card picked, kept while the step is rebuilt
+    std::string download_seen_;                               ///< the download state the step shows
+    Page::RowId download_row_ = -1;                           ///< the download's row, or -1
+    HWND download_bar_ = nullptr;                             ///< its progress bar
+    float download_done_ = 0;                                 ///< its fraction, 0..1
     int ticks_ = 0;                                           ///< METER_TIMER's ticks, for the once-a-second updates
 
     /// A Sound card's description: what the source is, Windows' default output now for Sound on this PC, and
