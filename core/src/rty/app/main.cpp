@@ -725,7 +725,9 @@ static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
 /// @param width The subtitle's width in pixels.
 /// @return The area, in the subtitle's pixels.
 static RECT close_area(int width) {
-    RECT b = rty::render::close_button(width, g_style.scale);
+    // At the box's corner: it hugs the text (the last drawn image says where); the window's width before the first.
+    RECT b = rty::render::close_button(g_image.box_right && g_image.width == width ? g_image.box_right : width,
+                                       g_style.scale);
     return {b.right - rty::app::px(32), 0, b.right, rty::app::px(32)};
 }
 
@@ -1282,10 +1284,11 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     }
     RECT r;
     GetWindowRect(hwnd, &r);
-    char out[128];
-    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d shake=%d",
-                  r.left, r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
-                  editing() && g_hover ? 1 : 0, g_shake ? 1 : 0);
+    char out[160];
+    std::snprintf(out, sizeof out,
+                  "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d shake=%d box=%d-%d", r.left,
+                  r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
+                  editing() && g_hover ? 1 : 0, g_shake ? 1 : 0, g_image.box_left, g_image.box_right);
     Snap s = anchors_of(r, monitor_of(r).rcMonitor, 0);
     auto name = [](const rty::anchors::Anchor& a) {
         return a.set ? std::to_string(a.line).substr(0, 6) + ":" + PART_NAMES[(int)a.part] : std::string("free");

@@ -214,6 +214,10 @@ public:
     void arrange();
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom();
+    /// A muted line under the last card, about the page as a whole ("Plugins that send subtitles somewhere else appear
+    /// here").
+    /// @param text The line; "" for none.
+    void footnote(const std::wstring& text);
     /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
     /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
@@ -379,6 +383,8 @@ private:
     std::wstring info_text_;                 ///< its text
     std::wstring info_title_;                ///< its bold first line, or ""
     RECT info_rect_{};                       ///< where it is
+    std::wstring footnote_;                  ///< footnote(), or ""
+    RECT footnote_rect_{};                   ///< where it is
     int scroll_ = 0;                         ///< pixels scrolled down
     int height_ = 0;                         ///< the content's height
 };

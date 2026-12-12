@@ -97,7 +97,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
       view_(inst, window.hwnd(), fonts, palette) {
     syncing_ = true;
     view_.group(L"");
-    auto row = view_.row(L"Theme", L"Colors of this window and of the subtitle.");
+    auto row = view_.row(L"Theme", L"Colors of this window and of the subtitles");
     theme_ = view_.add_dropdown(row, {}, -1, [this](int i) {
         if (syncing_ || i < 0 || i >= (int)theme_ids_.size()) return;
         window_.set_theme(theme_ids_[(size_t)i]);  // the window calls set_palette() and sync()
@@ -132,9 +132,9 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
         });
 
     view_.group(L"Text");
-    row = view_.row(L"Size", L"");
+    row = view_.row(L"Size", L"How big the letters are");
     details_["font_size"] = {view_.add_slider(
-                                 row, 8, 144, style_.font_size, [](int v) { return std::to_wstring(v) + L" pt"; },
+                                 row, 8, 144, style_.font_size, [](int v) { return std::to_wstring(v); },
                                  [this](int v) {
                                      style_.font_size = v;
                                      changed("font_size");
@@ -182,19 +182,19 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
                          "toggle"};
         return r;
     };
-    row = toggle_row(L"Outline around the letters", L"Keeps text readable over bright scenes.", "text_border");
+    row = toggle_row(L"Outline around the letters", L"Keeps text readable over bright scenes", "text_border");
     color_row(L"Outline color", L"", "text_border_color", row);
 
     view_.group(L"Box behind the text");
     color_row(L"Color", L"", "background_color", -1);
-    row = view_.row(L"See-through", L"0% hides what's behind, 100% shows no box at all.");
+    row = view_.row(L"See-through", L"0% hides what's behind, 100% shows no box at all");
     see_through_ = view_.add_slider(
         row, 0, 100, see_through(style_.background_color.a), [](int v) { return std::to_wstring(v) + L"%"; },
         [this](int v) {
             style_.background_color.a = (uint8_t)std::lround((100 - v) * 255 / 100.0);
             changed("background_color");
         });
-    row = toggle_row(L"Frame", L"A line around the box.", "background_border");
+    row = toggle_row(L"Frame", L"A line around the box", "background_border");
     color_row(L"Frame color", L"", "background_border_color", row);
     auto slider_row = [this](const wchar_t* label, const wchar_t* description, const char* key, Page::RowId parent,
                              const wchar_t* unit) {
@@ -222,7 +222,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
                                                     changed("sentences");
                                                 }),
                              "steps"};
-    row = view_.row(L"Clear old lines after", L"When nobody speaks, the oldest line goes after this.");
+    row = view_.row(L"Clear old lines after", L"When nobody speaks, the oldest line goes after this");
     details_["linger_ms"] = {view_.add_dropdown(row, {}, -1,
                                                 [this](int i) {
                                                     style_.linger_ms = step_value("linger_ms", i);
@@ -231,7 +231,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
                              "steps"};
 
     view_.group(L"Place on screen");
-    row = view_.row(L"Move or resize the subtitle", L"Drag it where you want it, then press Done.");
+    row = view_.row(L"Move or resize the subtitle", L"Drag it where you want it, then press Done");
     view_.add_button(row, L"Move", [this] {
         if (on_move) on_move();
     });
@@ -239,11 +239,11 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
         if (on_reset) on_reset();
     });
 
-    view_.advanced_row(L"Spacing between lines and sentences, outline thickness.");
+    view_.advanced_row(L"Spacing between lines and sentences, outline thickness");
     view_.group(L"Spacing", true);
-    slider_row(L"Line spacing", L"Space between lines of one sentence, in % of the font.", "line_spacing", -1, L"%");
-    slider_row(L"Sentence spacing", L"Space between sentences, in pixels.", "paragraph_spacing", -1, L" px");
-    slider_row(L"Outline thickness", L"In pixels.", "text_border_width", -1, L" px");
+    slider_row(L"Line spacing", L"Space between lines of one sentence, in % of the font", "line_spacing", -1, L"%");
+    slider_row(L"Sentence spacing", L"Space between sentences, in pixels", "paragraph_spacing", -1, L" px");
+    slider_row(L"Outline thickness", L"In pixels at size 28; it grows with the text", "text_border_width", -1, L" px");
     syncing_ = false;
     sync();
 }

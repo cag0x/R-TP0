@@ -763,6 +763,12 @@ void Page::arrange() {
                         if (c.kind == "dropdown") c.shown_w = common;
             group.card.bottom = y;
         }
+        footnote_rect_ = {};
+        if (!footnote_.empty()) {
+            y += px(12);
+            footnote_rect_ = {px(4), y, width, y + wrapped_height(dc, fonts_.small, footnote_, width - px(4))};
+            y = footnote_rect_.bottom;
+        }
         ReleaseDC(wnd_, dc);
         height_ = y + px(GROUP_GAP);
         if (gap || height_ <= (int)client.bottom) break;
@@ -847,6 +853,11 @@ void Page::arrange() {
     }
     EndDeferWindowPos(defer);
     InvalidateRect(wnd_, nullptr, TRUE);
+}
+
+void Page::footnote(const std::wstring& text) {
+    footnote_ = text;
+    arrange();
 }
 
 void Page::scroll_to_bottom() { SendMessageW(wnd_, WM_VSCROLL, SB_BOTTOM, 0); }
@@ -1134,6 +1145,14 @@ void Page::paint(HDC dc) {
         if (r.rect.bottom >= groups_[r.group].card.bottom || groups_[r.group].bare) continue;
         float y = (float)(r.rect.bottom - scroll_);
         g.DrawLine(&border, (float)r.rect.left + 1, y, (float)r.rect.right - 2, y);
+    }
+    if (!footnote_.empty()) {
+        RECT f = footnote_rect_;
+        OffsetRect(&f, 0, -scroll_);
+        SetTextColor(dc, palette_.muted);
+        HGDIOBJ old = SelectObject(dc, fonts_.small);
+        DrawTextW(dc, footnote_.c_str(), -1, &f, DT_WORDBREAK | DT_NOPREFIX);
+        SelectObject(dc, old);
     }
 }
 

@@ -832,16 +832,19 @@ static void test_close_button() {
     EXPECT_HAS("editing=1", "subtitle move");  // move mode: the button takes the click, not the move
     std::smatch m;
     std::string place = send("subtitle");
-    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
-                             place.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(
+        std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+).* box=(\d+)-(\d+))")), place.c_str());
+    // The button sits at the box's corner (the box hugs the text, #54 S5); the window's edge stays the resize edge.
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
-    std::string button = std::to_string(x + w - 21) + " " + std::to_string(y + 15);  // render::close_button's middle
+    int box_right = std::atoi(m[5].str().c_str());
+    TEST_ASSERT_TRUE_MESSAGE(box_right > 0 && box_right <= w, place.c_str());
+    std::string button = std::to_string(x + box_right - 21) + " " + std::to_string(y + 15);  // close_button's middle
     EXPECT_HAS("close=0", "subtitle hover");
     EXPECT("ok move", "subtitle hit " + button);  // not before 500 ms
     Sleep(700);
     EXPECT_HAS("close=1", "subtitle");
     EXPECT("ok close", "subtitle hit " + button);
-    EXPECT("ok close", "subtitle hit " + std::to_string(x + w - 40) + " " + std::to_string(y + 30));  // 32 px area
+    EXPECT("ok close", "subtitle hit " + std::to_string(x + box_right - 40) + " " + std::to_string(y + 30));  // 32 px
     EXPECT("ok Quit R-TP0. To hide only the subtitle, right-click the R-TP0 icon in the taskbar corner.",
            "subtitle tip");
     EXPECT("ok right", "subtitle hit " + std::to_string(x + w - 2) + " " + std::to_string(y + 15));  // resize kept

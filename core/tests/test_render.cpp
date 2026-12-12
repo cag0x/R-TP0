@@ -67,10 +67,12 @@ static void test_close_button() {
     start_gdiplus();
     rty::render::Style style;  // white text on a translucent black box
     {
-        rty::render::Image image = rty::render::draw(L"hi", 300, style);
+        rty::render::Image image = rty::render::draw(L"Where did you put the key?", 400, style);
         TEST_ASSERT_NOT_NULL(image.bitmap);
-        RECT r = rty::render::close_button(image.width);
-        TEST_ASSERT_TRUE(r.right <= image.width - 8 && r.left >= 0 && r.bottom <= image.height);
+        TEST_ASSERT_TRUE(image.box_left > 0 && image.box_right < image.width);     // the box hugs the text (#54 S5)
+        TEST_ASSERT_INT_WITHIN(1, image.width - image.box_right, image.box_left);  // centered
+        RECT r = rty::render::close_button(image.box_right);  // at the box's corner, not the window's
+        TEST_ASSERT_TRUE(r.right <= image.box_right - 8 && r.left >= image.box_left && r.bottom <= image.height);
         rty::render::draw_close_button(image, style);
         DIBSECTION dib;
         GetObject(image.bitmap, sizeof dib, &dib);
@@ -174,7 +176,7 @@ static void test_borders() {
         auto* px = (const UINT32*)dib.dsBm.bmBits;
         int n = 0;
         for (int i = 0; i < image.width * image.height; ++i) n += px[i] == argb;
-        *corner = px[image.height / 2 * image.width];  // the left edge: the corners are rounded
+        *corner = px[image.height / 2 * image.width + image.box_left];  // the box's left edge: its corners are rounded
         DeleteObject(image.bitmap);
         return n;
     };

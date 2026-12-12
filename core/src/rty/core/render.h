@@ -91,6 +91,8 @@ struct Image {
     HBITMAP bitmap = nullptr;  ///< the DIB section; nullptr: no image
     int width = 0;             ///< in pixels
     int height = 0;            ///< in pixels
+    int box_left = 0;          ///< draw(): the box's left edge; it hugs the text, centered in the width (#54 S5)
+    int box_right = 0;         ///< draw(): the box's right edge; the close button sits at its corner
 };
 
 /// Draws the subtitle box at this width; its height fits the text. GDI+ must be started.
@@ -104,7 +106,7 @@ Image draw(const std::wstring& text, int width, const Style& style);
 constexpr int BOX_RADIUS = 6;
 
 /// The sample sentence the preview draws.
-inline const wchar_t* const PREVIEW_TEXT = L"This is how your subtitles will look.";
+inline const wchar_t* const PREVIEW_TEXT = L"This is how your subtitles look.";
 
 /// A preview of the subtitle for the Subtitles page (issue #80): the real subtitle, drawn by draw() at a smaller
 /// scale, over a soft, out-of-focus scene (#54's mock: a 160° gradient #3b5d7a, #6f8f6a at 55 %, #2f3d2a; not a

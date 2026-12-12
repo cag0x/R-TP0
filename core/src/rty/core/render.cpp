@@ -108,8 +108,13 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     for (auto& p : paragraphs) lines += (int)p.size();
     int height = 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
 
+    // The box hugs the text (#54 S5): its longest line and the padding, centered; the width is the most a line takes.
+    int longest = 0;
+    for (auto& p : paragraphs)
+        for (auto& line : p) longest = std::max(longest, measure(line));
+    const int box_w = std::min(width, longest + 2 * padding);
     void* bits = nullptr;
-    Image image{make_dib(width, height, &bits), width, height};
+    Image image{make_dib(width, height, &bits), width, height, (width - box_w) / 2, (width - box_w) / 2 + box_w};
     if (!image.bitmap) return {};
     {
         // Draws straight into the DIB's pixels, which use the premultiplied format UpdateLayeredWindow wants.
@@ -122,9 +127,10 @@ Image draw(const std::wstring& text, int width, const Style& style) {
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);  // pixel edges at whole numbers: a 1 px line stays sharp
         const float radius = BOX_RADIUS * style.scale;
+        const float bx = (float)image.box_left, bw = (float)box_w;
         {
             Gdiplus::GraphicsPath box;
-            rounded(box, Gdiplus::RectF(0, 0, (float)width, (float)height), radius);
+            rounded(box, Gdiplus::RectF(bx, 0, bw, (float)height), radius);
             Gdiplus::SolidBrush fill(gdip(style.background_color));
             g.FillPath(&fill, &box);
         }
@@ -148,7 +154,9 @@ Image draw(const std::wstring& text, int width, const Style& style) {
             y += paragraph_spacing;
         }
         if (style.text_border) {
-            Gdiplus::Pen pen(gdip(style.text_border_color), 2.0f * scaled(style.text_border_width));  // half inside
+            // Half of it is inside the letters; its width is at size 28 and grows with the text (#54 S6).
+            Gdiplus::Pen pen(gdip(style.text_border_color),
+                             2.0f * (float)style.text_border_width * style.scale * (float)style.font_size / 28.0f);
             pen.SetLineJoin(Gdiplus::LineJoinRound);
             g.DrawPath(&pen, &outline);
             g.FillPath(&brush, &outline);
@@ -157,7 +165,7 @@ Image draw(const std::wstring& text, int width, const Style& style) {
             float w = (float)scaled(style.background_border_width);
             Gdiplus::Pen pen(gdip(style.background_border_color), w);
             Gdiplus::GraphicsPath frame;  // along the box's edge, inside it
-            rounded(frame, Gdiplus::RectF(w / 2, w / 2, width - w, height - w), std::max(0.0f, radius - w / 2));
+            rounded(frame, Gdiplus::RectF(bx + w / 2, w / 2, bw - w, height - w), std::max(0.0f, radius - w / 2));
             g.DrawPath(&pen, &frame);
         }
     }
@@ -176,7 +184,7 @@ void draw_close_button(Image& image, const Style& style, int dx) {
     Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
     Gdiplus::Graphics g(&canvas);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    RECT r = close_button(image.width, style.scale);
+    RECT r = close_button(image.box_right ? image.box_right : image.width, style.scale);
     OffsetRect(&r, dx, 0);
     float x = (float)r.left, y = (float)r.top, size = (float)(r.right - r.left), m = size * 0.3f;
     Gdiplus::SolidBrush disc(gdip(style.text_color));
