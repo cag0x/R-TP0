@@ -69,6 +69,10 @@ static rty::plugins::Loader* g_plugins = nullptr;  ///< the loaded plugins; live
 /// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
 static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;  ///< the plugins' outputs
+/// The plugins' speech detectors; not in the live chain yet (choosing them is #66).
+static std::vector<rty::plugins::Instance<rty::audio::Detector>> g_detectors;
+/// The plugins' denoisers; not in the live chain yet (choosing them is #66).
+static std::vector<rty::plugins::Instance<rty::audio::Denoiser>> g_denoisers;
 static rty::outputs::Router* g_router = nullptr;             ///< sends results to every output that's on
 static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, when it runs
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
@@ -1133,8 +1137,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         std::string out = "ok";
         for (auto& p : g_plugins->plugins()) {
             out += out == "ok" ? " " : " | ";
-            out += p.info ? p.name + " " + (p.info->kind == rty::plugins::Kind::Engine ? "engine " : "output ") +
-                                p.info->version
+            out += p.info ? p.name + " " + rty::plugins::kind_name(p.info->kind) + " " + p.info->version
                           : p.name + " REJECTED " + p.error;
         }
         return out;
@@ -1556,16 +1559,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
     for (auto& p : plugins.plugins()) {
         if (!p.info) continue;
-        rty::plugins::PluginHost* host;
-        if (p.info->kind == rty::plugins::Kind::Engine) {
-            g_engines.push_back(plugins.create<rty::models::Engine>(p));
-            host = g_engines.back().host.get();
-            if (!g_engines.back().object) g_engines.pop_back(), host = nullptr;
-        } else {
-            g_outputs.push_back(plugins.create<rty::outputs::Output>(p));
-            host = g_outputs.back().host.get();
-            if (!g_outputs.back().object) g_outputs.pop_back(), host = nullptr;
-        }
+        auto add = [&](auto& list) -> rty::plugins::PluginHost* {  // the plugin's object, into its kind's list
+            using T = std::remove_pointer_t<decltype(list.back().object.get())>;
+            list.push_back(plugins.create<T>(p));
+            if (list.back().object) return list.back().host.get();
+            list.pop_back();
+            return nullptr;
+        };
+        using rty::plugins::Kind;
+        rty::plugins::PluginHost* host = p.info->kind == Kind::Engine     ? add(g_engines)
+                                         : p.info->kind == Kind::Output   ? add(g_outputs)
+                                         : p.info->kind == Kind::Detector ? add(g_detectors)
+                                                                          : add(g_denoisers);
         if (!host)
             LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
         else if (host->page())
@@ -1639,6 +1644,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_router = nullptr;
     debug.clear_plugin_pages();
     g_outputs.clear();
+    g_detectors.clear();
+    g_denoisers.clear();
     g_engines.clear();
     g_plugins = nullptr;
     LOG_INFO(g_log, "exiting");

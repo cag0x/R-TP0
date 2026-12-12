@@ -70,13 +70,13 @@ void Loader::load(const std::wstring& path) {
     if (std::strncmp(info->compiler, __VERSION__, sizeof info->compiler) != 0)
         return reject(std::string("built with compiler \"") + info->compiler + "\", this app with \"" + __VERSION__ +
                       "\": rebuild it with make plugin <its folder>");
-    if (info->kind != Kind::Engine && info->kind != Kind::Output) return reject("unknown plugin kind");
+    if (kind_name(info->kind) == std::string("unknown")) return reject("unknown plugin kind");
     if (find(info->name)) return reject(std::string("a plugin named ") + info->name + " is already loaded");
 
     p.info = info;
     p.name = info->name;
-    LOG_INFO(log_, "loaded %s %s (%s, %s) from %s", info->name, info->version,
-             info->kind == Kind::Engine ? "engine" : "output", info->license, narrow(path).c_str());
+    LOG_INFO(log_, "loaded %s %s (%s, %s) from %s", info->name, info->version, kind_name(info->kind), info->license,
+             narrow(path).c_str());
     plugins_.push_back(p);
 }
 
