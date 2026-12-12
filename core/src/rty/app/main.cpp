@@ -1205,6 +1205,12 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "screenshot") {  // `screenshot <subtitle|settings|debug|picker|anchors> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
+        if (which == "preview" && sp2 != std::string::npos) {  // the Subtitles page's preview, as #79 shows it
+            HBITMAP bmp = g_window->preview(rty::app::px(560), rty::app::px(200));
+            bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(sp2 + 1)));
+            DeleteObject(bmp);
+            return saved ? "ok" : "err can't save the preview";
+        }
         HWND target = which == "subtitle"   ? hwnd
                       : which == "settings" ? g_window->hwnd()
                       : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
@@ -1214,7 +1220,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "tip"      ? g_close_tip
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip> <path.png>";
+            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview> <path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
@@ -1227,6 +1233,19 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         if (!arg.empty() && !g_window->set_theme(arg)) return "err no theme " + arg + " (see `themes`)";
         return "ok theme=" + g_window->theme_id() + " name=" + g_window->theme_preset().name +
                " dark=" + (g_window->dark() ? "true" : "false");
+    }
+    if (name == "subtitle-style") {  // no argument: report (`custom` after a change by hand); `<id>` picks one
+        if (!arg.empty() && !g_window->set_subtitle_style(arg))
+            return "err no subtitle style " + arg + " (see `subtitle-styles`)";
+        return "ok subtitle-style=" + g_window->subtitle_style();
+    }
+    if (name == "subtitle-styles") {  // `id=Label`, the one in use as `*id=Label*`
+        std::string out = "ok", now = g_window->subtitle_style();
+        for (auto& [id, label] : g_window->subtitle_styles()) {
+            std::string item = id + "=" + label;
+            out += (out == "ok" ? " " : " | ") + (id == now ? "*" + item + "*" : item);
+        }
+        return out;
     }
     if (name == "themes") {  // every theme offered: `id=Name`, the picked one as `*id=Name*`
         std::string out = "ok";
@@ -1817,6 +1836,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             themes.push_back(std::move(t));
         }
         debug.set_themes(std::move(themes));
+        debug.remember_subtitle_style(settings.get("app", "subtitle_style", "theme"));
+        debug.on_subtitle_style = [&settings](const std::string& id) { settings.set("app", "subtitle_style", id); };
         std::string saved = settings.get("app", "theme", "system");
         if (!debug.set_theme(saved)) {
             LOG_WARN(g_log, "saved theme %s not found: following Windows", saved.c_str());

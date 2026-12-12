@@ -136,6 +136,28 @@ public:
     /// The colors in use.
     /// @return They.
     const Palette& colors() const { return palette_; }
+
+    /// The subtitle styles to offer, as id and label: "theme" (From the theme), the built-in ones, and "custom" only
+    /// while the user's own changes are in use (greta: not a choice before that).
+    /// @return Them, in order.
+    std::vector<std::pair<std::string, std::string>> subtitle_styles() const;
+    /// Picks a subtitle style: fills in its details, redraws the subtitle and saves the style.
+    /// @param id "theme" or a built-in style's id.
+    /// @return False if there's no such style.
+    bool set_subtitle_style(const std::string& id);
+    /// The subtitle style in use.
+    /// @return The id picked last, or "custom" once a detail was changed by hand.
+    std::string subtitle_style() const;
+    /// Says which style was picked before, at start, without applying it (the details are already loaded).
+    /// @param id What on_subtitle_style saved.
+    void remember_subtitle_style(const std::string& id) { subtitle_style_id_ = id; }
+    /// Called with the id after a style was picked, to keep it.
+    std::function<void(const std::string&)> on_subtitle_style;
+    /// The Subtitles page's preview: the subtitle in its current style over a plain scene (render::preview()).
+    /// @param width Its width in pixels.
+    /// @param height Its height in pixels.
+    /// @return The bitmap, which the caller owns; nullptr if it can't be made.
+    HBITMAP preview(int width, int height) const;
     /// The theme in use.
     /// @return True if it is dark.
     bool dark() const { return dark_; }
@@ -256,6 +278,7 @@ private:
     std::string theme_id_ = "system";                         ///< "system" or a theme's id
     std::vector<presets::Preset> themes_ = presets::builtin_themes();  ///< the themes offered
     presets::Preset theme_preset_;                                     ///< the theme in use, every token
+    std::string subtitle_style_id_ = "theme";                          ///< the subtitle style picked last
     bool dark_ = false;                                                ///< the theme in use is dark
     COLORREF text_rgb_ = 0;                                            ///< text
     COLORREF bg_rgb_ = 0;                                              ///< the window's background

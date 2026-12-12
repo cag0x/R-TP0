@@ -456,7 +456,17 @@ bool SettingsWindow::set_theme(const std::string& id) {
 void SettingsWindow::apply_theme() {
     const presets::Preset* picked = presets::find(themes_, theme_id_);
     if (!picked) picked = presets::find(themes_, system_prefers_dark() ? "dark" : "light");  // "system"
+    // "From the theme" follows the theme, unless the user changed a detail since (then it's their own style).
+    bool follow = !theme_preset_.name.empty() && subtitle_style_id_ == "theme" &&
+                  presets::style_matches(theme_preset_.ini, "subtitle", style_);
     theme_preset_ = presets::resolved(*picked);
+    if (follow && !presets::style_matches(theme_preset_.ini, "subtitle", style_)) {
+        std::vector<std::string> problems;
+        presets::apply_style(theme_preset_.ini, "subtitle", style_, problems);
+        for (auto& p : problems) LOG_WARN(log_, "theme %s: subtitle %s", theme_preset_.id.c_str(), p.c_str());
+        sync_settings();
+        on_style_changed_();
+    }
     palette_ = palette(theme_preset_);
     dark_ = palette_.dark;
     text_rgb_ = palette_.text;
@@ -495,6 +505,39 @@ void SettingsWindow::apply_theme() {
     if (on_theme_preset) on_theme_preset(theme_preset_);
     LOG_INFO(log_, "theme %s (%s, %s)%s", theme_preset_.name.c_str(), theme_id_.c_str(), dark_ ? "dark" : "light",
              palette_.high_contrast ? ", high contrast" : "");
+}
+
+std::vector<std::pair<std::string, std::string>> SettingsWindow::subtitle_styles() const {
+    std::vector<std::pair<std::string, std::string>> out{{"theme", "From the theme"}};
+    for (auto& p : presets::builtin_styles()) out.push_back({p.id, p.name});
+    if (subtitle_style() == "custom") out.push_back({"custom", "Custom"});
+    return out;
+}
+
+bool SettingsWindow::set_subtitle_style(const std::string& id) {
+    const presets::Preset* p = id == "theme" ? &theme_preset_ : presets::find(presets::builtin_styles(), id);
+    if (!p) return false;
+    std::vector<std::string> problems;
+    presets::apply_style(p->ini, "subtitle", style_, problems);
+    for (auto& line : problems) LOG_WARN(log_, "subtitle style %s: %s", id.c_str(), line.c_str());
+    subtitle_style_id_ = id;
+    sync_settings();
+    on_style_changed_();
+    if (on_subtitle_style) on_subtitle_style(id);
+    LOG_INFO(log_, "subtitle style %s", id.c_str());
+    return true;
+}
+
+std::string SettingsWindow::subtitle_style() const {
+    const presets::Preset* p =
+        subtitle_style_id_ == "theme" ? &theme_preset_ : presets::find(presets::builtin_styles(), subtitle_style_id_);
+    return p && presets::style_matches(p->ini, "subtitle", style_) ? subtitle_style_id_ : "custom";
+}
+
+HBITMAP SettingsWindow::preview(int width, int height) const {
+    render::Style s = style_;
+    s.scale = (float)px(100) / 100;  // the screen's scaling, as the subtitle has it
+    return render::preview(s, width, height, 0.6f).bitmap;
 }
 
 LRESULT SettingsWindow::color_control(HDC dc, bool field) {
