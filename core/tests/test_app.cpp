@@ -379,8 +379,8 @@ static void test_subtitle_style() {
     EXPECT("ok font_size=32", "get font_size");                  // ...changes the style
     EXPECT("ok font=Arial", "settings-control font Arial");
     EXPECT("ok font=Arial", "get font");
-    EXPECT("ok font_size=999", "settings-control font_size 999");  // out of range: the control shows it...
-    EXPECT("ok font_size=32", "get font_size");                    // ...the style keeps the last valid value
+    EXPECT("err can't set control font_size to 999", "settings-control font_size 999");  // past the slider's end
+    EXPECT("ok font_size=32", "get font_size");                                          // ...the style keeps it
     EXPECT("err unknown control: colour", "settings-control colour");
     EXPECT("ok text_color=#FFFFFFFF", "get text_color");
     EXPECT("ok background_color=#000000C8", "get background_color");
@@ -391,6 +391,37 @@ static void test_subtitle_style() {
     EXPECT("ok background_color=#10203080", "get background_color");                         // ...changes the style
     EXPECT("err can't set control background_color to blue", "settings-control background_color blue");
     EXPECT("ok", "debug-log-has background_color = #10203080");
+}
+
+// The Subtitles page (#79): the style cards follow the style ("Custom" only after a hand change), the time and count
+// drop-downs take their steps (and a value set by hand besides), sliders stop at their ends.
+static void test_subtitles_page() {
+    start_app("subtitles-page");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT_HAS("| Style › cards: From the theme* | Classic box | Outline, no box | High contrast | Text ›",
+               "page subtitles");
+    EXPECT_HAS("block: Subtitle preview", "page subtitles");
+    EXPECT("ok font_size=40", "set font_size 40");  // not part of a style: still From the theme
+    EXPECT_HAS("| Style › cards: From the theme* |", "page subtitles");
+    EXPECT("ok text_color=#FF0000FF", "set text_color #ff0000");  // a hand change: Custom shows, picked
+    EXPECT_HAS("| High contrast | Custom* |", "page subtitles");
+    EXPECT("ok subtitle-style=classic", "subtitle-style classic");  // a style again: Custom goes
+    EXPECT_HAS("| Classic box* | Outline, no box | High contrast | Text ›", "page subtitles");
+    EXPECT("ok linger_ms=5000", "settings-control linger_ms 5000");  // "5 seconds"
+    EXPECT("ok linger_ms=5000", "get linger_ms");
+    EXPECT("err can't set control linger_ms to 4000", "settings-control linger_ms 4000");  // not a step...
+    EXPECT("ok linger_ms=4000", "set linger_ms 4000");                                     // ...but set by hand,
+    EXPECT("ok linger_ms=4000", "settings-control linger_ms");                             // it's offered too
+    EXPECT("ok sentences=3", "settings-control sentences 3");
+    EXPECT("err can't set control sentences to 7", "settings-control sentences 7");  // 1-5 on the page
+    EXPECT("ok text_border=true", "settings-control text_border true");
+    EXPECT_HAS("  Text › Outline color: drawn button", "page subtitles");  // nested under the toggle
+    EXPECT("ok background_color=#000000C8", "get background_color");
+    EXPECT("ok advanced=off", "advanced subtitles");
+    EXPECT("ok advanced=on", "advanced subtitles on");
+    EXPECT_HAS("Spacing › Outline thickness: slider", "page subtitles");
+    EXPECT("ok", "screenshot settings " + tmp("app-subtitles-page.png"));
 }
 
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
@@ -890,8 +921,9 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
               RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
-              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_subtitles_page);
+              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
+              RUN_TEST(test_log_levels); RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

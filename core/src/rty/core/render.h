@@ -110,9 +110,9 @@ inline const wchar_t* const PREVIEW_TEXT = L"This is how your subtitles will loo
 /// @param width The preview's width in pixels.
 /// @param height Its height in pixels.
 /// @param scale How much smaller than on screen (0.6: 60 %).
-/// @param text The line it shows (the first run's Welcome: something said, not a settings sample).
+/// @param text What it says (the first run's Welcome: something said, not a settings sample).
 /// @return An opaque image (alpha 255); an empty Image if it can't be made.
-Image preview(const Style& style, int width, int height, float scale, const wchar_t* text = PREVIEW_TEXT);
+Image preview(const Style& style, int width, int height, float scale, const std::wstring& text = PREVIEW_TEXT);
 
 /// Where the close button sits in a box this wide: its top-right corner, clear of the 8 px edge that resizes the box
 /// in edit mode.

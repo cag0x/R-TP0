@@ -13,6 +13,7 @@
 #include "rty/app/plugins_page.h"
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
+#include "rty/app/subtitles_page.h"
 #include "rty/core/logging.h"
 #include "rty/core/render.h"
 #include "rty/outputs/router.h"
@@ -154,11 +155,17 @@ public:
     /// @return False if there is no such page or field.
     bool set_choices(const std::string& plugin, const std::string& key, const std::vector<std::string>& choices,
                      const std::vector<std::string>& labels = {});
-    void sync_settings();  ///< refresh the Settings controls after the style changed elsewhere (IPC)
+    void sync_settings();  ///< refresh the Subtitles page after the style changed elsewhere (IPC)
+    /// The Subtitles page, for its Move and Reset.
+    /// @return It.
+    SubtitlesPage& subtitles_page() { return *subtitles_page_; }
 
     /// The themes to offer besides "system": built-in Light and Dark, then the theme files.
     /// @param themes Them; "light" and "dark" must be there.
-    void set_themes(std::vector<presets::Preset> themes) { themes_ = std::move(themes); }
+    void set_themes(std::vector<presets::Preset> themes) {
+        themes_ = std::move(themes);
+        if (subtitles_page_) subtitles_page_->sync_themes();
+    }
     /// The themes offered, without "system".
     /// @return Them.
     const std::vector<presets::Preset>& themes() const { return themes_; }
@@ -225,25 +232,6 @@ public:
     bool set_control_text(const std::string& key, const std::string& text);
 
 private:
-    /// A number on the Settings page: an edit box with up/down arrows.
-    struct IntControl {
-        const render::IntField* field;  ///< the style field it edits
-        HWND edit;                      ///< the number
-        HWND spin;                      ///< the up/down arrows
-    };
-    /// A color on the Settings page: a swatch and a button that opens the picker.
-    struct ColorControl {
-        const render::ColorField* field;  ///< the style field it edits
-        HWND swatch;                      ///< owner-drawn, the color over a checkerboard
-        HWND button;                      ///< opens the color picker
-    };
-
-    /// An on/off setting on the Settings page: a checkbox.
-    struct BoolControl {
-        const render::BoolField* field;  ///< the style field it edits
-        HWND check;                      ///< the checkbox
-    };
-
     /// The main window's procedure; forwards to handle().
     /// @wndproc
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -259,21 +247,8 @@ private:
     /// The main window's messages.
     /// @winmsg
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp);
-    /// Makes the Settings page's controls from the style fields.
-    /// @param inst The app's instance.
-    void build_settings_page(HINSTANCE inst);
-    /// A WM_COMMAND from a Settings control.
-    /// @param code The notification code.
-    /// @param control The control.
-    void on_command(WORD code, HWND control);
-    void pick_color(ColorControl& c);
     void open_picker(const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                      std::function<std::string(bool)> done);
-    /// Sets a color field in the style and its swatch.
-    /// @param c The control.
-    /// @param color The color.
-    /// @param announce True to log it and call on_style_changed_.
-    void apply_color(ColorControl& c, color::Rgba color, bool announce);
     /// The theme, for the color picker.
     /// @return The colors in use.
     Theme theme() const { return {dark_, text_rgb_, bg_rgb_, field_rgb_}; }
@@ -293,25 +268,21 @@ private:
         HWND page;           ///< the page
     };
 
-    logging::Logger log_;                                     ///< this window's logger
-    HINSTANCE inst_;                                          ///< the app's instance
-    render::Style& style_;                                    ///< the subtitle style the Settings page edits
-    std::function<void()> on_style_changed_;                  ///< called after each edit
-    HWND wnd_ = nullptr;                                      ///< the window
-    Fonts fonts_;                                             ///< the shell's fonts
-    Palette palette_;                                         ///< the colors in use
-    HWND nav_ = nullptr;                                      ///< the navigation list
-    std::vector<NavEntry> nav_entries_;                       ///< its rows, in order
-    HWND settings_page_ = nullptr;                            ///< the Settings page
-    HWND font_combo_ = nullptr;                               ///< the Settings page's font list
-    HWND outputs_page_ = nullptr;                             ///< the Outputs page
-    HWND outputs_list_ = nullptr;                             ///< the Outputs page's list, a checkbox per output
-    outputs::Router* outputs_ = nullptr;                      ///< the router the Outputs page shows, or nullptr
-    IntControl ints_[std::size(render::INT_FIELDS)]{};        ///< one per number field
-    ColorControl colors_[std::size(render::COLOR_FIELDS)]{};  ///< one per color field
-    BoolControl bools_[std::size(render::BOOL_FIELDS)]{};     ///< one per on/off field
-    HFONT ui_font_ = nullptr;                                 ///< the controls' font (fonts_.text)
-    std::string theme_id_ = "system";                         ///< "system" or a theme's id
+    logging::Logger log_;                            ///< this window's logger
+    HINSTANCE inst_;                                 ///< the app's instance
+    render::Style& style_;                           ///< the subtitle style the Settings page edits
+    std::function<void()> on_style_changed_;         ///< called after each edit
+    HWND wnd_ = nullptr;                             ///< the window
+    Fonts fonts_;                                    ///< the shell's fonts
+    Palette palette_;                                ///< the colors in use
+    HWND nav_ = nullptr;                             ///< the navigation list
+    std::vector<NavEntry> nav_entries_;              ///< its rows, in order
+    HWND outputs_page_ = nullptr;                    ///< the Outputs page
+    HWND outputs_list_ = nullptr;                    ///< the Outputs page's list, a checkbox per output
+    outputs::Router* outputs_ = nullptr;             ///< the router the Outputs page shows, or nullptr
+    std::unique_ptr<SubtitlesPage> subtitles_page_;  ///< the Subtitles page
+    HFONT ui_font_ = nullptr;                        ///< the controls' font (fonts_.text)
+    std::string theme_id_ = "system";                ///< "system" or a theme's id
     std::vector<presets::Preset> themes_ = presets::builtin_themes();  ///< the themes offered
     presets::Preset theme_preset_;                                     ///< the theme in use, every token
     std::string subtitle_style_id_ = "theme";                          ///< the subtitle style picked last

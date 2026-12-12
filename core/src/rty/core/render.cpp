@@ -202,7 +202,7 @@ static HBITMAP dib(int width, int height, uint32_t*& pixels) {
     return bmp;
 }
 
-Image preview(const Style& style, int width, int height, float scale, const wchar_t* text) {
+Image preview(const Style& style, int width, int height, float scale, const std::wstring& text) {
     Image out;
     uint32_t* px = nullptr;
     if (width <= 0 || height <= 0 || !(out.bitmap = dib(width, height, px))) return {};
