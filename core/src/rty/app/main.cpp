@@ -21,6 +21,7 @@
 #include "rty/plugins/fields.h"
 #include "rty/core/audio_play.h"
 #include "rty/app/screenshot.h"
+#include "rty/app/setups.h"
 #include "rty/core/audio_capture.h"
 #include "rty/core/audio_file.h"
 #include "rty/core/cfar.h"
@@ -1081,6 +1082,36 @@ static void on_escape(HWND hwnd) {
 /// @return The text.
 static std::wstring tray_tip() { return g_input.listen ? L"R-TP0: listening" : L"R-TP0: off"; }
 
+/// A settings page's value, through the settings window (as IPC `plugin-setting` reads it).
+/// @param page The page ("input", "listening", a plugin's name).
+/// @param key The key.
+/// @param value Gets the value.
+/// @return False if there's no such page or key.
+static bool page_value(const std::string& page, const std::string& key, std::string& value) {
+    std::string reply = g_window->plugin_setting(page + " " + key), head = "ok " + key + "=";
+    if (reply.rfind(head, 0) != 0) return false;
+    value = reply.substr(head.size());
+    return true;
+}
+
+/// Applies a setup picked from the tray. One that hides the subtitle says so in a notification, so the subtitle
+/// vanishing doesn't look like a crash.
+/// @param id The setup.
+static void tray_setup(const std::string& id) {
+    std::string why, folder, saving;
+    if (!rty::app::apply_setup(id, why)) LOG_WARN(g_log, "Setup %s: not all set: %s", id.c_str(), why.c_str());
+    const auto* on_screen = g_router->find("on-screen");
+    if (on_screen && on_screen->running) return;
+    std::wstring name;
+    for (auto& s : rty::app::setups())
+        if (s.id == id) name = widen(s.name);
+    std::wstring text = name + L": no subtitle on screen";
+    if (page_value("transcriber", "recording", saving) && saving == "true" &&
+        page_value("transcriber", "folder", folder))
+        text += L"; what's said is saved in " + widen(folder);
+    g_tray->balloon(text + L".");
+}
+
 /// The tray menu, as it is now (issue #54's design; entries that would do nothing yet aren't there).
 /// @return Its entries.
 static std::vector<rty::app::TrayItem> tray_menu() {
@@ -1089,6 +1120,17 @@ static std::vector<rty::app::TrayItem> tray_menu() {
                      widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo))});
     const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
     items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
+    rty::app::TrayItem setup{"setup", L"Setup"};
+    std::string current = rty::app::current_setup();
+    for (auto& s : rty::app::setups()) {
+        bool custom = s.id == rty::app::CUSTOM_SETUP;
+        if (custom) setup.sub.push_back({});
+        rty::app::TrayItem it{"setup:" + s.id, widen(s.name), L"", s.id == current};
+        it.radio = true;
+        it.grayed = custom;  // only where you are: picking it would change nothing
+        setup.sub.push_back(it);
+    }
+    items.push_back(setup);
     items.push_back({});
     items.push_back({"settings", L"Settings", L"", false, true});
     if (g_debug_window) items.push_back({"debug", L"Debug window"});
@@ -1108,6 +1150,8 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
         g_window->set_visible(true);
     else if (id == "debug" && g_debug_window)
         g_debug_window->set_visible(true);
+    else if (id.rfind("setup:", 0) == 0 && id != std::string("setup:") + rty::app::CUSTOM_SETUP)
+        tray_setup(id.substr(6));
     else if (id == "quit")
         SetTimer(hwnd, QUIT_TIMER, 0, nullptr);  // same path as `quit`; not while the menu's call is on the stack
     else
@@ -1126,23 +1170,34 @@ static std::string tray_command(HWND hwnd, const std::string& arg) {
         g_tray->on_open();
         return "ok";
     }
-    if (arg == "menu") {  // `- ` a separator, `[x]` checked, `*...*` the default
-        std::string out = "ok";
-        for (auto& it : tray_menu()) {
-            std::string text = it.id.empty() ? "-" : narrow(it.text);
-            if (it.checked) text = "[x] " + text;
-            if (it.bold) text = "*" + text + "*";
-            if (!it.shortcut.empty()) text += " (" + narrow(it.shortcut) + ")";
-            out += (out == "ok" ? " " : " | ") + text;
-        }
-        return out;
-    }
+    // `-` a separator, `[x]` checked, `(o)` the dot of a choice, `*...*` the default, `~...~` greyed out,
+    // `Name > [a, b]` a submenu.
+    std::function<std::string(const std::vector<rty::app::TrayItem>&, const char*)> list =
+        [&](const std::vector<rty::app::TrayItem>& items, const char* sep) {
+            std::string out;
+            for (auto& it : items) {
+                std::string text = it.id.empty() ? "-" : narrow(it.text);
+                if (it.checked) text = (it.radio ? "(o) " : "[x] ") + text;
+                if (it.bold) text = "*" + text + "*";
+                if (it.grayed) text = "~" + text + "~";
+                if (!it.shortcut.empty()) text += " (" + narrow(it.shortcut) + ")";
+                if (!it.sub.empty()) text += " > [" + list(it.sub, ", ") + "]";
+                out += (out.empty() ? "" : sep) + text;
+            }
+            return out;
+        };
+    if (arg == "menu") return "ok " + list(tray_menu(), " | ");
     if (arg == "menu open") return PostMessageW(hwnd, WM_TRAY_MENU, 0, 0), "ok";
     if (arg == "menu close") return EndMenu() ? "ok" : "err no menu open";
     if (arg.rfind("menu ", 0) == 0) {
         std::string id = arg.substr(5);
-        for (auto& it : tray_menu())
-            if (!it.id.empty() && it.id == id) return tray_pick(hwnd, id) ? "ok" : "err";
+        std::vector<rty::app::TrayItem> all = tray_menu();
+        for (size_t i = 0; i < all.size(); ++i) {  // submenus' entries too; a submenu itself can't be picked
+            rty::app::TrayItem it = all[i];        // a copy: the insert moves the vector
+            all.insert(all.end(), it.sub.begin(), it.sub.end());
+            if (!it.id.empty() && it.id == id && it.sub.empty() && !it.grayed)
+                return tray_pick(hwnd, id) ? "ok" : "err";
+        }
         return "err no tray menu entry " + id;
     }
     return "err usage: tray [open | menu [<id> | open | close]]";
@@ -1260,7 +1315,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "picker") return g_window->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
-         name == "devices" || name == "shortcut" || name == "plugin-info") &&
+         name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
@@ -1332,6 +1387,20 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return std::string("ok playing=") + (rty::audio::playing() ? "1" : "0");
     }
     if (name == "output") return g_window->output_command(arg);
+    if (name == "setups") {  // every ready-made setup: id, name, description; `*` the one in use
+        std::string out = "ok", current = rty::app::current_setup();
+        for (auto& s : rty::app::setups())
+            out += (out == "ok" ? " " : " | ") + std::string(s.id == current ? "*" : "") + s.id + " " + s.name + ": " +
+                   s.description;
+        return out;
+    }
+    if (name ==
+        "setup") {  // no argument: the one in use; `setup <id>` applies one (`tray menu setup:<id>` as the tray)
+        if (arg.empty()) return "ok " + rty::app::current_setup();
+        std::string why;
+        if (!rty::app::apply_setup(arg, why)) return "err " + why;
+        return "ok " + rty::app::current_setup();
+    }
     if (name == "outputs") {  // every output: name, version, status
         std::string out = "ok";
         for (auto& row : g_router->rows())
@@ -1896,7 +1965,26 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     for (auto& line : plugin_lines(plugins)) plugins_text += widen(line) + L"\r\n";
     debug.set_plugins_text(plugins_text);
     debug.select_page("home");  // what a user comes for first
-    g_plugins = &plugins;       // only now: IPC may use the plugins and outputs
+    rty::app::SetupTarget target;
+    target.get = page_value;
+    target.set = [](const std::string& page, const std::string& key, const std::string& value, std::string& why) {
+        std::string reply = g_window->plugin_setting(page + " " + key + " " + value);
+        if (reply.rfind("ok ", 0) == 0) return true;
+        why = reply.substr(std::min<size_t>(4, reply.size()));
+        return false;
+    };
+    target.output_on = [](const std::string& name) {
+        const auto* row = g_router->find(name);
+        return row && row->running;
+    };
+    // As the user's tick on the Outputs page: the list, the router and settings.ini follow.
+    target.set_output = [](const std::string& name, bool on) {
+        return g_window->output_command(name + (on ? " on" : " off")).rfind("ok ", 0) == 0;
+    };
+    rty::app::init_setups(target, {settings_dir + L"\\setups"}, g_log);
+    for (auto& v : rty::app::resume_setup())
+        LOG_INFO(g_log, "Setup %s: %s turned on again", rty::app::current_setup().c_str(), v.c_str());
+    g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     // The tray icon, always there (issue #54): every start shows something, even with the subtitle off.
     rty::app::Tray tray(hwnd, tray_tip());

@@ -51,7 +51,7 @@ point the app at test folders and a test server.
 | `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later, with one small shake: `shake=1` while it moves), left it, or clicked a screen point |
 | `subtitle tip [show]` | the close button's tooltip text; `show` puts it up now (for `screenshot tip`) |
 | `tray` | the tray icon's tooltip (`R-TP0: listening` or `R-TP0: off`) and the last notification it showed |
-| `tray menu` | its menu as it is now: `-` a separator, `[x]` checked, `*...*` the default; `tray menu <id>` picks an entry (`listen`, `subtitle`, `settings`, `debug`, `quit`), `tray menu open`/`close` opens or closes the real menu (for `screenshot menu`) |
+| `tray menu` | its menu as it is now: `-` a separator, `[x]` checked, `(o)` the chosen one of several, `*...*` the default, `~...~` greyed out, `Setup > [...]` a submenu; `tray menu <id>` picks an entry (`listen`, `subtitle`, `setup:<id>`, `settings`, `debug`, `quit`; not a greyed-out one), `tray menu open`/`close` opens or closes the real menu (for `screenshot menu`) |
 | `tray open` | as a double-click on the icon: opens the settings window |
 | `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
 | `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
@@ -86,6 +86,8 @@ point the app at test folders and a test server.
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |
 | `output <name> on\|off` | turns an output on or off |
+| `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own setup) is last |
+| `setup [<id>]` | the setup in use (`custom` when the settings match none); with an id, applies it (source, outputs, detection; Meetings and calls also turns on Saving) and replies with the one in use after |
 
 **Audio and engines**
 
