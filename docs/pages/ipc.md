@@ -12,7 +12,7 @@ build/r-tp0.exe --send "text Hello"    # quote commands with spaces
 
 `--send` connects to the running app, sends the command and prints the reply; it exits with an error if no app
 runs. A reply starts with `ok` or `err <why>`. The app is single-instance: a second copy finds the port taken, has the
-running one show its settings window (`debug show`) and exits.
+running one show its settings window (`settings show`) and exits.
 
 **Security.** A connection first sends `token <hex>`, the token the running app wrote to
 `%LOCALAPPDATA%\R-TP0\ipc-token`, which only the same Windows user can read; a wrong token gets `err bad token` and
@@ -20,6 +20,11 @@ the connection is closed. `--send` and the tests (`core/tests/app_test.h`, ipc_s
 listens on the loopback address only.
 
 Commands that need the plugins reply `err still starting` until they are loaded.
+
+**Developer flags.** `--debug` adds the debug window (the Log page, `debug`, `debug-log-has`; the app tests start with
+it). `--dpi <n>` lays the app out as at that DPI on any screen (`--dpi 144`: 150 %), for screenshots; Windows still
+draws its own control parts at the real scaling. `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
+point the app at test folders and a test server.
 
 ## Commands
 
@@ -43,22 +48,27 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `result <partial\|final\|clear\|paragraph, joined by +> [text]` | a result as if an engine made it, through every output that's on |
 | `get <key>`, `set <key> <value>` | the subtitle's style: `font`, `font_size`, `text_color` (`#RRGGBBAA`), `text_border` (`true`/`false`), `text_border_width`, `background_border_color` ... (render.h: INT_FIELDS, COLOR_FIELDS, BOOL_FIELDS) |
 | `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing`, `close` (the close button is up) and `highlight` (edit mode, mouse over it: its frame is lit in the Windows accent color) |
-| `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
+| `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later, with one small shake: `shake=1` while it moves), left it, or clicked a screen point |
+| `subtitle tip [show]` | the close button's tooltip text; `show` puts it up now (for `screenshot tip`) |
+| `tray` | the tray icon's tooltip (`R-TP0: listening` or `R-TP0: off`) and the last notification it showed |
+| `tray menu` | its menu as it is now: `-` a separator, `[x]` checked, `*...*` the default; `tray menu <id>` picks an entry (`listen`, `subtitle`, `settings`, `debug`, `quit`), `tray menu open`/`close` opens or closes the real menu (for `screenshot menu`) |
+| `tray open` | as a double-click on the icon: opens the settings window |
 | `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
 | `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
-| `screenshot <subtitle\|debug\|picker\|anchors> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag |
+| `screenshot <subtitle\|settings\|debug\|picker\|anchors\|menu\|tip> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag; `menu`: an open tray menu; `tip`: the close button's tooltip |
 
 **The settings window**
 
 | Command | Reply, what it does |
 |---|---|
-| `debug [show\|hide]` | shows, hides or toggles it |
-| `debug-tab [<name>]` | reports or selects a tab, by its name in lowercase (`input`, `settings`, `hello world`) |
-| `debug-control <key> [<value>]` | reads a control on the Settings tab, or types into it |
-| `debug-log-has <text>` | `ok` if the Log tab shows the text |
+| `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs) |
+| `settings-page [<name>\|next\|prev\|list]` | reports or selects a page by its navigation row's name in lowercase (`home`, `subtitles`, `where subtitles go`, a plugin page's title such as `hello world`); `next`/`prev` as Ctrl+Tab/Ctrl+Shift+Tab; `list` every row in order |
+| `settings-control <key> [<value>]` | reads a control on the Subtitles page, or types into it |
+| `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |
+| `debug-log-has <text>` | `ok` if the debug window's Log page shows the text (only with `--debug`) |
 | `theme [system\|dark\|light]` | reports or sets the theme |
 | `picker open\|mode\|type\|click\|state\|ok\|cancel ...` | drives the color picker |
-| `shortcut <name>` | as if the shortcut's keys were pressed (`debug`, `listen`, `subtitle`, `clear`) |
+| `shortcut <name>` | as if the shortcut's keys were pressed (`debug` = show/hide the settings window, `listen`, `subtitle`, `clear`) |
 
 **Plugins and outputs**
 
@@ -77,7 +87,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 
 | Command | Reply, what it does |
 |---|---|
-| `devices` | the Input tab's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
+| `devices` | the Home page's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
 | `models` | every engine's model catalog and the graphics card, one JSON line: `ok {"gpu":{"name","total_bytes","free_bytes"} or null,"models":[{"engine","name","download_bytes","vram_bytes","license","on_disk"}]}`. `vram_bytes` is the graphics memory the model needs while transcribing (measured, issue #21); `free_bytes` is what Windows lets this process still use |
 | `fetch [state]` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done <model>, verified (SHA-256)`, `cancelled`, `err <why>` |
 | `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (its `.part` file is removed: the next one starts over) |

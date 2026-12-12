@@ -24,9 +24,9 @@ static void test_starts_with_plugins() {
     start_app("start");
     EXPECT("ok " RTY_VERSION, "version");
     EXPECT("ok visible=1 topmost=1", "state");
-    EXPECT_HAS("debug=hidden", "state");
+    EXPECT_HAS("settings=hidden", "state");
     EXPECT_HAS("text=R-TP0 is running. Press Ctrl+Alt+U to open the settings.", "state");  // first start: the hint
-    EXPECT("ok tab=input", "debug-tab");  // opens on the user's settings, not the log
+    EXPECT("ok page=home", "settings-page");  // opens on the user's settings, not the log
     std::string plugins = send("plugins");
     using rty::plugins::ABI_VERSION;  // bad-abi is built for the next one
     std::string bad_abi = "bad-abi.dll REJECTED built for plugin ABI " + std::to_string(ABI_VERSION + 1) +
@@ -43,8 +43,73 @@ static void test_starts_with_plugins() {
     EXPECT_LOG(R"(\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:\d+  created)");
     // A second copy finds the first, has it show its settings window and exits 3; the first keeps the log.
     TEST_ASSERT_EQUAL(3, app_test::launch(L"--settings-dir \"" + app_test::g_settings + L"\"", 10000));
-    EXPECT_HAS("debug=visible", "state");
+    EXPECT_HAS("settings=visible", "state");
     EXPECT_LOG(R"(info  \[App\] main\.cpp:\d+  started)");
+}
+
+// The settings window (issue #77): its navigation, in #54's order; the debug window only with --debug.
+static void test_settings_window() {
+    start_app("window", false, L"test-plugins", L"");  // without --debug
+    EXPECT("err no debug window: start R-TP0 with --debug", "debug show");
+    EXPECT("err no debug window: start R-TP0 with --debug", "debug-log-has started");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=home", "settings-page");
+    EXPECT(
+        "ok home | speech detection | subtitles | where subtitles go | shortcuts | plugins | echo output | "
+        "level detector | about and help",
+        "settings-page list");                                 // no Speech model: the echo engine has no page
+    EXPECT("ok page=speech detection", "settings-page next");  // Ctrl+Tab
+    EXPECT("ok page=home", "settings-page prev");
+    EXPECT("ok page=about and help", "settings-page prev");  // round the end
+    EXPECT("ok page=plugins", "settings-page plugins");
+    EXPECT_HAS("| *Settings* | - | Quit R-TP0", "tray menu");  // no Debug window
+    EXPECT("ok", "screenshot settings " + tmp("app-window-plugins.png"));
+    EXPECT("ok settings=hidden", "settings hide");
+}
+
+// The tray icon (issue #77): always there, its menu follows the app, double-click opens the settings, and the first
+// close of the settings window says the app still runs.
+static void test_tray() {
+    start_app("tray");
+    EXPECT("ok tip=R-TP0: off balloon=", "tray");
+    EXPECT("ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | - | *Settings* | Debug window | - | Quit R-TP0",
+           "tray menu");
+    EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
+    EXPECT_HAS("visible=0", "state");
+    EXPECT_HAS("| Subtitles on screen |", "tray menu");
+    EXPECT("ok", "tray menu subtitle");
+    EXPECT_HAS("visible=1", "state");
+    EXPECT("ok", "tray open");  // a double-click
+    EXPECT_HAS("settings=visible", "state");
+    EXPECT("ok settings=hidden", "settings close");
+    EXPECT("ok tip=R-TP0: off balloon=R-TP0 is still running. Double-click its icon here to open the settings.",
+           "tray");
+    EXPECT("ok", "tray menu settings");
+    EXPECT_HAS("settings=visible", "state");
+    EXPECT("ok", "tray menu debug");
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("err no tray menu entry nope", "tray menu nope");
+    EXPECT("ok", "tray menu quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "Quit R-TP0 exits cleanly");
+    start_app("tray", true);  // the close hint was shown once: not again
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok settings=hidden", "settings close");
+    EXPECT("ok tip=R-TP0: off balloon=", "tray");
+}
+
+// A place saved before the app was DPI aware is in pixels at 100 %: scaled once to real ones (here 150 %, --dpi 144).
+static void test_place_migrates() {
+    std::wstring dir = app_test::build_dir() + L"\\tmp\\app-migrate";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    app_test::write_file(dir + L"\\settings.ini", "[subtitle]\nx=100\ny=200\nwidth=400\n");
+    start_app("migrate", true, L"test-plugins", L"--dpi 144");
+    EXPECT_HAS("x=150 y=300 width=600", "subtitle");
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
+    start_app("migrate", true, L"test-plugins", L"--dpi 144");  // once only
+    EXPECT_HAS("x=150 y=300 width=600", "subtitle");
 }
 
 static void test_ipc_token() {
@@ -196,10 +261,10 @@ static void test_outputs_get_results() {
     EXPECT("ok visible=1", "state");
     EXPECT("err no output named nope", "output nope on");
     EXPECT("err usage: output <name> on|off", "output on-screen maybe");
-    EXPECT("ok tab=outputs", "debug-tab outputs");
-    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
+    EXPECT("ok settings=visible", "settings show");
     EXPECT("ok", "theme dark");
-    EXPECT("ok", "screenshot debug " + tmp("app-outputs-dark.png"));
+    EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));
 }
 
 static void test_subtitle_style() {
@@ -219,26 +284,26 @@ static void test_subtitle_style() {
     TEST_ASSERT_GREATER_THAN_MESSAGE(h1, h2, "a bigger font grows the box");
     EXPECT("ok", "text first paragraph\\nsecond paragraph");
     TEST_ASSERT_GREATER_THAN_MESSAGE(h2, box_height(), "a second paragraph grows the box");
-    EXPECT("ok debug=visible", "debug");
-    EXPECT("ok tab=settings", "debug-tab settings");
-    EXPECT("err unknown tab: foo", "debug-tab foo");
-    EXPECT("ok font_size=40", "debug-control font_size");  // IPC `set` reached the Settings page
-    EXPECT("ok font=Consolas", "debug-control font");
-    EXPECT("ok font_size=32", "debug-control font_size 32");  // typing into the Settings page...
-    EXPECT("ok font_size=32", "get font_size");               // ...changes the style
-    EXPECT("ok font=Arial", "debug-control font Arial");
+    EXPECT("ok settings=visible", "settings");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT("err unknown page: foo", "settings-page foo");
+    EXPECT("ok font_size=40", "settings-control font_size");  // IPC `set` reached the Settings page
+    EXPECT("ok font=Consolas", "settings-control font");
+    EXPECT("ok font_size=32", "settings-control font_size 32");  // typing into the Settings page...
+    EXPECT("ok font_size=32", "get font_size");                  // ...changes the style
+    EXPECT("ok font=Arial", "settings-control font Arial");
     EXPECT("ok font=Arial", "get font");
-    EXPECT("ok font_size=999", "debug-control font_size 999");  // out of range: the control shows it...
-    EXPECT("ok font_size=32", "get font_size");                 // ...the style keeps the last valid value
-    EXPECT("err unknown control: colour", "debug-control colour");
+    EXPECT("ok font_size=999", "settings-control font_size 999");  // out of range: the control shows it...
+    EXPECT("ok font_size=32", "get font_size");                    // ...the style keeps the last valid value
+    EXPECT("err unknown control: colour", "settings-control colour");
     EXPECT("ok text_color=#FFFFFFFF", "get text_color");
     EXPECT("ok background_color=#000000C8", "get background_color");
     EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
     EXPECT("err text_color must be #RRGGBB or #RRGGBBAA", "set text_color gold");
-    EXPECT("ok text_color=#FFD700FF", "debug-control text_color");                        // reached the swatch
-    EXPECT("ok background_color=#10203080", "debug-control background_color #10203080");  // as if picked...
-    EXPECT("ok background_color=#10203080", "get background_color");                      // ...changes the style
-    EXPECT("err can't set control background_color to blue", "debug-control background_color blue");
+    EXPECT("ok text_color=#FFD700FF", "settings-control text_color");                        // reached the swatch
+    EXPECT("ok background_color=#10203080", "settings-control background_color #10203080");  // as if picked...
+    EXPECT("ok background_color=#10203080", "get background_color");                         // ...changes the style
+    EXPECT("err can't set control background_color to blue", "settings-control background_color blue");
     EXPECT("ok", "debug-log-has background_color = #10203080");
 }
 
@@ -259,18 +324,18 @@ static void test_subtitle_borders() {
     EXPECT("ok background_border_width=4", "set background_border_width 4");
     EXPECT("ok background_border_color=#FFD700FF", "set background_border_color #ffd700");
     EXPECT("ok", "screenshot subtitle " + tmp("app-borders-on.png"));
-    EXPECT("ok debug=visible", "debug show");
-    EXPECT("ok tab=settings", "debug-tab settings");
-    EXPECT("ok text_border=true", "debug-control text_border");                     // IPC `set` reached the checkbox
-    EXPECT("ok background_border=false", "debug-control background_border false");  // as if unticked...
-    EXPECT("ok background_border=false", "get background_border");                  // ...changes the style
-    EXPECT("ok background_border_color=#FFD700FF", "debug-control background_border_color");
-    EXPECT("ok", "screenshot debug " + tmp("app-borders-settings.png"));
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT("ok text_border=true", "settings-control text_border");                     // IPC `set` reached the checkbox
+    EXPECT("ok background_border=false", "settings-control background_border false");  // as if unticked...
+    EXPECT("ok background_border=false", "get background_border");                     // ...changes the style
+    EXPECT("ok background_border_color=#FFD700FF", "settings-control background_border_color");
+    EXPECT("ok", "screenshot settings " + tmp("app-borders-settings.png"));
     EXPECT_HAS("highlight=0", "subtitle");
     EXPECT_HAS("highlight=1", "subtitle hover");  // edit mode: the frame lights up at once, borders on or off
     EXPECT("ok", "screenshot subtitle " + tmp("app-borders-hover.png"));
     EXPECT_HAS("highlight=0", "subtitle leave");
-    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT("ok settings=hidden", "settings hide");
     EXPECT_HAS("highlight=0", "subtitle hover");  // not out of edit mode
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
@@ -283,8 +348,8 @@ static void test_subtitle_borders() {
 static void test_color_picker() {
     start_app("picker");
     EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
-    EXPECT("ok debug=visible", "debug show");
-    EXPECT("ok tab=settings", "debug-tab settings");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
     EXPECT("err no picker open", "picker state");
     EXPECT("ok picker=text_color", "picker open text_color");
     EXPECT("ok mode=hsv color=#FFD700FF", "picker state");
@@ -312,7 +377,7 @@ static void test_color_picker() {
     EXPECT("ok background_color=#00FF0040", "picker ok");
     EXPECT("ok background_color=#00FF0040", "get background_color");
     EXPECT("ok", "debug-log-has background_color = #00FF0040");
-    EXPECT("ok", "debug-log-has [DebugWindow][App]");
+    EXPECT("ok", "debug-log-has [Settings][App]");
 }
 
 static void test_theme_follows_windows() {
@@ -330,7 +395,7 @@ static void test_theme_follows_windows() {
 
 static void test_plugin_settings_page() {
     start_app("plugin-page");
-    EXPECT("ok tab=echo output", "debug-tab Echo output");
+    EXPECT("ok page=echo output", "settings-page Echo output");
     EXPECT("ok repeat=1", "plugin-setting echo-output repeat");
     EXPECT("ok repeat=3", "plugin-setting echo-output repeat 3");
     EXPECT("err repeat must be a whole number from 1 to 5", "plugin-setting echo-output repeat 9");
@@ -367,7 +432,7 @@ static void test_plugin_settings_page() {
     EXPECT("ok display_name=Echo | description=Logs every result. | icon=E8BD", "plugin-info echo-output");
     EXPECT("ok display_name= | description= | icon=", "plugin-info echo-engine");  // none given: empty
     EXPECT("err no loaded plugin named nope", "plugin-info nope");
-    EXPECT("ok", "debug-log-has [echo-output][DebugWindow][App]");
+    EXPECT("ok", "debug-log-has [echo-output][Settings][App]");
     EXPECT("ok", "debug-log-has setting repeat = 3");
     EXPECT("ok echo-output running", "output echo-output on");
     EXPECT("ok", "result final hello from the app");
@@ -382,14 +447,14 @@ static void test_plugin_settings_page() {
     for (size_t at = 0; (at = log.find("hi there: got \"hello from the app\"", at)) != std::string::npos; ++at) ++lines;
     TEST_ASSERT_EQUAL_MESSAGE(3, lines, "repeat=3 gives 3 lines");
     EXPECT_LOG("on_change repeat = 1");  // the plugin got its defaults at start
-    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok settings=visible", "settings show");
     for (const char* theme : {"dark", "light"}) {
         EXPECT("ok", std::string("theme ") + theme);
-        EXPECT("ok", "screenshot debug " + tmp(std::string("app-plugin-page-") + theme + ".png"));
+        EXPECT("ok", "screenshot settings " + tmp(std::string("app-plugin-page-") + theme + ".png"));
     }
     EXPECT("ok", "theme system");
-    EXPECT("ok debug=hidden", "debug hide");
-    EXPECT("err the debug window is hidden", "screenshot debug " + tmp("app-hidden.png"));
+    EXPECT("ok settings=hidden", "settings hide");
+    EXPECT("err the settings window is hidden", "screenshot settings " + tmp("app-hidden.png"));
 }
 
 static void test_log_levels() {
@@ -415,10 +480,10 @@ static void test_shortcuts_page() {
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug alt+ctrl+f11");
     EXPECT("err debug needs Ctrl, Alt or Win", "plugin-setting shortcuts debug U");
     EXPECT("ok clear=", "plugin-setting shortcuts clear ");
-    EXPECT("ok debug=visible", "debug show");
-    EXPECT("ok tab=shortcuts", "debug-tab shortcuts");
-    EXPECT("ok", "screenshot debug " + tmp("app-shortcuts.png"));
-    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=shortcuts", "settings-page shortcuts");
+    EXPECT("ok", "screenshot settings " + tmp("app-shortcuts.png"));
+    EXPECT("ok settings=hidden", "settings hide");
     EXPECT("ok subtitle", "shortcut subtitle");
     EXPECT("ok on-screen built-in off", "outputs");
     EXPECT("ok subtitle", "shortcut subtitle");
@@ -433,27 +498,27 @@ static void test_advanced_and_about() {
     EXPECT("ok advanced=on", "advanced listening on");
     EXPECT("ok advanced=off", "advanced listening off");
     EXPECT("err input has no advanced settings", "advanced input");
-    EXPECT("ok debug=visible", "debug show");
-    EXPECT("ok tab=about", "debug-tab about");
-    EXPECT("ok", "screenshot debug " + tmp("app-about.png"));
-    EXPECT("ok tab=listening", "debug-tab listening");
-    EXPECT("ok", "screenshot debug " + tmp("app-listening-basic.png"));
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=about and help", "settings-page about and help");
+    EXPECT("ok", "screenshot settings " + tmp("app-about.png"));
+    EXPECT("ok page=speech detection", "settings-page speech detection");
+    EXPECT("ok", "screenshot settings " + tmp("app-listening-basic.png"));
     EXPECT("ok advanced=on", "advanced listening on");
     EXPECT("ok advanced=on", "advanced listening bottom");  // scrolled to the end
-    EXPECT("ok", "screenshot debug " + tmp("app-listening-advanced.png"));
+    EXPECT("ok", "screenshot settings " + tmp("app-listening-advanced.png"));
 }
 
 static void test_moving_the_subtitle() {
     start_app("place");
-    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT("ok settings=hidden", "settings hide");
     std::smatch m;
     std::string place = send("subtitle");
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
                              place.c_str());
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
     auto hit = [](int hx, int hy) { return "subtitle hit " + std::to_string(hx) + " " + std::to_string(hy); };
-    EXPECT("ok none", hit(x + w / 2, y + 10));  // locked
-    EXPECT("ok debug=visible", "debug show");   // edit mode
+    EXPECT("ok none", hit(x + w / 2, y + 10));       // locked
+    EXPECT("ok settings=visible", "settings show");  // edit mode
     EXPECT("ok move", hit(x + w / 2, y + 10));
     EXPECT("ok left", hit(x + 2, y + 10));
     EXPECT("ok right", hit(x + w - 2, y + 10));
@@ -468,7 +533,7 @@ static void test_moving_the_subtitle() {
 // Resting the mouse on the subtitle shows a close button after 500 ms, in and out of edit mode; clicking it exits.
 static void test_close_button() {
     start_app("close");
-    EXPECT("ok debug=visible", "debug show");  // edit mode: the button takes the click, not the move
+    EXPECT("ok settings=visible", "settings show");  // edit mode: the button takes the click, not the move
     std::smatch m;
     std::string place = send("subtitle");
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
@@ -480,11 +545,14 @@ static void test_close_button() {
     Sleep(700);
     EXPECT_HAS("close=1", "subtitle");
     EXPECT("ok close", "subtitle hit " + button);
+    EXPECT("ok close", "subtitle hit " + std::to_string(x + w - 40) + " " + std::to_string(y + 30));  // 32 px area
+    EXPECT("ok Quit R-TP0. To hide only the subtitle, right-click the R-TP0 icon in the taskbar corner.",
+           "subtitle tip");
     EXPECT("ok right", "subtitle hit " + std::to_string(x + w - 2) + " " + std::to_string(y + 15));  // resize kept
     EXPECT("ok", "screenshot subtitle " + tmp("app-close-button.png"));
     EXPECT_HAS("close=0", "subtitle leave");
     EXPECT("ok move", "subtitle hit " + button);
-    EXPECT("ok debug=hidden", "debug hide");  // out of edit mode too
+    EXPECT("ok settings=hidden", "settings hide");  // out of edit mode too
     EXPECT("ok", "subtitle hover");
     Sleep(700);
     EXPECT_HAS("close=1", "subtitle click " + std::to_string(x + w / 2) + " " + std::to_string(y + 15));  // elsewhere
@@ -497,7 +565,7 @@ static void test_close_button() {
 // (free) doesn't snap. A place on a line is saved against the line and comes back from it.
 static void test_sticky_anchors() {
     start_app("anchors");
-    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok settings=visible", "settings show");
     std::smatch m;
     std::string place = send("subtitle");
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(width=(\d+))")), place.c_str());
@@ -569,7 +637,8 @@ static void test_settings_are_kept() {
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
+RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_tray);
+              RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
               RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
               RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);

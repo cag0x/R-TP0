@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <commctrl.h>
 #include <uxtheme.h>
+#include "rty/app/shell.h"
 #include "rty/core/hotkey.h"
 #include "rty/core/utf8.h"
 #include "rty/plugins/fields.h"
@@ -37,25 +38,28 @@ static std::wstring choice_text(const Field& f, size_t i) {
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::string& plugin,
                        const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log)
     : log_(plugin, parent_log), plugin_(plugin), page_(page), pick_color_(std::move(pick_color)) {
-    const int row_h = 36, x0 = 16, y0 = 16;
-    wnd_ =
-        CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
+    const int row_h = px(36), x0 = px(16), y0 = px(16);
+    wnd_ = CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-settings-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent,
+                           nullptr, inst, nullptr);
     SetWindowLongPtrW(wnd_, GWLP_USERDATA, (LONG_PTR)this);  // the page proc passes scrolling here
     auto make = [&](DWORD ex, const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h) {
-        HWND hw =
-            CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, wnd_, nullptr, inst, nullptr);
+        // Labels and the arrows beside a number aren't stops of the Tab key; every control is.
+        DWORD tab = cls == std::wstring(L"STATIC") || cls == std::wstring(UPDOWN_CLASSW) ? 0 : WS_TABSTOP;
+        HWND hw = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | tab | style, x, y, w, h, wnd_, nullptr, inst,
+                                  nullptr);
         SendMessageW(hw, WM_SETFONT, (WPARAM)font, FALSE);
         return hw;
     };
 
     // The label column fits the longest label, so none is cut off.
+    label_w_ = px(170);
     HDC dc = GetDC(wnd_);
     HGDIOBJ old = SelectObject(dc, font);
     for (auto& f : page_.fields) {
         std::wstring text = widen(f.label);
         SIZE size{};
         GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
-        label_w_ = std::max(label_w_, (int)size.cx + 16);
+        label_w_ = std::max(label_w_, (int)size.cx + px(16));
     }
     SelectObject(dc, old);
     ReleaseDC(wnd_, dc);
@@ -68,9 +72,9 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         int x = x0 + label_w_, y = y0 + (int)i * row_h;
         Row row{&f};
         // SS_NOTIFY: a static control gets its tooltip only if it takes mouse messages.
-        row.label = make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE | SS_NOTIFY, x0, y, label_w_, 24);
+        row.label = make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE | SS_NOTIFY, x0, y, label_w_, px(24));
         if (is_combo(f)) {
-            row.control = make(0, WC_COMBOBOXW, L"", WS_VSCROLL | CBS_DROPDOWNLIST, x, y, 260, 300);
+            row.control = make(0, WC_COMBOBOXW, L"", WS_VSCROLL | CBS_DROPDOWNLIST, x, y, px(260), px(300));
             for (size_t c = 0; c < f.choices.size(); ++c)
                 SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(f, c).c_str());
         } else
@@ -78,27 +82,28 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
             case Field::Type::Text:
             case Field::Type::Folder:
             case Field::Type::File:
-                row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", ES_AUTOHSCROLL, x, y, 260, 24);
+                row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", ES_AUTOHSCROLL, x, y, px(260), px(24));
                 break;
             case Field::Type::Int:
-                row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", f.min >= 0 ? ES_NUMBER : 0, x, y, 90, 24);
+                row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", f.min >= 0 ? ES_NUMBER : 0, x, y, px(90), px(24));
                 row.extra = make(0, UPDOWN_CLASSW, nullptr,
                                  UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0);
                 SendMessageW(row.extra, UDM_SETBUDDY, (WPARAM)row.control, 0);
                 SendMessageW(row.extra, UDM_SETRANGE32, f.min, f.max);
-                if (!f.unit.empty()) row.unit = make(0, L"STATIC", widen(f.unit).c_str(), SS_CENTERIMAGE, x, y, 60, 24);
+                if (!f.unit.empty()) row.unit = make(0, L"STATIC", widen(f.unit).c_str(), SS_CENTERIMAGE, x, y, px(60), px(24));
                 break;
-            case Field::Type::Bool:  // no text on the box itself: themed checkboxes ignore the dark text color
-                row.control = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x, y, 24, 24);
+            case Field::Type::Bool:  // its text, cut off by its width, names it for screen readers (see below)
+                row.control =
+                    make(0, L"BUTTON", widen(f.label).c_str(), BS_AUTOCHECKBOX, x, y, check_width(), px(24));
                 break;
             case Field::Type::Choice:  // drawn above
                 break;
             case Field::Type::Color:
-                row.control = make(0, L"STATIC", L"", SS_OWNERDRAW, x, y, 48, 24);
-                row.extra = make(0, L"BUTTON", L"Change…", BS_PUSHBUTTON, x + 56, y, 90, 24);
+                row.control = make(0, L"STATIC", L"", SS_OWNERDRAW, x, y, px(48), px(24));
+                row.extra = make(0, L"BUTTON", L"Change…", BS_PUSHBUTTON, x + px(56), y, px(90), px(24));
                 break;
             case Field::Type::Hotkey:  // the Windows hotkey control: click it and press the keys; Backspace clears
-                row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, L"", 0, x, y, 180, 24);
+                row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, widen(f.label).c_str(), 0, x, y, px(180), px(24));
                 // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
                 SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S,
                              MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
@@ -115,9 +120,11 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         rows_.push_back(row);
     }
     if (std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
-        // No text on the box itself: themed checkboxes ignore the dark text color.
-        advanced_box_ = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x0, y0, 24, 24);
-        advanced_label_ = make(0, L"STATIC", L"Show advanced settings", SS_CENTERIMAGE, x0 + 28, y0, 300, 24);
+        // Its text names it for screen readers, cut off by its width: themed checkboxes ignore the dark text color,
+        // so the label beside it shows the name.
+        advanced_box_ = make(0, L"BUTTON", L"Show advanced settings", BS_AUTOCHECKBOX, x0, y0, check_width(), px(24));
+        advanced_label_ =
+            make(0, L"STATIC", L"Show advanced settings", SS_CENTERIMAGE, x0 + px(28), y0, px(300), px(24));
     }
     arrange();
     // Starts from the fields' defaults: the app replaces them with saved values first (plugins::persisted).
@@ -136,13 +143,13 @@ PluginPage::~PluginPage() {
 }
 
 void PluginPage::arrange() {
-    const int label_w = label_w_, row_h = 36, x0 = 16, y0 = 16;
+    const int label_w = label_w_, row_h = px(36), x0 = px(16), y0 = px(16);
     int y = advanced_box_ ? y0 + row_h : y0;
     for (auto& row : rows_)
         if (!row.field->advanced || advanced_) y += row_h;
     RECT client;
     GetClientRect(wnd_, &client);
-    int height = client.bottom, total = y + y0 - 12;
+    int height = client.bottom, total = y + y0 - px(12);
     scroll_ = std::clamp(scroll_, 0, std::max(0, total - height));
     SCROLLINFO si{sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, total - 1, (UINT)height, scroll_};
     SetScrollInfo(wnd_, SB_VERT, &si, TRUE);  // hides itself when everything fits
@@ -151,7 +158,7 @@ void PluginPage::arrange() {
     y = y0 - scroll_;
     if (advanced_box_) {
         place(advanced_box_, x0, y);
-        place(advanced_label_, x0 + 28, y);
+        place(advanced_label_, x0 + px(28), y);
         y += row_h;
     }
     for (auto& row : rows_) {
@@ -168,9 +175,9 @@ void PluginPage::arrange() {
             place(row.extra, x0 + label_w + (r.right - r.left), y);
             RECT a;
             GetWindowRect(row.extra, &a);
-            if (row.unit) place(row.unit, x0 + label_w + (r.right - r.left) + (a.right - a.left) + 6, y);
+            if (row.unit) place(row.unit, x0 + label_w + (r.right - r.left) + (a.right - a.left) + px(6), y);
         }
-        if (row.field->type == Field::Type::Color) place(row.extra, x0 + label_w + 56, y);
+        if (row.field->type == Field::Type::Color) place(row.extra, x0 + label_w + px(56), y);
         y += row_h;
     }
     RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -179,7 +186,7 @@ void PluginPage::arrange() {
 void PluginPage::on_scroll(UINT msg, WPARAM wp) {
     SCROLLINFO si{sizeof si, SIF_ALL};
     GetScrollInfo(wnd_, SB_VERT, &si);
-    int pos = scroll_, row_h = 36;
+    int pos = scroll_, row_h = px(36);
     if (msg == WM_MOUSEWHEEL)
         pos -= GET_WHEEL_DELTA_WPARAM(wp) * row_h / WHEEL_DELTA;
     else

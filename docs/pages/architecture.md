@@ -20,7 +20,7 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
   audio through the detector and an engine: the Listening settings and the offline runner.
 - **The plugin API** is three headers: `plugins/plugin_api.h`, `models/engine.h` and `outputs/output.h`. A plugin
   includes only the first; see the @ref plugin_reference "plugin reference".
-- **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its tabs, the live pipeline, IPC
+- **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC
   and the crash handler.
 - **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out.
 - **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, the VRChat chatbox

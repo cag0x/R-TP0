@@ -72,9 +72,9 @@ inline DWORD launch(const std::wstring& args, DWORD ms) {
 
 // Starts the app with the plugins in build\<plugins> (the echo test plugins by default) and its own settings folder
 // build\tmp\app-<name> (fresh unless keep), and waits until it answers and has loaded its plugins. extra: more
-// arguments.
+// arguments; by default --debug, so the debug window's Log page is there for debug-log-has.
 inline void start_app(const std::string& name, bool keep = false, const std::wstring& plugins = L"test-plugins",
-                      const std::wstring& extra = L"") {
+                      const std::wstring& extra = L"--debug") {
     g_settings = build_dir() + L"\\tmp\\app-" + rty::widen(name);
     std::error_code ec;
     if (!keep) std::filesystem::remove_all(g_settings, ec);
