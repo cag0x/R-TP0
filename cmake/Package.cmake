@@ -33,6 +33,10 @@ install(TARGETS r-tp0 r-tp0-bench RUNTIME DESTINATION .)
 if(RTY_WHISPER)
     install(TARGETS whisper-engine RUNTIME DESTINATION plugins)
 endif()
+install(TARGETS transcriber RUNTIME DESTINATION plugins)
+# Python scripts for results over IPC (docs/pages/ipc.md): the client and its examples.
+install(FILES ${CMAKE_SOURCE_DIR}/tools/results/r_tp0_results.py ${CMAKE_SOURCE_DIR}/tools/results/uppercase_proxy.py
+              ${CMAKE_SOURCE_DIR}/tools/results/word_transcript.py DESTINATION scripts)
 install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/README.md ${notices} DESTINATION .)
 
 set(CPACK_STRIP_FILES ON)  # debug info stays in the build's binaries, for tools/symbolize.sh on users' crash dumps
