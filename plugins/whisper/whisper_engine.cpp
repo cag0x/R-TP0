@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
+#include <map>
 #include <condition_variable>
 #include <mutex>
 #include <shared_mutex>
@@ -27,6 +28,51 @@
 namespace {
 
 using rty::plugins::Field;
+
+/// Languages' own names, for the "People speak" list ("日本語 · Japanese"); a language not here shows its English
+/// name only.
+static const std::map<std::string, const char*> NATIVE_NAMES = {
+    {"ar", "العربية"},    {"bg", "Български"},  {"ca", "Català"},     {"cs", "Čeština"},
+    {"da", "Dansk"},      {"de", "Deutsch"},    {"el", "Ελληνικά"},   {"es", "Español"},
+    {"fa", "فارسی"},      {"fi", "Suomi"},      {"fr", "Français"},   {"he", "עברית"},
+    {"hi", "हिन्दी"},      {"hr", "Hrvatski"},   {"hu", "Magyar"},     {"id", "Bahasa Indonesia"},
+    {"it", "Italiano"},   {"ja", "日本語"},     {"ko", "한국어"},     {"ms", "Bahasa Melayu"},
+    {"nl", "Nederlands"}, {"no", "Norsk"},      {"pl", "Polski"},     {"pt", "Português"},
+    {"ro", "Română"},     {"ru", "Русский"},    {"sk", "Slovenčina"}, {"sr", "Српски"},
+    {"sv", "Svenska"},    {"th", "ไทย"},        {"tl", "Tagalog"},    {"tr", "Türkçe"},
+    {"uk", "Українська"}, {"vi", "Tiếng Việt"}, {"zh", "中文"},
+};
+
+/// "People speak": "Find out by itself" first, then every language by its English name, as "<native> · <English>".
+/// @return The field.
+static Field language_field() {
+    Field f{"language",
+            "People speak",
+            Field::Type::Choice,
+            "auto",
+            0,
+            0,
+            {"auto"},
+            false,
+            "Pick the language if you know it: subtitles come faster and with fewer mistakes",
+            "Languages"};
+    f.choice_labels = {"Find out by itself"};
+    f.primary = true;
+    std::vector<std::pair<std::string, std::string>> named;  // English name, code
+    for (int i = 0; i <= whisper_lang_max_id(); ++i) {
+        std::string english = whisper_lang_str_full(i);
+        if (!english.empty()) english[0] = (char)toupper((unsigned char)english[0]);
+        named.push_back({english, whisper_lang_str(i)});
+    }
+    std::sort(named.begin(), named.end());
+    for (auto& [english, code] : named) {
+        auto native = NATIVE_NAMES.find(code);
+        f.choices.push_back(code);
+        f.choice_labels.push_back(native == NATIVE_NAMES.end() ? english
+                                                               : std::string(native->second) + " · " + english);
+    }
+    return f;
+}
 
 constexpr size_t SAMPLE_RATE = 16000;  ///< whisper's input, and the app's audio
 constexpr size_t MAX_SECONDS = 30;     ///< whisper's own window; also caps each GPU job
@@ -111,21 +157,102 @@ public:
 
         rty::plugins::SettingsPage page;
         page.title = "Whisper";
-        Field language{"language", "Spoken language", Field::Type::Choice, "auto"};
-        language.choices.push_back("auto");
-        for (int i = 0; i <= whisper_lang_max_id(); ++i) language.choices.push_back(whisper_lang_str(i));
+        // key, label, type, default, min, max, choices, advanced, description, group
+        // "true"/"false" stay the values, so a saved Bool from before reads the same.
+        Field translate{"translate",
+                        "Show subtitles in",
+                        Field::Type::Choice,
+                        "true",
+                        0,
+                        0,
+                        {"true", "false"},
+                        false,
+                        "English translates everything to English. \"The spoken language\" writes down what's said, "
+                        "without translating",
+                        "Languages"};
+        translate.choice_labels = {"English", "The spoken language"};
+        translate.primary = true;
         page.fields = {
-            language,
-            {"translate", "Translate to English", Field::Type::Bool, "true"},
+            language_field(),
+            translate,
             run_on_field(),
-            {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384, {}, true},
-            {"threads", "CPU threads", Field::Type::Int, "4", 1, 32, {}, true},
-            {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100, {}, true},
-            {"keep_language", "Keep a confident language (auto)", Field::Type::Bool, "true", 0, 0, {}, true},
-            {"language_confidence", "Language confidence (%)", Field::Type::Int, "70", 1, 100, {}, true},
-            {"parallel_runs", "Transcriptions at once", Field::Type::Int, "1", 1, 8, {}, true},
-            {"vad_model", "Whisper's own speech detector model (empty: off)", Field::Type::Text, "", 0, 0, {}, true},
+            {"vram_reserve_mb",
+             "Graphics memory left for games",
+             Field::Type::Int,
+             "1024",
+             256,
+             16384,
+             {},
+             true,
+             "The model won't load if less than this would be left",
+             "Model details"},
+            {"threads",
+             "Processor threads",
+             Field::Type::Int,
+             "4",
+             1,
+             32,
+             {},
+             true,
+             "How many processor cores the model uses when it runs on the processor",
+             "Model details"},
+            {"no_speech_percent",
+             "Skip unsure silence",
+             Field::Type::Int,
+             "60",
+             1,
+             100,
+             {},
+             true,
+             "Drops a clip when the model thinks there's no speech with at least this chance",
+             "Model details"},
+            {"keep_language",
+             "Keep a language once sure",
+             Field::Type::Bool,
+             "true",
+             0,
+             0,
+             {},
+             true,
+             "With \"Find out by itself\": stick to a language found with this confidence",
+             "Model details"},
+            {"language_confidence",
+             "Confidence",
+             Field::Type::Int,
+             "70",
+             1,
+             100,
+             {},
+             true,
+             "How sure the model must be before it sticks to a language",
+             "Model details"},
+            {"parallel_runs",
+             "Clips at once",
+             Field::Type::Int,
+             "1",
+             1,
+             8,
+             {},
+             true,
+             "More keeps up with fast talk but needs more graphics memory",
+             "Model details"},
+            {"vad_model",
+             "Speech detector model",
+             Field::Type::File,
+             "",
+             0,
+             0,
+             {},
+             true,
+             "Lets Whisper skip silence itself with a Silero VAD model file (.bin). Leave empty to keep it off",
+             "Model details"},
         };
+        for (auto& f : page.fields) {
+            if (f.key == "vram_reserve_mb") f.unit = "MB";
+            if (f.key == "no_speech_percent" || f.key == "language_confidence") f.unit = "%";
+            if (f.key == "language_confidence") f.depends_on = "keep_language";
+            if (f.key == "vad_model") f.filter = "Speech detector model|*.bin";
+        }
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
             if (key == "language") language_ = value;
@@ -433,10 +560,26 @@ private:
     /// "Run on": the user's choice of device, listing this PC's GPUs. Used at the next model load.
     /// @return The field.
     static Field run_on_field() {
-        Field f{"device", "Run on (next load)", Field::Type::Choice, "auto"};
-        f.choices = {"auto", "cpu"};
+        Field f{"device",
+                "Use the graphics card",
+                Field::Type::Choice,
+                "auto",
+                0,
+                0,
+                {"auto", "cpu"},
+                false,
+                "Much faster. Turn off only if games stutter while subtitles run",
+                "Speed"};
+        f.choice_labels = {"Automatic", "Processor only"};
+        std::vector<ggml_backend_dev_t> gpus;
         for (size_t i = 0; i < ggml_backend_dev_count(); ++i)
-            if (is_gpu(ggml_backend_dev_get(i))) f.choices.push_back(label(ggml_backend_dev_get(i)));
+            if (is_gpu(ggml_backend_dev_get(i))) gpus.push_back(ggml_backend_dev_get(i));
+        for (auto d : gpus) {  // one graphics card: just "Graphics card"; more: each by its name
+            f.choices.push_back(label(d));
+            f.choice_labels.push_back(gpus.size() == 1
+                                          ? std::string("Graphics card")
+                                          : std::string("Graphics card: ") + ggml_backend_dev_description(d));
+        }
         return f;
     }
 
