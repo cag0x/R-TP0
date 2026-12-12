@@ -16,8 +16,10 @@ running one show its settings window (`settings show`) and exits.
 
 **Security.** A connection first sends `token <hex>`, the token the running app wrote to
 `%LOCALAPPDATA%\R-TP0\ipc-token`, which only the same Windows user can read; a wrong token gets `err bad token` and
-the connection is closed. `--send` and the tests (`core/tests/app_test.h`, ipc_send()) do this for you. The port
-listens on the loopback address only.
+the connection is closed (cleanly, so that reply always arrives). `--send` and the tests (`core/tests/app_test.h`,
+ipc_send()) do this for you. `--send` says `err no running instance` (exit code 2) only when nothing listens on the
+port; an app that closes the connection without a reply gives `err the app closed the connection without a reply`.
+The port listens on the loopback address only.
 
 Commands that need the plugins reply `err still starting` until they are loaded.
 

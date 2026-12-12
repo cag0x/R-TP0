@@ -36,8 +36,8 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
 
 /// Client: sends one command to a running instance.
 /// @param line The command, without newline.
-/// @param reply Gets the reply line.
-/// @return False if no instance is listening.
+/// @param reply Gets the reply line; "err the app closed the connection without a reply" if it closed without one.
+/// @return False if no instance is listening (the connection was refused): not "err bad token" or a lost reply.
 bool ipc_send(const std::string& line, std::string& reply);
 
 /// Client: opens a connection to a running instance and sends the token and a first line, for a connection that
