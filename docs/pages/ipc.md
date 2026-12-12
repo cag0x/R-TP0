@@ -55,7 +55,7 @@ point the app at test folders and a test server.
 | `tray open` | as a double-click on the icon: opens the settings window |
 | `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
 | `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
-| `screenshot <subtitle\|settings\|debug\|picker\|anchors\|menu\|tip> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag; `menu`: an open tray menu; `tip`: the close button's tooltip |
+| `screenshot <subtitle\|settings\|debug\|picker\|anchors\|menu\|tip\|preview> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag; `menu`: an open tray menu; `tip`: the close button's tooltip; `preview`: the Subtitles page's preview of the subtitle over a plain scene (560 × 200 at 100 %) |
 
 **The settings window**
 
@@ -67,7 +67,10 @@ point the app at test folders and a test server.
 | `settings-control <key> [<value>]` | reads a control on the Subtitles page, or types into it |
 | `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |
 | `debug-log-has <text>` | `ok` if the debug window's Log page shows the text (only with `--debug`) |
-| `theme [system\|dark\|light]` | reports or sets the theme |
+| `theme [<id>]` | reports or picks the theme: `system` (Light or Dark, following Windows), `light`, `dark` or a theme file's name; `ok theme=<id> name=<name> dark=true\|false`; kept in settings.ini's `[app] theme` |
+| `themes` | every theme offered, `id=Name`, the picked one as `*id=Name*`: Follow Windows, Light, Dark, then the theme files (the settings folder's `themes\`, each plugin's `themes\`) |
+| `subtitle-style [<id>]` | reports or picks the subtitle style: `theme` (From the theme), `classic`, `outline`, `contrast`; `ok subtitle-style=<id>`, `custom` once a detail was changed by hand. "From the theme" follows the theme while it's unchanged. Kept in `[app] subtitle_style` |
+| `subtitle-styles` | the styles offered, `id=Label`, the one in use as `*id=Label*`; `custom=Custom` only while it's in use |
 | `picker open\|mode\|type\|click\|state\|ok\|cancel ...` | drives the color picker |
 | `shortcut <name>` | as if the shortcut's keys were pressed (`debug` = show/hide the settings window, `listen`, `subtitle`, `clear`) |
 

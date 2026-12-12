@@ -2,6 +2,8 @@
 /// Implementation of rty/core/render.h.
 /// @ingroup core_render
 #include "rty/core/render.h"
+#include <cstdint>
+#include <algorithm>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cmath>
@@ -184,6 +186,61 @@ Image draw_anchors(int width, int height, const anchors::Lines& lines, double on
     if (on_x >= 0) line(true, on_x, true);
     if (on_y >= 0) line(false, on_y, true);
     return image;
+}
+
+/// A new 32-bit top-down DIB section.
+/// @param width Its width.
+/// @param height Its height.
+/// @param pixels Gets its pixels (BGRA).
+/// @return It, or nullptr.
+static HBITMAP dib(int width, int height, uint32_t*& pixels) {
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    pixels = (uint32_t*)bits;
+    return bmp;
+}
+
+Image preview(const Style& style, int width, int height, float scale) {
+    Image out;
+    uint32_t* px = nullptr;
+    if (width <= 0 || height <= 0 || !(out.bitmap = dib(width, height, px))) return {};
+    out.width = width;
+    out.height = height;
+    // The scene: sky #4a6e8c -> #87a7b9 down to the horizon at 60 %, then ground #5d7a4a -> #33452a.
+    auto mix = [](uint32_t a, uint32_t b, double t) {
+        uint32_t c = 0xff000000;
+        for (int sh = 0; sh < 24; sh += 8)
+            c |= (uint32_t)(((a >> sh) & 0xff) + (((int)((b >> sh) & 0xff) - (int)((a >> sh) & 0xff)) * t)) << sh;
+        return c;
+    };
+    int horizon = height * 6 / 10;
+    for (int y = 0; y < height; ++y) {
+        uint32_t c = y < horizon ? mix(0x4a6e8c, 0x87a7b9, (double)y / horizon)
+                                 : mix(0x5d7a4a, 0x33452a, (double)(y - horizon) / std::max(1, height - horizon));
+        std::fill(px + (size_t)y * width, px + (size_t)(y + 1) * width, c);
+    }
+    // The subtitle, drawn by the real code, centered near the bottom as on screen.
+    Style small = style;
+    small.scale = style.scale * scale;
+    Image sub = draw(PREVIEW_TEXT, width * 8 / 10, small);
+    if (sub.bitmap) {
+        DIBSECTION ds{};
+        GetObject(sub.bitmap, sizeof ds, &ds);
+        auto* src = (const uint32_t*)ds.dsBm.bmBits;
+        int x0 = (width - sub.width) / 2, y0 = std::max(0, height - sub.height - height / 10);
+        for (int y = 0; y < sub.height && y0 + y < height; ++y)
+            for (int x = 0; x < sub.width && x0 + x < width; ++x) {
+                uint32_t s = src[(size_t)y * sub.width + x], &d = px[(size_t)(y0 + y) * width + x0 + x];
+                uint32_t a = s >> 24, c = 0xff000000;
+                for (int sh = 0; sh < 24; sh += 8)  // premultiplied: src + dst * (1 - alpha)
+                    c |= std::min(255u, ((s >> sh) & 0xff) + ((d >> sh) & 0xff) * (255 - a) / 255) << sh;
+                d = c;
+            }
+        DeleteObject(sub.bitmap);
+    }
+    return out;
 }
 
 }  // namespace rty::render

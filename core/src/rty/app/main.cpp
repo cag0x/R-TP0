@@ -16,6 +16,7 @@
 #include "rty/pipeline/listening.h"
 #include "rty/pipeline/offline.h"
 #include "rty/core/hotkey.h"
+#include "rty/core/presets.h"
 #include "rty/core/settings.h"
 #include "rty/plugins/fields.h"
 #include "rty/core/audio_play.h"
@@ -695,40 +696,20 @@ static std::string run_shortcut(const std::string& key) {
 /// The Settings page's style, kept in [style]; values that aren't valid are logged and skipped.
 /// @param settings The settings file.
 static void load_style(const rty::settings::Store& settings) {
-    g_style.font = widen(settings.get("style", "font", narrow(g_style.font)));
-    for (auto& f : rty::render::INT_FIELDS) {
-        std::string v = settings.get("style", f.key, "");
-        char* end = nullptr;
-        long n = v.empty() ? 0 : std::strtol(v.c_str(), &end, 10);
-        if (!v.empty() && *end == 0 && n >= f.min && n <= f.max)
-            g_style.*f.field = (int)n;
-        else if (!v.empty())
-            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not %d..%d", f.key, v.c_str(), f.min, f.max);
-    }
-    for (auto& f : rty::render::COLOR_FIELDS) {
-        std::string v = settings.get("style", f.key, "");
-        rty::color::Rgba c;
-        if (!v.empty() && rty::color::parse(v, c))
-            g_style.*f.field = c;
-        else if (!v.empty())
-            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not a color", f.key, v.c_str());
-    }
-    for (auto& f : rty::render::BOOL_FIELDS) {
-        std::string v = settings.get("style", f.key, "");
-        if (v == "true" || v == "false")
-            g_style.*f.field = v == "true";
-        else if (!v.empty())
-            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not true or false", f.key, v.c_str());
-    }
+    std::vector<std::string> problems;
+    rty::presets::apply_style(
+        [&](const std::string& k, std::string& v) {
+            v = settings.get("style", k, "");
+            return settings.has("style", k);
+        },
+        g_style, problems);
+    for (auto& p : problems) LOG_WARN(g_log, "saved style.%s", p.c_str());
 }
 
 /// Writes the style to [style].
 /// @param settings The settings file.
 static void save_style(rty::settings::Store& settings) {
-    settings.set("style", "font", narrow(g_style.font));
-    for (auto& f : rty::render::INT_FIELDS) settings.set("style", f.key, std::to_string(g_style.*f.field));
-    for (auto& f : rty::render::COLOR_FIELDS) settings.set("style", f.key, rty::color::format(g_style.*f.field));
-    for (auto& f : rty::render::BOOL_FIELDS) settings.set("style", f.key, g_style.*f.field ? "true" : "false");
+    for (auto& [k, v] : rty::presets::style_values(g_style)) settings.set("style", k, v);
 }
 
 /// IPC `get <key>` / `set <key> <value>` for the subtitle style.
@@ -1224,6 +1205,12 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "screenshot") {  // `screenshot <subtitle|settings|debug|picker|anchors> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
+        if (which == "preview" && sp2 != std::string::npos) {  // the Subtitles page's preview, as #79 shows it
+            HBITMAP bmp = g_window->preview(rty::app::px(560), rty::app::px(200));
+            bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(sp2 + 1)));
+            DeleteObject(bmp);
+            return saved ? "ok" : "err can't save the preview";
+        }
         HWND target = which == "subtitle"   ? hwnd
                       : which == "settings" ? g_window->hwnd()
                       : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
@@ -1233,7 +1220,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "tip"      ? g_close_tip
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip> <path.png>";
+            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview> <path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
@@ -1242,9 +1229,33 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                                                  : rty::save_screenshot(target, path);
         return saved ? "ok" : "err can't save the screenshot";
     }
-    if (name == "theme") {  // no argument: report; `theme system|dark|light` sets the mode
-        if (!arg.empty() && !g_window->set_theme_mode(arg)) return "err usage: theme [system|dark|light]";
-        return std::string("ok theme=") + (g_window->dark() ? "dark" : "light") + " mode=" + g_window->theme_mode();
+    if (name == "theme") {  // no argument: report; `theme <system|light|dark|a theme file's name>` picks one
+        if (!arg.empty() && !g_window->set_theme(arg)) return "err no theme " + arg + " (see `themes`)";
+        return "ok theme=" + g_window->theme_id() + " name=" + g_window->theme_preset().name +
+               " dark=" + (g_window->dark() ? "true" : "false");
+    }
+    if (name == "subtitle-style") {  // no argument: report (`custom` after a change by hand); `<id>` picks one
+        if (!arg.empty() && !g_window->set_subtitle_style(arg))
+            return "err no subtitle style " + arg + " (see `subtitle-styles`)";
+        return "ok subtitle-style=" + g_window->subtitle_style();
+    }
+    if (name == "subtitle-styles") {  // `id=Label`, the one in use as `*id=Label*`
+        std::string out = "ok", now = g_window->subtitle_style();
+        for (auto& [id, label] : g_window->subtitle_styles()) {
+            std::string item = id + "=" + label;
+            out += (out == "ok" ? " " : " | ") + (id == now ? "*" + item + "*" : item);
+        }
+        return out;
+    }
+    if (name == "themes") {  // every theme offered: `id=Name`, the picked one as `*id=Name*`
+        std::string out = "ok";
+        auto add = [&](const std::string& id, const std::string& label) {
+            std::string item = id + "=" + label;
+            out += (out == "ok" ? " " : " | ") + (id == g_window->theme_id() ? "*" + item + "*" : item);
+        };
+        add("system", "Follow Windows");
+        for (auto& t : g_window->themes()) add(t.id, t.name);
+        return out;
     }
     if (name == "picker") return g_window->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
@@ -1738,7 +1749,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             debug_window = std::make_unique<rty::app::DebugWindow>(inst, debug.fonts(), g_log);
     g_debug_window = debug_window.get();
     if (debug_window) {
-        debug_window->set_palette(rty::app::palette(debug.dark()));
+        debug_window->set_palette(debug.colors());
         debug.on_theme = [&debug_window](const rty::app::Palette& p) { debug_window->set_palette(p); };
     }
 
@@ -1806,6 +1817,36 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
         else if (host->page())
             debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log));
+    }
+    // Themes: built-in Light and Dark, then theme files from settings_dir\themes and each plugin's themes folder.
+    {
+        std::vector<std::wstring> dirs{settings_dir + L"\\themes"};
+        for (auto& p : plugins.plugins())
+            dirs.push_back(std::filesystem::path(p.path).replace_extension().wstring() + L"\\themes");
+        std::vector<std::string> taken{"system", "light", "dark"};
+        auto themes = rty::presets::builtin_themes();
+        for (auto& t : rty::presets::load(dirs, "theme", taken, g_log)) {
+            std::vector<std::string> problems;
+            rty::app::palette(rty::presets::resolved(t), &problems);
+            for (auto* key : rty::presets::WINDOW_IGNORED) {
+                std::string v;
+                if (t.ini.get("window", key, v)) problems.push_back(std::string(key) + " can't be set by a theme");
+            }
+            for (auto& p : problems) LOG_WARN(g_log, "theme %s: %s, ignored", t.id.c_str(), p.c_str());
+            themes.push_back(std::move(t));
+        }
+        debug.set_themes(std::move(themes));
+        debug.remember_subtitle_style(settings.get("app", "subtitle_style", "theme"));
+        debug.on_subtitle_style = [&settings](const std::string& id) { settings.set("app", "subtitle_style", id); };
+        std::string saved = settings.get("app", "theme", "system");
+        if (!debug.set_theme(saved)) {
+            LOG_WARN(g_log, "saved theme %s not found: following Windows", saved.c_str());
+            debug.set_theme("system");
+        }
+        debug.on_theme_preset = [&settings, &debug](const rty::presets::Preset&) {
+            if (settings.get("app", "theme", "system") != debug.theme_id())
+                settings.set("app", "theme", debug.theme_id());
+        };
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
     rty::outputs::OnScreenOutput on_screen(

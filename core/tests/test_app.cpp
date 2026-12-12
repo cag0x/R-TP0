@@ -272,6 +272,75 @@ static void test_outputs_get_results() {
     EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));
 }
 
+// Themes (issue #80): built-in Light and Dark, theme files in the settings folder's themes\ (a 3-line one, a bad
+// one, one that tries to set the window font), the pick kept across a restart.
+static void test_themes() {
+    std::wstring dir = app_test::build_dir() + L"\\tmp\\app-themes";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir + L"\\themes", ec);
+    app_test::write_file(dir + L"\\themes\\Ocean.ini", "[theme]\nname=Ocean\ndark=true\n[window]\naccent=#00aacc\n");
+    app_test::write_file(dir + L"\\themes\\broken.ini", "[theme]\nno equals sign\n");
+    app_test::write_file(dir + L"\\themes\\big.ini", "[theme]\nname=Big\n[window]\nfont=Comic Sans MS\nbg=nope\n");
+    start_app("themes", true);
+    EXPECT("ok *system=Follow Windows* | light=Light | dark=Dark | big=Big | ocean=Ocean", "themes");
+    EXPECT_LOG(R"(theme .*broken\.ini skipped: can't read line 2)");
+    EXPECT_LOG(R"(theme big: bg "nope" isn't a color, ignored)");
+    EXPECT_LOG(R"(theme big: font can't be set by a theme, ignored)");
+    EXPECT("err no theme nope (see `themes`)", "theme nope");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT("ok theme=light name=Light dark=false", "theme light");
+    EXPECT("ok", "screenshot settings " + tmp("app-theme-light.png"));
+    EXPECT("ok theme=dark name=Dark dark=true", "theme dark");
+    EXPECT("ok", "screenshot settings " + tmp("app-theme-dark.png"));
+    EXPECT("ok theme=ocean name=Ocean dark=true", "theme ocean");
+    EXPECT("ok", "screenshot settings " + tmp("app-theme-ocean.png"));
+    app_test::stop_app();
+    start_app("themes", true);  // the pick is kept
+    EXPECT("ok theme=ocean name=Ocean dark=true", "theme");
+    EXPECT_HAS("*ocean=Ocean*", "themes");
+}
+
+// Subtitle styles (issue #80): the built-in ones, "custom" after a change by hand, "From the theme" following the
+// theme, screenshots of the subtitle and the Subtitles page's preview in each, the pick kept across a restart.
+static void test_style_presets() {
+    std::wstring dir = app_test::build_dir() + L"\\tmp\\app-styles";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir + L"\\themes", ec);
+    app_test::write_file(dir + L"\\themes\\teal.ini", "[theme]\nname=Teal\n[subtitle]\ntext_color=#00FFFFFF\n");
+    start_app("styles", true);
+    EXPECT("ok", "text This is how your subtitles will look.");
+    EXPECT("ok *theme=From the theme* | classic=Classic box | outline=Outline, no box | contrast=High contrast",
+           "subtitle-styles");
+    for (const char* id : {"theme", "classic", "outline", "contrast"}) {
+        EXPECT(std::string("ok subtitle-style=") + id, std::string("subtitle-style ") + id);
+        EXPECT("ok", "screenshot subtitle " + tmp(std::string("app-style-") + id + ".png"));
+        EXPECT("ok", "screenshot preview " + tmp(std::string("app-preview-") + id + ".png"));
+    }
+    EXPECT("ok text_border=false", "get text_border");  // High contrast: a framed box, no outline
+    EXPECT("ok background_border=true", "get background_border");
+    EXPECT("err no subtitle style nope (see `subtitle-styles`)", "subtitle-style nope");
+    EXPECT("ok background_border_width=5", "set background_border_width 5");  // by hand
+    EXPECT("ok subtitle-style=custom", "subtitle-style");
+    EXPECT_HAS("*custom=Custom*", "subtitle-styles");
+    // From the theme follows the theme; a picked style doesn't.
+    EXPECT("ok subtitle-style=theme", "subtitle-style theme");
+    EXPECT("ok theme=teal", "theme teal");
+    EXPECT("ok text_color=#00FFFFFF", "get text_color");
+    EXPECT("ok subtitle-style=theme", "subtitle-style");
+    EXPECT("ok", "screenshot preview " + tmp("app-preview-teal.png"));
+    EXPECT("ok subtitle-style=outline", "subtitle-style outline");
+    EXPECT("ok theme=dark", "theme dark");
+    EXPECT("ok text_color=#FFFFFFFF", "get text_color");
+    EXPECT("ok subtitle-style=outline", "subtitle-style");
+    app_test::stop_app();
+    start_app("styles", true);  // the pick and its details are kept
+    EXPECT("ok subtitle-style=outline", "subtitle-style");
+    EXPECT("ok text_border=true", "get text_border");
+}
+
 static void test_subtitle_style() {
     start_app("style");
     EXPECT("ok", "text héllo wörld, 你好");
@@ -390,11 +459,11 @@ static void test_theme_follows_windows() {
     DWORD light = 1, size = sizeof light;
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
-    std::string system = std::string("ok theme=") + (light ? "light" : "dark") + " mode=system";
+    std::string system = std::string("ok theme=system ") + (light ? "name=Light dark=false" : "name=Dark dark=true");
     EXPECT(system, "theme");
-    EXPECT("ok theme=light mode=light", "theme light");
-    EXPECT("ok theme=dark mode=dark", "theme dark");
-    EXPECT("err usage: theme [system|dark|light]", "theme purple");
+    EXPECT("ok theme=light name=Light dark=false", "theme light");
+    EXPECT("ok theme=dark name=Dark dark=true", "theme dark");
+    EXPECT("err no theme purple (see `themes`)", "theme purple");
     EXPECT(system, "theme system");
 }
 
@@ -646,7 +715,8 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
               RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
-              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
-              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
+              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
+              RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

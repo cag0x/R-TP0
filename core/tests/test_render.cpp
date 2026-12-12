@@ -77,6 +77,32 @@ static void test_scales() {
 }
 
 // Borders are off by default; on, the frame takes the box's edge and the outline puts its color around the letters.
+// The Subtitles page's preview (issue #80): the scene, with the real subtitle over it.
+static void test_preview() {
+    start_gdiplus();
+    auto pixels = [](const rty::render::Style& style, std::vector<UINT32>& out) {
+        rty::render::Image image = rty::render::preview(style, 400, 200, 0.6f);
+        TEST_ASSERT_NOT_NULL(image.bitmap);
+        TEST_ASSERT_EQUAL(400, image.width);
+        DIBSECTION dib;
+        GetObject(image.bitmap, sizeof dib, &dib);
+        auto* px = (const UINT32*)dib.dsBm.bmBits;
+        out.assign(px, px + 400 * 200);
+        DeleteObject(image.bitmap);
+    };
+    std::vector<UINT32> boxed, plain;
+    pixels(rty::render::Style{}, boxed);
+    TEST_ASSERT_EQUAL_HEX32(0xff4a6e8c, boxed[0]);              // the sky's top
+    TEST_ASSERT_EQUAL_HEX32(0xff5d7a4a, boxed[120 * 400 + 0]);  // the ground starts at 60 %
+    rty::render::Style clear;
+    clear.background_color = {0, 0, 0, 0};  // no box: only the letters
+    pixels(clear, plain);
+    int darker = 0;
+    for (size_t i = 0; i < boxed.size(); ++i) darker += (boxed[i] & 0xff) < (plain[i] & 0xff);
+    TEST_ASSERT_GREATER_THAN(2000, darker);  // the box darkens the scene behind the text
+    TEST_ASSERT_NULL(rty::render::preview(rty::render::Style{}, 0, 100, 0.6f).bitmap);
+}
+
 static void test_borders() {
     start_gdiplus();
     auto count = [](const rty::render::Style& style, UINT32 argb, UINT32* corner) {
@@ -102,7 +128,7 @@ static void test_borders() {
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
 }
 
-RTY_TESTS(RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line);
-          RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line);
-          RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
+RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_scales);
+          RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
+          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
           RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)

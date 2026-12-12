@@ -100,6 +100,19 @@ struct Image {
 /// @return The box; an empty Image if the bitmap can't be made.
 Image draw(const std::wstring& text, int width, const Style& style);
 
+/// The sample sentence the preview draws.
+inline const wchar_t* const PREVIEW_TEXT = L"This is how your subtitles will look.";
+
+/// A preview of the subtitle for the Subtitles page (issue #80): the real subtitle, drawn by draw() at a smaller
+/// scale, over a plain sky-to-ground scene (greta: not a checkerboard), so its box, outline and see-through show as
+/// they will over a game. GDI+ must be started.
+/// @param style How the subtitle looks; its scale is multiplied by scale.
+/// @param width The preview's width in pixels.
+/// @param height Its height in pixels.
+/// @param scale How much smaller than on screen (0.6: 60 %).
+/// @return An opaque image (alpha 255); an empty Image if it can't be made.
+Image preview(const Style& style, int width, int height, float scale);
+
 /// Where the close button sits in a box this wide: its top-right corner, clear of the 8 px edge that resizes the box
 /// in edit mode.
 /// @param width The box's width in pixels.

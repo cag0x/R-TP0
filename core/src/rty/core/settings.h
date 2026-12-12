@@ -47,6 +47,10 @@ public:
     /// @param key Its key.
     /// @param value The value.
     void set(const std::string& section, const std::string& key, const std::string& value);
+    /// A section's keys and values.
+    /// @param section Its name.
+    /// @return Its keys and values in file order; empty if there's no such section.
+    std::vector<std::pair<std::string, std::string>> section(const std::string& section) const;
 
 private:
     /// A section's name and its keys and values, in file order.

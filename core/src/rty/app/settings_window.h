@@ -68,6 +68,8 @@ public:
     bool translate(MSG& msg);
     /// Called after the theme changed, with the new colors (the debug window follows).
     std::function<void(const Palette&)> on_theme;
+    /// Called after the theme changed, with the theme (its [subtitle] is "From the theme"), after on_theme.
+    std::function<void(const presets::Preset&)> on_theme_preset;
     /// The fonts of the shell, shared with the debug window.
     /// @return The fonts.
     const Fonts& fonts() const { return fonts_; }
@@ -115,13 +117,47 @@ public:
     bool set_choices(const std::string& plugin, const std::string& key, const std::vector<std::string>& choices);
     void sync_settings();  ///< refresh the Settings controls after the style changed elsewhere (IPC)
 
-    /// Light or dark, following the Windows app theme unless forced.
-    /// @param mode "system", "dark" or "light".
-    /// @return False for any other mode.
-    bool set_theme_mode(const std::string& mode);
-    /// The theme mode set.
-    /// @return "system", "dark" or "light".
-    std::string theme_mode() const { return theme_mode_; }
+    /// The themes to offer besides "system": built-in Light and Dark, then the theme files.
+    /// @param themes Them; "light" and "dark" must be there.
+    void set_themes(std::vector<presets::Preset> themes) { themes_ = std::move(themes); }
+    /// The themes offered, without "system".
+    /// @return Them.
+    const std::vector<presets::Preset>& themes() const { return themes_; }
+    /// Picks the theme: "system" (Light or Dark, following the Windows app theme) or a theme's id.
+    /// @param id The theme.
+    /// @return False if there's no such theme.
+    bool set_theme(const std::string& id);
+    /// The theme picked.
+    /// @return "system" or a theme's id.
+    std::string theme_id() const { return theme_id_; }
+    /// The theme in use, with every token: for "system", Light or Dark.
+    /// @return It.
+    const presets::Preset& theme_preset() const { return theme_preset_; }
+    /// The colors in use.
+    /// @return They.
+    const Palette& colors() const { return palette_; }
+
+    /// The subtitle styles to offer, as id and label: "theme" (From the theme), the built-in ones, and "custom" only
+    /// while the user's own changes are in use (greta: not a choice before that).
+    /// @return Them, in order.
+    std::vector<std::pair<std::string, std::string>> subtitle_styles() const;
+    /// Picks a subtitle style: fills in its details, redraws the subtitle and saves the style.
+    /// @param id "theme" or a built-in style's id.
+    /// @return False if there's no such style.
+    bool set_subtitle_style(const std::string& id);
+    /// The subtitle style in use.
+    /// @return The id picked last, or "custom" once a detail was changed by hand.
+    std::string subtitle_style() const;
+    /// Says which style was picked before, at start, without applying it (the details are already loaded).
+    /// @param id What on_subtitle_style saved.
+    void remember_subtitle_style(const std::string& id) { subtitle_style_id_ = id; }
+    /// Called with the id after a style was picked, to keep it.
+    std::function<void(const std::string&)> on_subtitle_style;
+    /// The Subtitles page's preview: the subtitle in its current style over a plain scene (render::preview()).
+    /// @param width Its width in pixels.
+    /// @param height Its height in pixels.
+    /// @return The bitmap, which the caller owns; nullptr if it can't be made.
+    HBITMAP preview(int width, int height) const;
     /// The theme in use.
     /// @return True if it is dark.
     bool dark() const { return dark_; }
@@ -173,7 +209,7 @@ private:
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
-    /// Works out light or dark from theme_mode_ and recolors every control.
+    /// Works out the theme from theme_id_ (and the Windows app theme for "system") and recolors every control.
     void apply_theme();
     /// Answers WM_CTLCOLOR*: the theme's text and background.
     /// @param dc The control's device context.
@@ -239,14 +275,17 @@ private:
     ColorControl colors_[std::size(render::COLOR_FIELDS)]{};  ///< one per color field
     BoolControl bools_[std::size(render::BOOL_FIELDS)]{};     ///< one per on/off field
     HFONT ui_font_ = nullptr;                                 ///< the controls' font (fonts_.text)
-    std::string theme_mode_ = "system";                       ///< "system", "dark" or "light"
-    bool dark_ = false;                                       ///< the theme in use is dark
-    COLORREF text_rgb_ = 0;                                   ///< text
-    COLORREF bg_rgb_ = 0;                                     ///< the window's background
-    COLORREF field_rgb_ = 0;                                  ///< inputs
-    HBRUSH bg_brush_ = nullptr;                               ///< bg_rgb_ as a brush
-    HBRUSH field_brush_ = nullptr;                            ///< field_rgb_ as a brush
-    std::unique_ptr<ColorPicker> picker_;                     ///< the open color picker, or nullptr
+    std::string theme_id_ = "system";                         ///< "system" or a theme's id
+    std::vector<presets::Preset> themes_ = presets::builtin_themes();  ///< the themes offered
+    presets::Preset theme_preset_;                                     ///< the theme in use, every token
+    std::string subtitle_style_id_ = "theme";                          ///< the subtitle style picked last
+    bool dark_ = false;                                                ///< the theme in use is dark
+    COLORREF text_rgb_ = 0;                                            ///< text
+    COLORREF bg_rgb_ = 0;                                              ///< the window's background
+    COLORREF field_rgb_ = 0;                                           ///< inputs
+    HBRUSH bg_brush_ = nullptr;                                        ///< bg_rgb_ as a brush
+    HBRUSH field_brush_ = nullptr;                                     ///< field_rgb_ as a brush
+    std::unique_ptr<ColorPicker> picker_;                              ///< the open color picker, or nullptr
     std::function<std::string(bool)> picker_done_;  ///< logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
     bool syncing_ = false;  ///< true while sync_settings writes controls: their change events are ours
