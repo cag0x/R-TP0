@@ -5,7 +5,8 @@
 /// ```
 /// r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
 ///             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
-///             [--detector cfar|none] [--list <file>] [<audio file>...]
+///             [--detector cfar|none|<names>] [--denoiser <name>] [--denoise detector|all] [--list <file>]
+///             [<audio file>...]
 /// ```
 ///
 /// Each line has the clips and the timeline: [ms, the whole subtitle text] each time it changed, for the jank
@@ -20,6 +21,10 @@
 /// `<id>\t<file>\t<engine file>`: the detector hears the first file and the engine the second, cut at the same times
 /// (the same length; e.g. denoised audio for the detector only, issue #51). `--detector none` skips the detector: the
 /// whole file goes to the engine as one clip (for an engine that finds the speech itself, whisper's vad_model).
+/// `--detector` also takes detector plugins and `cfar`, comma-separated (`cfar,level-detector`): a cell is speech
+/// when any says so. `--denoiser` puts a denoiser plugin in front of the detectors; with `--denoise all` the engine
+/// hears its cleaned audio too. Detector and denoiser plugins need `--parallel 1`; `--set <plugin>.<key>=<value>`
+/// sets their settings as for the engine.
 /// Exit code: 0 when every file ran, 1 if any failed, 2 for a usage error.
 /// @ingroup bench
 #include <windows.h>
@@ -96,7 +101,8 @@ static int usage(const char* why) {
     std::fprintf(stderr,
                  "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
                  "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
-                 "[--parallel <n>] [--trace <dir>] [--detector cfar|none] [--list <file>] [<audio file>...]\n",
+                 "[--parallel <n>] [--trace <dir>] [--detector cfar|none|<names>] [--denoiser <name>] "
+                 "[--denoise detector|all] [--list <file>] [<audio file>...]\n",
                  why);
     return 2;
 }
@@ -116,7 +122,9 @@ int wmain(int argc, wchar_t** argv) {
     int parallel = 1;
     std::wstring trace_dir;
     std::map<std::string, std::string> overrides;
-    bool detector = true;
+    bool detector = true, denoise_clips = false;
+    std::vector<std::string> detector_names;  // "cfar" or plugins; empty: the CFAR
+    std::string denoiser_name;
     struct File {
         std::string id;
         std::wstring path, engine_path;  ///< engine_path: what the engine hears instead, if not empty
@@ -145,9 +153,19 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--parallel")
             parallel = std::max(1, _wtoi(argv[++i]));
         else if (a == L"--detector") {
+            std::string d = narrow(argv[++i]);
+            detector = d != "none";
+            for (size_t at = 0; detector && at <= d.size();) {
+                size_t comma = std::min(d.find(',', at), d.size());
+                detector_names.push_back(d.substr(at, comma - at));
+                at = comma + 1;
+            }
+        } else if (a == L"--denoiser")
+            denoiser_name = narrow(argv[++i]);
+        else if (a == L"--denoise") {
             std::wstring d = argv[++i];
-            if (d != L"cfar" && d != L"none") return usage("--detector is cfar or none");
-            detector = d == L"cfar";
+            if (d != L"detector" && d != L"all") return usage("--denoise is detector or all");
+            denoise_clips = d == L"all";
         } else if (a == L"--log-level")
             level = narrow(argv[++i]);
         else if (a == L"--set") {
@@ -200,6 +218,32 @@ int wmain(int argc, wchar_t** argv) {
     std::string why;
     if (engine.host->page() && !apply_page(*engine.host->page(), overrides, engine.host->name(), why))
         return usage(why.c_str());
+    // The detector and denoiser plugins, with their settings.
+    std::vector<rty::plugins::Instance<rty::audio::Detector>> detector_plugins;
+    std::vector<rty::audio::Detector*> detectors;  // nullptr: the built-in CFAR
+    for (auto& name : detector_names) {
+        if (name == "cfar") {
+            detectors.push_back(nullptr);
+            continue;
+        }
+        const rty::plugins::Plugin* p = plugins.find(name);
+        if (p) detector_plugins.push_back(plugins.create<rty::audio::Detector>(*p));
+        if (!p || !detector_plugins.back().object) return usage(("no detector plugin named " + name).c_str());
+        auto& d = detector_plugins.back();
+        if (d.host->page() && !apply_page(*d.host->page(), overrides, name, why)) return usage(why.c_str());
+        detectors.push_back(d.object.get());
+    }
+    rty::plugins::Instance<rty::audio::Denoiser> denoiser;
+    if (!denoiser_name.empty()) {
+        const rty::plugins::Plugin* p = plugins.find(denoiser_name);
+        if (p) denoiser = plugins.create<rty::audio::Denoiser>(*p);
+        if (!denoiser.object) return usage(("no denoiser plugin named " + denoiser_name).c_str());
+        if (denoiser.host->page() && !apply_page(*denoiser.host->page(), overrides, denoiser_name, why))
+            return usage(why.c_str());
+    }
+    // shortcut: one instance of each, so one file at a time; make one per worker if a plugin bench needs --parallel.
+    if (parallel > 1 && (!detector_plugins.empty() || denoiser.object))
+        return usage("detector and denoiser plugins need --parallel 1");
     rty::audio::CfarConfig config;
     auto listening = rty::pipeline::listening_page([&config](const rty::audio::CfarConfig& c) { config = c; });
     if (!apply_page(listening, overrides, "listening", why)) return usage(why.c_str());
@@ -240,7 +284,8 @@ int wmain(int argc, wchar_t** argv) {
             auto run = !detector
                            ? rty::pipeline::run_whole(engine_path.empty() ? samples : engine_samples, *engine.object)
                            : rty::pipeline::run_offline(samples, config, *engine.object,
-                                                        engine_path.empty() ? nullptr : &engine_samples);
+                                                        engine_path.empty() ? nullptr : &engine_samples, detectors,
+                                                        denoiser.object.get(), denoise_clips);
             std::string clips;
             for (auto& c : run.clips) {
                 char nums[256];

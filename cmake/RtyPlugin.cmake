@@ -1,4 +1,4 @@
-# rty_add_plugin(<name> KIND engine|output VERSION <v> LICENSE <l> [DISPLAY_NAME <plain name>]
+# rty_add_plugin(<name> KIND engine|output|detector|denoiser VERSION <v> LICENSE <l> [DISPLAY_NAME <plain name>]
 #                [DESCRIPTION <one plain sentence>] [ICON <Segoe Fluent Icons glyph, hex>] SOURCES <files...>)
 # Builds <name>.dll into RTY_PLUGIN_OUTPUT_DIR (default: <build>/plugins) and generates its rty_plugin_info()
 # export, stamped with the magic, ABI version and compiler, so plugin authors can't get them wrong.
@@ -9,8 +9,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/RtyCore.cmake)
 function(rty_add_plugin name)
     # TEST_BREAK magic|abi|compiler: deliberately wrong stamps, for the loader's rejection tests only.
     cmake_parse_arguments(PARSE_ARGV 1 P "" "KIND;VERSION;LICENSE;DISPLAY_NAME;DESCRIPTION;ICON;TEST_BREAK" "SOURCES")
-    if(NOT P_KIND MATCHES "^(engine|output)$" OR NOT P_VERSION OR NOT P_LICENSE OR NOT P_SOURCES)
-        message(FATAL_ERROR "rty_add_plugin(${name}): needs KIND engine|output, VERSION, LICENSE and SOURCES")
+    if(NOT P_KIND MATCHES "^(engine|output|detector|denoiser)$" OR NOT P_VERSION OR NOT P_LICENSE OR NOT P_SOURCES)
+        message(FATAL_ERROR "rty_add_plugin(${name}): needs KIND engine|output|detector|denoiser, VERSION, LICENSE and SOURCES")
     endif()
     foreach(text P_DISPLAY_NAME P_DESCRIPTION)
         if("${${text}}" MATCHES "[\"\\]")
@@ -26,11 +26,13 @@ function(rty_add_plugin name)
     set(RTY_NAME ${name})
     set(RTY_VERSION ${P_VERSION})
     set(RTY_LICENSE ${P_LICENSE})
+    string(SUBSTRING ${P_KIND} 0 1 first)
+    string(TOUPPER ${first} first)
+    string(SUBSTRING ${P_KIND} 1 -1 rest)
+    set(RTY_KIND ${first}${rest})  # engine -> Engine, as in rty::plugins::Kind
     if(P_KIND STREQUAL "engine")
-        set(RTY_KIND Engine)
         set(RTY_IS_ENGINE 1)
     else()
-        set(RTY_KIND Output)
         set(RTY_IS_ENGINE 0)
     endif()
     set(RTY_MAGIC "RTY_PLUGIN_MAGIC")

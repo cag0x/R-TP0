@@ -129,13 +129,17 @@ public:
     std::function<void(const std::string& plugin, const std::string& key, const std::string& value)> set_field =
         [](const std::string&, const std::string&, const std::string&) {};
 
-    /// Makes an engine or output with a plugin, and its host.
-    /// @tparam T models::Engine or outputs::Output.
+    /// Makes an engine, output, detector or denoiser with a plugin, and its host.
+    /// @tparam T models::Engine, outputs::Output, audio::Detector or audio::Denoiser.
     /// @param plugin The plugin.
     /// @return The instance; empty if the plugin was rejected or makes the other kind.
     template <class T>
     Instance<T> create(const Plugin& plugin) const {
-        constexpr Kind kind = std::is_same_v<T, models::Engine> ? Kind::Engine : Kind::Output;
+        constexpr Kind kind = std::is_same_v<T, models::Engine>    ? Kind::Engine
+                              : std::is_same_v<T, outputs::Output> ? Kind::Output
+                              : std::is_same_v<T, audio::Detector> ? Kind::Detector
+                                                                   : Kind::Denoiser;
+        static_assert(kind != Kind::Denoiser || std::is_same_v<T, audio::Denoiser>, "not a plugin kind");
         Instance<T> instance;
         if (!plugin.info || plugin.info->kind != kind) return instance;
         instance.host = std::make_unique<PluginHost>(plugin.name, log_, settings_dir_ + L"\\" + widen(plugin.name),

@@ -16,24 +16,24 @@ A DLL is **rejected**, and never called, when:
 | not an R-TP0 plugin (wrong magic) | its Info doesn't start with `RTYPLUG` |
 | built for plugin ABI `<n>` | it was built against another rty::plugins::ABI_VERSION: rebuild it |
 | built with compiler `"<x>"` | another compiler built it: C++ types would not match; rebuild it with this toolchain |
-| unknown plugin kind | its Info's kind is neither engine nor output |
+| unknown plugin kind | its Info's kind is none of engine, output, detector, denoiser |
 | a plugin named `<name>` is already loaded | two DLLs share a name: the first one found wins |
 
-The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h` or the logger change shape, so a plugin is
+The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h`, `speech.h` or the logger change shape, so a plugin is
 rebuilt for each such release.
 
 ### ABI versions {#abi_versions}
 
 | ABI | R-TP0 | What changed |
 |---|---|---|
-| 8 | next | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). |
+| 8 | next | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
 | 7 | 0.1.0 | the first release: Host::set_field() |
 
 ## What a plugin defines
 
 | Symbol | Who | What |
 |---|---|---|
-| rty_plugin_create() | every plugin | makes the object: an rty::models::Engine* or rty::outputs::Output*, by kind |
+| rty_plugin_create() | every plugin | makes the object, by kind: an rty::models::Engine*, rty::outputs::Output*, rty::audio::Detector* or rty::audio::Denoiser* |
 | rty_plugin_destroy() | every plugin | frees what create made: only the plugin frees what it allocated |
 | rty_plugin_models, rty_plugin_model_count | engines | the model catalog (rty::models::ModelInfo) |
 | `rty_plugin_info` | generated | rty::plugins::Info: magic, ABI, compiler, kind, name, version, license, the above, display name, description, icon |
@@ -133,3 +133,30 @@ rty::models::Engine turns clips of speech into results:
 The catalog's rty::models::ModelInfo entries are what the Input page offers to download: a name, an HTTPS URL, the
 file's SHA-256 (checked after the download), the model's license, its size and about how much GPU memory it needs.
 Files the user puts in `%LOCALAPPDATA%\R-TP0\models` are offered too.
+
+## Detectors and denoisers
+
+They decide what the engine hears (`rty/core/speech.h`). A rty::audio::Chain runs them: a denoiser, if any, cleans
+the audio the detectors hear; each detector decides every cell; a cell is speech when any detector says so; and the
+core's clip rules (the Listening page: audio before and after, longest clip, overlap) cut the clips. Return the
+object as the interface's pointer (`static_cast<rty::audio::Detector*>(new MyDetector(host))`), and cast back to it
+in rty_plugin_destroy().
+
+rty::audio::Detector (`KIND detector`): audio in, where the speech is out.
+
+- reset(): a new stream starts, with cells `cell_ms` wide: forget everything heard. It's called before the first
+  feed(), and again after a gap in the audio or a settings change.
+- feed(): the next 16 kHz mono samples, in blocks of any size. Append one probability (0 to 1; 0.5 or more is
+  speech) per cell you've decided, in order: the k-th value since reset() is for cell k. Deciding late is fine (a
+  look-ahead, a model's frames): the chain waits for every detector before it uses a cell.
+
+rty::audio::Denoiser (`KIND denoiser`): audio in, cleaner audio out.
+
+- reset(): a new stream starts.
+- delay_samples(): how far your output lags your input, fixed; the chain drops that much from the start of your
+  output, so the cleaned audio lines up with the original.
+- process(): append exactly as many samples as you got: the cleaned stream, delay_samples() behind.
+
+The detectors always hear the cleaned audio; the clips get the original unless the chain is told to give them the
+cleaned audio too (issue #51 found Whisper does worse on denoised audio, so the original is the default).
+Both run on the audio's thread as it arrives: keep each call well under the block's length.
