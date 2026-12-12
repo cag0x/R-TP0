@@ -231,7 +231,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
                              "steps"};
 
     view_.group(L"Place on screen");
-    row = view_.row(L"Move or resize the subtitle", L"Drag it where you want it, then press Done");
+    row = view_.row(L"Move or resize the subtitles", L"Drag it where you want it, then press Done");
     view_.add_button(row, L"Move", [this] {
         if (on_move) on_move();
     });

@@ -10,7 +10,7 @@ OutputsPage::OutputsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
                          outputs::Router& router, std::map<std::string, OutputLabel> labels,
                          std::function<void(const std::string&)> open, const logging::Logger& parent_log)
     : router_(router), log_("outputs-page", parent_log), view_(inst, parent, fonts, palette) {
-    labels["on-screen"] = {L"On my screen", L"Subtitles over your game or video", true};
+    labels["on-screen"] = {L"Subtitles on screen", L"Over your game or video", true};
     view_.group(L"");
     rows_.reserve(router_.rows().size());  // the callbacks keep pointers to rows
     for (auto& out : router_.rows()) {
