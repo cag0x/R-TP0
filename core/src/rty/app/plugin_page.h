@@ -119,6 +119,10 @@ public:
     std::function<void(const std::string& key)> on_update;
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom() { view_.scroll_to_bottom(); }
+    /// Shows another page's shortcuts (its Hotkey fields) here too, under its title: the same settings, kept in step
+    /// both ways (the Shortcuts page lists every plugin's; greta, N6). Both pages must live as long as each other.
+    /// @param other The page with the shortcuts.
+    void link_hotkeys(PluginPage& other);
 
 private:
     /// A field's row: its control and its value.
@@ -148,13 +152,14 @@ private:
     /// @param row The row.
     void browse(Row& row);
 
-    logging::Logger log_;         ///< the page's logger
-    std::string plugin_;          ///< the plugin's name
-    plugins::SettingsPage page_;  ///< the page, copied from the plugin
-    PickColor pick_color_;        ///< opens the color picker
-    Page view_;                   ///< the page's window and controls
-    std::vector<Row> rows_;       ///< a row per field, in page order; doesn't reallocate after the constructor
-    bool syncing_ = false;        ///< true while show() writes controls: their change events are ours
+    logging::Logger log_;                                   ///< the page's logger
+    std::string plugin_;                                    ///< the plugin's name
+    plugins::SettingsPage page_;                            ///< the page, copied from the plugin
+    PickColor pick_color_;                                  ///< opens the color picker
+    Page view_;                                             ///< the page's window and controls
+    std::vector<std::pair<std::string, HWND>> link_chips_;  ///< link_hotkeys(): "<plugin>/<key>" and its chips
+    std::vector<Row> rows_;  ///< a row per field, in page order; doesn't reallocate after the constructor
+    bool syncing_ = false;   ///< true while show() writes controls: their change events are ours
 };
 
 /// @}

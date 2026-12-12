@@ -365,6 +365,36 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
     return false;
 }
 
+void PluginPage::link_hotkeys(PluginPage& other) {
+    std::vector<std::pair<std::string, HWND>> chips;  // field key, chips here
+    for (auto& f : other.page_.fields) {
+        if (f.type != Field::Type::Hotkey) continue;
+        if (chips.empty()) view_.group(widen(other.title()));
+        std::string value;
+        other.get(f.key, value);
+        std::string key = f.key;
+        chips.push_back(
+            {key, view_.add_keys(view_.row(widen(f.label), L""), value, [this, &other, key](const std::string& keys) {
+                 std::string why, kept;
+                 other.set(key, keys, why);  // invalid: keeps the old one
+                 other.get(key, kept);
+                 for (auto& [k, c] : link_chips_)
+                     if (k == other.plugin() + "/" + key) view_.set_keys(c, kept);
+             })});
+    }
+    if (chips.empty()) return;
+    for (auto& [k, c] : chips) link_chips_.push_back({other.plugin() + "/" + k, c});
+    auto before = other.on_update;  // a change on its own page shows here
+    other.on_update = [this, &other, before](const std::string& key) {
+        if (before) before(key);
+        std::string value;
+        if (!other.get(key, value)) return;
+        for (auto& [k, c] : link_chips_)
+            if (k == other.plugin() + "/" + key) view_.set_keys(c, value);
+    };
+    view_.arrange();
+}
+
 bool PluginPage::capture_keys(const std::string& key, std::string& button) {
     for (auto& row : rows_) {
         if (row.field->key != key || row.field->type != Field::Type::Hotkey) continue;

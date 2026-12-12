@@ -101,7 +101,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |
 | `output <name> on\|off` | turns an output on or off, as its switch on "Where subtitles go" does |
-| `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own setup) is last |
+| `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own settings) is last |
 | `setup [<id>]` | the setup in use (`custom` when the settings match none); with an id, applies it (source, outputs, detection; Meetings and calls also turns on Saving) and replies with the one in use after |
 
 **Audio and engines**

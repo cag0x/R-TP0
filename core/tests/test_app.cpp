@@ -88,7 +88,7 @@ static void test_tray() {
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
     EXPECT(
         "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
-        "VRChat, Meetings and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | Quit R-TP0",
         "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
@@ -652,7 +652,8 @@ static void test_log_levels() {
 static void test_home_page() {
     start_app("home");
     EXPECT(
-        "ok R-TP0 is off: accent | Setup \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: dropdown | "
+        "ok R-TP0 is off: accent | What it's for \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: "
+        "dropdown | "
         "More \u203a Speech detection: link | "
         "More \u203a Speech model: link | More \u203a Shortcuts: link",
         "page home");
@@ -682,9 +683,11 @@ static void test_shortcuts_page() {
     // D15)
     EXPECT(
         "ok intro: These keys work everywhere, also inside games | Start or stop listening: keys button | Open or "
-        "close Settings: keys button | Show or hide subtitles on screen: keys button | Clear the subtitle: keys "
+        "close Settings: keys button | Show or hide subtitles on screen: keys button | Clear the subtitles: keys "
         "button",
         "page shortcuts");
+    if (send("plugin-setting transcriber shortcut").rfind("ok", 0) == 0)  // a plugin's shortcut is listed too (N6)
+        EXPECT_HAS("| Save to a file \u203a Start or stop saving: keys button", "page shortcuts");
     EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
     EXPECT("ok", "settings-key esc");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug");

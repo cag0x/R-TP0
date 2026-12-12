@@ -29,10 +29,10 @@ static void test_setups() {
     std::filesystem::remove_all(rty::widen(dir), ec);
     EXPECT("ok games", "setup");  // a fresh install is Games and videos
     EXPECT("ok *games Games and videos: ", "setups");
-    EXPECT_HAS("| custom My own setup: ", "setups");
+    EXPECT_HAS("| custom My own settings: ", "setups");
     EXPECT_HAS(
         "| [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, VRChat, Meetings and calls, -, "
-        "~My own setup~] | - |",
+        "~My own settings~] | - |",
         "tray menu");
     EXPECT("ok vrchat", "setup vrchat");
     EXPECT_HAS("vrchat-osc 1.0.0 running", "outputs");
@@ -63,7 +63,7 @@ static void test_setups() {
     EXPECT("ok meetings", "setup");  // Saving turned off by hand: still Meetings
     EXPECT("ok post_ms=700", "plugin-setting listening post_ms 700");
     EXPECT("ok custom", "setup");
-    EXPECT_HAS("~(o) My own setup~", "tray menu");
+    EXPECT_HAS("~(o) My own settings~", "tray menu");
 }
 
 RTY_APP_TESTS(RUN_TEST(test_setups);)

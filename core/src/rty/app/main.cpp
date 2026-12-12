@@ -786,7 +786,7 @@ static const Shortcut SHORTCUTS[] = {
     {"debug", "Open or close Settings", "Ctrl+Alt+U", ""},
     {"subtitle", "Show or hide subtitles on screen", "Ctrl+Alt+S",
      "Hides them without stopping listening; press again to show them"},
-    {"clear", "Clear the subtitle", "Ctrl+Alt+X", "Removes the text on the subtitle right away"},
+    {"clear", "Clear the subtitles", "Ctrl+Alt+X", "Removes the text on screen"},
 };
 /// A shortcut's default keys, by its key: SHORTCUTS' order is the page's and may change.
 /// @param key A SHORTCUTS key.

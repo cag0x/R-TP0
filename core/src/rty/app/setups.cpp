@@ -135,7 +135,7 @@ void init_setups(SetupTarget target, const std::vector<std::wstring>& dirs, cons
 std::vector<Setup> setups() {
     std::vector<Setup> out;
     for (auto& e : g_entries) out.push_back(e.setup);
-    out.push_back({CUSTOM_SETUP, "My own setup", "Your own choice of sound, outputs and detection"});
+    out.push_back({CUSTOM_SETUP, "My own settings", "Your own choice of sound, outputs and detection"});
     return out;
 }
 
