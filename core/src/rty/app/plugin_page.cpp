@@ -4,6 +4,7 @@
 #include "rty/app/plugin_page.h"
 #include <algorithm>
 #include <map>
+#include <thread>
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shobjidl.h>
@@ -171,46 +172,116 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
     return id;
 }
 
+bool on_dialog_thread(const std::function<void()>& work) {
+    DWORD thread_id = 0;
+    HANDLE started = CreateEventW(nullptr, TRUE, FALSE, nullptr), done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread thread([&] {
+        thread_id = GetCurrentThreadId();
+        SetEvent(started);
+        HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        work();
+        if (SUCCEEDED(com)) CoUninitialize();
+        SetEvent(done);
+    });
+    WaitForSingleObject(started, INFINITE);  // its id is known before a quit can need it
+    CloseHandle(started);
+    bool quit = false;
+    int code = 0;
+    while (MsgWaitForMultipleObjects(1, &done, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {  // the work's thread doesn't see it: close its windows
+                quit = true, code = (int)msg.wParam;
+                EnumThreadWindows(thread_id, [](HWND w, LPARAM) { return PostMessageW(w, WM_CLOSE, 0, 0), TRUE; }, 0);
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    thread.join();
+    CloseHandle(done);
+    if (quit) PostQuitMessage(code);  // for the app's own message loop
+    return !quit;
+}
+
+/// A thread's COM mode, for dialog_check().
+/// @return "sta", "mta", "none" (COM not initialised) or "other".
+static std::string apartment() {
+    APTTYPE type;
+    APTTYPEQUALIFIER qualifier;
+    HRESULT r = CoGetApartmentType(&type, &qualifier);
+    if (r == CO_E_NOTINITIALIZED) return "none";
+    if (FAILED(r)) return "other";
+    return type == APTTYPE_STA || type == APTTYPE_MAINSTA ? "sta" : type == APTTYPE_MTA ? "mta" : "other";
+}
+
+std::string dialog_check() {
+    std::string made, thread;
+    on_dialog_thread([&] {
+        IFileOpenDialog* dlg = nullptr;
+        made = SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))
+                   ? "made"
+                   : "failed";
+        if (dlg) dlg->Release();
+        thread = apartment();
+    });
+    return "ok dialog=" + made + " thread=" + thread + " main=" + apartment();
+}
+
 void PluginPage::browse(Row& row) {
     const Field& f = *row.field;
     bool folder = f.type == Field::Type::Folder;
-    IFileOpenDialog* dlg = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) {
+    std::wstring value = widen(row.value), title = widen(f.label), filter = widen(f.filter), picked;
+    bool failed = false;
+    HWND owner = GetAncestor(view_.hwnd(), GA_ROOT);
+    // Modal for the user (the dialog disables its owner), but the app's windows keep answering meanwhile.
+    bool quit = !on_dialog_thread([&] {
+        IFileOpenDialog* dlg = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) {
+            failed = true;
+            return;
+        }
+        DWORD options = 0;
+        dlg->GetOptions(&options);
+        dlg->SetOptions(options | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+        dlg->SetTitle(title.c_str());
+        // "Name|*.a;*.b" from the field, then every file.
+        std::wstring name = filter.substr(0, filter.find(L'|'));
+        std::wstring spec = filter.find(L'|') == std::wstring::npos ? L"" : filter.substr(filter.find(L'|') + 1);
+        std::vector<COMDLG_FILTERSPEC> specs;
+        if (!folder && !spec.empty()) specs.push_back({name.c_str(), spec.c_str()});
+        if (!folder) specs.push_back({L"All files", L"*.*"});
+        if (!specs.empty()) dlg->SetFileTypes((UINT)specs.size(), specs.data());
+        if (!value.empty()) {  // starts where the value is
+            std::wstring at = folder ? value : value.substr(0, value.find_last_of(L"\\/"));
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(at.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+                dlg->SetFolder(item);
+                item->Release();
+            }
+        }
+        IShellItem* result = nullptr;
+        if (SUCCEEDED(dlg->Show(owner)) && SUCCEEDED(dlg->GetResult(&result))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(result->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                picked = path;
+                CoTaskMemFree(path);
+            }
+            result->Release();
+        }
+        dlg->Release();
+    });
+    // Pages are destroyed only after the app's message loop ends, which a quit reaches only once this returned.
+    if (quit) return;
+    if (failed) {
         LOG_ERROR(log_, "can't open the %s dialog", folder ? "folder" : "file");
         return;
     }
-    DWORD options = 0;
-    dlg->GetOptions(&options);
-    dlg->SetOptions(options | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
-    dlg->SetTitle(widen(f.label).c_str());
-    // "Name|*.a;*.b" from the field, then every file.
-    std::wstring filter = widen(f.filter), name = filter.substr(0, filter.find(L'|'));
-    std::wstring spec = filter.find(L'|') == std::wstring::npos ? L"" : filter.substr(filter.find(L'|') + 1);
-    std::vector<COMDLG_FILTERSPEC> specs;
-    if (!folder && !spec.empty()) specs.push_back({name.c_str(), spec.c_str()});
-    if (!folder) specs.push_back({L"All files", L"*.*"});
-    if (!specs.empty()) dlg->SetFileTypes((UINT)specs.size(), specs.data());
-    if (!row.value.empty()) {  // starts where the value is
-        std::wstring at = widen(row.value);
-        if (!folder) at = at.substr(0, at.find_last_of(L"\\/"));
-        IShellItem* item = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(at.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
-            dlg->SetFolder(item);
-            item->Release();
-        }
-    }
-    IShellItem* result = nullptr;
-    if (SUCCEEDED(dlg->Show(GetAncestor(view_.hwnd(), GA_ROOT))) && SUCCEEDED(dlg->GetResult(&result))) {
-        PWSTR path = nullptr;
-        if (SUCCEEDED(result->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-            entered(row, narrow(path));
-            show(row);
-            view_.arrange();
-            CoTaskMemFree(path);
-        }
-        result->Release();
-    }
-    dlg->Release();
+    if (picked.empty()) return;
+    entered(row, narrow(picked));
+    show(row);
+    view_.arrange();
 }
 
 void PluginPage::show(Row& row) {

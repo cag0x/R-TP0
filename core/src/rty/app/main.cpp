@@ -1481,6 +1481,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "plugin-field") return g_window->plugin_field(arg);
     if (name == "advanced") return g_window->advanced(arg);
     if (name == "page") return g_window->page_rows(arg);
+    if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
     if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
@@ -1843,8 +1844,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     ULONG_PTR gdiplus;
     Gdiplus::GdiplusStartupInput gdiplus_input;
     if (Gdiplus::GdiplusStartup(&gdiplus, &gdiplus_input, nullptr) != Gdiplus::Ok) return 1;
-    // Windows' folder and file dialogs (settings pages) are COM objects.
-    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
@@ -2255,6 +2254,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     LOG_INFO(g_log, "exiting");
     DeleteObject(g_image.bitmap);
     Gdiplus::GdiplusShutdown(gdiplus);
-    if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }

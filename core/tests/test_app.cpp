@@ -547,6 +547,12 @@ static void test_plugin_settings_page() {
     for (int i = 0; i < 40 && (mood = send("plugin-setting echo-output mood")) != "ok mood=happy"; ++i) Sleep(50);
     TEST_ASSERT_EQUAL_STRING("ok mood=happy", mood.c_str());
     EXPECT("ok", "debug-log-has on_change mood = happy");
+    // The folder/file dialogs run on their own single-threaded COM thread; the main thread must stay out of that mode,
+    // or a lost audio device can't be reopened (test_listening_and_lost_device). Never shown: no dialog waits for a
+    // human.
+    std::string dialog = send("dialog-check");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_match(dialog, std::regex("ok dialog=made thread=sta main=(mta|none)")),
+                             dialog.c_str());
     std::string log = app_test::run_log();
     size_t lines = 0;
     for (size_t at = 0; (at = log.find("hi there: got \"hello from the app\"", at)) != std::string::npos; ++at) ++lines;

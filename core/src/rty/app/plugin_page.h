@@ -15,6 +15,18 @@ namespace rty::app {
 /// @addtogroup app
 /// @{
 
+/// Runs work on a short-lived thread in a single-threaded COM apartment (what Windows' folder and file dialogs need),
+/// pumping this thread's messages until it ends, so the app's windows keep answering. The main thread stays out of
+/// COM's single-threaded mode, which the audio capture needs to reopen a lost device (miniaudio's WASAPI). If the app
+/// quits meanwhile, the work's windows get WM_CLOSE and the quit is posted again.
+/// @param work What to run on that thread.
+/// @return false if the app quit meanwhile.
+bool on_dialog_thread(const std::function<void()>& work);
+
+/// IPC `dialog-check`: makes a folder dialog on that thread without showing it, and reports both threads' COM modes.
+/// @return "ok dialog=made|failed thread=sta|... main=mta|none|sta".
+std::string dialog_check();
+
 /// A plugin's registered settings page, built from its fields with the page kit (controls.h): groups by
 /// Field::group, one row per field with its description under the label, nested rows by depends_on, and the
 /// advanced fields after the page's "Show advanced settings". Values reach the plugin's on_change only after
