@@ -51,5 +51,9 @@ cmake --build build --target installer     # build/r-tp0-<version>-setup.exe
 `THIRD_PARTY_NOTICES.txt` is built from the licenses of every library in the binaries (`cmake/Package.cmake`). A new
 dependency adds its notice there, its line in `bootstrap.sh` and in the README.
 
+The app icon is made from the logo in `assets/logo/` when building (`cmake/Icon.cmake`, with `rsvg-convert` from
+librsvg, a build tool only); the binaries and the installer carry their version from `CMakeLists.txt` (Properties ›
+Details).
+
 The shipped plugins are the targets in `RTY_SHIPPED_PLUGINS`, set in the root `CMakeLists.txt` where the plugins are
 added: the zip, the installer and the symbols take them from there. A new shipped plugin goes on that list.

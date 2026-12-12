@@ -62,7 +62,8 @@ ranges, or with one byte changed), and the app gets it through `--catalog-url` i
 CI builds once on Debian, runs the `build` tests, then on Windows runs the headless tests: the core's, each plugin's
 (one job per plugin with tests) and the cross-module ones. It runs only tests labelled `unit` and nothing else:
 each test folder's build lists their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. App and
-GPU tests run on developers' machines.
+GPU tests run on developers' machines. The Debian jobs compile through ccache, cached between runs, and a newer push
+to a pull request cancels its older run.
 
 ## The developer setup
 
@@ -83,3 +84,7 @@ clips (measured against the clean copy of each file) and seconds of clips with n
 hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
 `fetch.sh` gets them, `denoise.py <name>` writes a denoised copy of the sets, `matrix.sh <model>` runs every
 combination and `summary.py <model>` prints the tables. Results and what they mean go in `tools/baseline/RESULTS.md`.
+
+The TTS test (`tts_baseline`) speaks `tools/baseline/tts_script.tsv` with Windows' own voices: two speakers, an exact
+transcript, nothing to download. `interrogate.py <model>` plays it to the running app through the speakers, one
+exchange at a time, and keeps a running score of what the app heard; below the minimum (`--min`, 80%) the test fails.
