@@ -120,6 +120,10 @@ public:
                    std::function<void(HDC, const RECT&, const Palette&)> paint);
     /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc or the
     /// button, now "Cancel", cancels; Backspace clears.
+    /// Changes a row's label after the page is built ("R-TP0 is off" -> "Listening").
+    /// @param row The row.
+    /// @param text The new label.
+    void set_label(RowId row, const std::wstring& text);
     /// Changes a row's description after the page is built ("Now: Speakers"), making one if it had none; the row
     /// grows or shrinks to fit. "" removes it.
     /// @param row The row.

@@ -147,6 +147,12 @@ Page::RowId Page::row(const std::wstring& label, const std::wstring& description
     return (RowId)rows_.size() - 1;
 }
 
+void Page::set_label(RowId row, const std::wstring& text) {
+    if (text_of(rows_[row].label) == text) return;
+    SetWindowTextW(rows_[row].label, text.c_str());
+    arrange();
+}
+
 void Page::set_description(RowId row, const std::wstring& text) {
     Row& r = rows_[row];
     if (!r.description && text.empty()) return;
@@ -634,6 +640,12 @@ void Page::arrange() {
                 y += px(HEADING);
             }
             group.card = {0, y, width, y};
+            // The card's drop-downs share one width, its widest (greta): their left edges line up.
+            int dropdown_w = 0;
+            for (auto& r : rows_)
+                if (r.group == (int)g && row_shown(r))
+                    for (auto& c : r.controls)
+                        if (c.kind == "dropdown") dropdown_w = std::max(dropdown_w, c.width);
             for (auto& r : rows_) {
                 if (r.group != (int)g) continue;
                 r.shown = row_shown(r);
@@ -646,7 +658,9 @@ void Page::arrange() {
                     inner - std::max(text_width(r.label, text_of(r.label)) + px(PAD), inner * 30 / 100);
                 int controls = 0;
                 for (auto& c : r.controls) {
-                    c.shown_w = c.width;  // a path: its width is the most, a short one takes only its text's
+                    c.shown_w = c.kind == "dropdown"
+                                    ? dropdown_w
+                                    : c.width;  // a path: its width is the most, a short one takes only its text's
                     if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
                     controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
                 }
@@ -667,6 +681,16 @@ void Page::arrange() {
                 r.rect = {0, y, width, y + h};
                 y += h;
             }
+            // ... and when one gave way to its long label, the others give the same.
+            int common = dropdown_w;
+            for (auto& r : rows_)
+                if (r.group == (int)g && r.shown)
+                    for (auto& c : r.controls)
+                        if (c.kind == "dropdown") common = std::min(common, c.shown_w);
+            for (auto& r : rows_)
+                if (r.group == (int)g && r.shown)
+                    for (auto& c : r.controls)
+                        if (c.kind == "dropdown") c.shown_w = common;
             group.card.bottom = y;
         }
         ReleaseDC(wnd_, dc);
