@@ -122,6 +122,17 @@ jobs:
             build/cross-tests/ci-tests.txt
       - uses: actions/upload-artifact@v7
         with:
+          name: app-tests  # the app, its plugins and the app tests, in the build's layout (app_test.h finds them so)
+          path: |
+            build/r-tp0.exe
+            build/plugins/*.dll
+            build/test-plugins/*.dll
+            build/tests/*.exe
+            build/tests/ci-app-tests.txt
+            build/cross-tests/*.exe
+            build/cross-tests/ci-app-tests.txt
+      - uses: actions/upload-artifact@v7
+        with:
           name: package
           path: |
             build/r-tp0-*-win64.zip
@@ -149,8 +160,9 @@ jobs:
       - run: tests/dev_setup.sh build
       - run: ccache --show-stats
 
-  # Stage 2: each module's own tests, on Windows (they are Windows programs), from the build's artifacts. Only the
-  # headless ones run here (ci-tests.txt, from the tests' labels); app and GPU tests run on developers' machines.
+  # Stage 2: each module's own tests, on Windows (they are Windows programs), from the build's artifacts: the headless
+  # ones (ci-tests.txt, from the tests' labels) and, in app-tests, the app on the runner's desktop. Tests that need a
+  # GPU or a real audio device run on developers' machines.
   core-tests:
     needs: build
     runs-on: windows-latest
@@ -184,6 +196,32 @@ jobs:
       - shell: bash
         run: tools/run_tests.sh "plugin-tests/${{ matrix.plugin }}/tests"
 
+  # The app driven over IPC (-L app without gpu or device; ci-app-tests.txt), one test at a time: it's single-instance.
+  app-tests:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-tests
+          path: build
+      - shell: bash
+        run: |
+          fail=0
+          for dir in build/tests build/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
+          exit $fail
+      - name: The app's log and the tests' screenshots, when a test failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-tests-output
+          path: |
+            ~/AppData/Local/R-TP0/run.log
+            build/tmp/*.png
+
   # Stage 3: the cross-module tests (the core with plugins), once every module passed its own.
   cross-tests:
     needs: [core-tests, plugin-tests]
@@ -203,7 +241,7 @@ jobs:
   # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
   tests:
     if: always()
-    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests]
+    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests, app-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Every build and test job passed
