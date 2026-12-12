@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/shell.h"
 #include <dwmapi.h>
+#include <cstdlib>
 #include "rty/core/presets.h"
 
 namespace rty::app {
@@ -20,7 +21,24 @@ bool high_contrast() {
     return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
 }
 
-Palette palette(bool dark) {
+/// A color token as a COLORREF.
+/// @param theme The theme.
+/// @param key The token.
+/// @param base Built-in Light or Dark, if the theme's isn't valid.
+/// @param problems If given, gets a line when it isn't valid.
+/// @return The color.
+static COLORREF token(const presets::Preset& theme, const char* key, const presets::Preset& base,
+                      std::vector<std::string>* problems) {
+    std::string v;
+    color::Rgba c;
+    if (theme.ini.get("window", key, v) && color::parse(v, c)) return RGB(c.r, c.g, c.b);
+    if (problems) problems->push_back(std::string(key) + " \"" + v + "\" isn't a color");
+    base.ini.get("window", key, v);
+    color::parse(v, c);
+    return RGB(c.r, c.g, c.b);
+}
+
+Palette palette(const presets::Preset& theme, std::vector<std::string>* problems) {
     Palette p;
     if (high_contrast()) {  // the user's own colors, focus ring included (SPEC sections 4 and 6)
         p.high_contrast = true;
@@ -30,17 +48,27 @@ Palette palette(bool dark) {
         p.dark = GetRValue(p.bg) + GetGValue(p.bg) + GetBValue(p.bg) < 3 * 128;
         return p;
     }
-    p.dark = dark;
-    p.bg = dark ? RGB(0x20, 0x20, 0x20) : RGB(0xf3, 0xf3, 0xf3);
-    p.surface = dark ? RGB(0x2b, 0x2b, 0x2b) : RGB(0xfb, 0xfb, 0xfb);
-    p.field = dark ? RGB(0x32, 0x32, 0x32) : RGB(0xff, 0xff, 0xff);
-    p.text = dark ? RGB(0xff, 0xff, 0xff) : RGB(0x1a, 0x1a, 0x1a);
-    p.muted = dark ? RGB(0xc5, 0xc5, 0xc5) : RGB(0x5d, 0x5d, 0x5d);
-    p.accent = dark ? RGB(0x60, 0xcd, 0xff) : RGB(0x00, 0x5f, 0xb8);
-    p.selected = dark ? RGB(0x2d, 0x2d, 0x2d) : RGB(0xea, 0xea, 0xea);
-    p.focus = p.text;
+    std::string v;
+    p.dark = theme.ini.get("theme", "dark", v) && v == "true";
+    const auto& base = *presets::find(presets::builtin_themes(), p.dark ? "dark" : "light");
+    p.bg = token(theme, "bg", base, problems);
+    p.surface = token(theme, "surface", base, problems);
+    p.field = token(theme, "surface-2", base, problems);
+    p.text = token(theme, "text", base, problems);
+    p.muted = token(theme, "muted", base, problems);
+    p.accent = token(theme, "accent", base, problems);
+    p.selected = token(theme, "selected", base, problems);
+    p.focus = token(theme, "focus", base, problems);
+    char* end = nullptr;
+    long r = theme.ini.get("window", "radius", v) ? std::strtol(v.c_str(), &end, 10) : -1;
+    if (end && *end == 0 && r >= 0 && r <= 32)
+        p.radius = (int)r;
+    else if (problems)
+        problems->push_back("radius \"" + v + "\" isn't 0..32");
     return p;
 }
+
+Palette palette(bool dark) { return palette(*presets::find(presets::builtin_themes(), dark ? "dark" : "light")); }
 
 static int s_dpi = 0;  ///< the DPI px() scales to; 0 until first asked
 
@@ -117,7 +145,7 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
         HBRUSH b = CreateSolidBrush(p.selected);
         HPEN none = (HPEN)GetStockObject(NULL_PEN);
         HGDIOBJ old_b = SelectObject(dc, b), old_p = SelectObject(dc, none);
-        RoundRect(dc, row.left, row.top, row.right + 1, row.bottom + 1, px(8), px(8));
+        RoundRect(dc, row.left, row.top, row.right + 1, row.bottom + 1, px(p.radius), px(p.radius));
         SelectObject(dc, old_b);
         SelectObject(dc, old_p);
         DeleteObject(b);

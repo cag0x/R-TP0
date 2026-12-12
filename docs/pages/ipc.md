@@ -67,7 +67,8 @@ point the app at test folders and a test server.
 | `settings-control <key> [<value>]` | reads a control on the Subtitles page, or types into it |
 | `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |
 | `debug-log-has <text>` | `ok` if the debug window's Log page shows the text (only with `--debug`) |
-| `theme [system\|dark\|light]` | reports or sets the theme |
+| `theme [<id>]` | reports or picks the theme: `system` (Light or Dark, following Windows), `light`, `dark` or a theme file's name; `ok theme=<id> name=<name> dark=true\|false`; kept in settings.ini's `[app] theme` |
+| `themes` | every theme offered, `id=Name`, the picked one as `*id=Name*`: Follow Windows, Light, Dark, then the theme files (the settings folder's `themes\`, each plugin's `themes\`) |
 | `picker open\|mode\|type\|click\|state\|ok\|cancel ...` | drives the color picker |
 | `shortcut <name>` | as if the shortcut's keys were pressed (`debug` = show/hide the settings window, `listen`, `subtitle`, `clear`) |
 

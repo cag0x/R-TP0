@@ -44,13 +44,18 @@ bool read(const std::string& text, const std::string& id, const std::string& kin
 std::vector<Preset> load(const std::vector<std::wstring>& dirs, const std::string& kind,
                          std::vector<std::string>& taken, const logging::Logger& log);
 
+/// [window] keys a theme may not set, because they'd change the layout (greta, 2026-12-12): the window font stays
+/// Segoe UI Variable, or Segoe UI on Windows 10.
+inline const char* const WINDOW_IGNORED[] = {"font", "spacing"};
+
 /// A preset by id.
 /// @param all The presets.
 /// @param id Its id.
 /// @return It, or nullptr.
 const Preset* find(const std::vector<Preset>& all, const std::string& id);
 
-/// The built-in themes: "light" and "dark", with every token (SPEC section 4) and a full [subtitle].
+/// The built-in themes: "light" and "dark", with every token (SPEC section 4) and a full [subtitle]. A theme sets
+/// what's drawn (colors, radius), not the layout: WINDOW_IGNORED keys are skipped.
 /// @return Them.
 const std::vector<Preset>& builtin_themes();
 

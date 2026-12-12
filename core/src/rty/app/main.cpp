@@ -1223,9 +1223,20 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                                                  : rty::save_screenshot(target, path);
         return saved ? "ok" : "err can't save the screenshot";
     }
-    if (name == "theme") {  // no argument: report; `theme system|dark|light` sets the mode
-        if (!arg.empty() && !g_window->set_theme_mode(arg)) return "err usage: theme [system|dark|light]";
-        return std::string("ok theme=") + (g_window->dark() ? "dark" : "light") + " mode=" + g_window->theme_mode();
+    if (name == "theme") {  // no argument: report; `theme <system|light|dark|a theme file's name>` picks one
+        if (!arg.empty() && !g_window->set_theme(arg)) return "err no theme " + arg + " (see `themes`)";
+        return "ok theme=" + g_window->theme_id() + " name=" + g_window->theme_preset().name +
+               " dark=" + (g_window->dark() ? "true" : "false");
+    }
+    if (name == "themes") {  // every theme offered: `id=Name`, the picked one as `*id=Name*`
+        std::string out = "ok";
+        auto add = [&](const std::string& id, const std::string& label) {
+            std::string item = id + "=" + label;
+            out += (out == "ok" ? " " : " | ") + (id == g_window->theme_id() ? "*" + item + "*" : item);
+        };
+        add("system", "Follow Windows");
+        for (auto& t : g_window->themes()) add(t.id, t.name);
+        return out;
     }
     if (name == "picker") return g_window->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
@@ -1719,7 +1730,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             debug_window = std::make_unique<rty::app::DebugWindow>(inst, debug.fonts(), g_log);
     g_debug_window = debug_window.get();
     if (debug_window) {
-        debug_window->set_palette(rty::app::palette(debug.dark()));
+        debug_window->set_palette(debug.colors());
         debug.on_theme = [&debug_window](const rty::app::Palette& p) { debug_window->set_palette(p); };
     }
 
@@ -1787,6 +1798,34 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
         else if (host->page())
             debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log));
+    }
+    // Themes: built-in Light and Dark, then theme files from settings_dir\themes and each plugin's themes folder.
+    {
+        std::vector<std::wstring> dirs{settings_dir + L"\\themes"};
+        for (auto& p : plugins.plugins())
+            dirs.push_back(std::filesystem::path(p.path).replace_extension().wstring() + L"\\themes");
+        std::vector<std::string> taken{"system", "light", "dark"};
+        auto themes = rty::presets::builtin_themes();
+        for (auto& t : rty::presets::load(dirs, "theme", taken, g_log)) {
+            std::vector<std::string> problems;
+            rty::app::palette(rty::presets::resolved(t), &problems);
+            for (auto* key : rty::presets::WINDOW_IGNORED) {
+                std::string v;
+                if (t.ini.get("window", key, v)) problems.push_back(std::string(key) + " can't be set by a theme");
+            }
+            for (auto& p : problems) LOG_WARN(g_log, "theme %s: %s, ignored", t.id.c_str(), p.c_str());
+            themes.push_back(std::move(t));
+        }
+        debug.set_themes(std::move(themes));
+        std::string saved = settings.get("app", "theme", "system");
+        if (!debug.set_theme(saved)) {
+            LOG_WARN(g_log, "saved theme %s not found: following Windows", saved.c_str());
+            debug.set_theme("system");
+        }
+        debug.on_theme_preset = [&settings, &debug](const rty::presets::Preset&) {
+            if (settings.get("app", "theme", "system") != debug.theme_id())
+                settings.set("app", "theme", debug.theme_id());
+        };
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
     rty::outputs::OnScreenOutput on_screen(

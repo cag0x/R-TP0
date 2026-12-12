@@ -85,12 +85,12 @@ const std::vector<Preset>& builtin_themes() {
                 "[theme]\nname=Light\ndark=false\n"
                 "[window]\nbg=#f3f3f3\nsurface=#fbfbfb\nsurface-2=#ffffff\ntext=#1a1a1a\nmuted=#5d5d5d\n"
                 "accent=#005fb8\naccent-text=#ffffff\nfocus=#1a1a1a\nok=#0f7b0f\nwarn=#9d5d00\nerror=#c42b1c\n"
-                "font=Segoe UI Variable\n" RTY_THEME_SUBTITLE),
+                "selected=#eaeaea\nradius=8\n" RTY_THEME_SUBTITLE),
         builtin("dark", "theme",
                 "[theme]\nname=Dark\ndark=true\n"
                 "[window]\nbg=#202020\nsurface=#2b2b2b\nsurface-2=#323232\ntext=#ffffff\nmuted=#c5c5c5\n"
                 "accent=#60cdff\naccent-text=#000000\nfocus=#ffffff\nok=#6ccb5f\nwarn=#fce100\nerror=#ff99a4\n"
-                "font=Segoe UI Variable\n" RTY_THEME_SUBTITLE),
+                "selected=#2d2d2d\nradius=8\n" RTY_THEME_SUBTITLE),
     };
     return all;
 }

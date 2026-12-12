@@ -4,6 +4,8 @@
 /// navigation list on the left.
 #include <windows.h>
 #include <string>
+#include <vector>
+#include "rty/core/presets.h"
 
 namespace rty::app {
 
@@ -22,13 +24,20 @@ struct Palette {
     COLORREF accent = 0;         ///< the selected row's bar
     COLORREF selected = 0;       ///< the selected navigation row
     COLORREF focus = 0;          ///< the keyboard focus ring
+    int radius = 8;              ///< rounded corners, pixels at 100 %
 };
 
 /// Whether Windows' high contrast mode is on.
 /// @return True if it is.
 bool high_contrast();
 
-/// The palette for a theme: the design's tokens, or the system colors in high contrast mode.
+/// The palette for a theme: its tokens, or the system colors in high contrast mode.
+/// @param theme The theme, with every token (presets::resolved()).
+/// @param problems If given, gets one line per token that isn't valid (built-in Light's or Dark's is used).
+/// @return The colors.
+Palette palette(const presets::Preset& theme, std::vector<std::string>* problems = nullptr);
+
+/// The palette for built-in Light or Dark.
 /// @param dark The dark theme.
 /// @return The colors.
 Palette palette(bool dark);

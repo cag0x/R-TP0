@@ -23,9 +23,10 @@ static void test_read_needs_a_name() {
 }
 static void test_builtins_have_every_token() {
     for (auto& t : builtin_themes())
-        for (auto* k : {"bg", "surface", "surface-2", "text", "muted", "accent", "accent-text", "focus", "font"})
+        for (auto* k :
+             {"bg", "surface", "surface-2", "text", "muted", "accent", "accent-text", "focus", "selected", "radius"})
             TEST_ASSERT_NOT_EQUAL_MESSAGE(0, get(t, "window", k).compare("<missing>"), k);
-    ASSERT_STR("Segoe UI Variable", get(builtin_themes()[0], "window", "font"));
+    ASSERT_STR("<missing>", get(builtin_themes()[0], "window", "font"));  // not themeable
     TEST_ASSERT_EQUAL(3, (int)builtin_styles().size());
 }
 static void test_three_line_theme_fills_in_from_dark() {

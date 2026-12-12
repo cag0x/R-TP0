@@ -446,15 +446,18 @@ void SettingsWindow::on_command(WORD code, HWND control) {
     }
 }
 
-bool SettingsWindow::set_theme_mode(const std::string& mode) {
-    if (mode != "system" && mode != "dark" && mode != "light") return false;
-    theme_mode_ = mode;
+bool SettingsWindow::set_theme(const std::string& id) {
+    if (id != "system" && !presets::find(themes_, id)) return false;
+    theme_id_ = id;
     apply_theme();
     return true;
 }
 
 void SettingsWindow::apply_theme() {
-    palette_ = palette(theme_mode_ == "dark" || (theme_mode_ == "system" && system_prefers_dark()));
+    const presets::Preset* picked = presets::find(themes_, theme_id_);
+    if (!picked) picked = presets::find(themes_, system_prefers_dark() ? "dark" : "light");  // "system"
+    theme_preset_ = presets::resolved(*picked);
+    palette_ = palette(theme_preset_);
     dark_ = palette_.dark;
     text_rgb_ = palette_.text;
     bg_rgb_ = palette_.bg;
@@ -489,7 +492,8 @@ void SettingsWindow::apply_theme() {
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
     if (on_theme) on_theme(palette_);
-    LOG_INFO(log_, "theme %s (mode %s)%s", dark_ ? "dark" : "light", theme_mode_.c_str(),
+    if (on_theme_preset) on_theme_preset(theme_preset_);
+    LOG_INFO(log_, "theme %s (%s, %s)%s", theme_preset_.name.c_str(), theme_id_.c_str(), dark_ ? "dark" : "light",
              palette_.high_contrast ? ", high contrast" : "");
 }
 
@@ -802,7 +806,7 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         apply_theme();
         return 0;
     case WM_SETTINGCHANGE:  // the user switched the Windows app theme
-        if (lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0 && theme_mode_ == "system") apply_theme();
+        if (lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0 && theme_id_ == "system") apply_theme();
         return 0;
     case WM_CLOSE:
         set_visible(false);
