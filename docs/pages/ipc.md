@@ -68,7 +68,10 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 |---|---|
 | `shell` | what the settings window was made with: `ok text_font=<family> \| icon_font=<family> \| frame=mica\|flat` (Segoe UI and Segoe MDL2 Assets and a flat frame on Windows 10 or with `--compat win10`) |
 | `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs). The reply adds `cues=hidden\|shown`: the focus ring shows only after keyboard use, and opening the window hides it again |
-| `settings-key <down\|up\|tab\|esc\|back>` | a key press in the focused control, as if typed (it shows the focus cues) |
+| `settings-key <down\|up\|tab\|esc\|back\|enter\|ctrl+f\|ctrl+e>` | a key press in the focused control, as if typed (it shows the focus cues); `ctrl+f` and `ctrl+e` put the keyboard in Find a setting |
+| `find <text>`, `find`, `find clear` | Find a setting, as if typed into its box (`clear` empties it): `ok <n> <name> (<place>) \| ... <footer>`, the hits as the list shows them (`Sound (Home › What to listen to · "mic" finds Sound)`), then its last line; `ok 0 No settings match ...` when nothing does |
+| `find open <n>` | opens the n-th hit (from 1), as Enter or a click: its page, the advanced settings on if it's one, its row scrolled to and flashed: `ok <page> row=<n>` |
+| `find focus` | whether the keyboard is in the box: `ok focus=box\|elsewhere` |
 | `settings-page [<name>\|next\|prev\|list]` | reports or selects a page by its navigation row's name in lowercase (`home`, `subtitles`, `where subtitles go`, a plugin page's title such as `hello world`); `next`/`prev` as Ctrl+Tab/Ctrl+Shift+Tab; `list` every row in order |
 | `settings-control <key> [<value>]` | reads a control on the Subtitles page (a style key: `font`, `font_size`, `text_color`, ...), or sets it as the user would; a value the control can't take (past a slider's end, not one of a drop-down's steps) is an `err` |
 | `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |

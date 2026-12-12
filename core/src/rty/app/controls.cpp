@@ -862,6 +862,62 @@ void Page::footnote(const std::wstring& text) {
 
 void Page::scroll_to_bottom() { SendMessageW(wnd_, WM_VSCROLL, SB_BOTTOM, 0); }
 
+static const UINT_PTR FLASH_TIMER = 1;  ///< ends reveal()'s outline
+static const UINT FLASH_MS = 900;       ///< how long it shows
+
+Page* Page::of(HWND wnd) {
+    wchar_t name[16] = L"";
+    GetClassNameW(wnd, name, 16);
+    return wnd && wcscmp(name, L"rty-page") == 0 ? (Page*)GetWindowLongPtrW(wnd, GWLP_USERDATA) : nullptr;
+}
+
+std::vector<Page::Entry> Page::entries() const {
+    std::vector<Entry> out;
+    for (size_t i = 0; i < rows_.size(); ++i) {
+        const Row& r = rows_[i];
+        Entry e;
+        e.row = (int)i;
+        e.advanced = groups_[r.group].advanced;
+        if (!r.controls.empty() && r.controls[0].kind == "block") continue;
+        if (!r.controls.empty() && r.controls[0].kind == "card") {  // the cards go by their heading
+            e.label = groups_[r.group].heading;
+            for (auto& c : r.controls) e.choices.push_back(text_of(c.wnd));
+        } else {
+            e.group = groups_[r.group].heading;
+            e.label = text_of(r.label);
+            if (r.description) e.description = text_of(r.description);
+            for (auto& c : r.controls) {
+                if (c.kind != "dropdown") continue;
+                int n = (int)SendMessageW(c.wnd, CB_GETCOUNT, 0, 0);
+                for (int k = 0; k < n; ++k) {
+                    std::wstring item((size_t)std::max(0, (int)SendMessageW(c.wnd, CB_GETLBTEXTLEN, k, 0)), L'\0');
+                    SendMessageW(c.wnd, CB_GETLBTEXT, k, (LPARAM)item.data());
+                    e.choices.push_back(item.c_str());
+                }
+            }
+        }
+        if (!e.label.empty()) out.push_back(e);
+    }
+    return out;
+}
+
+void Page::reveal(int row) {
+    if (row < 0 || row >= (int)rows_.size()) return;
+    if (groups_[rows_[row].group].advanced && !advanced_) set_advanced(true);
+    arrange();
+    while (!rows_[row].shown && rows_[row].parent >= 0) row = rows_[row].parent;  // nested under a switch that's off
+    RECT rc;
+    GetClientRect(wnd_, &rc);
+    const RECT& at = rows_[row].rect;
+    if (at.top - px(GROUP_GAP) < scroll_ || at.bottom > scroll_ + rc.bottom) {  // a third down, as Windows' Settings
+        scroll_ = at.top - rc.bottom / 3;
+        arrange();  // clamps it
+    }
+    flash_ = row;
+    InvalidateRect(wnd_, nullptr, TRUE);
+    SetTimer(wnd_, FLASH_TIMER, FLASH_MS, nullptr);
+}
+
 std::vector<std::string> Page::describe() const {
     std::vector<std::string> out;
     if (intro_) out.push_back("intro: " + narrow(text_of(intro_)));
@@ -1019,6 +1075,12 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
         arrange();
         return 0;
+    case WM_TIMER:
+        if (wp != FLASH_TIMER) break;
+        KillTimer(wnd_, FLASH_TIMER);
+        flash_ = -1;
+        InvalidateRect(wnd_, nullptr, TRUE);
+        return 0;
     case WM_VSCROLL:
     case WM_MOUSEWHEEL: {
         SCROLLINFO si{sizeof si, SIF_ALL};
@@ -1153,6 +1215,16 @@ void Page::paint(HDC dc) {
         HGDIOBJ old = SelectObject(dc, fonts_.small);
         DrawTextW(dc, footnote_.c_str(), -1, &f, DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, old);
+    }
+    if (flash_ >= 0 && flash_ < (int)rows_.size() && rows_[flash_].shown) {  // reveal(): the row's outline, once
+        const RECT& f = rows_[flash_].rect;
+        float w = (float)px(2);
+        Gdiplus::RectF o((float)f.left + w / 2, (float)(f.top - scroll_) + w / 2, (float)(f.right - f.left) - w - 1,
+                         (float)(f.bottom - f.top) - w - 1);
+        Gdiplus::GraphicsPath path;
+        rounded(o, (float)px(palette_.radius), path);
+        Gdiplus::Pen pen(gp(palette_.accent), w);
+        g.DrawPath(&pen, &path);
     }
 }
 

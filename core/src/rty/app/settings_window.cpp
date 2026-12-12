@@ -56,6 +56,30 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
                            px(720), nullptr, nullptr, inst, this);
     set_app_icon(wnd_);
     nav_ = make_nav(wnd_, inst, fonts_);
+    SetWindowLongPtrW(nav_, GWL_STYLE, GetWindowLongPtrW(nav_, GWL_STYLE) | WS_CLIPSIBLINGS);  // Find's list covers it
+    find_ = std::make_unique<FindBox>(inst, wnd_, fonts_, palette_);
+    find_->items = [this] {
+        std::vector<find::Item> out;
+        for (size_t i = 0; i < nav_entries_.size(); ++i) {
+            const auto& e = nav_entries_[i];
+            out.push_back({e.title, L"", L"", L"", {}, false, (int)i, -1});
+            if (Page* page = Page::of(e.page))
+                for (auto& r : page->entries()) {
+                    if (r.label == L"Font") r.choices.clear();  // greta: product names, they'd flood every short word
+                    out.push_back({e.title, r.group, r.label, r.description, r.choices, r.advanced, (int)i, r.row});
+                }
+        }
+        return out;
+    };
+    find_->on_open = [this](const find::Item& item) {
+        if (item.page_index >= (int)nav_entries_.size()) return;
+        HWND page = nav_entries_[(size_t)item.page_index].page;
+        SendMessageW(nav_, LB_SETCURSEL, item.page_index, 0);
+        show_page(item.page_index);
+        Page* view = Page::of(page);
+        if (view && item.row >= 0) view->reveal(item.row);
+        LOG_INFO(log_, "find: opened %s, row %d", narrow(nav_entries_[(size_t)item.page_index].name).c_str(), item.row);
+    };
     // Pages are the window's children, beside the navigation, so their notifications reach wnd_proc.
     auto page = [&] {
         return CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-settings-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr,
@@ -235,6 +259,24 @@ void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
     layout();
 }
 
+std::string SettingsWindow::find(const std::string& arg) {
+    if (arg.rfind("open ", 0) == 0) {
+        if (!find_->open(std::atoi(arg.c_str() + 5) - 1)) return "err no hit " + arg.substr(5);
+        int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+        Page* view = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[(size_t)sel].page) : nullptr;
+        return "ok " + page() + " row=" + std::to_string(view ? view->flashing() : -1);
+    }
+    if (arg == "focus") return std::string("ok focus=") + (GetFocus() == find_->edit() ? "box" : "elsewhere");
+    if (arg == "clear")
+        find_->set_text(L"");
+    else if (!arg.empty())
+        find_->set_text(widen(arg));
+    std::string out = "ok " + std::to_string(find_->hits().size());
+    for (auto& h : find_->hits())  // as the list shows them
+        out += " " + narrow(h.name) + " (" + narrow(h.place) + ") |";
+    return out + " " + narrow(find_->footer());
+}
+
 std::string SettingsWindow::page_rows(const std::string& plugin) {
     if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_) || plugin == "subtitles" ||
         (plugin == "outputs" && outputs_page_)) {
@@ -407,6 +449,7 @@ void SettingsWindow::apply_theme() {
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(nav_, explorer, nullptr);
+    if (find_) find_->set_palette(palette_);
     if (outputs_page_) outputs_page_->set_palette(palette_);
     if (subtitles_page_) subtitles_page_->set_palette(palette_);
     for (auto& p : plugin_pages_) p->set_palette(palette_);
@@ -466,7 +509,9 @@ LRESULT SettingsWindow::color_control(HDC dc, bool field) {
 void SettingsWindow::layout() {
     RECT rc;
     GetClientRect(wnd_, &rc);
-    MoveWindow(nav_, px(8), px(8), nav_width(), rc.bottom - px(16), TRUE);
+    find_->place(px(8), px(8), nav_width(), rc.bottom - px(8));
+    int nav_top = px(8) + FindBox::height() + px(8);
+    MoveWindow(nav_, px(8), nav_top, nav_width(), rc.bottom - nav_top - px(8), TRUE);
     int x = px(8) + nav_width() + px(16), y = px(72), w = rc.right - x - px(8), h = rc.bottom - y;
     for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
     RECT title = {x, 0, rc.right, y};
@@ -570,10 +615,12 @@ bool SettingsWindow::visible() const { return IsWindowVisible(wnd_); }
 
 bool SettingsWindow::focus_cues() const { return !(SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
 
-void SettingsWindow::press(UINT vk) {
+void SettingsWindow::press(UINT vk, bool ctrl) {
     HWND focus = GetFocus();
     MSG msg{focus && (focus == wnd_ || IsChild(wnd_, focus)) ? focus : nav_, WM_KEYDOWN, vk, 1};
+    pressing_ctrl_ = ctrl;
     if (!translate(msg)) DispatchMessageW(&msg);  // as the message loop does, but now: IPC replies come first
+    pressing_ctrl_ = false;
 }
 
 bool SettingsWindow::select_page(const std::string& name) {
@@ -612,7 +659,9 @@ bool SettingsWindow::translate(MSG& msg) {
         SendMessageW(wnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
         InvalidateRect(nav_, nullptr, FALSE);
     }
-    if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB && GetKeyState(VK_CONTROL) < 0) {
+    const bool ctrl = pressing_ctrl_ || GetKeyState(VK_CONTROL) < 0;
+    if (find_->key(msg, ctrl)) return true;
+    if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB && ctrl) {
         step_page(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
         return true;
     }

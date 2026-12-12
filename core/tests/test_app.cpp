@@ -279,7 +279,7 @@ static void test_outputs_get_results() {
     EXPECT("err no output named nope", "output nope on");
     EXPECT("err usage: output <name> on|off", "output on-screen maybe");
     EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
-    EXPECT_HAS("ok On my screen: toggle link | ", "page outputs");  // plain names, not "on-screen"
+    EXPECT_HAS("ok Subtitles on screen: toggle link | ", "page outputs");  // plain names, not "on-screen"
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok", "theme dark");
     EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));
@@ -396,6 +396,36 @@ static void test_subtitle_style() {
 
 // The Subtitles page (#79): the style cards follow the style ("Custom" only after a hand change), the time and count
 // drop-downs take their steps (and a value set by hand besides), sliders stop at their ends.
+/// Find a setting (issue #79, SPEC section 1a): Ctrl+F, hits from every page, everyday words, no results, Esc twice,
+/// and opening a hit: its page, the advanced settings on, its row flashed.
+static void test_find_a_setting() {
+    start_app("find-a-setting");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok focus=elsewhere", "find focus");
+    EXPECT("ok", "settings-key ctrl+f");
+    EXPECT("ok focus=box", "find focus");
+    EXPECT("ok 0 ", "find m");                                                 // one letter: no list
+    EXPECT_HAS(" Subtitles (Page) | Size (Subtitles › Text) |", "find size");  // an everyday word first, then a name
+    EXPECT_HAS(" Shortcuts (Page) |", "find hotkey");
+    EXPECT("ok 0 No settings match \"qwzx\". Try a shorter word, like \"sound\" or \"size\".", "find qwzx");
+    EXPECT_HAS("Line spacing (Subtitles › Spacing · advanced) |", "find line spa");
+    EXPECT("ok advanced=off", "advanced subtitles");
+    EXPECT_HAS("ok subtitles row=", "find open 1");  // Enter's way: the page, the row flashed
+    EXPECT("ok advanced=on", "advanced subtitles");
+    EXPECT("ok 0 ", "find");  // the box is cleared, the list closed
+    EXPECT_HAS("ok 1 Frame color (Subtitles › Box behind the text) |", "find frame co");
+    EXPECT("ok", "settings-key down");
+    EXPECT("ok", "settings-key enter");
+    EXPECT("ok page=subtitles", "settings-page");
+    EXPECT("ok", "settings-key ctrl+e");
+    EXPECT_HAS(" Sound (Home › What to listen to) |", "find mic");
+    EXPECT("ok", "settings-key esc");  // Esc clears the box...
+    EXPECT("ok focus=box", "find focus");
+    EXPECT("ok 0 ", "find");
+    EXPECT("ok", "settings-key esc");  // ...a second Esc goes back to the page
+    EXPECT("ok focus=elsewhere", "find focus");
+}
+
 static void test_subtitles_page() {
     start_app("subtitles-page");
     EXPECT("ok settings=visible", "settings show");
@@ -948,8 +978,8 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
               RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
               RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_subtitles_page);
-              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
-              RUN_TEST(test_log_levels); RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
+              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_home_page);
+              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
+              RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
+              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
