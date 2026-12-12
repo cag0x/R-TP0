@@ -50,11 +50,11 @@ if(MAKENSIS)
     add_custom_target(installer
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${stage}
         COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --prefix ${stage} --strip
-        COMMAND ${MAKENSIS} -V2 -DVERSION=${PROJECT_VERSION} -DSTAGE=${stage}
+        COMMAND ${MAKENSIS} -V2 -DVERSION=${PROJECT_VERSION} -DSTAGE=${stage} -DICON=${RTY_ICON}
                 -DOUT=${CMAKE_BINARY_DIR}/r-tp0-${PROJECT_VERSION}-setup.exe ${CMAKE_SOURCE_DIR}/installer/r-tp0.nsi
         COMMENT "Building r-tp0-${PROJECT_VERSION}-setup.exe"
         VERBATIM)
-    add_dependencies(installer r-tp0 r-tp0-bench ${RTY_SHIPPED_PLUGINS})
+    add_dependencies(installer r-tp0 r-tp0-bench icon ${RTY_SHIPPED_PLUGINS})
 else()
     message(WARNING "makensis not found: no installer target (run ./bootstrap.sh --install)")
 endif()

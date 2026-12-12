@@ -10,6 +10,7 @@ packages=(
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
     libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
     nsis                                                            # Windows installer
+    librsvg2-bin                                                    # rsvg-convert: the app icon from assets/logo/
     python3 python3-venv                                            # tools/readdump.py, tools/baseline
     python3-tk libportaudio2 libasound2-plugins                     # tools/viewer: plot window, playback
     doxygen doxygen-awesome-css cppreference-doc-en-html            # make docs: Doxygen, its theme, std:: links

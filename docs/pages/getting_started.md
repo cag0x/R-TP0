@@ -93,6 +93,8 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/vrchat-osc`: the VRChat chatbox, `plugins/transcriber`: the transcript as files) |
 | `examples/hello-world` | the example plugin of @ref writing_a_plugin "Writing a plugin"; never shipped |
 | `tests/` | cross-module tests |
-| `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers |
+| `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers, `make_ico.py` |
+| `assets/logo` | the logo as SVG: the source of the app icon (`cmake/Icon.cmake`), the installer's and the docs' |
+| `installer/` | the NSIS installer script |
 
 Includes start at `core/src`: `#include "rty/core/logging.h"`.

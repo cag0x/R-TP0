@@ -1,0 +1,7 @@
+#include "../app/app_icon.h"
+
+RTY_IDI_APP ICON "r-tp0.ico"  // the app's logo (cmake/Icon.cmake)
+
+#define RTY_FILE_DESC "R-TP0 benchmark"
+#define RTY_ORIG_NAME "r-tp0-bench.exe"
+#include "../app/version.rc"
