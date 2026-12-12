@@ -2,6 +2,7 @@
 /// Implementation of rty/app/controls.h.
 /// @ingroup app
 #include "rty/app/controls.h"
+#include <cwctype>
 #include <algorithm>
 #include <commctrl.h>
 #include <windowsx.h>
@@ -276,6 +277,21 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
     c.kind = "drawn";
     c.paint = std::move(paint);
     return add(row, std::move(c));
+}
+
+std::wstring advanced_text(const std::vector<std::wstring>& names) {
+    const std::wstring general = L"Technical settings most people never need to change.";
+    std::wstring text;
+    for (size_t i = 0; i < names.size() && i < 3; ++i) {
+        std::wstring n = names[i];
+        if (i == 2 && names.size() > 3) {
+            text += L", and more";
+            break;
+        }
+        if (i > 0 && n.size() > 1 && iswupper(n[0]) && iswlower(n[1])) n[0] = towlower(n[0]);  // not "VAD"
+        text += (i ? L", " : L"") + n;
+    }
+    return text.empty() || text.size() > 70 ? general : text;
 }
 
 HWND Page::add_pill(RowId row, const std::wstring& text) {

@@ -17,6 +17,12 @@ namespace rty::app {
 /// @addtogroup app
 /// @{
 
+/// What "Show advanced settings" says it shows: up to three of the settings behind it ("Processor threads, clips
+/// at once, and more"), or a general line when there are none or they'd make it too long.
+/// @param names The advanced settings' labels, in order.
+/// @return The toggle's description.
+std::wstring advanced_text(const std::vector<std::wstring>& names);
+
 /// A settings page. Build it top to bottom: group(), then row() and the row's controls (add_*), then arrange().
 /// It handles its own messages: control callbacks run on the UI thread when the user changes a control (never when
 /// the code sets one).

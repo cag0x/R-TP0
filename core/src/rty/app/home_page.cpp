@@ -126,7 +126,11 @@ void HomePage::refresh() {
         if (ids[i] == current) {
             SendMessageW(setup_list_, CB_SETCURSEL, i, 0);
             for (auto& s : all)
-                if (s.id == current) view_.set_description(setup_, widen(s.description));
+                if (s.id == current)  // greta: "My own setup" warns what picking another one changes
+                    view_.set_description(setup_, current == CUSTOM_SETUP
+                                                      ? L"Your own settings. Picking a setup changes the sound, "
+                                                        L"outputs and speech detection."
+                                                      : widen(s.description));
         }
 
     for (auto& c : choices_) {  // a Choice's list changes as devices come and go

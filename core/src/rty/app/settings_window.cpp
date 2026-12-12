@@ -274,7 +274,7 @@ void SettingsWindow::add_model_page(const std::string& plugin, const std::vector
     model_view_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
     models_->add(*model_view_, false);
     if (models_->has_more()) {
-        model_view_->advanced_row(L"Technical settings most people never need to change.");
+        model_view_->advanced_row(advanced_text({L"More models"}));
         models_->add(*model_view_, true);
     }
     apply_theme();

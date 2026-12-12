@@ -75,7 +75,11 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
     pass(false);
     if (extra_advanced ||
         std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
-        view_.advanced_row(L"Technical settings most people never need to change.");
+        std::vector<std::wstring> names;
+        if (extra_advanced) names.push_back(L"More models");  // shortcut: Speech model's is the only extra so far
+        for (auto& f : page_.fields)
+            if (f.advanced && !f.primary) names.push_back(widen(f.label));
+        view_.advanced_row(advanced_text(names));
         if (extra) extra(view_, true);
         pass(true);
     }
