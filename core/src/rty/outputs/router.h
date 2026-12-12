@@ -38,9 +38,17 @@ public:
     /// @param on Start it (true) or stop it.
     /// @return False if it's unknown or couldn't start (then it stays off).
     bool set_enabled(const std::string& name, bool on);
-    /// Sends a result to every running output.
+    /// Sends a result on: to the proxy if one takes it, else straight to deliver().
     /// @param result The result.
     void send(const models::Result& result);
+    /// Gives a result to every running output, and to observe. For what a proxy hands back; send() for the rest.
+    /// @param result The result.
+    void deliver(const models::Result& result);
+    /// Offered every result first (a script hooked in over IPC); returns true if it took the result, which it then
+    /// hands back, changed or not, through deliver() or drops. Empty or false: deliver() at once.
+    std::function<bool(const models::Result& result)> proxy;
+    /// Sees every result deliver() gives the outputs (scripts listening over IPC). Must return quickly.
+    std::function<void(const models::Result& result)> observe;
     std::function<void(const std::string& name, bool on)> on_switch;  ///< after set_enabled changes one
     /// Stops every output.
     void stop_all();

@@ -132,7 +132,27 @@ static void test_router() {
     TEST_ASSERT_EQUAL(0, b.stops);
     ASSERT_STR("off", router.find("a")->status);
 }
+static void test_proxy_and_observe() {
+    logging::set_level(logging::Level::Off);
+    outputs::Router router(logging::Logger("Test"));
+    FakeOutput a;
+    router.add("a", "1", &a);
+    router.set_enabled("a", true);
+    std::vector<std::string> seen, taken;
+    router.observe = [&](const Result& r) { seen.push_back(r.text); };
+    router.send(res(RESULT_FINAL, "straight"));  // no proxy: delivered at once
+    router.proxy = [&](const Result& r) { return taken.push_back(r.text), true; };
+    router.send(res(RESULT_FINAL, "held"));
+    TEST_ASSERT_EQUAL(1, a.got.size());                  // the proxy has it: nobody else yet
+    router.deliver(res(RESULT_FINAL, "changed"));        // what the proxy hands back
+    router.proxy = [](const Result&) { return false; };  // a proxy that passes
+    router.send(res(RESULT_FINAL, "passed"));
+    ASSERT_STR("straight changed passed", a.got[0] + " " + a.got[1] + " " + a.got[2]);
+    ASSERT_STR("straight changed passed", seen[0] + " " + seen[1] + " " + seen[2]);
+    ASSERT_STR("held", taken[0]);
+}
 
 RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
           RUN_TEST(test_open_sentence_continued); RUN_TEST(test_sentence_ends);
-          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_router);)
+          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_router);
+          RUN_TEST(test_proxy_and_observe);)

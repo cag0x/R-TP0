@@ -121,6 +121,57 @@ static void test_listening_and_lost_device() {
     EXPECT("ok running=0", "live stop");
 }
 
+// The subtitle's text once it contains part, polled (results from a proxy arrive later); "" if it never does.
+static std::string subtitle_has(const std::string& part) {
+    std::string state;
+    for (int i = 0; i < 40; ++i, Sleep(50))
+        if ((state = send("state")).find(part) != std::string::npos) return state;
+    return "";
+}
+
+static void test_results_over_ipc() {
+    start_app("results");
+    std::string line;
+    uintptr_t listener = ipc_open("results listen");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    ASSERT_STR("ok", line);
+    EXPECT("ok", "result final plain");  // no proxy: straight to the outputs and the listener
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("flags":["final"])") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"plain")") != std::string::npos, line.c_str());
+
+    uintptr_t proxy = ipc_open("results proxy 1500");
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ASSERT_STR("ok", line);
+    uintptr_t second = ipc_open("results proxy");
+    TEST_ASSERT_TRUE(ipc_read(second, line, 2000));
+    ASSERT_STR("err a proxy is already connected", line);
+    ipc_close(second);
+
+    EXPECT("ok", "result clear+final original");  // the proxy changes it
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("id":1)") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE(send("state").find("text=original") == std::string::npos);  // held: no output has it yet
+    ipc_write(proxy, R"({"id":1,"text":"changed"})");
+    TEST_ASSERT_FALSE(subtitle_has("text=changed").empty());
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"changed")") != std::string::npos, line.c_str());
+
+    EXPECT("ok", "result clear+final dropped");  // the proxy drops it
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ipc_write(proxy, R"({"id":2,"drop":true})");
+    EXPECT("ok", "result clear+final next");  // unanswered: passed on as it was after 1.5 s
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 4000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"next")") != std::string::npos, line.c_str());  // not "dropped"
+
+    ipc_close(proxy);  // gone: results go straight on again
+    Sleep(300);
+    EXPECT("ok", "result clear+final direct");
+    EXPECT_HAS("text=direct", "state");
+    ipc_close(listener);
+}
+
 static void test_outputs_get_results() {
     start_app("outputs");
     EXPECT("ok on-screen built-in running | echo-output 1.0 off", "outputs");  // the subtitle on, plugins off
@@ -453,7 +504,8 @@ static void test_settings_are_kept() {
 
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
-              RUN_TEST(test_outputs_get_results); RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
+              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
+              RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

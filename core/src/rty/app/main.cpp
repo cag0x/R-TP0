@@ -5,6 +5,7 @@
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/ipc.h"
+#include "rty/app/ipc_results.h"
 #include "rty/core/logging.h"
 #include "rty/core/render.h"
 #include "rty/app/crash.h"
@@ -112,6 +113,9 @@ static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
 /// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
 static const UINT WM_PLUGIN_FIELD = WM_APP + 15;
+static const UINT WM_RESULT_DELIVER = WM_APP + 16;  ///< lParam: a models::Result* the IPC proxy handed back
+/// Scripts connected for results (IPC `results`). Never deleted: its connection threads are detached.
+static rty::app::ResultStreams* g_streams = nullptr;
 
 /// IPC `result <flags> <text>`: sends a result to the outputs as an engine would.
 /// @param arg `<flags> [text]`; flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
@@ -1148,6 +1152,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_pipeline) apply_input(hwnd);
         return 0;
     }
+    case WM_RESULT_DELIVER: {
+        std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
+        if (g_router) g_router->deliver(*r);
+        return 0;
+    }
     case WM_PLUGIN_FIELD: {
         std::unique_ptr<std::string> change((std::string*)lp);
         std::string reply = g_debug->plugin_setting(*change);
@@ -1331,7 +1340,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_debug = &debug;
     debug.on_visible = [hwnd](bool) { relayout(hwnd); };  // the edit hint comes and goes
 
-    if (!ipc_serve(hwnd, g_log)) return 3;  // port taken: another instance is already running
+    g_streams = new rty::app::ResultStreams(hwnd, WM_RESULT_DELIVER, g_log);
+    auto serve_results = [](uintptr_t socket, const std::string& command) { g_streams->serve(socket, command); };
+    if (!ipc_serve(hwnd, g_log, serve_results)) return 3;  // port taken: another instance is already running
 
     // Only now, as the single running instance: opening the run log wipes the previous run's.
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
@@ -1402,6 +1413,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         settings.set("outputs", name, on ? "true" : "false");
     };
     g_router = &router;
+    router.proxy = [](const rty::models::Result& r) { return g_streams->proxy(r); };
+    router.observe = [](const rty::models::Result& r) { g_streams->observe(r); };
     debug.set_outputs(&router);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
     g_pipeline = &pipeline;

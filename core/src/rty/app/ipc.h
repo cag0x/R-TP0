@@ -3,6 +3,8 @@
 /// The app's IPC: one command per line over TCP on 127.0.0.1, for tests and `r-tp0.exe --send`.
 #include <windows.h>
 #include "rty/core/logging.h"
+#include <cstdint>
+#include <functional>
 #include <string>
 
 /// @addtogroup app
@@ -23,16 +25,38 @@ struct IpcCommand {
     std::string reply;  ///< out: one line, starts with "ok" or "err"
 };
 
-/// Starts the listener thread.
+/// Starts the listener thread; each connection gets its own thread, so a long-lived one (results) blocks no other.
 /// @param ui The window that gets WM_IPC_COMMAND.
 /// @param parent The logger the listener's [Ipc] logger is derived from.
+/// @param results Serves a connection whose command starts with `results ` (a SOCKET, the command), on the
+///        connection's thread until it ends; empty: such commands go to the UI thread like any other.
 /// @return False if the port could not be bound.
-bool ipc_serve(HWND ui, const rty::logging::Logger& parent);
+bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
+               std::function<void(uintptr_t socket, const std::string& command)> results = {});
 
 /// Client: sends one command to a running instance.
 /// @param line The command, without newline.
 /// @param reply Gets the reply line.
 /// @return False if no instance is listening.
 bool ipc_send(const std::string& line, std::string& reply);
+
+/// Client: opens a connection to a running instance and sends the token and a first line, for a connection that
+/// stays open (`results listen`). The caller reads the replies and closes it (closesocket).
+/// @param line The first command, without newline.
+/// @return The connection (a SOCKET), or ~0 if no instance is listening.
+uintptr_t ipc_open(const std::string& line);
+/// Client: sends a line on a connection from ipc_open().
+/// @param socket The connection.
+/// @param line Without newline.
+void ipc_write(uintptr_t socket, const std::string& line);
+/// Client: reads a line from a connection from ipc_open().
+/// @param socket The connection.
+/// @param line Gets the line, without line break.
+/// @param timeout_ms How long to wait for it.
+/// @return False if none came in time, or the connection closed.
+bool ipc_read(uintptr_t socket, std::string& line, int timeout_ms);
+/// Client: closes a connection from ipc_open().
+/// @param socket The connection.
+void ipc_close(uintptr_t socket);
 
 /// @}

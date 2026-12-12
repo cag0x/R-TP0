@@ -44,6 +44,8 @@ capture --> detector --> engine --> glue --> UI thread --> router --> on-screen 
 5. **The router** (rty::outputs::Router), on the UI thread, hands each result to every output that is on: the
    on-screen subtitle (rty::outputs::OnScreenOutput, which decides which sentences show and when they fade) and the
    output plugins (the VRChat chatbox mirrors the subtitle with the same rules, rty::plugins::Host::subtitle()).
+   A script connected over IPC as a proxy gets each result first and may change or drop it; scripts listening get
+   what the outputs get (@ref ipc_results "Results over IPC").
 
 The **offline runner** (`pipeline/offline.h`) is the same path over a recorded file, on a simulated clock: each
 engine run advances it by its measured time, so delays match live use while silence is skipped. `r-tp0-bench` and
@@ -55,7 +57,7 @@ the app's `detect` IPC command use it, so benchmarks measure what users get.
 |---|---|
 | UI thread | the windows and their messages, the router and every output, plugins' settings pages, every IPC command |
 | pipeline | capture, detection and the engine while Listening is on (rty::app::Pipeline); results are posted to the UI thread |
-| IPC listener | accepts connections and hands each line to the UI thread (SendMessage), waiting for the reply |
+| IPC listener | accepts connections, each on its own thread that hands its lines to the UI thread (SendMessage), waiting for the reply; a `results` connection's thread sends it results instead |
 | model load, download | loading a model and fetching one, so the windows stay responsive |
 
 Since outputs and IPC both run on the UI thread, they need no locks; whatever the pipeline thread shares with the
