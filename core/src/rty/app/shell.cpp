@@ -94,6 +94,8 @@ void style_frame(HWND wnd, const Palette& p) {
     // Both fail harmlessly before Windows 11: the frame stays flat.
     DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND);
     DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA);
+    // The title bar takes a theme change only when its frame is redrawn (otherwise at the next activation).
+    SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 HWND make_nav(HWND parent, HINSTANCE inst, const Fonts& fonts) {
