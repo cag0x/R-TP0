@@ -2,6 +2,8 @@
 /// Implementation of rty/app/first_run.h.
 /// @ingroup app
 #include "rty/app/first_run.h"
+#include <algorithm>
+#include <cmath>
 #include <utility>
 #include "rty/app/app_icon.h"
 #include "rty/core/utf8.h"
@@ -10,11 +12,12 @@ namespace rty::app {
 
 namespace {
 
-const int CLIENT_W = 720;  ///< the window's client width at 100 % (the design's dialog)
-const int CLIENT_H = 640;  ///< its client height
-const int MARGIN = 40;     ///< left and right of the content
-const int FOOTER = 64;     ///< the footer's height
-const int BODY_TOP = 150;  ///< where a step's controls start
+const int CLIENT_W = 720;        ///< the window's client width at 100 % (the design's dialog)
+const int CLIENT_H = 640;        ///< its client height
+const int MARGIN = 40;           ///< left and right of the content
+const int FOOTER = 64;           ///< the footer's height
+const int BODY_TOP = 150;        ///< where a step's controls start
+const UINT_PTR METER_TIMER = 1;  ///< redraws the Sound step's levels, every 50 ms
 /// The footer buttons' ids.
 enum {
     ID_SKIP = 1,  ///< Skip setup
@@ -77,7 +80,7 @@ FirstRun::FirstRun(HINSTANCE inst, const Fonts& fonts, const Palette& palette, F
     back_ = button(ID_BACK, L"Back");
     next_ = button(ID_NEXT, L"Next");
     // The steps there are so far; the others come with their data (setups, sources, languages, models).
-    steps_ = {WELCOME, TRY};
+    steps_ = {WELCOME, SOUND, TRY};
     set_palette(palette);
 }
 
@@ -141,6 +144,10 @@ FirstRun::Step FirstRun::neighbour(bool ahead) const {
 
 void FirstRun::go(Step step) {
     step_ = step;
+    KillTimer(wnd_, METER_TIMER);
+    meters_.clear();  // their captures stop
+    cards_.clear();
+    picked_ = -1;
     page_.reset();
     start_ = nullptr;
     after_.clear();
@@ -154,6 +161,11 @@ void FirstRun::go(Step step) {
         after_ =
             L"Setting up takes a few minutes. Know your way around already? Skip it: we use the defaults, "
             L"and you can run it later from About and help.";
+        break;
+    case SOUND:
+        title_ = L"Where do the voices come from?";
+        text_ = L"Play something with speech now. The bar moves for the right one.";
+        build_sound();
         break;
     case TRY:
         title_ = L"Try it";
@@ -226,8 +238,112 @@ void FirstRun::build_try() {
     ShowWindow(page_->hwnd(), SW_SHOW);
 }
 
+HWND FirstRun::add_side(Page::RowId row, const std::wstring& pill, const float* level) {
+    int pill_w = pill.empty() ? 0 : width_of(fonts_.small, pill) + px(20);
+    int w = pill_w + (level ? px(120) + (pill_w ? px(12) : 0) : 0);
+    auto paint = [this, pill, pill_w, level](HDC dc, const RECT& r, const Palette& p) {
+        int x = r.left;
+        if (pill_w) {  // a rounded pill in the field color
+            int h = px(22), y = (r.top + r.bottom - h) / 2;
+            HBRUSH fill = CreateSolidBrush(p.field);
+            HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
+            RoundRect(dc, x, y, x + pill_w, y + h, h, h);
+            SelectObject(dc, ob);
+            SelectObject(dc, op);
+            DeleteObject(fill);
+            RECT t{x, y, x + pill_w, y + h};
+            HGDIOBJ of = SelectObject(dc, fonts_.small);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, p.text);
+            DrawTextW(dc, pill.c_str(), -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(dc, of);
+            x += pill_w + px(12);
+        }
+        if (level) {  // the track, and the level in the "fine" color
+            RECT track{x, (r.top + r.bottom) / 2 - px(3), r.right, (r.top + r.bottom) / 2 + px(3)};
+            HBRUSH t = CreateSolidBrush(p.border), f = CreateSolidBrush(p.ok);
+            FillRect(dc, &track, t);
+            RECT fill = track;
+            fill.right = track.left + (int)((track.right - track.left) * std::clamp(*level, 0.0f, 1.0f));
+            FillRect(dc, &fill, f);
+            DeleteObject(t);
+            DeleteObject(f);
+        }
+    };
+    return page_->add_drawn(row, MulDiv(w, 100, px(100)), pill.empty() ? L"Level" : pill, paint);
+}
+
+void FirstRun::add_card(Page::RowId row, bool selected, std::function<void()> chosen) {
+    size_t i = cards_.size();
+    HWND radio = page_->add_radio(row, selected, [this, i] {
+        picked_ = (int)i;
+        cards_[i].chosen();
+    });
+    cards_.push_back({radio, std::move(chosen)});
+    if (selected) picked_ = (int)i;
+}
+
+std::wstring FirstRun::about(const Meter& m) const {
+    if (!m.source.device) {
+        std::wstring now = hooks_.default_output ? hooks_.default_output() : L"";
+        return L"Everything you hear: games, videos, calls" + (now.empty() ? L"" : L". Now: " + now);
+    }
+    if (!m.source.microphone) return L"Only what plays on this device";
+    return m.capture ? L"Listening… say something" : L"Your own voice, or people in the room. Pick it to test it";
+}
+
+void FirstRun::meter(size_t i) {
+    Meter& m = *meters_[i];
+    if (m.capture) return;
+    m.capture = std::make_unique<audio::Capture>();
+    std::string why;
+    Meter* mp = &m;
+    auto sink = [mp](const float* s, size_t n) {
+        float peak = 0;
+        for (size_t k = 0; k < n; ++k) peak = std::max(peak, std::fabs(s[k]));
+        float old = mp->peak.load();
+        while (peak > old && !mp->peak.compare_exchange_weak(old, peak)) {}
+    };
+    if (!m.capture->start(m.source.device ? &*m.source.device : nullptr, why, sink))
+        m.capture.reset();  // a device that can't open shows an empty bar
+    if (m.source.microphone && m.row >= 0) page_->set_description(m.row, about(m));
+}
+
+void FirstRun::build_sound() {
+    page_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
+    page_->group(L"");
+    std::string now = hooks_.source ? hooks_.source() : "";
+    for (auto& src : hooks_.sources ? hooks_.sources() : std::vector<FirstRunSource>{}) {
+        auto m = std::make_unique<Meter>();
+        m->source = src;
+        // Speaker and microphone glyphs, in both Segoe Fluent Icons and Segoe MDL2 Assets.
+        Page::RowId row = page_->row(src.label, about(*m), -1, src.microphone ? 0xE720 : 0xE767);
+        m->row = row;
+        size_t i = meters_.size();
+        add_card(row, src.id == now, [this, i] {
+            if (hooks_.set_source) hooks_.set_source(meters_[i]->source.id);
+            for (size_t k = 0; k < meters_.size(); ++k)  // only the picked microphone is open
+                if (meters_[k]->source.microphone && k != i && meters_[k]->capture) {
+                    meters_[k]->capture.reset();
+                    page_->set_description(meters_[k]->row, about(*meters_[k]));
+                }
+            meter(i);
+        });
+        m->bar = add_side(row, src.recommended ? L"Recommended" : L"", &m->shown);
+        meters_.push_back(std::move(m));
+    }
+    for (size_t i = 0; i < meters_.size(); ++i)
+        if (!meters_[i]->source.microphone || (int)i == picked_) meter(i);
+    page_->arrange();
+    ShowWindow(page_->hwnd(), SW_SHOW);
+    SetTimer(wnd_, METER_TIMER, 50, nullptr);
+}
+
 void FirstRun::close(bool skipped) {
     ShowWindow(wnd_, SW_HIDE);
+    KillTimer(wnd_, METER_TIMER);
+    meters_.clear();  // the captures stop
+    cards_.clear();
     page_.reset();  // a step's meters and captures stop with its page
     start_ = nullptr;
     if (hooks_.done) hooks_.done(skipped);
@@ -243,10 +359,8 @@ void FirstRun::layout() {
     RECT rc;
     GetClientRect(wnd_, &rc);
     if (page_) {
-        // The cards start at the page's left edge, under the title. The page keeps 24 px on its right for the scroll
-        // bar (the kit's RIGHT_GAP): here that goes into the margin, so the cards end with the strip.
-        RECT b = body();
-        MoveWindow(page_->hwnd(), b.left, b.top, b.right - b.left + px(24), b.bottom - b.top, TRUE);
+        RECT b = body();  // the cards span the strip; the page keeps room for a scroll bar only when it scrolls
+        MoveWindow(page_->hwnd(), b.left, b.top, b.right - b.left, b.bottom - b.top, TRUE);
         page_->arrange();
     }
     int y = rc.bottom - px(FOOTER) + (px(FOOTER) - px(32)) / 2, right = rc.right - px(MARGIN);
@@ -355,8 +469,14 @@ std::string FirstRun::command(const std::string& arg) {
             else
                 go(neighbour(true));
         }
+    } else if (arg.rfind("pick ", 0) == 0) {
+        int n = atoi(arg.c_str() + 5);
+        if (!visible() || n < 1 || n > (int)cards_.size()) return "err no card " + arg.substr(5) + " on this step";
+        page_->set_radio(cards_[n - 1].radio);
+        picked_ = n - 1;
+        cards_[n - 1].chosen();
     } else if (!arg.empty() && arg != "state")
-        return "err usage: firstrun [state | show | next | back | skip]";
+        return "err usage: firstrun [state | show | next | back | skip | pick <n>]";
     std::string out = std::string("ok visible=") + (visible() ? "1" : "0") + " step=" + std::to_string((int)step_) +
                       "/6 title=" + narrow(title_);
     std::string buttons;
@@ -367,6 +487,12 @@ std::string FirstRun::command(const std::string& arg) {
     }
     out += " | buttons=" + buttons;
     if (step_ == TRY && hooks_.summary) out += " | summary=" + narrow(hooks_.summary());
+    if (!cards_.empty()) out += " | picked=" + std::to_string(picked_ + 1);
+    if (step_ == SOUND) {
+        int running = 0;
+        for (auto& m : meters_) running += m->capture && m->capture->running();
+        out += " | meters=" + std::to_string(running);
+    }
     if (page_)
         for (auto& row : page_->describe()) out += " | " + row;
     return out;
@@ -396,6 +522,17 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
         brush = CreateSolidBrush(palette_.surface);
         return (LRESULT)brush;
     }
+    case WM_TIMER:                                    // the levels: the loudest since the last draw, falling slowly
+        if (wp == METER_TIMER && ++ticks_ % 20 == 0)  // once a second: Windows' default output may have changed
+            for (auto& m : meters_)
+                if (!m->source.device) page_->set_description(m->row, about(*m));
+        if (wp == METER_TIMER)
+            for (auto& m : meters_) {
+                float peak = m->peak.exchange(0), db = peak > 0 ? 20 * std::log10(peak) : -100;
+                m->shown = std::max(std::clamp((db + 60) / 60, 0.0f, 1.0f), m->shown * 0.85f);
+                InvalidateRect(m->bar, nullptr, FALSE);
+            }
+        return 0;
     case WM_DRAWITEM:
         draw_button(*(DRAWITEMSTRUCT*)lp);
         return TRUE;

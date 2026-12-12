@@ -73,8 +73,10 @@ std::vector<Device> list_devices(std::string& why) {
             continue;
         }
         if (driver == Driver::Wasapi)  // loopback exists only on WASAPI
-            for (ma_uint32 i = 0; i < n_outputs; ++i) out.push_back({outputs[i].name, true, driver});
-        for (ma_uint32 i = 0; i < n_inputs; ++i) out.push_back({inputs[i].name, false, driver});
+            for (ma_uint32 i = 0; i < n_outputs; ++i)
+                out.push_back({outputs[i].name, true, driver, outputs[i].isDefault != 0});
+        for (ma_uint32 i = 0; i < n_inputs; ++i)
+            out.push_back({inputs[i].name, false, driver, inputs[i].isDefault != 0});
     }
     return out;
 }

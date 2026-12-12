@@ -4,21 +4,37 @@
 /// want to do, Sound, Languages, Speech model, Try it) shown at the first start and again from About and help.
 /// @ingroup app
 #include <windows.h>
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include "rty/app/controls.h"
 #include "rty/app/shell.h"
+#include "rty/core/audio_capture.h"
 
 namespace rty::app {
 
 /// @addtogroup app
 /// @{
 
+/// A sound source the Sound step offers: the default output, an output (recorded as loopback) or a microphone.
+struct FirstRunSource {
+    std::string id;                       ///< what the Input page's Listen to calls it
+    std::wstring label;                   ///< what the card says: "Sound on this PC", the device's name
+    bool microphone = false;              ///< opened only once picked (a headset's mic switches it to call mode)
+    bool recommended = false;             ///< the default output: "Recommended"
+    std::optional<audio::Device> device;  ///< none: the default output
+};
+
 /// What the first run asks the app and tells it. The app fills these in; the window keeps no settings itself.
 struct FirstRunHooks {
-    std::function<std::wstring()> summary;  ///< Try it's line: "Sound on this PC · ... · Balanced model"
+    std::function<std::wstring()> summary;                 ///< Try it's line: "Sound on this PC · ... · Balanced model"
+    std::function<std::vector<FirstRunSource>()> sources;  ///< the Sound step's cards, the default output first
+    std::function<std::string()> source;                   ///< the source picked now (a FirstRunSource id)
+    std::function<void(const std::string& id)> set_source;  ///< picks one, as the Input page does
+    std::function<std::wstring()> default_output;           ///< the name of Windows' default output now; "" if unknown
     /// Welcome's picture: the subtitle as it will look, over a scene (the Subtitles page's preview); the caller
     /// frees it. nullptr for none.
     std::function<HBITMAP(int width, int height)> scene;
@@ -71,9 +87,10 @@ public:
     /// @return True if it took it.
     bool translate(MSG& msg);
     /// IPC `firstrun`.
-    /// @param arg "" or `state`, `show`, `next`, `back`, `skip`.
+    /// @param arg "" or `state`, `show`, `next`, `back`, `skip`, `pick <n>` (the step's n-th card, from 1).
     /// @return The reply: the state after it, `ok visible=<0|1> step=<n>/6 title=<title> | buttons=<...> | <rows>`,
-    ///         with ` | summary=<...>` on Try it.
+    ///         with ` | summary=<...>` on Try it, ` | picked=<n>` on a step of cards, ` | meters=<n running>` on
+    ///         Sound.
     std::string command(const std::string& arg);
 
 private:
@@ -95,6 +112,23 @@ private:
     void close(bool skipped);
     /// Builds Try it's controls.
     void build_try();
+    /// Builds the Sound step: a card per source with its level, the outputs metered at once, a microphone once
+    /// picked.
+    void build_sound();
+    /// Starts metering a card's source.
+    /// @param i The card's place.
+    void meter(size_t i);
+    /// Adds the right side of a card: a pill ("Recommended", a size) and, for a meter, the level bar.
+    /// @param row The card's row.
+    /// @param pill The pill's text; "" for none.
+    /// @param level The level to draw (0..1), or nullptr for no bar.
+    /// @return The drawn control (InvalidateRect it to redraw the bar).
+    HWND add_side(Page::RowId row, const std::wstring& pill, const float* level);
+    /// Adds a card to the step's set.
+    /// @param row Its row.
+    /// @param selected It's the one picked.
+    /// @param chosen Called when it's picked.
+    void add_card(Page::RowId row, bool selected, std::function<void()> chosen);
     /// Places the page and the buttons for the window's size.
     void layout();
     /// Paints the progress strip, the title, the text, Welcome's picture and the footer.
@@ -127,6 +161,30 @@ private:
     std::wstring text_;           ///< the text under it
     std::wstring after_;          ///< Welcome's text under the picture
     bool keyboard_ = false;       ///< a key was pressed since show(): focus rings are drawn
+    /// A card of a step's set.
+    struct Card {
+        HWND radio = nullptr;          ///< its radio button
+        std::function<void()> chosen;  ///< what picking it does
+    };
+    std::vector<Card> cards_;  ///< the step's cards, top to bottom
+    int picked_ = -1;          ///< the card picked, or -1
+    /// A source's level, measured on its capture's thread and drawn on ours.
+    struct Meter {
+        FirstRunSource source;                    ///< what it meters
+        std::unique_ptr<audio::Capture> capture;  ///< running while the step shows (a microphone once picked)
+        std::atomic<float> peak{0};               ///< the loudest sample since the last draw
+        float shown = 0;                          ///< the bar, 0..1, falling slowly
+        HWND bar = nullptr;                       ///< the drawn side of its card
+        Page::RowId row = -1;                     ///< its card
+    };
+    std::vector<std::unique_ptr<Meter>> meters_;  ///< the Sound step's, one per card
+    int ticks_ = 0;                               ///< METER_TIMER's ticks, for the once-a-second updates
+
+    /// A Sound card's description: what the source is, Windows' default output now for Sound on this PC, and
+    /// "Listening… say something" while a microphone is open.
+    /// @param m The card's meter.
+    /// @return The text.
+    std::wstring about(const Meter& m) const;
 };
 
 /// @}

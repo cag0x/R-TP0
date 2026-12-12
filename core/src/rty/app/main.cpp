@@ -122,6 +122,7 @@ static InputChoice g_input;                         ///< the Input page as it is
 static InputChoice g_input_applied;                 ///< what the pipeline was last brought in line with
 static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all of wWinMain
 static std::string g_loaded_model;                  ///< "<engine>|<path>" last loaded, so a restart doesn't reload it
+static std::string g_default_output;                ///< the name of Windows' default output now (refresh_devices())
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
@@ -226,7 +227,10 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
                                              const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
     std::string why;
-    for (auto& d : rty::audio::list_devices(why)) g_sources.push_back({source_label(d), d});
+    for (auto& d : rty::audio::list_devices(why)) {
+        g_sources.push_back({source_label(d), d});
+        if (d.output && d.is_default) g_default_output = d.name;
+    }
     if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
@@ -491,7 +495,10 @@ static rty::audio::Device source_device(const std::string& label) {
 static void refresh_devices() {
     std::string why;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
-    for (auto& d : rty::audio::list_devices(why)) now.push_back({source_label(d), d});
+    for (auto& d : rty::audio::list_devices(why)) {
+        now.push_back({source_label(d), d});
+        if (d.output && d.is_default) g_default_output = d.name;
+    }
     auto same = [](auto& a, auto& b) { return a.first == b.first; };
     if (now.size() == g_sources.size() && std::equal(now.begin(), now.end(), g_sources.begin(), same)) return;
     for (auto& s : now)
@@ -2101,6 +2108,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     hooks.scene = [](int w, int h) {
         return g_window->preview(w, h, L"Where did you leave the map? We need to get to the bridge before the storm.");
     };
+    hooks.sources = [] {  // the default output, then each device through WASAPI (the other drivers list them again)
+        std::vector<rty::app::FirstRunSource> out{{DEFAULT_SOURCE, L"Sound on this PC", false, true, std::nullopt}};
+        for (auto& [label, d] : g_sources)
+            if (d.driver == rty::audio::Driver::Wasapi) out.push_back({label, widen(d.name), !d.output, false, d});
+        return out;
+    };
+    hooks.source = [] { return g_input.source.empty() ? std::string(DEFAULT_SOURCE) : g_input.source; };
+    hooks.set_source = [](const std::string& id) { g_window->plugin_setting("input source " + id); };
+    hooks.default_output = [] { return widen(g_default_output); };
     hooks.listening = [] { return g_input.listen; };
     hooks.toggle_listening = [] { run_shortcut("listen"); };
     hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };

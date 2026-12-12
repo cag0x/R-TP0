@@ -28,6 +28,7 @@ struct Device {
     std::string name;                ///< its name, as Windows shows it
     bool output = true;              ///< an output (recorded as loopback), or an input
     Driver driver = Driver::Wasapi;  ///< the driver it's opened through
+    bool is_default = false;         ///< Windows' default device of its kind, as the driver reports it
 };
 /// Every audio device, grouped by driver: WASAPI outputs and inputs, then DirectSound and MME inputs.
 /// @param why Why some or all can't be listed, when they can't.

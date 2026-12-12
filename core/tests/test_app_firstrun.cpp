@@ -12,12 +12,21 @@ static void test_walk_and_skip() {
     EXPECT("ok visible=1 step=1/6 title=Subtitles for everything you hear | buttons=Skip setup,Get started",
            "firstrun show");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-1.png"));
+    EXPECT("ok visible=1 step=3/6 title=Where do the voices come from? | buttons=Skip setup,Back,Next | ",
+           "firstrun next");
+    EXPECT_HAS("| picked=1 | meters=", "firstrun");  // Sound on this PC; the outputs are metered
+    EXPECT_HAS("| Sound on this PC: radio drawn", "firstrun");
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-3.png"));
+    EXPECT("err no card 99 on this step", "firstrun pick 99");
+    EXPECT_HAS("| picked=1", "firstrun pick 1");
+    EXPECT("ok source=Default output (what you hear)", "plugin-setting input source");
     EXPECT("ok visible=1 step=6/6 title=Try it | buttons=Back,Finish | ", "firstrun next");
     EXPECT_HAS("Ready: accent", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-6.png"));
     EXPECT_HAS("Good to know › Start and stop anywhere, also in games: drawn", "firstrun");
     EXPECT_HAS("Good to know › Find R-TP0 again: drawn", "firstrun");
     EXPECT("err no Skip setup on the last step", "firstrun skip");
+    EXPECT("ok visible=1 step=3/6", "firstrun back");
     EXPECT("ok visible=1 step=1/6", "firstrun back");
     EXPECT("ok visible=1 step=1/6", "firstrun back");  // nothing before Welcome
     EXPECT("ok visible=0", "firstrun skip");
@@ -25,6 +34,7 @@ static void test_walk_and_skip() {
     TEST_ASSERT_TRUE(app_test::read_file(app_test::g_settings + L"\\settings.ini").find("first_run=done") !=
                      std::string::npos);
     EXPECT("ok visible=1 step=1/6", "firstrun show");  // again, as from About and help
+    EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT("ok visible=1 step=6/6", "firstrun next");
     EXPECT("ok visible=0", "firstrun next");  // Finish
     EXPECT("ok", "debug-log-has First run finished");
@@ -40,6 +50,7 @@ static void test_first_start_shows_it() {
 static void test_summary_names_the_languages() {
     start_app("firstrun-summary", false, L"plugins");  // the shipped Whisper engine
     EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English", "firstrun next");
     EXPECT("ok language=ja", "plugin-setting whisper-engine language ja");
     EXPECT("ok translate=false", "plugin-setting whisper-engine translate false");
