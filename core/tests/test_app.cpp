@@ -116,6 +116,7 @@ static void test_listening_and_lost_device() {
     EXPECT("ok running=1", "live lose");
     Sleep(1500);
     EXPECT("ok running=1 waiting=0", "live state");
+    EXPECT_HAS(" wait_p99=", "live state");  // how long audio waits for the detector
     EXPECT_LOG("the default output is gone: waiting for it");
     EXPECT_LOG("the default output is back: listening again");
     EXPECT("ok running=0", "live stop");

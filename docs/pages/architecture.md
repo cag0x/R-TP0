@@ -56,12 +56,13 @@ the app's `detect` IPC command use it, so benchmarks measure what users get.
 | Thread | What runs there |
 |---|---|
 | UI thread | the windows and their messages, the router and every output, plugins' settings pages, every IPC command |
-| pipeline | capture, detection and the engine while Listening is on (rty::app::Pipeline); results are posted to the UI thread |
+| capture | miniaudio's audio thread (MMCSS "Pro Audio" with WASAPI): the speech detector runs on each block as it arrives, never stalled by the engine, and queues finished clips (rty::app::Pipeline) |
+| pipeline | the engine and the glue on the queued clips while Listening is on; results are posted to the UI thread |
 | IPC listener | accepts connections, each on its own thread that hands its lines to the UI thread (SendMessage), waiting for the reply; a `results` connection's thread sends it results instead |
 | model load, download | loading a model and fetching one, so the windows stay responsive |
 
 Since outputs and IPC both run on the UI thread, they need no locks; whatever the pipeline thread shares with the
-UI (the Listening settings, the device) is behind a mutex.
+UI or the capture thread (the Listening settings, the detector, the clip queue) is behind a mutex.
 
 ## Where data lives
 

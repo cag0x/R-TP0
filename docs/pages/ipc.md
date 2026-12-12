@@ -81,7 +81,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |
-| `live start <engine>\|stop\|state\|heard\|lose` | the live pipeline: `heard` returns the text since the last call, `lose` acts as if the device was unplugged |
+| `live start <engine>\|stop\|state\|heard\|lose` | the live pipeline: `heard` returns the text since the last call, `lose` acts as if the device was unplugged; `state` ends with `wait_p50` / `wait_p99`, how long audio waited from its arrival until the detector was done with it (ms, last 1000 feeds) |
 | `capture start [<source>]\|stop\|take <engine>\|save <wav>` | records the default output, or a source as `devices` lists it, then transcribes or saves it |
 | `play <audio file>\|stop` | plays a file on the default output |
 
