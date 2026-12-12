@@ -36,6 +36,22 @@ static void test_walk_and_skip() {
     EXPECT("ok visible=1 step=1/6 title=Subtitles for everything you hear | buttons=Skip setup,Get started",
            "firstrun show");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-1.png"));
+    // The setups (#100), then Something else; picking applies one. Something else keeps the settings as they are.
+    EXPECT("ok visible=1 step=2/6 title=What do you want to do? | buttons=Skip setup,Back,Next | ", "firstrun next");
+    EXPECT_HAS(
+        "| picked=1 | Games and videos: radio | VRChat: radio | Meetings and calls: radio | "
+        "Something else: radio",
+        "firstrun");
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-2.png"));
+    // The test plugins have neither vrchat-osc nor the transcriber Meetings saves with: each says what it couldn't set.
+    EXPECT_HAS("info=Part of this setup couldn't be set: ", "firstrun pick 2");
+    EXPECT_HAS("info=Part of this setup couldn't be set: outputs transcriber", "firstrun pick 3");
+    std::string got = send("firstrun pick 4");
+    TEST_ASSERT_TRUE_MESSAGE(got.find("| picked=4") != std::string::npos && got.find("info=") == std::string::npos,
+                             got.c_str());
+    EXPECT("ok custom", "setup");  // Meetings' changes are kept
+    EXPECT("ok visible=1 step=1/6", "firstrun back");
+    EXPECT_HAS("| picked=4", "firstrun next");  // still Something else
     EXPECT("ok visible=1 step=3/6 title=Where do the voices come from? | buttons=Skip setup,Back,Next | ",
            "firstrun next");
     EXPECT_HAS("| picked=1 | meters=", "firstrun");  // Sound on this PC; the outputs are metered
@@ -58,6 +74,7 @@ static void test_walk_and_skip() {
     EXPECT("err no Skip setup on the last step", "firstrun skip");
     EXPECT("ok visible=1 step=5/6", "firstrun back");
     EXPECT("ok visible=1 step=3/6", "firstrun back");
+    EXPECT("ok visible=1 step=2/6", "firstrun back");
     EXPECT("ok visible=1 step=1/6", "firstrun back");
     EXPECT("ok visible=1 step=1/6", "firstrun back");  // nothing before Welcome
     EXPECT("ok visible=0", "firstrun skip");
@@ -65,6 +82,7 @@ static void test_walk_and_skip() {
     TEST_ASSERT_TRUE(app_test::read_file(app_test::g_settings + L"\\settings.ini").find("first_run=done") !=
                      std::string::npos);
     EXPECT("ok visible=1 step=1/6", "firstrun show");  // again, as from About and help
+    EXPECT("ok visible=1 step=2/6", "firstrun next");
     EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT("ok visible=1 step=5/6", "firstrun next");
     EXPECT("ok visible=1 step=6/6", "firstrun next");
@@ -85,6 +103,7 @@ static void test_summary_names_the_languages() {
     start_app("firstrun-summary", false, L"plugins",
               L"--debug --models-dir \"" + models_dir("firstrun-summary", {"ggml-small-q5_1.bin"}) + L"\"");
     EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=2/6", "firstrun next");
     EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT("ok visible=1 step=4/6 title=Which languages? | buttons=Skip setup,Back,Next | ", "firstrun next");
     EXPECT_HAS("| People speak: dropdown | Show subtitles in: dropdown", "firstrun");
@@ -113,6 +132,7 @@ static void test_model_download() {
               L"--debug --catalog-url http://127.0.0.1:" + std::to_wstring(server.port) + L" --models-dir \"" +
                   models_dir("firstrun-model", {}) + L"\"");
     EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=2/6", "firstrun next");
     EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT("ok visible=1 step=5/6", "firstrun next");
     EXPECT("err no download on this step", "firstrun cancel");
@@ -140,6 +160,7 @@ static void test_model_download() {
     EXPECT("ok listen=false", "plugin-setting input listen");  // downloading didn't start listening
     // Shown again: the model is in, ticked and picked.
     EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=2/6", "firstrun next");
     EXPECT("ok visible=1 step=3/6", "firstrun next");
     EXPECT_HAS("| model=echo-tiny", "firstrun next");
     EXPECT_HAS("| start=on", "firstrun next");

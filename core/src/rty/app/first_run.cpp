@@ -8,6 +8,7 @@
 #include <utility>
 #include "rty/app/app_icon.h"
 #include "rty/app/model_page.h"
+#include "rty/app/setups.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -93,11 +94,12 @@ FirstRun::~FirstRun() {
 
 void FirstRun::show() {
     // An engine without language settings has no Languages step; one without a catalog no Model step.
-    steps_ = {WELCOME, SOUND};
+    steps_ = {WELCOME, SETUP, SOUND};
     if (hooks_.languages && !hooks_.languages().empty()) steps_.push_back(LANGUAGES);
     if (hooks_.models && !hooks_.models().empty()) steps_.push_back(MODEL);
     steps_.push_back(TRY);
     model_pick_.clear();
+    setup_pick_.clear();
     go(WELCOME);
     // Centered on the screen the cursor is on.
     MONITORINFO mi{sizeof mi};
@@ -177,6 +179,11 @@ void FirstRun::go(Step step) {
         title_ = L"Where do the voices come from?";
         text_ = L"Play something with speech now. The bar moves for the right one.";
         build_sound();
+        break;
+    case SETUP:
+        title_ = L"What do you want to do?";
+        text_ = L"We set up the rest to match. You can change it any time.";
+        build_setup();
         break;
     case LANGUAGES:
         title_ = L"Which languages?";
@@ -476,6 +483,33 @@ void FirstRun::follow_download() {
     }
 }
 
+void FirstRun::build_setup() {
+    page_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
+    // The ready-made setups, then Something else: the settings stay as they are (a fresh install's are the defaults).
+    std::vector<Setup> cards;
+    for (auto& s : setups())
+        if (s.id != CUSTOM_SETUP) cards.push_back(s);
+    cards.push_back({"other", "Something else", "Leave everything as it is and set it up yourself"});
+    if (setup_pick_.empty()) {  // the setup in use; one set up by hand is Something else
+        std::string now = current_setup();
+        setup_pick_ = now == CUSTOM_SETUP ? "other" : now;
+    }
+    page_->group(L"");
+    for (auto& s : cards) {
+        Page::RowId row = page_->row(widen(s.name), widen(s.description));
+        std::string id = s.id, applies = s.id == "other" ? "" : s.id;
+        add_card(row, id == setup_pick_, [this, id, applies] {
+            setup_pick_ = id;
+            std::string why;
+            bool ok = applies.empty() || apply_setup(applies, why);
+            page_->info(ok ? Page::Info::None : Page::Info::Warning,
+                        ok ? L"" : L"Part of this setup couldn't be set: " + widen(why));
+        });
+    }
+    page_->arrange();
+    ShowWindow(page_->hwnd(), SW_SHOW);
+}
+
 void FirstRun::build_languages() {
     page_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
     page_->group(L"");
@@ -699,8 +733,8 @@ std::string FirstRun::command(const std::string& arg) {
     if (step_ == MODEL && page_) {
         out += " | model=" + model_pick_;
         if (download_row_ >= 0) out += " | downloading";
-        if (!page_->info_text().empty()) out += " | info=" + narrow(page_->info_text());
     }
+    if (page_ && !page_->info_text().empty()) out += " | info=" + narrow(page_->info_text());
     if (!cards_.empty()) out += " | picked=" + std::to_string(picked_ + 1);
     if (step_ == SOUND) {
         int running = 0;

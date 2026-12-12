@@ -165,6 +165,8 @@ private:
     /// @param recommended Gets the advice's pick: the card called Recommended.
     /// @return The card's place.
     size_t advise(const std::vector<FirstRunModel>& models, std::wstring& advice, size_t& recommended) const;
+    /// Builds the Setups step: a card per ready-made setup (setups.h), then Something else; picking one applies it.
+    void build_setup();
     /// Builds the Languages step: the engine's language drop-downs.
     void build_languages();
     /// Builds the Sound step: a card per source with its level, the outputs metered at once, a microphone once
@@ -235,12 +237,13 @@ private:
     std::vector<std::unique_ptr<Meter>> meters_;              ///< the Sound step's, one per card
     std::vector<std::pair<FirstRunChoice, HWND>> dropdowns_;  ///< the Languages step's, with their controls
     std::vector<FirstRunModel> models_;                       ///< the Model step's cards
-    std::string model_pick_;                                  ///< the model card picked, kept while the step is rebuilt
-    std::string download_seen_;                               ///< the download state the step shows
-    Page::RowId download_row_ = -1;                           ///< the download's row, or -1
-    HWND download_bar_ = nullptr;                             ///< its progress bar
-    float download_done_ = 0;                                 ///< its fraction, 0..1
-    int ticks_ = 0;                                           ///< METER_TIMER's ticks, for the once-a-second updates
+    std::string setup_pick_;         ///< the setup card picked ("other": Something else), kept across steps
+    std::string model_pick_;         ///< the model card picked, kept while the step is rebuilt
+    std::string download_seen_;      ///< the download state the step shows
+    Page::RowId download_row_ = -1;  ///< the download's row, or -1
+    HWND download_bar_ = nullptr;    ///< its progress bar
+    float download_done_ = 0;        ///< its fraction, 0..1
+    int ticks_ = 0;                  ///< METER_TIMER's ticks, for the once-a-second updates
 
     /// A Sound card's description: what the source is, Windows' default output now for Sound on this PC, and
     /// "Listening… say something" while a microphone is open.
