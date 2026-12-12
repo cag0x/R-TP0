@@ -77,9 +77,9 @@ You can change them on the **Shortcuts** tab. They work while a game is in front
 
 | Speech model (as the app lists it) | Download | Graphics memory (about) | |
 |---|---|---|---|
-| small-q5_1 (the default) | 181 MB | 0.7 GB | fast, good for clear speech |
-| medium-q5_0 | 514 MB | 1.4 GB | more accurate |
-| large-v3-q5_0 | 1031 MB | 2.4 GB | the most accurate, slower |
+| small-q5_1 (the default) | 181 MB | 0.5 GB | fast, good for clear speech |
+| medium-q5_0 | 514 MB | 1.0 GB | more accurate |
+| large-v3-q5_0 | 1031 MB | 1.6 GB | the most accurate, slower |
 
 A game needs graphics memory too, so pick a model that leaves it enough.
 
