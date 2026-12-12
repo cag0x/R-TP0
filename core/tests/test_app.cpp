@@ -77,8 +77,10 @@ static void test_settings_window() {
 static void test_tray() {
     start_app("tray");
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
-    EXPECT("ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | - | *Settings* | Debug window | - | Quit R-TP0",
-           "tray menu");
+    EXPECT(
+        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Setup > [(o) Games and videos, VRChat, Meetings "
+        "and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
     EXPECT_HAS("| Subtitles on screen |", "tray menu");

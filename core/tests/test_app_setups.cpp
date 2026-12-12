@@ -1,0 +1,69 @@
+// The ready-made setups in the real app (issue #80): IPC `setup`/`setups`, the tray's Setup submenu, and Meetings
+// saving to a file again after a restart. With the shipped plugins (the transcriber and the VRChat chatbox).
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include "app_test.h"
+
+using app_test::send;
+using app_test::start_app;
+using app_test::tmp;
+
+// The text of the first .txt file in dir; "" if there's none.
+static std::string read_txt(const std::string& dir) {
+    std::error_code ec;
+    for (auto& f : std::filesystem::directory_iterator(rty::widen(dir), ec))
+        if (f.path().extension() == L".txt") {
+            std::ifstream in(f.path(), std::ios::binary);
+            std::stringstream s;
+            s << in.rdbuf();
+            return s.str();
+        }
+    return "";
+}
+
+static void test_setups() {
+    start_app("setups", false, L"plugins");
+    std::string dir = tmp("setup-transcripts");
+    std::error_code ec;
+    std::filesystem::remove_all(rty::widen(dir), ec);
+    EXPECT("ok games", "setup");  // a fresh install is Games and videos
+    EXPECT("ok *games Games and videos: ", "setups");
+    EXPECT_HAS("| custom My own setup: ", "setups");
+    EXPECT_HAS(
+        "| [x] Subtitles on screen | Setup > [(o) Games and videos, VRChat, Meetings and calls, -, "
+        "~My own setup~] | - |",
+        "tray menu");
+    EXPECT("ok vrchat", "setup vrchat");
+    EXPECT_HAS("vrchat-osc 1.0.0 running", "outputs");
+    EXPECT("err no setup named nope", "setup nope");
+    EXPECT("err no tray menu entry setup:custom", "tray menu setup:custom");  // greyed out
+    EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
+    EXPECT("ok", "tray menu setup:meetings");
+    EXPECT("ok tip=R-TP0: off balloon=Meetings and calls: no subtitle on screen; what's said is saved in " + dir + ".",
+           "tray");
+    EXPECT_HAS("visible=0", "state");
+    EXPECT("ok meetings", "setup");
+    EXPECT_HAS("vrchat-osc 1.0.0 off", "outputs");
+    EXPECT("ok recording=true", "plugin-setting transcriber recording");
+    EXPECT("ok post_ms=1000", "plugin-setting listening post_ms");
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "quits cleanly");
+    std::filesystem::remove_all(rty::widen(dir), ec);  // the first run's recording, empty: no speech came
+
+    start_app("setups", true, L"plugins");  // Saving starts off after a restart; Meetings turns it on again
+    EXPECT("ok meetings", "setup");
+    EXPECT("ok recording=true", "plugin-setting transcriber recording");
+    EXPECT("ok", "result final Said in the meeting.");
+    EXPECT("ok recording=false", "plugin-setting transcriber recording false");
+    std::string written = "ok";  // the writer is on its own thread
+    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 1 cues")) != "ok"; ++i) Sleep(50);
+    ASSERT_STR("ok", written);
+    ASSERT_STR("Said in the meeting.\n", read_txt(dir));
+    EXPECT("ok meetings", "setup");  // Saving turned off by hand: still Meetings
+    EXPECT("ok post_ms=700", "plugin-setting listening post_ms 700");
+    EXPECT("ok custom", "setup");
+    EXPECT_HAS("~(o) My own setup~", "tray menu");
+}
+
+RTY_APP_TESTS(RUN_TEST(test_setups);)

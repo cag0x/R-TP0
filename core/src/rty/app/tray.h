@@ -14,11 +14,14 @@ namespace rty::app {
 
 /// An entry of the tray menu.
 struct TrayItem {
-    std::string id;         ///< what on_pick gets; "" for a separator
-    std::wstring text;      ///< what the menu shows
-    std::wstring shortcut;  ///< shown on the right, as in "Start listening   Ctrl+Alt+L"; may be empty
-    bool checked = false;   ///< a check mark before it
-    bool bold = false;      ///< the default: what a double-click does
+    std::string id;             ///< what on_pick gets; "" for a separator
+    std::wstring text;          ///< what the menu shows
+    std::wstring shortcut;      ///< shown on the right, as in "Start listening   Ctrl+Alt+L"; may be empty
+    bool checked = false;       ///< a check mark before it
+    bool bold = false;          ///< the default: what a double-click does
+    bool radio = false;         ///< with checked: a dot instead of a check mark (one choice of several)
+    bool grayed = false;        ///< shown but can't be picked
+    std::vector<TrayItem> sub;  ///< not empty: a submenu ("Setup ›"); the entry itself isn't picked
 };
 
 /// The icon in the taskbar's corner. It lives on its owner window, which passes its messages to handle().
