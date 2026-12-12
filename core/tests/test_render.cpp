@@ -61,6 +61,21 @@ static void test_close_button() {
     }
 }
 
+// At 150 % (Style::scale) the text, its padding and the close button grow with the scaling.
+static void test_scales() {
+    start_gdiplus();
+    rty::render::Style style;
+    rty::render::Image normal = rty::render::draw(L"hi", 600, style);
+    style.scale = 1.5f;
+    rty::render::Image big = rty::render::draw(L"hi", 600, style);
+    TEST_ASSERT_INT_WITHIN(3, normal.height * 3 / 2, big.height);
+    RECT r1 = rty::render::close_button(600), r2 = rty::render::close_button(600, 1.5f);
+    TEST_ASSERT_EQUAL(33, r2.right - r2.left);  // 22 px at 100 %
+    TEST_ASSERT_EQUAL(22, r1.right - r1.left);
+    DeleteObject(normal.bitmap);
+    DeleteObject(big.bitmap);
+}
+
 // Borders are off by default; on, the frame takes the box's edge and the outline puts its color around the letters.
 static void test_borders() {
     start_gdiplus();
@@ -87,7 +102,7 @@ static void test_borders() {
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
 }
 
-RTY_TESTS(RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_fits_on_one_line);
+RTY_TESTS(RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line);
           RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line);
           RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
           RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)

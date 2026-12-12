@@ -70,21 +70,24 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
     format.SetFormatFlags(format.GetFormatFlags() | Gdiplus::StringFormatFlagsMeasureTrailingSpaces);
 
-    // Layout, measured on a scratch surface with the same 96 DPI as the real one.
+    // Layout, measured on a scratch surface with the same DPI as the real one: the font's points follow the scaling.
+    const float dpi = 96 * style.scale;
+    auto scaled = [&](int v) { return (int)std::lround(v * style.scale); };
+    const int padding = scaled(PADDING), paragraph_spacing = scaled(style.paragraph_spacing);
     Gdiplus::Bitmap scratch(1, 1, PixelFormat32bppPARGB);
+    scratch.SetResolution(dpi, dpi);
     Gdiplus::Graphics measure_g(&scratch);
     auto measure = [&](const std::wstring& s) {
         Gdiplus::RectF box;
         measure_g.MeasureString(s.c_str(), (INT)s.size(), &f, Gdiplus::PointF(0, 0), &format, &box);
         return (int)std::ceil(box.Width);
     };
-    auto paragraphs = wrap(text, width - 2 * PADDING, measure);
+    auto paragraphs = wrap(text, width - 2 * padding, measure);
     int text_height = (int)std::ceil(f.GetHeight(&measure_g));
     int line_step = text_height * style.line_spacing / 100;
     int lines = 0;
     for (auto& p : paragraphs) lines += (int)p.size();
-    int height =
-        2 * PADDING + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * style.paragraph_spacing;
+    int height = 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
 
     void* bits = nullptr;
     Image image{make_dib(width, height, &bits), width, height};
@@ -92,6 +95,7 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     {
         // Draws straight into the DIB's pixels, which use the premultiplied format UpdateLayeredWindow wants.
         Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+        canvas.SetResolution(dpi, dpi);
         Gdiplus::Graphics g(&canvas);
         // shortcut: plain anti-aliasing, as ClearType can't blend onto a transparent background.
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
@@ -101,8 +105,8 @@ Image draw(const std::wstring& text, int width, const Style& style) {
         Gdiplus::GraphicsPath outline;
         Gdiplus::FontFamily family;
         f.GetFamily(&family);
-        float em = f.GetSize() * 96 / 72;  // points to pixels at the surface's 96 DPI
-        float y = (float)PADDING;
+        float em = f.GetSize() * dpi / 72;  // points to pixels at the surface's DPI
+        float y = (float)padding;
         for (auto& para : paragraphs) {
             for (auto& line : para) {
                 float x = (width - measure(line)) / 2.0f;
@@ -113,17 +117,17 @@ Image draw(const std::wstring& text, int width, const Style& style) {
                     g.DrawString(line.c_str(), (INT)line.size(), &f, Gdiplus::PointF(x, y), &format, &brush);
                 y += line_step;
             }
-            y += style.paragraph_spacing;
+            y += paragraph_spacing;
         }
         if (style.text_border) {
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            Gdiplus::Pen pen(gdip(style.text_border_color), 2.0f * style.text_border_width);  // half is inside
+            Gdiplus::Pen pen(gdip(style.text_border_color), 2.0f * scaled(style.text_border_width));  // half inside
             pen.SetLineJoin(Gdiplus::LineJoinRound);
             g.DrawPath(&pen, &outline);
             g.FillPath(&brush, &outline);
         }
         if (style.background_border) {
-            float w = (float)style.background_border_width;
+            float w = (float)scaled(style.background_border_width);
             Gdiplus::Pen pen(gdip(style.background_border_color), w);
             g.SetPixelOffsetMode(
                 Gdiplus::PixelOffsetModeHalf);  // pixel edges at whole numbers: the frame fills its pixels
@@ -133,24 +137,26 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     return image;
 }
 
-RECT close_button(int width) {
-    const int size = 22, inset = 10;  // inset: past the 8 px resize edge
-    return {width - inset - size, 4, width - inset, 4 + size};
+RECT close_button(int width, float scale) {
+    auto scaled = [&](int v) { return (int)std::lround(v * scale); };
+    const int size = scaled(22), inset = scaled(10), top = scaled(4);  // inset: past the 8 px resize edge
+    return {width - inset - size, top, width - inset, top + size};
 }
 
-void draw_close_button(Image& image, const Style& style) {
+void draw_close_button(Image& image, const Style& style, int dx) {
     DIBSECTION dib;
     if (!image.bitmap || !GetObject(image.bitmap, sizeof dib, &dib)) return;
     Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
     Gdiplus::Graphics g(&canvas);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    RECT r = close_button(image.width);
+    RECT r = close_button(image.width, style.scale);
+    OffsetRect(&r, dx, 0);
     float x = (float)r.left, y = (float)r.top, size = (float)(r.right - r.left), m = size * 0.3f;
     Gdiplus::SolidBrush disc(gdip(style.text_color));
     g.FillEllipse(&disc, x, y, size, size);
     color::Rgba cross = style.background_color;
     cross.a = 255;
-    Gdiplus::Pen pen(gdip(cross), 2.5f);
+    Gdiplus::Pen pen(gdip(cross), 2.5f * style.scale);
     g.DrawLine(&pen, x + m, y + m, x + size - m, y + size - m);
     g.DrawLine(&pen, x + size - m, y + m, x + m, y + size - m);
 }
