@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "rty/app/home_page.h"
 #include "rty/app/plugin_page.h"
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
@@ -296,7 +297,8 @@ private:
     std::unique_ptr<ColorPicker> picker_;                              ///< the open color picker, or nullptr
     std::function<std::string(bool)> picker_done_;  ///< logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
-    bool syncing_ = false;  ///< true while sync_settings writes controls: their change events are ours
+    bool syncing_ = false;            ///< true while sync_settings writes controls: their change events are ours
+    std::unique_ptr<HomePage> home_;  ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
 };
 

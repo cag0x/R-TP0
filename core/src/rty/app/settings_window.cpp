@@ -255,6 +255,7 @@ void SettingsWindow::clear_plugin_pages() {
         picker_->finish(false);
         picker_.reset();
     }
+    home_.reset();  // it follows the pages about to go
     plugin_pages_.clear();
     rebuild_nav();  // a plugin's page was shown: the first row is
 }
@@ -300,6 +301,11 @@ void SettingsWindow::set_about(const std::wstring& text) { SetWindowTextW(about_
 void SettingsWindow::set_plugins_text(const std::wstring& text) { SetWindowTextW(plugins_edit_, text.c_str()); }
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
+    if (plugin == "home" && home_) {
+        std::string out = "ok";
+        for (auto& row : home_->describe()) out += (out == "ok" ? " " : " | ") + row;
+        return out;
+    }
     for (auto& p : plugin_pages_) {
         if (p->plugin() != plugin) continue;
         std::string out = "ok";
@@ -516,6 +522,7 @@ void SettingsWindow::apply_theme() {
     for (auto& c : colors_) SetWindowTheme(c.button, explorer, nullptr);
     for (auto& c : bools_) SetWindowTheme(c.check, explorer, nullptr);
     for (auto& p : plugin_pages_) p->set_palette(palette_);
+    if (home_) home_->set_palette(palette_);
     if (picker_) picker_->set_theme(theme());
 
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -602,11 +609,23 @@ void SettingsWindow::rebuild_nav() {
         return nullptr;
     };
     nav_entries_.clear();
+    // Home shows the "input" page's fields and the engine's languages: made again as the pages it shows come.
+    home_.reset();
+    for (auto& p : plugin_pages_)
+        if (p->plugin() == "input")
+            home_ = std::make_unique<HomePage>(
+                inst_, wnd_, fonts_, palette_, *p,
+                [this](const std::string& plugin) -> PluginPage* {
+                    for (auto& q : plugin_pages_)
+                        if (q->plugin() == plugin) return q.get();
+                    return nullptr;
+                },
+                [this](const std::string& page) { select_page(page); });
     auto add = [&](const std::wstring& name, wchar_t icon, HWND page, const wchar_t* under = nullptr) {
         if (page) nav_entries_.push_back({name, under ? under + std::wstring(ARROW) + name : name, icon, page});
     };
     // Issue #54's order. Until its pages are built (#79), today's pages stand under the new names.
-    add(L"Home", 0xE80F, plugin_page("input"));
+    add(L"Home", 0xE80F, home_ ? home_->hwnd() : nullptr);
     add(L"Speech detection", 0, plugin_page("listening"), L"Home");
     add(L"Subtitles", 0xE8F2, settings_page_);
     add(L"Where subtitles go", 0xE72A, outputs_page_);
@@ -636,6 +655,7 @@ void SettingsWindow::rebuild_nav() {
 void SettingsWindow::show_page(int index) {
     for (auto& w : {settings_page_, outputs_page_, plugins_page_, about_page_}) ShowWindow(w, SW_HIDE);
     for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
+    if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
     if (index >= 0 && index < (int)nav_entries_.size()) ShowWindow(nav_entries_[index].page, SW_SHOW);
     layout();  // a page just added hasn't been placed yet; this also repaints the title
 }

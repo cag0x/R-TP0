@@ -85,7 +85,7 @@ point the app at test folders and a test server.
 | `plugin-info <plugin>` | a loaded plugin's plain name, description and icon: `ok display_name=.. \| description=.. \| icon=E8BD` |
 | `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings" |
 | `keys <plugin> <key>` | a shortcut's "Change…", as if clicked: its key chips take the next keys and the button says Cancel: `ok capturing button=Cancel` (`settings-key esc` cancels, `back` clears) |
-| `page <plugin>` | the rows the plugin's page shows now, top to bottom: `ok <group> › <label>: <controls> \| ...`; a nested row starts with two spaces; controls are toggle, dropdown, slider, edit, number, text, path, button, drawn, control |
+| `page <plugin\|home>` | the rows the plugin's page (or Home) shows now, top to bottom: `ok <group> › <label>: <controls> \| ...`; a nested row starts with two spaces; controls are toggle, dropdown, slider, edit, number, text, path, button, drawn, control |
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |
 | `output <name> on\|off` | turns an output on or off |

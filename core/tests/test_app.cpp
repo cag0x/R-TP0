@@ -577,6 +577,20 @@ static void test_log_levels() {
     EXPECT_LOG(R"(\n[\d:.]+ debug \[Ipc\]\[App\] verbosity 2  ->  ok verbosity=2)");
 }
 
+// #79: Home shows the "input" page's fields on the kit, and follows them whoever changes them.
+static void test_home_page() {
+    start_app("home");
+    EXPECT(
+        "ok R-TP0 is off: accent | What to listen to \u203a Sound: dropdown | More \u203a Speech detection: link | "
+        "More \u203a Speech model: link | More \u203a Shortcuts: link",
+        "page home");
+    EXPECT("ok listen=true", "plugin-setting input listen true");  // as the shortcut or the tray would
+    EXPECT("ok Listening: accent", "page home");
+    EXPECT("ok listen=false", "plugin-setting input listen false");
+    EXPECT("ok R-TP0 is off: accent", "page home");
+    EXPECT("ok page=speech detection", "settings-page speech detection");
+}
+
 static void test_shortcuts_page() {
     start_app("shortcuts");
     EXPECT("ok debug=Ctrl+Alt+U", "plugin-setting shortcuts debug");
@@ -759,5 +773,6 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
               RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
               RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

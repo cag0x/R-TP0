@@ -56,14 +56,15 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
     auto pass = [&](bool advanced) {
         std::vector<std::string> groups;
         for (auto& f : page_.fields)
-            if (f.advanced == advanced && std::find(groups.begin(), groups.end(), f.group) == groups.end())
+            if (!f.primary && f.advanced == advanced &&
+                std::find(groups.begin(), groups.end(), f.group) == groups.end())
                 groups.push_back(f.group);
         for (auto& g : groups) {
             // An advanced group needs a heading: without one its card would read as part of the toggle's.
             view_.group(widen(g.empty() && advanced ? "Advanced" : g), advanced);
             for (auto& row : rows_) {
                 const Field& f = *row.field;
-                if (f.advanced != advanced || f.group != g) continue;
+                if (f.primary || f.advanced != advanced || f.group != g) continue;  // primary: on Home
                 auto parent = ids.find(f.depends_on);
                 ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
             }
@@ -205,6 +206,7 @@ void PluginPage::browse(Row& row) {
 }
 
 void PluginPage::show(Row& row) {
+    if (!row.control) return;  // shown on Home, not here
     syncing_ = true;
     const Field& f = *row.field;
     if (!f.choices.empty() && (f.type == Field::Type::Choice || f.type == Field::Type::Int)) {
@@ -256,23 +258,27 @@ void PluginPage::apply(Row& row, const std::string& value, bool announce) {
     if (row.field->type == Field::Type::Color) InvalidateRect(row.control, nullptr, TRUE);
     if (announce) LOG_INFO(log_, "setting %s = %s", row.field->key.c_str(), value.c_str());
     page_.on_change(row.field->key, value);
+    if (on_update) on_update(row.field->key);
 }
 
 bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices) {
     for (size_t i = 0; i < rows_.size(); ++i) {
         Row& row = rows_[i];
-        if (row.field->key != key || row.field->type != Field::Type::Choice || !row.control) continue;
+        if (row.field->key != key || row.field->type != Field::Type::Choice) continue;
         if (std::find(choices.begin(), choices.end(), row.value) == choices.end()) choices.push_back(row.value);
         page_.fields[i].choices = choices;      // row.field points here
         page_.fields[i].choice_labels.clear();  // they named the old choices
-        syncing_ = true;
-        SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
-        for (size_t c = 0; c < choices.size(); ++c)
-            SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
-        syncing_ = false;
-        view_.fit_dropdown(row.control);
-        show(row);
-        view_.arrange();  // the drop-down fits its new items
+        if (row.control) {
+            syncing_ = true;
+            SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
+            for (size_t c = 0; c < choices.size(); ++c)
+                SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
+            syncing_ = false;
+            view_.fit_dropdown(row.control);
+            show(row);
+            view_.arrange();  // the drop-down fits its new items
+        }
+        if (on_update) on_update(key);
         return true;
     }
     return false;
@@ -285,6 +291,13 @@ bool PluginPage::capture_keys(const std::string& key, std::string& button) {
         return true;
     }
     return false;
+}
+
+std::vector<const Field*> PluginPage::primary_fields() const {
+    std::vector<const Field*> out;
+    for (auto& f : page_.fields)
+        if (f.primary) out.push_back(&f);
+    return out;
 }
 
 bool PluginPage::get(const std::string& key, std::string& out) const {

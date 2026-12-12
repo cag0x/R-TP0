@@ -92,6 +92,12 @@ public:
     /// @param button Gets the button's text now ("Cancel").
     /// @return False if there is no such Hotkey field.
     bool capture_keys(const std::string& key, std::string& button);
+    /// The fields shown on Home instead of here (Field::primary: an engine's languages).
+    /// @return Them, in page order.
+    std::vector<const plugins::Field*> primary_fields() const;
+    /// Called after a value or a Choice's list changed, whoever changed it (the page, IPC, a shortcut), with the
+    /// field's key: Home follows the fields it shows.
+    std::function<void(const std::string& key)> on_update;
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom() { view_.scroll_to_bottom(); }
 
