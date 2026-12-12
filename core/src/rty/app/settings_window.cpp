@@ -91,6 +91,9 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     };
     about_page_ = page();
     about_edit_ = text_box(about_page_);
+    run_setup_ = CreateWindowExW(0, L"BUTTON", L"Run setup again", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                 0, 0, 0, 0, about_page_, nullptr, inst, nullptr);
+    SendMessageW(run_setup_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
     plugins_page_ = page();
     plugins_edit_ = text_box(plugins_page_);
     settings_page_ = page();
@@ -473,6 +476,10 @@ std::string SettingsWindow::picker_command(const std::string& arg) {
 
 void SettingsWindow::on_command(WORD code, HWND control) {
     if (syncing_) return;
+    if (control == run_setup_ && code == BN_CLICKED) {
+        if (on_run_setup) on_run_setup();
+        return;
+    }
     if (control == font_combo_ && code == CBN_SELCHANGE) {
         wchar_t name[LF_FACESIZE] = L"";
         int sel = (int)SendMessageW(font_combo_, CB_GETCURSEL, 0, 0);
@@ -543,6 +550,7 @@ void SettingsWindow::apply_theme() {
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(about_edit_, explorer, nullptr);  // scrollbars
+    SetWindowTheme(run_setup_, explorer, nullptr);
     SetWindowTheme(plugins_edit_, explorer, nullptr);
     SetWindowTheme(nav_, explorer, nullptr);
     SetWindowTheme(outputs_list_, explorer, nullptr);
@@ -597,10 +605,10 @@ std::string SettingsWindow::subtitle_style() const {
     return p && presets::style_matches(p->ini, "subtitle", style_) ? subtitle_style_id_ : "custom";
 }
 
-HBITMAP SettingsWindow::preview(int width, int height) const {
+HBITMAP SettingsWindow::preview(int width, int height, const wchar_t* text) const {
     render::Style s = style_;
     s.scale = (float)px(100) / 100;  // the screen's scaling, as the subtitle has it
-    return render::preview(s, width, height, 0.6f).bitmap;
+    return render::preview(s, width, height, 0.6f, text).bitmap;
 }
 
 LRESULT SettingsWindow::color_control(HDC dc, bool field) {
@@ -630,7 +638,8 @@ void SettingsWindow::layout() {
     MoveWindow(nav_, px(8), px(8), nav_width(), rc.bottom - px(16), TRUE);
     int x = px(8) + nav_width() + px(16), y = px(72), w = rc.right - x - px(8), h = rc.bottom - y;
     for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
-    MoveWindow(about_edit_, 0, 0, w - px(16), h - px(16), TRUE);
+    MoveWindow(run_setup_, 0, 0, text_width(run_setup_, L"Run setup again") + px(32), px(32), TRUE);
+    MoveWindow(about_edit_, 0, px(44), w - px(16), h - px(16) - px(44), TRUE);
     MoveWindow(plugins_edit_, 0, 0, w - px(16), h - px(16), TRUE);
     MoveWindow(outputs_list_, 0, 0, w - px(16), h - px(16), TRUE);
     RECT title = {x, 0, rc.right, y};

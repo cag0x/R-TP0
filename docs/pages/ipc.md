@@ -24,7 +24,8 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 **Developer flags.** `--debug` adds the debug window (the Log page, `debug`, `debug-log-has`; the app tests start with
 it). `--dpi <n>` lays the app out as at that DPI on any screen (`--dpi 144`: 150 %), for screenshots; Windows still
 draws its own control parts at the real scaling. `--compat win10` takes the Windows 10 paths on any Windows (SPEC §5b: Segoe UI, Segoe MDL2 Assets, a flat square frame), for a Windows 10 screenshot. `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
-point the app at test folders and a test server.
+point the app at test folders and a test server. The first run (issue #81) opens by itself at the first start only
+without `--settings-dir`, so tests and tools never get it; `--first-run` opens it anyway.
 
 ## Commands
 
@@ -53,9 +54,10 @@ point the app at test folders and a test server.
 | `tray` | the tray icon's tooltip (`R-TP0: listening` or `R-TP0: off`) and the last notification it showed |
 | `tray menu` | its menu as it is now: `-` a separator, `[x]` checked, `(o)` the chosen one of several, `*...*` the default, `~...~` greyed out, `Setup > [...]` a submenu; `tray menu <id>` picks an entry (`listen`, `subtitle`, `setup:<id>`, `settings`, `debug`, `quit`; not a greyed-out one), `tray menu open`/`close` opens or closes the real menu (for `screenshot menu`) |
 | `tray open` | as a double-click on the icon: opens the settings window |
+| `firstrun [state\|show\|next\|back\|skip]` | the first run's window (issue #81): shows it at Welcome, or presses Next (Get started, Finish), Back or Skip setup. Replies with its state: `ok visible=<0\|1> step=<n>/6 title=<title> \| buttons=<shown buttons> \| <rows, as the settings pages describe them>`, and on Try it `\| summary=<its Ready line>`. Finish and Skip setup set `[app] first_run=done` |
 | `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
 | `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
-| `screenshot <subtitle\|settings\|debug\|picker\|anchors\|menu\|tip\|preview> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag; `menu`: an open tray menu; `tip`: the close button's tooltip; `preview`: the Subtitles page's preview of the subtitle over a plain scene (560 × 200 at 100 %) |
+| `screenshot <subtitle\|settings\|debug\|picker\|anchors\|menu\|tip\|preview\|firstrun> <path.png>` | saves a window as PNG (a Windows path); `firstrun`: the first run's window; `anchors`: the lines shown during a drag; `menu`: an open tray menu; `tip`: the close button's tooltip; `preview`: the Subtitles page's preview of the subtitle over a plain scene (560 × 200 at 100 %) |
 
 **The settings window**
 

@@ -42,6 +42,7 @@ public:
     void set_visible(bool visible);
     std::function<void(bool)> on_visible;  ///< after it's shown or hidden (the subtitle's edit mode follows it)
     std::function<void()> on_closed;       ///< after the user closed it (it's only hidden: the app keeps running)
+    std::function<void()> on_run_setup;    ///< About and help's "Run setup again" (the first run, issue #81)
     /// Whether it is shown.
     /// @return True if it is visible.
     bool visible() const;
@@ -182,8 +183,9 @@ public:
     /// The Subtitles page's preview: the subtitle in its current style over a plain scene (render::preview()).
     /// @param width Its width in pixels.
     /// @param height Its height in pixels.
+    /// @param text The line it shows.
     /// @return The bitmap, which the caller owns; nullptr if it can't be made.
-    HBITMAP preview(int width, int height) const;
+    HBITMAP preview(int width, int height, const wchar_t* text = render::PREVIEW_TEXT) const;
     /// The theme in use.
     /// @return True if it is dark.
     bool dark() const { return dark_; }
@@ -293,6 +295,7 @@ private:
     HWND settings_page_ = nullptr;                            ///< the Settings page
     HWND about_page_ = nullptr;                               ///< the About page
     HWND about_edit_ = nullptr;                               ///< the About page's read-only text
+    HWND run_setup_ = nullptr;                                ///< the About page's "Run setup again"
     HWND font_combo_ = nullptr;                               ///< the Settings page's font list
     HWND outputs_page_ = nullptr;                             ///< the Outputs page
     HWND outputs_list_ = nullptr;                             ///< the Outputs page's list, a checkbox per output

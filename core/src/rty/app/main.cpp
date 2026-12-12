@@ -20,6 +20,7 @@
 #include "rty/core/settings.h"
 #include "rty/plugins/fields.h"
 #include "rty/core/audio_play.h"
+#include "rty/app/first_run.h"
 #include "rty/app/screenshot.h"
 #include "rty/app/setups.h"
 #include "rty/core/audio_capture.h"
@@ -82,6 +83,7 @@ static rty::render::Style g_style;                       ///< the subtitle's loo
 static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
 static rty::app::DebugWindow* g_debug_window = nullptr;  ///< the debug window, only with --debug
 static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; lives all of the message loop
+static rty::app::FirstRun* g_first_run = nullptr;        ///< the first run's window; lives all of the message loop
 static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
 /// The first-close notification (issue #54): closing the settings window doesn't quit, and nothing else says so.
 static const wchar_t CLOSE_HINT[] = L"R-TP0 is still running. Double-click its icon here to open the settings.";
@@ -1277,6 +1279,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "subtitle") return subtitle_command(hwnd, arg);
     if (name == "tray") return tray_command(hwnd, arg);
+    if (name == "firstrun") return g_first_run ? g_first_run->command(arg) : "err still starting";
     if (name == "settings-page") {  // no argument: report the page shown; next/prev: as Ctrl+Tab, Ctrl+Shift+Tab
         if (arg == "list") {
             std::string out = "ok";
@@ -1289,7 +1292,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             return "err unknown page: " + arg;
         return "ok page=" + g_window->page();
     }
-    if (name == "screenshot") {  // `screenshot <subtitle|settings|debug|picker|anchors> <png path, as Windows sees it>`
+    if (name == "screenshot") {  // `screenshot <subtitle|settings|...|firstrun> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
         if (which == "preview" && sp2 != std::string::npos) {  // the Subtitles page's preview, as #79 shows it
@@ -1305,9 +1308,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "anchors"  ? g_anchor_window
                       : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
                       : which == "tip"      ? g_close_tip
+                      : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview> <path.png>";
+            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview|firstrun> "
+                   "<path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
@@ -1681,6 +1686,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
         // shortcut: the tooltip follows listening on this 250 ms timer; a hook where listening changes would be exact.
         if (wp == LINGER_TIMER && g_tray) g_tray->set_tip(tray_tip());
+        if (wp == LINGER_TIMER && g_first_run) g_first_run->listening_changed();
         if (wp == DEVICE_TIMER && g_plugins) refresh_devices();
         if (wp == CLOSE_HOVER_TIMER) {
             KillTimer(hwnd, CLOSE_HOVER_TIMER);
@@ -2069,13 +2075,63 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     };
     g_tray = &tray;
 
+    // The first run (issue #81): at the first start, and again from About and help. Tests and tools pass
+    // --settings-dir, so it opens by itself only for a real user, or with --first-run.
+    rty::app::FirstRunHooks hooks;
+    hooks.summary = [] {
+        std::wstring source = g_input.source == DEFAULT_SOURCE ? L"Sound on this PC" : widen(g_input.source);
+        // The languages as the engine's page names them: "Find out by itself → English".
+        for (auto& e : g_engines) {
+            const auto* page = e.host->name() == g_input.engine ? e.host->page() : nullptr;
+            if (!page) continue;
+            std::string language, translate;
+            for (auto& f : page->fields) {
+                std::string value = e.host->store().get("settings", f.key, f.default_value);
+                if (f.key == "translate") translate = value;
+                if (f.key != "language") continue;
+                language = value;
+                for (size_t i = 0; i < f.choices.size() && i < f.choice_labels.size(); ++i)
+                    if (f.choices[i] == value) language = f.choice_labels[i];
+            }
+            if (!language.empty()) source += L" · " + widen(language) + (translate == "false" ? L"" : L" → English");
+        }
+        std::string model = g_input.model.substr(0, g_input.model.find(" ("));  // the label without its size
+        return model.empty() ? source : source + L" · " + widen(model) + L" model";
+    };
+    hooks.scene = [](int w, int h) {
+        return g_window->preview(w, h, L"Where did you leave the map? We need to get to the bridge before the storm.");
+    };
+    hooks.listening = [] { return g_input.listen; };
+    hooks.toggle_listening = [] { run_shortcut("listen"); };
+    hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };
+    hooks.done = [&settings](bool skipped) {
+        settings.set("app", "first_run", "done");
+        LOG_INFO(g_log, "First run %s", skipped ? "skipped" : "finished");
+    };
+    rty::app::FirstRun first_run(inst, debug.fonts(), debug.colors(), std::move(hooks));
+    g_first_run = &first_run;
+    auto theme = debug.on_theme;  // the debug window's, if any
+    debug.on_theme = [theme, &first_run](const rty::app::Palette& p) {
+        if (theme) theme(p);
+        first_run.set_palette(p);
+    };
+    debug.on_run_setup = [&first_run] { first_run.show(); };
+    bool tools = false, asked = false;
+    for (int i = 1; i < argc; ++i) {
+        tools = tools || std::wstring(argv[i]) == L"--settings-dir";
+        asked = asked || std::wstring(argv[i]) == L"--first-run";
+    }
+    if (asked || (!tools && !settings.has("app", "first_run"))) first_run.show();
+
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (first_run.translate(msg)) continue;
         if (debug.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
     g_tray = nullptr;  // the icon goes with this scope
+    g_first_run = nullptr;
     for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
     KillTimer(hwnd, LINGER_TIMER);

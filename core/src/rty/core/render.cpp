@@ -202,7 +202,7 @@ static HBITMAP dib(int width, int height, uint32_t*& pixels) {
     return bmp;
 }
 
-Image preview(const Style& style, int width, int height, float scale) {
+Image preview(const Style& style, int width, int height, float scale, const wchar_t* text) {
     Image out;
     uint32_t* px = nullptr;
     if (width <= 0 || height <= 0 || !(out.bitmap = dib(width, height, px))) return {};
@@ -224,7 +224,7 @@ Image preview(const Style& style, int width, int height, float scale) {
     // The subtitle, drawn by the real code, centered near the bottom as on screen.
     Style small = style;
     small.scale = style.scale * scale;
-    Image sub = draw(PREVIEW_TEXT, width * 8 / 10, small);
+    Image sub = draw(text, width * 8 / 10, small);
     if (sub.bitmap) {
         DIBSECTION ds{};
         GetObject(sub.bitmap, sizeof ds, &ds);

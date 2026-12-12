@@ -1,0 +1,50 @@
+// The first run in the real app (issue #81): walked over IPC `firstrun`, closed, and marked done.
+#include "app_test.h"
+
+using app_test::send;
+using app_test::start_app;
+using app_test::tmp;
+
+static void test_walk_and_skip() {
+    start_app("firstrun");  // --settings-dir: not shown by itself
+    EXPECT("ok visible=0", "firstrun");
+    EXPECT("err the first run isn't shown", "firstrun next");
+    EXPECT("ok visible=1 step=1/6 title=Subtitles for everything you hear | buttons=Skip setup,Get started",
+           "firstrun show");
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-1.png"));
+    EXPECT("ok visible=1 step=6/6 title=Try it | buttons=Back,Finish | ", "firstrun next");
+    EXPECT_HAS("Ready: accent", "firstrun");
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-6.png"));
+    EXPECT_HAS("Good to know › Start and stop anywhere, also in games: drawn", "firstrun");
+    EXPECT_HAS("Good to know › Find R-TP0 again: drawn", "firstrun");
+    EXPECT("err no Skip setup on the last step", "firstrun skip");
+    EXPECT("ok visible=1 step=1/6", "firstrun back");
+    EXPECT("ok visible=1 step=1/6", "firstrun back");  // nothing before Welcome
+    EXPECT("ok visible=0", "firstrun skip");
+    EXPECT("ok", "debug-log-has First run skipped");
+    TEST_ASSERT_TRUE(app_test::read_file(app_test::g_settings + L"\\settings.ini").find("first_run=done") !=
+                     std::string::npos);
+    EXPECT("ok visible=1 step=1/6", "firstrun show");  // again, as from About and help
+    EXPECT("ok visible=1 step=6/6", "firstrun next");
+    EXPECT("ok visible=0", "firstrun next");  // Finish
+    EXPECT("ok", "debug-log-has First run finished");
+    EXPECT("err usage: firstrun", "firstrun sideways");
+}
+
+static void test_first_start_shows_it() {
+    start_app("firstrun-start", false, L"test-plugins", L"--debug --first-run");
+    EXPECT("ok visible=1 step=1/6", "firstrun");
+}
+
+// Try it names all three choices: the source, the languages as the engine's page names them, the model.
+static void test_summary_names_the_languages() {
+    start_app("firstrun-summary", false, L"plugins");  // the shipped Whisper engine
+    EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English", "firstrun next");
+    EXPECT("ok language=ja", "plugin-setting whisper-engine language ja");
+    EXPECT("ok translate=false", "plugin-setting whisper-engine translate false");
+    EXPECT_HAS(" | summary=Sound on this PC · 日本語 · Japanese ·", "firstrun");
+}
+
+RTY_APP_TESTS(RUN_TEST(test_walk_and_skip); RUN_TEST(test_first_start_shows_it);
+              RUN_TEST(test_summary_names_the_languages);)

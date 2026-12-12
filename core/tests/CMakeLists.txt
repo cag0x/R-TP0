@@ -30,6 +30,9 @@ target_sources(test_app_download PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ip
 # Ready-made setups in the app, with the shipped plugins.
 rty_unit_test(app_setups ws2_32 LABELS app)
 target_sources(test_app_setups PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
+# The first run, walked over IPC.
+rty_unit_test(app_firstrun ws2_32 LABELS app)
+target_sources(test_app_firstrun PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
 
 # Scripts that drive the real app over IPC. They run from WSL: the .exe is launched on the Windows desktop.
 # crash.sh stays a script: it checks the crash report with the Linux toolchain (addr2line, tools/readdump.py).
