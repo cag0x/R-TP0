@@ -192,7 +192,8 @@ public:
     /// Shows a message at the top of the page, or hides it.
     /// @param kind Its kind; None hides it.
     /// @param text What happened and what to do, in plain words.
-    void info(Info kind, const std::wstring& text);
+    /// @param title A bold first line ("5 plugins couldn't start"), or "" for none.
+    void info(Info kind, const std::wstring& text, const std::wstring& title = L"");
     /// The info bar's text, for IPC and tests.
     /// @return It, or "" when hidden.
     const std::wstring& info_text() const { return info_text_; }
@@ -318,6 +319,7 @@ private:
     bool advanced_ = false;                  ///< the advanced settings are shown
     Info info_ = Info::None;                 ///< the info bar's kind
     std::wstring info_text_;                 ///< its text
+    std::wstring info_title_;                ///< its bold first line, or ""
     RECT info_rect_{};                       ///< where it is
     int scroll_ = 0;                         ///< pixels scrolled down
     int height_ = 0;                         ///< the content's height

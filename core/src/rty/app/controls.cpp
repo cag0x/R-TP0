@@ -591,10 +591,11 @@ void Page::set_advanced(bool on) {
     arrange();
 }
 
-void Page::info(Info kind, const std::wstring& text) {
-    if (kind == info_ && text == info_text_) return;
-    info_ = text.empty() ? Info::None : kind;
+void Page::info(Info kind, const std::wstring& text, const std::wstring& title) {
+    if (kind == info_ && text == info_text_ && title == info_title_) return;
+    info_ = text.empty() && title.empty() ? Info::None : kind;
     info_text_ = info_ == Info::None ? L"" : text;
+    info_title_ = info_ == Info::None ? L"" : title;
     arrange();
 }
 
@@ -624,7 +625,9 @@ void Page::arrange() {
         int y = 0;
         info_rect_ = {};
         if (info_ != Info::None) {  // text beside the icon, wrapped
-            int h = wrapped_height(dc, fonts_.text, info_text_, width - px(PAD * 2 + 32)) + px(24);
+            int text_w = width - px(PAD * 2 + 32);
+            int h = wrapped_height(dc, fonts_.text, info_text_, text_w) + px(24) +
+                    (info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w) + px(4));
             info_rect_ = {0, y, width, y + std::max(h, px(48))};
             y = info_rect_.bottom + px(GROUP_GAP);
         }
@@ -966,6 +969,14 @@ void Page::paint(HDC dc) {
         RECT tr = {info_rect_.left + px(PAD + 32), info_rect_.top - scroll_ + px(12), info_rect_.right - px(PAD),
                    info_rect_.bottom - scroll_ - px(12)};
         SetTextColor(dc, palette_.text);
+        if (!info_title_.empty()) {  // the bold first line, then the text under it
+            SelectObject(dc, fonts_.heading);
+            RECT measure = tr;
+            DrawTextW(dc, info_title_.c_str(), -1, &measure, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+            DrawTextW(dc, info_title_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
+            tr.top = measure.bottom + px(4);
+            SelectObject(dc, fonts_.text);
+        }
         DrawTextW(dc, info_text_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, old);
     }
