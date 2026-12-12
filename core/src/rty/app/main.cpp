@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <thread>
 #include <shellapi.h>
+#include <dwmapi.h>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cstdio>
@@ -465,7 +466,16 @@ static void relayout(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
     const std::wstring& text = g_exit_prompt ? EXIT_PROMPT : g_text.empty() && editing() ? EDIT_HINT : g_text;
-    rty::render::Image image = rty::render::draw(text, r.right - r.left, g_style);
+    rty::render::Style style = g_style;
+    if (editing() && g_hover) {  // edit mode: the mouse over it highlights its frame, so it reads as movable
+        DWORD argb = 0;
+        BOOL opaque;
+        if (FAILED(DwmGetColorizationColor(&argb, &opaque))) argb = 0xFF0078D4;  // Windows' default blue
+        style.background_border = true;
+        style.background_border_color = {(uint8_t)(argb >> 16), (uint8_t)(argb >> 8), (uint8_t)argb, 255};
+        style.background_border_width = std::max(style.background_border_width, 3);
+    }
+    rty::render::Image image = rty::render::draw(text, r.right - r.left, style);
     if (!image.bitmap) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
@@ -559,6 +569,13 @@ static void load_style(const rty::settings::Store& settings) {
         else if (!v.empty())
             LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not a color", f.key, v.c_str());
     }
+    for (auto& f : rty::render::BOOL_FIELDS) {
+        std::string v = settings.get("style", f.key, "");
+        if (v == "true" || v == "false")
+            g_style.*f.field = v == "true";
+        else if (!v.empty())
+            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not true or false", f.key, v.c_str());
+    }
 }
 
 /// Writes the style to [style].
@@ -567,6 +584,7 @@ static void save_style(rty::settings::Store& settings) {
     settings.set("style", "font", narrow(g_style.font));
     for (auto& f : rty::render::INT_FIELDS) settings.set("style", f.key, std::to_string(g_style.*f.field));
     for (auto& f : rty::render::COLOR_FIELDS) settings.set("style", f.key, rty::color::format(g_style.*f.field));
+    for (auto& f : rty::render::BOOL_FIELDS) settings.set("style", f.key, g_style.*f.field ? "true" : "false");
 }
 
 /// IPC `get <key>` / `set <key> <value>` for the subtitle style.
@@ -583,9 +601,16 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     const rty::render::ColorField* color = nullptr;
     for (auto& candidate : rty::render::COLOR_FIELDS)
         if (key == candidate.key) color = &candidate;
+    const rty::render::BoolField* on_off = nullptr;
+    for (auto& candidate : rty::render::BOOL_FIELDS)
+        if (key == candidate.key) on_off = &candidate;
 
     if (key == "font") {
         if (set) g_style.font = widen(value);
+    } else if (on_off) {
+        if (set && value != "true" && value != "false") return "err " + key + " must be true or false";
+        if (set) g_style.*on_off->field = value == "true";
+        value = g_style.*on_off->field ? "true" : "false";
     } else if (color) {
         rty::color::Rgba c;
         if (set && !rty::color::parse(value, c)) return "err " + key + " must be #RRGGBB or #RRGGBBAA";
@@ -794,6 +819,7 @@ static void pointer_over(HWND hwnd, DWORD track) {
     if (g_hover) return;
     g_hover = true;
     SetTimer(hwnd, CLOSE_HOVER_TIMER, CLOSE_HOVER_MS, nullptr);
+    if (editing()) relayout(hwnd);  // the highlight
 }
 
 /// The mouse left the subtitle: the close button hides.
@@ -801,7 +827,7 @@ static void pointer_over(HWND hwnd, DWORD track) {
 static void pointer_gone(HWND hwnd) {
     g_hover = false;
     KillTimer(hwnd, CLOSE_HOVER_TIMER);
-    if (!g_close_shown) return;
+    if (!g_close_shown && !editing()) return;
     g_close_shown = false;
     relayout(hwnd);
 }
@@ -855,8 +881,9 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     RECT r;
     GetWindowRect(hwnd, &r);
     char out[112];
-    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d", r.left, r.top,
-                  r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0);
+    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d", r.left,
+                  r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
+                  editing() && g_hover ? 1 : 0);
     Snap s = anchors_of(r, monitor_of(r).rcMonitor, 0);
     auto name = [](const rty::anchors::Anchor& a) {
         return a.set ? std::to_string(a.line).substr(0, 6) + ":" + PART_NAMES[(int)a.part] : std::string("free");

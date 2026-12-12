@@ -238,6 +238,44 @@ static void test_subtitle_style() {
     EXPECT("ok", "debug-log-has background_color = #10203080");
 }
 
+// Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
+// page; in edit mode the mouse over the subtitle highlights its frame, even with the borders off.
+static void test_subtitle_borders() {
+    start_app("borders");
+    EXPECT("ok", "text Borders");
+    EXPECT("ok text_border=false", "get text_border");
+    EXPECT("ok background_border=false", "get background_border");
+    EXPECT("ok", "screenshot subtitle " + tmp("app-borders-off.png"));
+    EXPECT("ok text_border=true", "set text_border true");
+    EXPECT("err text_border must be true or false", "set text_border yes");
+    EXPECT("ok text_border_width=3", "set text_border_width 3");
+    EXPECT("err text_border_width must be 1-10", "set text_border_width 11");
+    EXPECT("ok text_border_color=#202060FF", "set text_border_color #202060");
+    EXPECT("ok background_border=true", "set background_border true");
+    EXPECT("ok background_border_width=4", "set background_border_width 4");
+    EXPECT("ok background_border_color=#FFD700FF", "set background_border_color #ffd700");
+    EXPECT("ok", "screenshot subtitle " + tmp("app-borders-on.png"));
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok tab=settings", "debug-tab settings");
+    EXPECT("ok text_border=true", "debug-control text_border");                     // IPC `set` reached the checkbox
+    EXPECT("ok background_border=false", "debug-control background_border false");  // as if unticked...
+    EXPECT("ok background_border=false", "get background_border");                  // ...changes the style
+    EXPECT("ok background_border_color=#FFD700FF", "debug-control background_border_color");
+    EXPECT("ok", "screenshot debug " + tmp("app-borders-settings.png"));
+    EXPECT_HAS("highlight=0", "subtitle");
+    EXPECT_HAS("highlight=1", "subtitle hover");  // edit mode: the frame lights up at once, borders on or off
+    EXPECT("ok", "screenshot subtitle " + tmp("app-borders-hover.png"));
+    EXPECT_HAS("highlight=0", "subtitle leave");
+    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT_HAS("highlight=0", "subtitle hover");  // not out of edit mode
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
+    start_app("borders", true);
+    EXPECT("ok text_border=true", "get text_border");  // kept
+    EXPECT("ok text_border_width=3", "get text_border_width");
+    EXPECT("ok background_border=false", "get background_border");
+}
+
 static void test_color_picker() {
     start_app("picker");
     EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
@@ -505,7 +543,7 @@ static void test_settings_are_kept() {
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
               RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
-              RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
+              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
+              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

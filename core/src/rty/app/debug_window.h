@@ -136,6 +136,12 @@ private:
         HWND button;                      ///< opens the color picker
     };
 
+    /// An on/off setting on the Settings page: a checkbox.
+    struct BoolControl {
+        const render::BoolField* field;  ///< the style field it edits
+        HWND check;                      ///< the checkbox
+    };
+
     /// The main window's procedure; forwards to handle().
     /// @wndproc
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -200,6 +206,7 @@ private:
     outputs::Router* outputs_ = nullptr;                      ///< the router the Outputs page shows, or nullptr
     IntControl ints_[std::size(render::INT_FIELDS)]{};        ///< one per number field
     ColorControl colors_[std::size(render::COLOR_FIELDS)]{};  ///< one per color field
+    BoolControl bools_[std::size(render::BOOL_FIELDS)]{};     ///< one per on/off field
     HFONT ui_font_ = nullptr;                                 ///< the controls' font
     HFONT mono_font_ = nullptr;                               ///< the Log page's font
     std::string theme_mode_ = "system";                       ///< "system", "dark" or "light"
