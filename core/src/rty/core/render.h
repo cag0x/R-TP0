@@ -182,6 +182,31 @@ void draw_move_frame(Image& image, color::Rgba color, float scale);
 /// @return The picture, transparent between the lines; an empty Image if the bitmap can't be made.
 Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y);
 
+/// How the message pill looks: the app window's colors (Light, Dark, or Windows' high contrast) and fonts.
+struct PillLook {
+    color::Rgba surface;                             ///< its ground
+    color::Rgba border;                              ///< its edge
+    color::Rgba text;                                ///< its text
+    color::Rgba icon;                                ///< its icon: the accent for info and progress, warn for a warning
+    color::Rgba bar;                                 ///< the progress bar
+    std::wstring font = L"Segoe UI";                 ///< the text's family
+    std::wstring icon_font = L"Segoe Fluent Icons";  ///< the icon's family (Segoe MDL2 Assets on Windows 10)
+    float scale = 1;                                 ///< the screen's scaling
+    float text_px = 16;  ///< the text's size at 100 %: 16, or the subtitle's own when smaller; the rest follows it
+};
+
+/// Draws the message pill (SPEC §5): a fully rounded pill with an icon at the left and one line of look.text_px
+/// text, cut with "…" to fit, and for progress a 3 px bar along its bottom, inside the round ends. Icon, gaps and
+/// height follow the text (at 16 px: a 16 px icon, 8 px to the text, 14 px at the sides, 36 px tall). Transparent
+/// around it. GDI+ must be started.
+/// @param text The message.
+/// @param icon The icon's glyph in look.icon_font; 0 for none.
+/// @param progress How far, 0..1, for the bar; negative: no bar.
+/// @param max_width The widest it may be, in pixels (the subtitle's width).
+/// @param look Its colors and fonts.
+/// @return The pill; an empty Image if the bitmap can't be made.
+Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look);
+
 /// @}
 
 }  // namespace rty::render

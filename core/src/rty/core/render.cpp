@@ -347,6 +347,63 @@ Image draw_anchors(int width, int height, const anchors::Lines& lines, double on
     return image;
 }
 
+Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look) {
+    auto px = [&](float v) { return v * look.scale; };
+    auto family = [](const std::wstring& name) {
+        Gdiplus::FontFamily f(name.c_str());
+        return f.IsAvailable() ? name : std::wstring(L"Segoe UI");
+    };
+    float t = look.text_px;  // greta's sizes are at 16 px text; they all scale with it
+    Gdiplus::Font font(family(look.font).c_str(), px(t), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::Font glyph(family(look.icon_font).c_str(), px(t), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::StringFormat one_line(Gdiplus::StringFormatFlagsNoWrap);
+    one_line.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+    one_line.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    // Measured on a 1x1 bitmap: the text's natural width decides the pill's, up to max_width.
+    Gdiplus::Bitmap probe(1, 1, PixelFormat32bppPARGB);
+    Gdiplus::Graphics measure(&probe);
+    Gdiplus::RectF need;
+    measure.MeasureString(text.c_str(), -1, &font, Gdiplus::PointF(0, 0), &one_line, &need);
+    float pad = px(t * 14 / 16), icon_w = icon ? px(t) + px(t / 2) : 0;
+    int height = (int)std::lround(px(t * 36 / 16));
+    int width = std::min(max_width, (int)std::ceil(pad + icon_w + need.Width + pad));
+    if (width < height) width = std::min(max_width, height);
+    void* bits = nullptr;
+    Image image{make_dib(width, height, &bits), width, height};
+    if (!image.bitmap) return {};
+    Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+    Gdiplus::Graphics g(&canvas);
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);  // ClearType needs an opaque ground
+    float d = (float)height - 1;
+    Gdiplus::GraphicsPath shape;
+    shape.AddArc(0.5f, 0.5f, d, d, 90, 180);
+    shape.AddArc(width - d - 0.5f, 0.5f, d, d, 270, 180);
+    shape.CloseFigure();
+    Gdiplus::SolidBrush ground(gdip(look.surface));
+    g.FillPath(&ground, &shape);
+    if (progress >= 0) {  // along the bottom, between the round ends so it never pokes out of them
+        g.SetClip(&shape);
+        Gdiplus::SolidBrush bar(gdip(look.bar));
+        float r = height / 2.0f, run = std::max(0.0f, width - 2 * r);
+        g.FillRectangle(&bar, r, height - px(3), run * std::clamp(progress, 0.0f, 1.0f), px(3));
+        g.ResetClip();
+    }
+    Gdiplus::Pen edge(gdip(look.border), 1);
+    g.DrawPath(&edge, &shape);
+    if (icon) {
+        Gdiplus::SolidBrush brush(gdip(look.icon));
+        wchar_t s[2] = {icon, 0};
+        g.DrawString(s, 1, &glyph, Gdiplus::RectF(pad, 0, px(t), (float)height), &one_line, &brush);
+    }
+    Gdiplus::SolidBrush ink(gdip(look.text));
+    float x = pad + icon_w;
+    g.DrawString(text.c_str(), -1, &font, Gdiplus::RectF(x, 0, std::max(0.0f, width - x - pad), (float)height),
+                 &one_line, &ink);
+    return image;
+}
+
 /// A new 32-bit top-down DIB section.
 /// @param width Its width.
 /// @param height Its height.
