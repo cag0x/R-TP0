@@ -214,9 +214,18 @@ public:
     void arrange();
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom();
-    /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  ".
+    /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
+    /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
     std::vector<std::string> describe() const;
+
+    /// Shows a picture in a row's icon place, before the label, instead of a glyph (the app's logo on About).
+    /// @param row The row.
+    /// @param icon The picture; the page doesn't free it.
+    void set_row_image(RowId row, HICON icon);
+    /// A paragraph above everything else on the page, in muted text on the page's background: what the page is for.
+    /// @param text It, in plain words; it wraps.
+    void intro(const std::wstring& text);
 
 private:
     /// A control on a row.
@@ -320,6 +329,8 @@ private:
     Palette palette_;                        ///< the colors
     HWND wnd_ = nullptr;                     ///< the page
     HBRUSH bg_ = nullptr;                    ///< palette_.bg
+    HWND intro_ = nullptr;                   ///< the paragraph from intro(), or nullptr
+    int intro_h_ = 0;                        ///< its height as laid out
     HBRUSH surface_ = nullptr;               ///< palette_.surface: cards
     HBRUSH field_ = nullptr;                 ///< palette_.field: inputs
     HWND tooltip_ = nullptr;                 ///< tooltips of shortened paths

@@ -62,6 +62,9 @@ public:
     /// The plugin the page belongs to.
     /// @return Its name.
     const std::string& plugin() const { return plugin_; }
+    /// The page as the plugin registered it: its fields.
+    /// @return It.
+    const plugins::SettingsPage& page() const { return page_; }
     /// The page's title in the navigation.
     /// @return The title.
     const std::string& title() const { return page_.title; }

@@ -648,6 +648,114 @@ static void test_advanced_and_about() {
     EXPECT("ok", "screenshot settings " + tmp("app-listening-advanced.png"));
 }
 
+// The Run value under a key of HKCU, or "" if there's none.
+static std::wstring run_value(const wchar_t* key) {
+    wchar_t buf[1024];
+    DWORD size = sizeof buf;
+    return RegGetValueW(HKEY_CURRENT_USER, key, L"R-TP0", RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS
+               ? std::wstring(buf)
+               : std::wstring();
+}
+
+// About and help (issue #79): its rows, where its links lead (opening nothing), Start with Windows in a test key
+// (never Windows' own Run key), and Copy details' text: nothing that can name the user.
+static void test_about_page() {
+    const wchar_t* real_run = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const wchar_t* test_run = L"Software\\R-TP0\\test\\Run";
+    std::wstring real_before = run_value(real_run);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, test_run, L"R-TP0");
+    start_app("about");
+    EXPECT("ok R-TP0 " RTY_VERSION
+           ": button | Help › Something doesn't work: button button | Help › Open log folder: "
+           "link | Help › Guide: link | Privacy › Everything runs on this PC: | Starting › Start with Windows: toggle "
+           "| Starting › Setup: button | "
+           "Licenses › Third-party software: link",
+           "about");
+    EXPECT("ok https://github.com/cag0x/R-TP0/releases", "about link whats-new");
+    EXPECT("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml", "about link report");
+    EXPECT("ok https://github.com/cag0x/R-TP0#first-start", "about link guide");
+    EXPECT_HAS("THIRD_PARTY_NOTICES.txt", "about link notices");
+    EXPECT_HAS("\\R-TP0", "about link log-folder");
+    EXPECT("err no link nope", "about link nope");
+
+    EXPECT("ok autostart=off", "about autostart");
+    EXPECT("ok autostart=on", "about autostart on");
+    std::wstring value = run_value(test_run);
+    TEST_ASSERT_TRUE_MESSAGE(value.size() > 2 && value.front() == L'"' && value.back() == L'"',
+                             "the Run value is the exe's quoted path, as the installer writes it");
+    TEST_ASSERT_TRUE_MESSAGE(value.find(L"r-tp0.exe") != std::wstring::npos, "it starts this exe");
+    EXPECT("ok autostart=off", "about autostart off");
+    TEST_ASSERT_TRUE_MESSAGE(run_value(test_run).empty(), "off removes the value");
+    TEST_ASSERT_TRUE_MESSAGE(run_value(real_run) == real_before, "tests never touch Windows' Run key");
+
+    EXPECT("ok visible=0", "firstrun");
+    EXPECT("ok", "about run-setup");  // Run setup again opens the first run at Welcome
+    EXPECT_HAS("ok visible=1 step=1/6", "firstrun");
+    EXPECT("ok visible=0", "firstrun skip");
+
+    std::string details = send("about details");
+    for (std::string want : {"ok R-TP0 " RTY_VERSION " | ", "Windows", "Graphics card: ", "Plugins:",
+                             "echo-output output 1.0", "bad-abi.dll REJECTED", "Settings:", "style.font_size="})
+        TEST_ASSERT_TRUE_MESSAGE(details.find(want) != std::string::npos, want.c_str());
+    for (std::string never : {rty::narrow(app_test::g_settings), std::string("input.source"), std::string(":\\")})
+        TEST_ASSERT_TRUE_MESSAGE(details.find(never) == std::string::npos, ("details hold " + never).c_str());
+
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=about and help", "settings-page about and help");
+    EXPECT("ok", "screenshot settings " + tmp("app-about.png"));
+}
+
+// The Plugins page (issue #79): a row per plugin leading to its settings, plugins that didn't load in plain words,
+// the themes plugins bring (not the user's own), and outputs switched as on Where subtitles go.
+static void test_plugins_page() {
+    std::wstring plugin_themes = app_test::build_dir() + L"\\test-plugins\\echo-output\\themes";
+    std::error_code ec;
+    std::filesystem::create_directories(plugin_themes, ec);
+    app_test::write_file(plugin_themes + L"\\Sunset.ini", "[theme]\nname=Sunset\ndark=false\n");
+    std::wstring dir = app_test::build_dir() + L"\\tmp\\app-plugins-page";
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir + L"\\themes", ec);
+    app_test::write_file(dir + L"\\themes\\Ocean.ini", "[theme]\nname=Ocean\ndark=true\n");
+    start_app("plugins-page", true);
+    std::filesystem::remove_all(plugin_themes, ec);  // read at start: the build's plugins folder stays as it was
+
+    EXPECT("ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, themes.", "plugins-page");
+    EXPECT_HAS("| Echo: toggle link |", "plugins-page");       // an output: its plain name, on/off, its page
+    EXPECT_HAS("| echo-engine: text link |", "plugins-page");  // the engine in use
+    EXPECT_HAS("| Level: link |", "plugins-page");             // a detector: not in the chain yet (#66)
+    EXPECT_HAS("| Sunset: text link |", "plugins-page");       // a plugin's theme
+    std::string rows = send("plugins-page");
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("Ocean") == std::string::npos, "the user's own themes aren't plugins");
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("Details") == std::string::npos, "file names wait behind advanced");
+
+    EXPECT("ok 5 plugins couldn't start | ", "plugins-page info");  // several: a count, then a line each
+    EXPECT_HAS("| \u2022 bad-abi.dll: made for another version of R-TP0. Look for a newer version.",
+               "plugins-page info");
+    EXPECT_HAS("| \u2022 bad-magic.dll: not an R-TP0 plugin.", "plugins-page info");
+    EXPECT_HAS("| \u2022 not-a-dll.dll: couldn't load. Turn on Show advanced settings at the bottom of this page",
+               "plugins-page info");
+
+    EXPECT("ok echo output", "plugins-page link echo-output");
+    EXPECT("ok speech model", "plugins-page link echo-engine");
+    EXPECT("ok speech detection", "plugins-page link level-detector");
+    EXPECT("ok subtitles", "plugins-page link theme:Sunset");
+    EXPECT_HAS("test-plugins", "plugins-page link folder");
+    EXPECT("err no link for nope", "plugins-page link nope");
+
+    EXPECT("ok", "plugins-page toggle echo-output on");
+    EXPECT_HAS("echo-output 1.0 running", "outputs");  // the same router as Where subtitles go
+    EXPECT("ok", "plugins-page toggle echo-output off");
+    EXPECT_HAS("echo-output 1.0 off", "outputs");
+    EXPECT("err no toggle for echo-engine", "plugins-page toggle echo-engine on");
+
+    EXPECT("ok", "plugins-page advanced on");
+    EXPECT_HAS("Details › echo-output 1.0:", "plugins-page");
+    EXPECT_HAS("Details › bad-abi.dll:", "plugins-page");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=plugins", "settings-page plugins");
+    EXPECT("ok", "screenshot settings " + tmp("app-plugins.png"));
+}
+
 static void test_moving_the_subtitle() {
     start_app("place");
     EXPECT("ok settings=hidden", "settings hide");
@@ -785,5 +893,5 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
               RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
               RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
+              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

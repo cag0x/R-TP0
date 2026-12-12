@@ -671,10 +671,16 @@ void Page::arrange() {
     RECT client;
     GetClientRect(wnd_, &client);
     // Room for the scroll bar only when the page scrolls: laid out without it first, again with it if too tall.
+    int intro_w = 0;
     for (int gap = 0;; gap = px(RIGHT_GAP)) {
         const int width = std::max((int)client.right - gap, px(300));
         HDC dc = GetDC(wnd_);
         int y = 0;
+        if (intro_) {  // above the info bar: what the page is for
+            intro_w = width;
+            intro_h_ = wrapped_height(dc, fonts_.text, text_of(intro_), width);
+            y = intro_h_ + px(GROUP_GAP - 4);
+        }
         info_rect_ = {};
         if (info_ != Info::None) {  // text beside the icon, wrapped
             int text_w = width - px(PAD * 2 + 32);
@@ -771,6 +777,7 @@ void Page::arrange() {
         defer = DeferWindowPos(defer, h, nullptr, x, top - scroll_, w, hgt,
                                SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
+    if (intro_) place(intro_, 0, 0, intro_w, intro_h_, true);
     for (auto& r : rows_) {
         bool show = r.shown && !IsRectEmpty(&groups_[r.group].card);
         int indent = r.parent >= 0 ? px(NEST) : 0;
@@ -819,6 +826,7 @@ void Page::scroll_to_bottom() { SendMessageW(wnd_, WM_VSCROLL, SB_BOTTOM, 0); }
 
 std::vector<std::string> Page::describe() const {
     std::vector<std::string> out;
+    if (intro_) out.push_back("intro: " + narrow(text_of(intro_)));
     for (auto& r : rows_) {
         if (!r.shown || IsRectEmpty(&groups_[r.group].card)) continue;
         std::string line = r.parent >= 0 ? "  " : "";
@@ -908,6 +916,11 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         HWND h = (HWND)lp;
         bool muted = false;
         for (auto& r : rows_) muted |= h == r.description;
+        if (h == intro_) {  // on the page, not on a card
+            SetTextColor(dc, palette_.muted);
+            SetBkColor(dc, palette_.bg);
+            return (LRESULT)bg_;
+        }
         SetTextColor(dc, muted ? palette_.muted : palette_.text);
         SetBkColor(dc, palette_.surface);
         return (LRESULT)surface_;
@@ -1155,6 +1168,25 @@ LRESULT Page::draw_slider(NMCUSTOMDRAW& draw) {
         return CDRF_SKIPDEFAULT;
     }
     return CDRF_SKIPDEFAULT;  // no tick marks
+}
+
+void Page::set_row_image(RowId row, HICON icon) {
+    Row& r = rows_[row];
+    if (!r.icon)
+        r.icon = make(L"STATIC", L"", SS_ICON | SS_CENTERIMAGE);
+    else
+        SetWindowLongPtrW(r.icon, GWL_STYLE,
+                          (GetWindowLongPtrW(r.icon, GWL_STYLE) & ~SS_TYPEMASK) | SS_ICON | SS_CENTERIMAGE);
+    SendMessageW(r.icon, STM_SETICON, (WPARAM)icon, 0);
+    arrange();
+}
+
+void Page::intro(const std::wstring& text) {
+    if (!intro_)
+        intro_ = make(L"STATIC", text, SS_LEFT | SS_NOPREFIX);
+    else
+        SetWindowTextW(intro_, text.c_str());
+    arrange();
 }
 
 }  // namespace rty::app

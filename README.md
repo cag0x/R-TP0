@@ -100,8 +100,10 @@ subtitles as a help, not as an exact record of what was said.
 
 ## Help and uninstalling
 
-- **Something went wrong?** [Tell us about it](https://github.com/cag0x/R-TP0/issues/new/choose). No account? Ask
-  someone who has one; a GitHub account is free.
+- **Something went wrong?** In R-TP0's settings, **About and help > Copy details** copies what we need (version,
+  Windows, graphics card, plugins, settings; nothing that was said), then **Report a problem** opens the
+  [bug report](https://github.com/cag0x/R-TP0/issues/new/choose) to paste it into. Read it before you post: issues are
+  public. No account? Ask someone who has one; a GitHub account is free.
 - **Uninstall:** Windows **Settings > Apps > Installed apps**, find R-TP0, **Uninstall**. To delete your settings and
   speech models too, tick **Settings and speech models**. Transcripts you saved in Documents always stay.
 - Where things are: settings in `%APPDATA%\R-TP0`, speech models and logs in `%LOCALAPPDATA%\R-TP0`.
