@@ -89,6 +89,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `keys <plugin> <key>` | a shortcut's "Change…", as if clicked: its key chips take the next keys and the button says Cancel: `ok capturing button=Cancel` (`settings-key esc` cancels, `back` clears) |
 | `page <plugin\|home\|speech model>` | the rows the plugin's page (or Home, or Speech model) shows now, top to bottom: `ok <group> › <label>: <controls> \| ...`; a nested row starts with two spaces; controls are toggle, dropdown, slider, edit, number, text, path, button, drawn, control |
 | `dialog-check` | makes a folder dialog on the dialogs' own thread without showing it: `ok dialog=made\|failed thread=sta main=mta\|none`; the main thread must not be `sta`, or a lost audio device can't be reopened |
+| `about [link <name>\|autostart [on\|off]\|details\|copy\|run-setup]` | the About and help page: no argument, its rows as `page` lists them; `link <whats-new\|report\|guide\|notices\|log-folder>` where that link leads (it opens nothing); `autostart` reads or sets Start with Windows (with `--settings-dir` a test key, never Windows' Run key); `details` what Copy details copies, its lines joined by ` \| `; `copy` copies it to the clipboard as the button does; `run-setup` presses Run setup again (opens the first run) |
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |
 | `output <name> on\|off` | turns an output on or off |

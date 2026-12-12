@@ -452,38 +452,83 @@ static std::vector<std::string> plugin_lines(const rty::plugins::Loader& plugins
     return out;
 }
 
-/// The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
-/// to the exe.
-/// @param plugins The loaded plugins, for their models.
-/// @return The text.
-static std::wstring about_text(const rty::plugins::Loader& plugins) {
-    std::string text = "R-TP0 " RTY_VERSION
-                       "\nA real-time protocol droid: live subtitles for Windows.\n"
-                       "https://github.com/cag0x/R-TP0\n\nMIT License, Copyright (c) 2026 cag0x. Free to use.\n\n"
-                       "Models on offer (downloaded only when you pick one):\n";
-    for (auto& p : plugins.plugins())
-        if (p.info && p.info->kind == rty::plugins::Kind::Engine)
-            for (size_t i = 0; i < p.info->model_count; ++i)
-                text += std::string("  ") + p.info->models[i].name + " (" + p.name + "): " + p.info->models[i].license +
-                        " license\n";
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring path = std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt");
-    if (FILE* f = _wfopen(path.c_str(), L"rb")) {
-        text += "\n";
-        char buf[4096];
-        for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
-        fclose(f);
-    } else {
-        text += "\nTHIRD_PARTY_NOTICES.txt is missing next to the app.\n";
-    }
-    std::wstring out;
-    for (wchar_t c : widen(text)) {  // the edit control wants CRLF
-        if (c == L'\r') continue;
-        if (c == L'\n') out += L'\r';
-        out += c;
-    }
+/// Windows' name and version, as Settings > System > About shows them ("Windows 11 Pro 24H2, build 26100").
+/// @return It, or "Windows" if the registry doesn't say.
+static std::string windows_version() {
+    auto read = [](const wchar_t* name) {
+        wchar_t buf[128];
+        DWORD size = sizeof buf;
+        return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", name, RRF_RT_REG_SZ,
+                            nullptr, buf, &size) == ERROR_SUCCESS
+                   ? narrow(buf)
+                   : std::string();
+    };
+    std::string product = read(L"ProductName"), display = read(L"DisplayVersion"), build = read(L"CurrentBuild");
+    // ProductName still says "Windows 10" on Windows 11; build 22000 and up is 11.
+    if (!build.empty() && std::atoi(build.c_str()) >= 22000 && product.rfind("Windows 10", 0) == 0)
+        product.replace(8, 2, "11");
+    std::string out = product.empty() ? "Windows" : product;
+    if (!display.empty()) out += " " + display;
+    if (!build.empty()) out += ", build " + build;
     return out;
+}
+
+/// About's Copy details, for a bug report: nothing that was said, no paths, no device names (they can hold a person's
+/// name), so it can go into a public issue as it is.
+/// @param plugins The loader, for the plugins and their versions.
+/// @param window The settings window, for the plugin pages' settings.
+/// @return The text, CRLF line ends.
+static std::wstring details_text(const rty::plugins::Loader& plugins, const rty::app::SettingsWindow& window) {
+    std::string t = "R-TP0 " RTY_VERSION "\r\n" + windows_version() + "\r\n";
+    if (auto gpu = rty::gpu_info())
+        t += "Graphics card: " + gpu->name + ", " + std::to_string((gpu->total_bytes + (1 << 29)) >> 30) + " GB\r\n";
+    else
+        t += "Graphics card: none found\r\n";
+    t += "\r\nPlugins:\r\n";
+    for (auto& line : plugin_lines(plugins)) t += "  " + line + "\r\n";
+    t += "\r\nSettings:\r\n";
+    for (auto& [k, v] : rty::presets::style_values(g_style)) t += "  style." + k + "=" + v + "\r\n";
+    for (auto& line : window.plain_settings()) t += "  " + line + "\r\n";
+    return widen(t);
+}
+
+/// IPC `about [link <name>|autostart [on|off]|details|copy]`: the About and help page. Links answer with their
+/// target and open nothing, so tests never open a browser.
+/// @param arg The subcommand; "" lists the page's rows.
+/// @return The reply.
+static std::string about_command(const std::string& arg) {
+    rty::app::AboutPage* about = g_window ? g_window->about() : nullptr;
+    if (!about) return "err still starting";
+    auto join = [](const std::vector<std::string>& lines) {
+        std::string out = "ok";
+        for (auto& l : lines) out += (out == "ok" ? " " : " | ") + l;
+        return out;
+    };
+    if (arg.empty()) return join(about->describe());
+    if (arg.rfind("link ", 0) == 0) {
+        std::wstring t = about->target(arg.substr(5));
+        return t.empty() ? "err no link " + arg.substr(5) : "ok " + narrow(t);
+    }
+    if (arg == "autostart" || arg == "autostart on" || arg == "autostart off") {
+        if (arg != "autostart" && !about->set_autostart(arg == "autostart on")) return "err the registry refused";
+        return std::string("ok autostart=") + (about->autostart() ? "on" : "off");
+    }
+    if (arg == "details") {  // one line per IPC reply: its lines joined with " | "
+        std::vector<std::string> lines;
+        std::string text = narrow(about->details()), line;
+        for (char c : text)
+            if (c == '\n') {
+                lines.push_back(line);
+                line.clear();
+            } else if (c != '\r') {
+                line += c;
+            }
+        if (!line.empty()) lines.push_back(line);
+        return join(lines);
+    }
+    if (arg == "copy") return about->copy_details() ? "ok " + narrow(about->details_note()) : "err clipboard busy";
+    if (arg == "run-setup") return about->run_setup() ? "ok" : "err no first run";
+    return "err usage: about [link <name>|autostart [on|off]|details|copy|run-setup]";
 }
 
 /// The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
@@ -1482,6 +1527,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "advanced") return g_window->advanced(arg);
     if (name == "page") return g_window->page_rows(arg);
     if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
+    if (name == "about") return about_command(arg);
     if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
@@ -2057,7 +2103,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                                   }),
                                                   settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
-    debug.set_about(about_text(plugins));
+    {
+        bool test = false;  // tests never touch Windows' real Run key: a test build would start at the next sign-in
+        for (int i = 1; i + 1 < argc; ++i) test |= std::wstring(argv[i]) == L"--settings-dir";
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        debug.set_about({widen(RTY_VERSION), [&plugins, &debug] { return details_text(plugins, debug); },
+                         std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt").wstring(), dir,
+                         test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                         L"R-TP0"});
+    }
     std::wstring plugins_text;
     for (auto& line : plugin_lines(plugins)) plugins_text += widen(line) + L"\r\n";
     debug.set_plugins_text(plugins_text);
