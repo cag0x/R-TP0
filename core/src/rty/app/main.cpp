@@ -132,14 +132,23 @@ struct CatalogModel {
     std::string sha256;  ///< its hash, checked after the download
     std::wstring path;   ///< `<g_models_dir>\<file>`
 };
-static std::vector<CatalogModel> g_catalog;       ///< the models on offer, not on disk
-static std::vector<std::wstring> g_model_dirs;    ///< where models are looked for (input_page), in order
-static std::wstring g_models_dir;                 ///< downloads go here: `%LOCALAPPDATA%\R-TP0\models`, or --models-dir
-static std::string g_catalog_url;                 ///< --catalog-url (tests): every download comes from here instead
-static const UINT WM_FETCH_DONE = WM_APP + 13;    ///< lParam: a std::string*, why the download failed (empty: it's in)
-static std::thread g_fetch;                       ///< the model download, one at a time
-static std::atomic<bool> g_fetch_stop{false};     ///< asks the download to stop (cancelled, or the app is closing)
-static std::string g_fetching;                    ///< the catalog name of the model downloading, while g_fetch runs
+static std::vector<CatalogModel> g_catalog;     ///< the models on offer, not on disk
+static std::vector<std::wstring> g_model_dirs;  ///< where models are looked for (input_page), in order
+static std::wstring g_models_dir;               ///< downloads go here: `%LOCALAPPDATA%\R-TP0\models`, or --models-dir
+static std::string g_catalog_url;               ///< --catalog-url (tests): every download comes from here instead
+static const UINT WM_FETCH_DONE = WM_APP + 13;  ///< lParam: a std::string*, why the download failed (empty: it's in)
+static std::thread g_fetch;                     ///< the model download, one at a time
+static std::atomic<bool> g_fetch_stop{false};   ///< asks the download to stop (cancelled, or the app is closing)
+static std::string g_fetching;                  ///< the catalog name of the model downloading, while g_fetch runs
+/// A model the Speech model page shows: what it is and what it costs.
+struct ModelFacts {
+    std::string value;        ///< its Model choice
+    std::string name;         ///< its catalog name, or its file name
+    uint64_t download_bytes;  ///< 0: not in a catalog
+    uint64_t vram_bytes;      ///< 0: unknown
+    std::wstring path;        ///< where it is, or goes when downloaded
+};
+static std::vector<ModelFacts> g_model_facts;     ///< every Model choice's facts, in the choices' order
 static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
 static std::string g_fetch_state = "idle";        ///< for IPC `fetch`: idle, downloading ..., done ..., cancelled, err
 static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, "<engine>|<path>"
@@ -231,7 +240,16 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         }
     }
     // The engines' catalogs: the models not found above, offered for download, with their size and license.
-    for (auto& c : rty::plugins::model_catalog(plugins, dirs)) {
+    std::vector<rty::plugins::CatalogModel> catalog = rty::plugins::model_catalog(plugins, dirs);
+    for (auto& m : g_models) {  // on disk: the catalog's facts when it knows the file
+        ModelFacts f{m.first, m.first, 0, 0, m.second};
+        for (auto& c : catalog)
+            if (!c.path.empty() &&
+                std::filesystem::path(c.path).filename() == std::filesystem::path(m.second).filename())
+                f = {m.first, c.info->name, c.info->download_bytes, c.info->vram_bytes, m.second};
+        g_model_facts.push_back(f);
+    }
+    for (auto& c : catalog) {
         const auto& m = *c.info;
         std::string url = m.url, file = url.substr(url.rfind('/') + 1);
         if (!g_catalog_url.empty()) url = g_catalog_url + "/" + file;
@@ -239,6 +257,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
                             m.license + " license)";
         g_catalog.push_back({label, m.name, url, m.sha256, g_models_dir + L"\\" + widen(file)});
+        g_model_facts.push_back({label, m.name, m.download_bytes, m.vram_bytes, g_catalog.back().path});
     }
     F source{"source",
              "Sound",
@@ -345,6 +364,7 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
     }
     LOG_INFO(g_log, "downloading the model %s from %s", m.name.c_str(), m.url.c_str());
     g_fetching = m.name;
+    if (g_window) g_window->refresh_models();
     g_fetch_stop = false;
     {
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
@@ -1624,6 +1644,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                          rty::models::RESULT_FINAL | rty::models::RESULT_NEW_PARAGRAPH});
         }
         g_fetching.clear();
+        if (g_window) g_window->refresh_models();  // downloaded, or back to its size
         if (!why->empty()) {
             LOG_WARN(g_log, "%s", why->c_str());
             g_input.listen = false;
@@ -1827,6 +1848,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         },
         g_log);
     g_window = &debug;
+    debug.model_cards = [] {
+        std::vector<rty::app::ModelCard> out;
+        for (auto& f : g_model_facts) {
+            std::error_code ec;
+            rty::app::ModelCard c{f.value, widen(f.name), L"", L""};
+            if (std::filesystem::exists(f.path, ec))
+                c.status = L"\u2713 Downloaded";
+            else if (f.name == g_fetching)
+                c.status = L"Downloading\u2026";
+            else {
+                wchar_t size[32];  // "190 MB", "1.1 GB"
+                if (f.download_bytes >= 1000000000)
+                    swprintf(size, 32, L"%.1f GB download", (double)f.download_bytes / 1e9);
+                else
+                    swprintf(size, 32, L"%u MB download", (unsigned)((f.download_bytes + 500000) / 1000000));
+                c.status = size;
+            }
+            if (f.vram_bytes) {
+                wchar_t gb[32];
+                swprintf(gb, 32, L"needs %.1f GB of graphics memory", f.vram_bytes / 1e9);
+                c.needs = gb;
+            }
+            out.push_back(c);
+        }
+        return out;
+    };
     debug.on_visible = [hwnd](bool) { relayout(hwnd); };  // the edit hint comes and goes
     // The debug window, only for developers (`--debug`): made now, so it shows the log from here on.
     std::unique_ptr<rty::app::DebugWindow> debug_window;

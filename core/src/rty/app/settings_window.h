@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "rty/app/home_page.h"
+#include "rty/app/model_page.h"
 #include "rty/app/plugin_page.h"
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
@@ -71,6 +72,12 @@ public:
     std::function<void(const Palette&)> on_theme;
     /// Called after the theme changed, with the theme (its [subtitle] is "From the theme"), after on_theme.
     std::function<void(const presets::Preset&)> on_theme_preset;
+    /// The models the Speech model page shows, with their status; set before the plugin pages come.
+    ModelPage::Cards model_cards;
+    /// Shows each model's status again (a download started or ended).
+    void refresh_models() {
+        if (model_) model_->refresh();
+    }
     /// The fonts of the shell, shared with the debug window.
     /// @return The fonts.
     const Fonts& fonts() const { return fonts_; }
@@ -297,8 +304,9 @@ private:
     std::unique_ptr<ColorPicker> picker_;                              ///< the open color picker, or nullptr
     std::function<std::string(bool)> picker_done_;  ///< logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
-    bool syncing_ = false;            ///< true while sync_settings writes controls: their change events are ours
-    std::unique_ptr<HomePage> home_;  ///< Home, once the "input" page is there; made again as plugin pages come
+    bool syncing_ = false;              ///< true while sync_settings writes controls: their change events are ours
+    std::unique_ptr<ModelPage> model_;  ///< Speech model, made with Home
+    std::unique_ptr<HomePage> home_;    ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
 };
 

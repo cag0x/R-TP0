@@ -120,6 +120,8 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
 
 SettingsWindow::~SettingsWindow() {
     picker_.reset();
+    home_.reset();  // before the plugin pages they show
+    model_.reset();
     s_instance = nullptr;
     DestroyWindow(wnd_);
     DeleteObject(bg_brush_);
@@ -255,7 +257,8 @@ void SettingsWindow::clear_plugin_pages() {
         picker_->finish(false);
         picker_.reset();
     }
-    home_.reset();  // it follows the pages about to go
+    home_.reset();  // they follow the pages about to go
+    model_.reset();
     plugin_pages_.clear();
     rebuild_nav();  // a plugin's page was shown: the first row is
 }
@@ -301,9 +304,10 @@ void SettingsWindow::set_about(const std::wstring& text) { SetWindowTextW(about_
 void SettingsWindow::set_plugins_text(const std::wstring& text) { SetWindowTextW(plugins_edit_, text.c_str()); }
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
-    if (plugin == "home" && home_) {
+    if ((plugin == "home" && home_) || (plugin == "speech model" && model_)) {
         std::string out = "ok";
-        for (auto& row : home_->describe()) out += (out == "ok" ? " " : " | ") + row;
+        for (auto& row : plugin == "home" ? home_->describe() : model_->describe())
+            out += (out == "ok" ? " " : " | ") + row;
         return out;
     }
     for (auto& p : plugin_pages_) {
@@ -523,6 +527,7 @@ void SettingsWindow::apply_theme() {
     for (auto& c : bools_) SetWindowTheme(c.check, explorer, nullptr);
     for (auto& p : plugin_pages_) p->set_palette(palette_);
     if (home_) home_->set_palette(palette_);
+    if (model_) model_->set_palette(palette_);
     if (picker_) picker_->set_theme(theme());
 
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -611,16 +616,29 @@ void SettingsWindow::rebuild_nav() {
     nav_entries_.clear();
     // Home shows the "input" page's fields and the engine's languages: made again as the pages it shows come.
     home_.reset();
-    for (auto& p : plugin_pages_)
-        if (p->plugin() == "input")
-            home_ = std::make_unique<HomePage>(
-                inst_, wnd_, fonts_, palette_, *p,
-                [this](const std::string& plugin) -> PluginPage* {
-                    for (auto& q : plugin_pages_)
-                        if (q->plugin() == plugin) return q.get();
-                    return nullptr;
-                },
-                [this](const std::string& page) { select_page(page); });
+    model_.reset();
+    auto find = [this](const std::string& plugin) -> PluginPage* {
+        for (auto& q : plugin_pages_)
+            if (q->plugin() == plugin) return q.get();
+        return nullptr;
+    };
+    PluginPage* engine = nullptr;
+    if (PluginPage* input = find("input")) {
+        auto go = [this](const std::string& page) { select_page(page); };
+        home_ = std::make_unique<HomePage>(inst_, wnd_, fonts_, palette_, *input, find, go);
+        std::string name;
+        input->get("engine", name);
+        engine = find(name);
+        if (model_cards) {
+            model_ = std::make_unique<ModelPage>(inst_, wnd_, fonts_, palette_, *input, model_cards,
+                                                 engine ? widen(engine->title()) : L"", go);
+            auto home = input->on_update;  // Home's; Speech model follows the same changes
+            input->on_update = [this, home](const std::string& key) {
+                if (home) home(key);
+                if (model_) model_->refresh();
+            };
+        }
+    }
     auto add = [&](const std::wstring& name, wchar_t icon, HWND page, const wchar_t* under = nullptr) {
         if (page) nav_entries_.push_back({name, under ? under + std::wstring(ARROW) + name : name, icon, page});
     };
@@ -629,12 +647,13 @@ void SettingsWindow::rebuild_nav() {
     add(L"Speech detection", 0, plugin_page("listening"), L"Home");
     add(L"Subtitles", 0xE8F2, settings_page_);
     add(L"Where subtitles go", 0xE72A, outputs_page_);
-    add(L"Speech model", 0xE720, plugin_page("whisper-engine"));
+    add(L"Speech model", 0xE720, model_ ? model_->hwnd() : nullptr);
+    if (engine) add(widen(engine->title()), 0, engine->hwnd(), L"Speech model");
     add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
     add(L"Plugins", 0xEA86, plugins_page_);
     for (auto& p : plugin_pages_) {
         const std::string& n = p->plugin();
-        if (n != "input" && n != "listening" && n != "whisper-engine" && n != "shortcuts")
+        if (n != "input" && n != "listening" && p.get() != engine && n != "shortcuts")
             add(widen(p->title()), 0, p->hwnd(), L"Plugins");
     }
     add(L"About and help", 0xE946, about_page_);
@@ -656,6 +675,7 @@ void SettingsWindow::show_page(int index) {
     for (auto& w : {settings_page_, outputs_page_, plugins_page_, about_page_}) ShowWindow(w, SW_HIDE);
     for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
+    if (model_) ShowWindow(model_->hwnd(), SW_HIDE);
     if (index >= 0 && index < (int)nav_entries_.size()) ShowWindow(nav_entries_[index].page, SW_SHOW);
     layout();  // a page just added hasn't been placed yet; this also repaints the title
 }

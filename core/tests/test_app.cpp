@@ -60,7 +60,8 @@ static void test_settings_window() {
     EXPECT("ok settings=visible cues=hidden", "settings show");  // reopening hides it again
     EXPECT("ok page=home", "settings-page home");
     EXPECT(
-        "ok home | speech detection | subtitles | where subtitles go | shortcuts | plugins | echo output | "
+        "ok home | speech detection | subtitles | where subtitles go | speech model | shortcuts | plugins | echo "
+        "output | "
         "level detector | about and help",
         "settings-page list");                                 // no Speech model: the echo engine has no page
     EXPECT("ok page=speech detection", "settings-page next");  // Ctrl+Tab
@@ -589,6 +590,8 @@ static void test_home_page() {
     EXPECT("ok listen=false", "plugin-setting input listen false");
     EXPECT("ok R-TP0 is off: accent", "page home");
     EXPECT("ok page=speech detection", "settings-page speech detection");
+    // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
+    EXPECT("ok Model \u203a echo-tiny: radio", "page speech model");
 }
 
 static void test_shortcuts_page() {
