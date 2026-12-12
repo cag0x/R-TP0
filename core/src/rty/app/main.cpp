@@ -2117,6 +2117,31 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     hooks.source = [] { return g_input.source.empty() ? std::string(DEFAULT_SOURCE) : g_input.source; };
     hooks.set_source = [](const std::string& id) { g_window->plugin_setting("input source " + id); };
     hooks.default_output = [] { return widen(g_default_output); };
+    // The engine's language settings: its "Languages" group's main drop-downs (Whisper: People speak, Show
+    // subtitles in).
+    hooks.languages = [] {
+        std::vector<rty::app::FirstRunChoice> out;
+        for (auto& e : g_engines) {
+            const auto* page = e.host->name() == g_input.engine ? e.host->page() : nullptr;
+            for (size_t i = 0; page && i < page->fields.size(); ++i) {
+                const auto& f = page->fields[i];
+                if (f.group != "Languages" || !f.primary || f.type != rty::plugins::Field::Type::Choice) continue;
+                rty::app::FirstRunChoice c{f.key,
+                                           widen(f.label),
+                                           widen(f.description),
+                                           f.choices,
+                                           {},
+                                           e.host->store().get("settings", f.key, f.default_value)};
+                for (size_t k = 0; k < f.choices.size(); ++k)
+                    c.labels.push_back(widen(k < f.choice_labels.size() ? f.choice_labels[k] : f.choices[k]));
+                out.push_back(std::move(c));
+            }
+        }
+        return out;
+    };
+    hooks.set_language = [](const std::string& key, const std::string& value) {
+        g_window->plugin_setting(g_input.engine + " " + key + " " + value);
+    };
     hooks.listening = [] { return g_input.listen; };
     hooks.toggle_listening = [] { run_shortcut("listen"); };
     hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };

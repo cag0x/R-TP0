@@ -80,7 +80,7 @@ FirstRun::FirstRun(HINSTANCE inst, const Fonts& fonts, const Palette& palette, F
     back_ = button(ID_BACK, L"Back");
     next_ = button(ID_NEXT, L"Next");
     // The steps there are so far; the others come with their data (setups, sources, languages, models).
-    steps_ = {WELCOME, SOUND, TRY};
+    steps_ = {WELCOME, SOUND, LANGUAGES, TRY};
     set_palette(palette);
 }
 
@@ -90,6 +90,8 @@ FirstRun::~FirstRun() {
 }
 
 void FirstRun::show() {
+    steps_ = {WELCOME, SOUND, LANGUAGES, TRY};  // an engine without language settings has no Languages step
+    if (!hooks_.languages || hooks_.languages().empty()) steps_.erase(steps_.begin() + 2);
     go(WELCOME);
     // Centered on the screen the cursor is on.
     MONITORINFO mi{sizeof mi};
@@ -147,6 +149,7 @@ void FirstRun::go(Step step) {
     KillTimer(wnd_, METER_TIMER);
     meters_.clear();  // their captures stop
     cards_.clear();
+    dropdowns_.clear();
     picked_ = -1;
     page_.reset();
     start_ = nullptr;
@@ -166,6 +169,11 @@ void FirstRun::go(Step step) {
         title_ = L"Where do the voices come from?";
         text_ = L"Play something with speech now. The bar moves for the right one.";
         build_sound();
+        break;
+    case LANGUAGES:
+        title_ = L"Which languages?";
+        text_ = L"You can change these any time on the Home page.";
+        build_languages();
         break;
     case TRY:
         title_ = L"Try it";
@@ -307,6 +315,25 @@ void FirstRun::meter(size_t i) {
     if (!m.capture->start(m.source.device ? &*m.source.device : nullptr, why, sink))
         m.capture.reset();  // a device that can't open shows an empty bar
     if (m.source.microphone && m.row >= 0) page_->set_description(m.row, about(m));
+}
+
+void FirstRun::build_languages() {
+    page_ = std::make_unique<Page>(inst_, wnd_, fonts_, palette_);
+    page_->group(L"");
+    for (auto& c : hooks_.languages ? hooks_.languages() : std::vector<FirstRunChoice>{}) {
+        Page::RowId row = page_->row(c.label, c.description);
+        int selected = -1;
+        for (size_t i = 0; i < c.values.size(); ++i)
+            if (c.values[i] == c.value) selected = (int)i;
+        std::string key = c.key;
+        std::vector<std::string> values = c.values;
+        HWND d = page_->add_dropdown(row, c.labels, selected, [this, key, values](int i) {
+            if (hooks_.set_language && i >= 0 && i < (int)values.size()) hooks_.set_language(key, values[i]);
+        });
+        dropdowns_.push_back({c, d});
+    }
+    page_->arrange();
+    ShowWindow(page_->hwnd(), SW_SHOW);
 }
 
 void FirstRun::build_sound() {
@@ -475,8 +502,23 @@ std::string FirstRun::command(const std::string& arg) {
         page_->set_radio(cards_[n - 1].radio);
         picked_ = n - 1;
         cards_[n - 1].chosen();
+    } else if (arg.rfind("choose ", 0) == 0) {
+        size_t sp = arg.find(' ', 7);
+        std::string key = arg.substr(7, sp == std::string::npos ? sp : sp - 7);
+        std::string value = sp == std::string::npos ? "" : arg.substr(sp + 1);
+        for (auto& [c, d] : dropdowns_) {
+            if (c.key != key) continue;
+            for (size_t i = 0; i < c.values.size(); ++i)
+                if (c.values[i] == value) {
+                    SendMessageW(d, CB_SETCURSEL, i, 0);
+                    if (hooks_.set_language) hooks_.set_language(key, value);
+                    return command("state");
+                }
+            return "err no " + value + " for " + key;
+        }
+        return "err no drop-down " + key + " on this step";
     } else if (!arg.empty() && arg != "state")
-        return "err usage: firstrun [state | show | next | back | skip | pick <n>]";
+        return "err usage: firstrun [state | show | next | back | skip | pick <n> | choose <key> <value>]";
     std::string out = std::string("ok visible=") + (visible() ? "1" : "0") + " step=" + std::to_string((int)step_) +
                       "/6 title=" + narrow(title_);
     std::string buttons;

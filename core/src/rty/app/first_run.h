@@ -28,13 +28,26 @@ struct FirstRunSource {
     std::optional<audio::Device> device;  ///< none: the default output
 };
 
+/// A choice the Languages step offers: one of the engine's language settings, as a drop-down.
+struct FirstRunChoice {
+    std::string key;                   ///< the engine's setting
+    std::wstring label;                ///< "People speak"
+    std::wstring description;          ///< the engine's words for it
+    std::vector<std::string> values;   ///< what can be picked
+    std::vector<std::wstring> labels;  ///< how each one reads
+    std::string value;                 ///< the value now
+};
+
 /// What the first run asks the app and tells it. The app fills these in; the window keeps no settings itself.
 struct FirstRunHooks {
     std::function<std::wstring()> summary;                 ///< Try it's line: "Sound on this PC · ... · Balanced model"
     std::function<std::vector<FirstRunSource>()> sources;  ///< the Sound step's cards, the default output first
     std::function<std::string()> source;                   ///< the source picked now (a FirstRunSource id)
     std::function<void(const std::string& id)> set_source;  ///< picks one, as the Input page does
-    std::function<std::wstring()> default_output;           ///< the name of Windows' default output now; "" if unknown
+    /// The Languages step's drop-downs: the engine's language settings; none leaves the step out.
+    std::function<std::vector<FirstRunChoice>()> languages;
+    std::function<void(const std::string& key, const std::string& value)> set_language;  ///< sets one, as its page does
+    std::function<std::wstring()> default_output;  ///< the name of Windows' default output now; "" if unknown
     /// Welcome's picture: the subtitle as it will look, over a scene (the Subtitles page's preview); the caller
     /// frees it. nullptr for none.
     std::function<HBITMAP(int width, int height)> scene;
@@ -87,7 +100,8 @@ public:
     /// @return True if it took it.
     bool translate(MSG& msg);
     /// IPC `firstrun`.
-    /// @param arg "" or `state`, `show`, `next`, `back`, `skip`, `pick <n>` (the step's n-th card, from 1).
+    /// @param arg "" or `state`, `show`, `next`, `back`, `skip`, `pick <n>` (the step's n-th card, from 1),
+    ///        `choose <key> <value>` (a drop-down of the step).
     /// @return The reply: the state after it, `ok visible=<0|1> step=<n>/6 title=<title> | buttons=<...> | <rows>`,
     ///         with ` | summary=<...>` on Try it, ` | picked=<n>` on a step of cards, ` | meters=<n running>` on
     ///         Sound.
@@ -112,6 +126,8 @@ private:
     void close(bool skipped);
     /// Builds Try it's controls.
     void build_try();
+    /// Builds the Languages step: the engine's language drop-downs.
+    void build_languages();
     /// Builds the Sound step: a card per source with its level, the outputs metered at once, a microphone once
     /// picked.
     void build_sound();
@@ -177,8 +193,9 @@ private:
         HWND bar = nullptr;                       ///< the drawn side of its card
         Page::RowId row = -1;                     ///< its card
     };
-    std::vector<std::unique_ptr<Meter>> meters_;  ///< the Sound step's, one per card
-    int ticks_ = 0;                               ///< METER_TIMER's ticks, for the once-a-second updates
+    std::vector<std::unique_ptr<Meter>> meters_;              ///< the Sound step's, one per card
+    std::vector<std::pair<FirstRunChoice, HWND>> dropdowns_;  ///< the Languages step's, with their controls
+    int ticks_ = 0;                                           ///< METER_TIMER's ticks, for the once-a-second updates
 
     /// A Sound card's description: what the source is, Windows' default output now for Sound on this PC, and
     /// "Listening… say something" while a microphone is open.

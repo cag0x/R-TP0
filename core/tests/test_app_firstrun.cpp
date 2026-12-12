@@ -46,15 +46,22 @@ static void test_first_start_shows_it() {
     EXPECT("ok visible=1 step=1/6", "firstrun");
 }
 
-// Try it names all three choices: the source, the languages as the engine's page names them, the model.
+// The Languages step, with the shipped Whisper engine: its drop-downs set the engine's settings; Try it names all
+// three choices: the source, the languages as the engine's page names them, the model.
 static void test_summary_names_the_languages() {
     start_app("firstrun-summary", false, L"plugins");  // the shipped Whisper engine
     EXPECT("ok visible=1 step=1/6", "firstrun show");
     EXPECT("ok visible=1 step=3/6", "firstrun next");
+    EXPECT("ok visible=1 step=4/6 title=Which languages? | buttons=Skip setup,Back,Next | ", "firstrun next");
+    EXPECT_HAS("| People speak: dropdown | Show subtitles in: dropdown", "firstrun");
+    EXPECT("ok", "screenshot firstrun " + tmp("firstrun-4.png"));
     EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English", "firstrun next");
-    EXPECT("ok language=ja", "plugin-setting whisper-engine language ja");
-    EXPECT("ok translate=false", "plugin-setting whisper-engine translate false");
-    EXPECT_HAS(" | summary=Sound on this PC · 日本語 · Japanese ·", "firstrun");
+    EXPECT("ok visible=1 step=4/6", "firstrun back");
+    EXPECT("ok visible=1 step=4/6", "firstrun choose language ja");
+    EXPECT("ok visible=1 step=4/6", "firstrun choose translate false");
+    EXPECT("err no klingon for language", "firstrun choose language klingon");
+    EXPECT("ok language=ja", "plugin-setting whisper-engine language");  // set as the engine's page sets it
+    EXPECT_HAS(" | summary=Sound on this PC · 日本語 · Japanese ·", "firstrun next");
 }
 
 RTY_APP_TESTS(RUN_TEST(test_walk_and_skip); RUN_TEST(test_first_start_shows_it);
