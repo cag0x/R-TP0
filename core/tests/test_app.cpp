@@ -877,7 +877,13 @@ static void test_sticky_anchors() {
     EXPECT(at(cx, top), drag(cx + 4, top - 3));  // pulled onto the center and the 2/5 line
     EXPECT_HAS("anchor_x=0.5000:center anchor_y=0.4000:start", "subtitle");
     EXPECT("ok", "screenshot anchors " + tmp("app-anchors.png"));
-    EXPECT(at(cx, top), drag(cx + 9, top));        // sticky: a small pull stays
+    EXPECT(at(cx, top), drag(cx + 6, top));  // sticky: a small pull stays (8 px reach at 100 %)
+    // A slow pull, 1 px at a time, as the mouse sends it: it stays, then lets go past the reach (0.1.0 trapped it:
+    // each step started from the snapped place, so it never got further than one step from the line).
+    std::string last;
+    for (int dx = 1; dx <= 30; ++dx) last = send(drag(cx + dx, top));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(at(cx + 30, top).c_str(), last.substr(0, at(cx + 30, top).size()).c_str(),
+                                     last.c_str());
     EXPECT(at(cx + 40, top), drag(cx + 40, top));  // a deliberate one leaves
     EXPECT_HAS("anchor_x=free", "subtitle");
     EXPECT(at(cx + 4, top), drag(cx + 4, top, " free"));  // Alt: no snapping

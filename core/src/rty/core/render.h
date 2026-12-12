@@ -154,7 +154,8 @@ struct BarColors {
 };
 
 /// What the move bar says before its buttons (greta: else nobody learns about resizing and Esc).
-inline const wchar_t* const MOVE_HINT = L"Drag to move, drag the sides to resize. Esc cancels.";
+inline const wchar_t* const MOVE_HINT =
+    L"Drag to move, drag the sides to resize. Hold Alt to place it freely. Esc cancels.";
 
 /// The bar under the subtitle in move mode (issue #79): a hint (MOVE_HINT), then Done, the main button, and Reset, on a
 /// rounded card. GDI+ must be started.

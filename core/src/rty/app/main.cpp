@@ -43,7 +43,8 @@
 #include <thread>
 #include <shellapi.h>
 #include <dwmapi.h>
-#include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
+#include <windowsx.h>  // GET_X_LPARAM
+#include <objidl.h>    // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cstdio>
 #include <cstdlib>
@@ -70,7 +71,8 @@ static const UINT CLOSE_HOVER_MS = 500;  ///< how long the mouse is over the sub
 static const wchar_t* const EDIT_HINT = L"Drag to move the subtitle, drag its sides to change its width";
 static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels at 100 % (scaled with px())
 static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its first text, at 100 % (px())
-static const int SNAP_REACH = 10;      ///< pixels a dragged subtitle snaps from, at 100 % (scaled with px())
+static const int SNAP_REACH = 8;       ///< pixels a dragged subtitle snaps from, at 100 % (its monitor's scaling)
+static POINT g_grab{};                 ///< a move's grab: the cursor minus the window's top left (WM_ENTERSIZEMOVE)
 /// Move mode (the Subtitles page's Move, the tray's "Move subtitle"): the subtitle can be moved and resized, with a
 /// dashed frame and Done and Reset under it, until Done, Enter or Esc.
 /// @return True in move mode.
@@ -1001,10 +1003,23 @@ static void drag(HWND hwnd, RECT& r, bool free) {
     MONITORINFOEXW mi = monitor_of(r);
     Snap s{};
     if (!free) {
-        s = anchors_of(r, mi.rcMonitor, rty::app::px(SNAP_REACH));
+        s = anchors_of(r, mi.rcMonitor, MulDiv(SNAP_REACH, (int)GetDpiForWindow(hwnd), 96));
         OffsetRect(&r, s.x.set ? s.x.delta : 0, s.y.set ? s.y.delta : 0);
     }
     show_anchors(hwnd, mi, s);
+}
+
+/// One step of a move, from where the mouse really is (greta, after 0.1.0's report that a snapped subtitle wouldn't
+/// come off a line): Windows proposes the last, snapped place plus the mouse's small step, which lands within the
+/// reach again; the place is taken from the cursor and the grab instead, then snapped, so pulling past the reach
+/// always lets go, and the subtitle never drifts from the mouse.
+/// @param hwnd The subtitle window.
+/// @param r Windows' proposed place (only its size is used); gets the place.
+/// @param cursor The cursor, in screen pixels.
+/// @param free True to not snap (Alt held).
+static void move_step(HWND hwnd, RECT& r, POINT cursor, bool free) {
+    OffsetRect(&r, cursor.x - g_grab.x - r.left, cursor.y - g_grab.y - r.top);
+    drag(hwnd, r, free);
 }
 
 /// The subtitle's first place: centered on the main screen, 60 % of its width, its top at 3/4 of its height.
@@ -1242,10 +1257,11 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt.x, pt.y));
         SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
     } else if (std::sscanf(arg.c_str(), "drag %ld %ld", &x, &y) == 2) {
+        // As the mouse would: held at its top left; Windows' proposal is where it is now (snapped or not).
         RECT r;
         GetWindowRect(hwnd, &r);
-        OffsetRect(&r, x - r.left, y - r.top);
-        drag(hwnd, r, arg.size() > 5 && arg.substr(arg.size() - 5) == " free");
+        g_grab = {0, 0};
+        move_step(hwnd, r, {x, y}, arg.size() > 5 && arg.substr(arg.size() - 5) == " free");
         SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     } else if (arg == "drop") {
         hide_anchors();
@@ -1977,9 +1993,19 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (!(((WINDOWPOS*)lp)->flags & SWP_NOMOVE))
             place_move_bar(hwnd);
         break;
-    case WM_MOVING:  // Alt held: no snapping
-        drag(hwnd, *(RECT*)lp, GetKeyState(VK_MENU) < 0);
+    case WM_ENTERSIZEMOVE: {  // where the mouse holds it, for move_step()
+        POINT c;
+        RECT w;
+        GetCursorPos(&c);
+        GetWindowRect(hwnd, &w);
+        g_grab = {c.x - w.left, c.y - w.top};
+        break;
+    }
+    case WM_MOVING: {  // Alt held: no snapping
+        DWORD at = GetMessagePos();
+        move_step(hwnd, *(RECT*)lp, {GET_X_LPARAM(at), GET_Y_LPARAM(at)}, GetKeyState(VK_MENU) < 0);
         return TRUE;
+    }
     case WM_EXITSIZEMOVE:
         hide_anchors();
         save_place(hwnd);
