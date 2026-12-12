@@ -135,7 +135,8 @@ The result is `build/r-tp0.exe` with `build/plugins/`. `bootstrap.sh` lists ever
   `%LOCALAPPDATA%\R-TP0`).
 - The code's identifiers keep the prefix `rty` (`rty::`, `RTY_`, the plugin magic `RTYPLUG`) from the project's first
   name; only user-facing names say R-TP0.
-- Writing a plugin: see the plugin-development guide in the documentation (`make docs`) and the example in
+- Writing a plugin: see the plugin-development guide in the documentation ([online](https://cag0x.github.io/R-TP0/)
+  for the latest release, or `make docs`) and the example in
   `examples/hello-world`; `make plugin <path>` builds a plugin folder on its own, as an
   outside author would. A plugin may add make rules in `<folder>/plugin.mk`, which the root Makefile includes:
   targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no
@@ -166,7 +167,8 @@ downloaded separately.
 A release is a merge of `dev` into `main`; bump the version in `CMakeLists.txt` on `dev` first (a version already
 released stops the release). GitHub Actions then builds, runs the tests on Windows and drafts a GitHub release,
 tag `release/v<version>`, with the installer, the zip and the unstripped binaries (for reading crash dumps); a
-maintainer checks the draft and publishes it. Every push to `main` or `dev` and every pull request is checked, built
+maintainer checks the draft and publishes it. Publishing it puts that version's documentation on
+[the documentation site](https://cag0x.github.io/R-TP0/) (`v<version>/docs/` on the `doc-deploy` branch). Every push to `main` or `dev` and every pull request is checked, built
 and tested the same way.
 
 ## How this project uses AI
@@ -198,5 +200,5 @@ them; if you find a problem, please open an issue.
 MIT, see [LICENSE](LICENSE).
 
 Third-party code (git submodules): whisper.cpp and ggml (MIT), miniaudio (public domain or MIT-0), inih
-(BSD-3-Clause); in the transcriber plugin, nlohmann/json (MIT), inja (MIT) and miniz (MIT); for the tests only, Unity
-(MIT). The Whisper model weights are released by OpenAI under the MIT license.
+(BSD-3-Clause), libcurl (curl license, MIT-like); in the transcriber plugin, nlohmann/json (MIT), inja (MIT) and
+miniz (MIT); for the tests only, Unity (MIT). The Whisper model weights are released by OpenAI under the MIT license.

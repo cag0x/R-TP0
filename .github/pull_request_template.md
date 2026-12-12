@@ -2,6 +2,9 @@
 
 Closes #
 
+**Depends on:** none <!-- or the PRs that must merge first, and why: `#33: uses its make docs-check`. A PR that
+needs another's code is based on that PR's branch and stays a draft until it merges. -->
+
 ## What and why
 
 ## Commits

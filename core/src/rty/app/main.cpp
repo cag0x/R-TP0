@@ -1,6 +1,7 @@
 /// @file
 /// The app: the subtitle window, the Input and Shortcuts pages, IPC commands, settings, and wWinMain.
 /// @ingroup app
+#include "rty/core/anchors.h"
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/ipc.h"
@@ -27,6 +28,7 @@
 #include "rty/core/download.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <thread>
 #include <shellapi.h>
@@ -47,6 +49,7 @@ static const UINT CLOSE_HOVER_MS = 500;       ///< how long the mouse is over th
 static const wchar_t* const EDIT_HINT = L"Drag to move the subtitle, drag its sides to change its width";
 static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels
 static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its first text
+static const int SNAP_REACH = 10;  ///< pixels a dragged subtitle snaps from (the app is DPI-unaware: Windows scales it)
 /// Edit mode: while the debug window is up, the subtitle can be moved and resized.
 /// @return True in edit mode.
 static bool editing();
@@ -156,6 +159,13 @@ static std::mutex g_listen_mutex;  ///< guards g_listen
 /// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
 static rty::audio::CfarConfig g_listen;
 
+/// A device's Listen to label, grouped by driver: "WASAPI: Output: Speakers", "MME: Microphone: Mic".
+/// @param d The device.
+/// @return The label.
+static std::string source_label(const rty::audio::Device& d) {
+    return std::string(rty::audio::driver_name(d.driver)) + (d.output ? ": Output: " : ": Microphone: ") + d.name;
+}
+
 /// The Input page: Listen to, Engine, Model (files on disk and the engines' catalog) and Listening.
 /// shortcut: model files are listed once at startup (devices are re-read every second); restart the app to see a
 /// model file copied in by hand.
@@ -167,8 +177,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
                                              const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
     std::string why;
-    for (auto& d : rty::audio::list_devices(why))
-        g_sources.push_back({(d.output ? "Output: " : "Microphone: ") + d.name, d});
+    for (auto& d : rty::audio::list_devices(why)) g_sources.push_back({source_label(d), d});
     if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
@@ -246,12 +255,19 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
     g_fetch = std::thread([hwnd, m] {
         std::error_code ec;
         std::filesystem::create_directories(std::filesystem::path(m.path).parent_path(), ec);
+        // Shown once per percent, and once a second so a slow download still moves (its rate and time left).
+        auto start = std::chrono::steady_clock::now();
+        rty::download::Rate rate;
         int shown = -1;
+        double shown_at = -1;
         auto progress = [&](uint64_t got, uint64_t total) {
+            double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            rate.add(now, got);
             int percent = total ? int(got * 100 / total) : 0;
-            if (percent == shown) return;
+            if (percent == shown && now - shown_at < 1) return;
             shown = percent;
-            std::string state = m.name + " " + std::to_string(percent) + "% of " + std::to_string(total >> 20) + " MB";
+            shown_at = now;
+            std::string state = m.name + ": " + rty::download::describe(got, total, rate.bytes_per_second());
             {
                 std::lock_guard<std::mutex> lock(g_fetch_mutex);
                 g_fetch_state = "downloading " + state;
@@ -303,12 +319,18 @@ static std::wstring about_text(const rty::plugins::Loader& plugins) {
 
 /// The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
 /// @param label The Listen to choice's label.
-/// @return The device; for one not listed now, its name and kind come from the label.
+/// @return The device; for one not listed now, its name, kind and driver come from the label.
 static rty::audio::Device source_device(const std::string& label) {
     for (auto& s : g_sources)
         if (s.first == label) return s.second;
-    bool output = label.rfind("Output: ", 0) == 0;
-    return {label.substr(label.find(": ") + 2), output};
+    rty::audio::Device d;
+    for (auto driver : {rty::audio::Driver::Wasapi, rty::audio::Driver::DirectSound, rty::audio::Driver::Mme})
+        for (bool output : {true, false}) {
+            d = {"", output, driver};
+            std::string prefix = source_label(d);
+            if (label.rfind(prefix, 0) == 0) return d.name = label.substr(prefix.size()), d;
+        }
+    return {label, false, rty::audio::Driver::Wasapi};  // not a device label: listening waits for it in vain
 }
 
 /// Devices come and go: every second, the list is read again and the Input page's choices follow it.
@@ -316,7 +338,7 @@ static rty::audio::Device source_device(const std::string& label) {
 static void refresh_devices() {
     std::string why;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
-    for (auto& d : rty::audio::list_devices(why)) now.push_back({(d.output ? "Output: " : "Microphone: ") + d.name, d});
+    for (auto& d : rty::audio::list_devices(why)) now.push_back({source_label(d), d});
     auto same = [](auto& a, auto& b) { return a.first == b.first; };
     if (now.size() == g_sources.size() && std::equal(now.begin(), now.end(), g_sources.begin(), same)) return;
     for (auto& s : now)
@@ -414,6 +436,24 @@ static std::string detect_command(const std::string& arg) {
     return out;
 }
 
+/// Puts an image with per-pixel transparency on a layered window, which takes its size.
+/// @param hwnd The window.
+/// @param pos Where its top left goes, in screen pixels.
+/// @param image The image.
+static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
+    POINT origin{0, 0};
+    SIZE size{image.width, image.height};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    HDC screen = GetDC(nullptr);
+    HDC mem = CreateCompatibleDC(screen);
+    HGDIOBJ old = SelectObject(mem, image.bitmap);
+    if (!UpdateLayeredWindow(hwnd, screen, &pos, &size, mem, &origin, 0, &blend, ULW_ALPHA))
+        LOG_ERROR(g_log, "UpdateLayeredWindow failed: %lu", GetLastError());
+    SelectObject(mem, old);
+    DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
+}
+
 /// Redraws the subtitle with per-pixel transparency. The box height fits the text and grows downward: the top edge
 /// stays put.
 /// @param hwnd The subtitle window.
@@ -430,17 +470,7 @@ static void relayout(HWND hwnd) {
     DeleteObject(g_image.bitmap);
     g_image = image;
 
-    POINT pos{r.left, r.top}, origin{0, 0};  // the top stays put: new lines go below, so read lines never move (user)
-    SIZE size{image.width, image.height};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    HDC screen = GetDC(nullptr);
-    HDC mem = CreateCompatibleDC(screen);
-    HGDIOBJ old = SelectObject(mem, image.bitmap);
-    if (!UpdateLayeredWindow(hwnd, screen, &pos, &size, mem, &origin, 0, &blend, ULW_ALPHA))
-        LOG_ERROR(g_log, "UpdateLayeredWindow failed: %lu", GetLastError());
-    SelectObject(mem, old);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, screen);
+    show_image(hwnd, {r.left, r.top}, image);  // the top stays put: new lines go below, so read lines never move (user)
 }
 
 /// The Shortcuts page: global hotkeys (they work while a game has focus). The hotkey id is the index + 1.
@@ -583,7 +613,107 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
 
 static bool editing() { return g_debug && g_debug->visible(); }
 
-/// The subtitle's place: [subtitle] x, y (its top left) and width, saved when a move ends. A saved place on no monitor
+static HWND g_anchor_window = nullptr;     ///< shows the anchor lines while the subtitle is dragged
+static rty::render::Image g_anchor_image;  ///< what it shows
+static std::string g_anchor_drawn;         ///< the monitor and lines it was drawn for: a drag redraws only on a change
+static const char* const PART_NAMES[] = {"start", "center", "end"};  ///< anchors::Part, for IPC
+
+/// The monitor a rectangle's center is on, or the nearest one.
+/// @param r The rectangle, in screen pixels.
+/// @return The monitor's info.
+static MONITORINFOEXW monitor_of(const RECT& r) {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof mi;
+    GetMonitorInfoW(MonitorFromPoint({(r.left + r.right) / 2, (r.top + r.bottom) / 2}, MONITOR_DEFAULTTONEAREST), &mi);
+    return mi;
+}
+
+/// The monitor a saved place was on, by its device name; the primary monitor if it's gone.
+/// @param name Its device name, e.g. `\\.\DISPLAY2`.
+/// @return Its rectangle.
+static RECT monitor_named(const std::wstring& name) {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof mi;
+    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    std::pair<const std::wstring*, RECT> found{&name, mi.rcMonitor};
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR mon, HDC, LPRECT, LPARAM lp) -> BOOL {
+            auto* f = (std::pair<const std::wstring*, RECT>*)lp;
+            MONITORINFOEXW info{};
+            info.cbSize = sizeof info;
+            if (!GetMonitorInfoW(mon, &info) || *f->first != info.szDevice) return TRUE;
+            f->second = info.rcMonitor;
+            return FALSE;
+        },
+        (LPARAM)&found);
+    return found.second;
+}
+
+/// The subtitle's anchors along both axes.
+struct Snap {
+    rty::anchors::Anchor x;  ///< on a vertical line
+    rty::anchors::Anchor y;  ///< on a horizontal line
+};
+
+/// The lines a rectangle is on, or within reach of, on a monitor.
+/// @param r The subtitle's rectangle.
+/// @param m The monitor's rectangle.
+/// @param reach How far a part snaps from; 0: only parts on a line.
+/// @return Its anchors.
+static Snap anchors_of(const RECT& r, const RECT& m, int reach) {
+    auto lines = rty::anchors::lines(m.right - m.left, m.bottom - m.top);
+    return {rty::anchors::nearest(r.left, r.right - r.left, m.left, m.right - m.left, lines.x, reach),
+            rty::anchors::nearest(r.top, r.bottom - r.top, m.top, m.bottom - m.top, lines.y, reach)};
+}
+
+/// Shows a monitor's anchor lines below the subtitle, the ones it's on highlighted.
+/// @param subtitle The subtitle window.
+/// @param mi The monitor.
+/// @param s The subtitle's anchors.
+static void show_anchors(HWND subtitle, const MONITORINFOEXW& mi, const Snap& s) {
+    const RECT& m = mi.rcMonitor;
+    int w = m.right - m.left, h = m.bottom - m.top;
+    double on_x = s.x.set ? s.x.line : -1, on_y = s.y.set ? s.y.line : -1;
+    std::string key = narrow(mi.szDevice) + " " + std::to_string(on_x) + " " + std::to_string(on_y);
+    if (key == g_anchor_drawn) return;
+    if (!g_anchor_window)  // click-through, never activated
+        g_anchor_window =
+            CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                            L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    rty::render::Image image = rty::render::draw_anchors(w, h, rty::anchors::lines(w, h), on_x, on_y);
+    if (!g_anchor_window || !image.bitmap) return;
+    DeleteObject(g_anchor_image.bitmap);
+    g_anchor_image = image;
+    g_anchor_drawn = key;
+    show_image(g_anchor_window, {m.left, m.top}, image);
+    SetWindowPos(g_anchor_window, subtitle, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+/// Hides the anchor lines once a drag ends.
+static void hide_anchors() {
+    if (g_anchor_window) ShowWindow(g_anchor_window, SW_HIDE);
+    g_anchor_drawn.clear();
+}
+
+/// One step of a drag: the subtitle's center and edges snap to the anchor lines within SNAP_REACH, so it takes a pull
+/// that far to leave one; the lines show meanwhile.
+/// @param hwnd The subtitle window.
+/// @param r Where the drag would put it; moved onto the lines it snaps to.
+/// @param free True to not snap (Alt held).
+static void drag(HWND hwnd, RECT& r, bool free) {
+    MONITORINFOEXW mi = monitor_of(r);
+    Snap s{};
+    if (!free) {
+        s = anchors_of(r, mi.rcMonitor, SNAP_REACH);
+        OffsetRect(&r, s.x.set ? s.x.delta : 0, s.y.set ? s.y.delta : 0);
+    }
+    show_anchors(hwnd, mi, s);
+}
+
+/// The subtitle's place: [subtitle] x, y (its top left) and width, saved when a move ends. An axis on an anchor line
+/// (anchor_x, anchor_y: the line and the offset from it, on the monitor named by monitor, else the primary one) is
+/// placed from the line, so it keeps its place when the resolution or monitor changes. A saved place on no monitor
 /// now (one was unplugged, or the layout changed) falls back to the default: centered, its top at 3/4 of the screen.
 /// @param settings The settings file.
 /// @return The window's rectangle; its height is DEFAULT_HEIGHT until the text sets it.
@@ -597,6 +727,14 @@ static RECT subtitle_place(const rty::settings::Store& settings) {
         char* end = nullptr;
         v[i] = std::strtol(t.c_str(), &end, 10);
         if (t.empty() || *end) return place;
+    }
+    std::string ax = settings.get("subtitle", "anchor_x", ""), ay = settings.get("subtitle", "anchor_y", "");
+    if (!ax.empty() || !ay.empty()) {
+        RECT m = monitor_named(widen(settings.get("subtitle", "monitor", "")));
+        double line;
+        int offset;
+        if (rty::anchors::parse(ax, line, offset)) v[0] = rty::anchors::pixel(line, m.left, m.right - m.left) + offset;
+        if (rty::anchors::parse(ay, line, offset)) v[1] = rty::anchors::pixel(line, m.top, m.bottom - m.top) + offset;
     }
     RECT saved{v[0], v[1], v[0] + v[2], v[1] + DEFAULT_HEIGHT};
     if (v[2] >= MIN_WIDTH && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) return saved;
@@ -613,7 +751,19 @@ static void save_place(HWND hwnd) {
     g_settings->set("subtitle", "x", std::to_string(r.left));
     g_settings->set("subtitle", "y", std::to_string(r.top));
     g_settings->set("subtitle", "width", std::to_string(r.right - r.left));
-    LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld", r.left, r.top, r.right - r.left);
+    MONITORINFOEXW mi = monitor_of(r);  // an axis on a line keeps its place from the line
+    const RECT& m = mi.rcMonitor;
+    Snap s = anchors_of(r, m, 0);
+    g_settings->set(
+        "subtitle", "anchor_x",
+        s.x.set ? rty::anchors::format(s.x.line, r.left - rty::anchors::pixel(s.x.line, m.left, m.right - m.left))
+                : "");
+    g_settings->set(
+        "subtitle", "anchor_y",
+        s.y.set ? rty::anchors::format(s.y.line, r.top - rty::anchors::pixel(s.y.line, m.top, m.bottom - m.top)) : "");
+    g_settings->set("subtitle", "monitor", narrow(mi.szDevice));
+    LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld, anchors x '%s' y '%s'", r.left, r.top, r.right - r.left,
+             g_settings->get("subtitle", "anchor_x", "").c_str(), g_settings->get("subtitle", "anchor_y", "").c_str());
 }
 
 /// Whether a screen point is on the close button, while it's up.
@@ -655,8 +805,11 @@ static void pointer_gone(HWND hwnd) {
 /// `subtitle`: its place and whether it's in edit mode. `subtitle place <x> <y> <width>`: moves it as a drag does
 /// (and saves). `subtitle hit <x> <y>`: what a mouse press at that screen point would grab. `subtitle hover` and
 /// `subtitle leave`: as if the mouse came over the subtitle or left it. `subtitle click <x> <y>`: a left click there.
+/// `subtitle drag <x> <y> [free]`: a drag's step that would put its top left there (snapping unless free, as with Alt
+/// held); `subtitle drop`: the drag ends (saves). The reply reports the anchors it's on: `<line>:<part>` or `free`.
 /// @param hwnd The subtitle window.
-/// @param arg Empty, `place <x> <y> <width>`, `hit <x> <y>`, `hover`, `leave` or `click <x> <y>`.
+/// @param arg Empty, `place <x> <y> <width>`, `hit <x> <y>`, `hover`, `leave`, `click <x> <y>`,
+/// `drag <x> <y> [free]` or `drop`.
 /// @return The IPC reply.
 static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     long x, y, w;
@@ -678,19 +831,33 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         ScreenToClient(hwnd, &pt);
         SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt.x, pt.y));
         SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    } else if (std::sscanf(arg.c_str(), "drag %ld %ld", &x, &y) == 2) {
+        RECT r;
+        GetWindowRect(hwnd, &r);
+        OffsetRect(&r, x - r.left, y - r.top);
+        drag(hwnd, r, arg.size() > 5 && arg.substr(arg.size() - 5) == " free");
+        SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    } else if (arg == "drop") {
+        hide_anchors();
+        save_place(hwnd);
     } else if (arg == "hover") {
         pointer_over(hwnd, 0);
     } else if (arg == "leave") {
         pointer_gone(hwnd);
     } else if (!arg.empty()) {
-        return "err usage: subtitle [place <x> <y> <width> | hit <x> <y> | hover | leave | click <x> <y>]";
+        return "err usage: subtitle [place <x> <y> <width> | hit <x> <y> | hover | leave | click <x> <y> | "
+               "drag <x> <y> [free] | drop]";
     }
     RECT r;
     GetWindowRect(hwnd, &r);
     char out[112];
     std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d", r.left, r.top,
                   r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0);
-    return out;
+    Snap s = anchors_of(r, monitor_of(r).rcMonitor, 0);
+    auto name = [](const rty::anchors::Anchor& a) {
+        return a.set ? std::to_string(a.line).substr(0, 6) + ":" + PART_NAMES[(int)a.part] : std::string("free");
+    };
+    return out + (" anchor_x=" + name(s.x) + " anchor_y=" + name(s.y));
 }
 
 /// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits.
@@ -737,15 +904,19 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "screenshot") {  // `screenshot <subtitle|debug> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
-        HWND target = which == "subtitle" ? hwnd
-                      : which == "debug"  ? g_debug->hwnd()
-                      : which == "picker" ? g_debug->picker_hwnd()
-                                          : nullptr;
-        if (!target || sp2 == std::string::npos) return "err usage: screenshot <subtitle|debug|picker> <path.png>";
+        HWND target = which == "subtitle"  ? hwnd
+                      : which == "debug"   ? g_debug->hwnd()
+                      : which == "picker"  ? g_debug->picker_hwnd()
+                      : which == "anchors" ? g_anchor_window
+                                           : nullptr;
+        if (!target || sp2 == std::string::npos)
+            return "err usage: screenshot <subtitle|debug|picker|anchors> <path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
-        bool saved = target == hwnd ? rty::save_dib_png(g_image.bitmap, path) : rty::save_screenshot(target, path);
+        bool saved = target == hwnd              ? rty::save_dib_png(g_image.bitmap, path)
+                     : target == g_anchor_window ? rty::save_dib_png(g_anchor_image.bitmap, path)
+                                                 : rty::save_screenshot(target, path);
         return saved ? "ok" : "err can't save the screenshot";
     }
     if (name == "theme") {  // no argument: report; `theme system|dark|light` sets the mode
@@ -768,7 +939,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         for (auto& c : g_catalog) out += " | download: " + c.label;
         return out;
     }
-    if (name == "fetch") {  // the model download: idle, downloading <model> <n>% of <MB> MB, done, err <why>
+    if (name == "fetch") {  // the model download: idle, downloading <model>: <download::describe()>, done, err <why>
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
         return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
     }
@@ -832,12 +1003,22 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";
     }
-    if (name == "capture") {  // `capture start` (default output, loopback), `capture stop`, `capture take <engine>`
+    // `capture start` (default output, loopback), `capture start <Listen to label>`, `capture stop`, `capture take
+    // <engine>`
+    if (name == "capture") {
         static rty::audio::Capture capture;
         std::string why;
         if (arg == "start") {
             if (!capture.start_loopback(why)) return "err " + why;
             LOG_INFO(g_log, "recording %s (loopback)", capture.device_name().c_str());
+            return "ok recording " + capture.device_name();
+        }
+        if (arg.rfind("start ", 0) == 0) {
+            auto s =
+                std::find_if(g_sources.begin(), g_sources.end(), [&](auto& o) { return o.first == arg.substr(6); });
+            if (s == g_sources.end()) return "err no source " + arg.substr(6) + " (see devices)";
+            if (!capture.start(&s->second, why)) return "err " + why;
+            LOG_INFO(g_log, "recording %s", s->first.c_str());
             return "ok recording " + capture.device_name();
         }
         if (arg == "stop") {
@@ -865,7 +1046,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             LOG_INFO(g_log, "%s", out.c_str());
             return out;
         }
-        return "err usage: capture start|stop|take <engine>|save <wav path>";
+        return "err usage: capture start [<source>]|stop|take <engine>|save <wav path>";
     }
     if (name == "model" || name == "transcribe") {  // `model <engine> <model path>`, `transcribe <engine> <audio file>`
         size_t sp2 = arg.find(' ');
@@ -1060,7 +1241,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_WINDOWPOSCHANGED:  // a new width: redraw at it (the height follows the text)
         if (!(((WINDOWPOS*)lp)->flags & SWP_NOSIZE) && ((WINDOWPOS*)lp)->cx != g_image.width) relayout(hwnd);
         break;
+    case WM_MOVING:  // Alt held: no snapping
+        drag(hwnd, *(RECT*)lp, GetKeyState(VK_MENU) < 0);
+        return TRUE;
     case WM_EXITSIZEMOVE:
+        hide_anchors();
         save_place(hwnd);
         return 0;
     case WM_DESTROY:

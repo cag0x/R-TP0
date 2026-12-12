@@ -17,7 +17,7 @@ cd R-TP0
 ```
 
 `bootstrap.sh` is the list of build dependencies: it checks them (`--install` installs the missing ones with apt),
-fetches the submodules (whisper.cpp, miniaudio, inih, nlohmann/json, inja, miniz, Unity), configures CMake into `build/`, and installs the git
+fetches the submodules (whisper.cpp, miniaudio, inih, libcurl, nlohmann/json, inja, miniz, Unity), configures CMake into `build/`, and installs the git
 hooks in a Python venv in `build/venv`. Without `--install` it only checks and says what is missing.
 
 To contribute, fork the repository on GitHub, clone your fork instead, and work on a branch from `dev`

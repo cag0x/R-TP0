@@ -44,8 +44,9 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `get <key>`, `set <key> <value>` | the subtitle's style: `font`, `font_size`, `text_color` (`#RRGGBBAA`) ... (render.h: INT_FIELDS, COLOR_FIELDS) |
 | `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing` and `close` (the close button is up) |
 | `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
+| `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
 | `key esc` | as if Esc was pressed on the subtitle |
-| `screenshot <subtitle\|debug\|picker> <path.png>` | saves a window as PNG (a Windows path) |
+| `screenshot <subtitle\|debug\|picker\|anchors> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag |
 
 **The settings window**
 
@@ -74,13 +75,13 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 
 | Command | Reply, what it does |
 |---|---|
-| `devices` | the Input tab's sources, local models and downloadable ones |
-| `fetch` | the model download: `idle`, `downloading <model> <n>% of <MB> MB`, `done`, `err <why>` |
+| `devices` | the Input tab's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
+| `fetch` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done`, `err <why>` |
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |
 | `live start <engine>\|stop\|state\|heard\|lose` | the live pipeline: `heard` returns the text since the last call, `lose` acts as if the device was unplugged |
-| `capture start\|stop\|take <engine>\|save <wav>` | records the default output, then transcribes or saves it |
+| `capture start [<source>]\|stop\|take <engine>\|save <wav>` | records the default output, or a source as `devices` lists it, then transcribes or saves it |
 | `play <audio file>\|stop` | plays a file on the default output |
 
 ## Adding a command

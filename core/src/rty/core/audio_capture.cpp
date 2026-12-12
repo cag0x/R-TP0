@@ -32,35 +32,52 @@ struct Capture::Impl {
 Capture::Capture() : impl_(std::make_unique<Impl>()) {}
 Capture::~Capture() { stop(); }
 
-/// The WASAPI context every capture shares, started on the first call.
+const char* driver_name(Driver driver) {
+    return driver == Driver::Wasapi ? "WASAPI" : driver == Driver::DirectSound ? "DirectSound" : "MME";
+}
+
+/// A driver's context, shared by every capture, started on its first call.
+/// @param driver The driver.
 /// @param why Why it couldn't start, when it couldn't.
 /// @return The context, or nullptr.
-static ma_context* context(std::string& why) {
-    ma_backend wasapi = ma_backend_wasapi;  // loopback exists only on WASAPI
-    ma_context_config context_config = ma_context_config_init();
-    static ma_context ctx;  // shared by every capture for the app's lifetime
-    static bool ok = ma_context_init(&wasapi, 1, &context_config, &ctx) == MA_SUCCESS;
-    if (!ok) why = "can't start WASAPI";
-    return ok ? &ctx : nullptr;
+static ma_context* context(Driver driver, std::string& why) {
+    static ma_context ctx[3];  // one per Driver, for the app's lifetime
+    static bool tried[3], ok[3];
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
+    int i = (int)driver;
+    if (!tried[i]) {
+        static const ma_backend backends[3] = {ma_backend_wasapi, ma_backend_dsound, ma_backend_winmm};
+        ma_context_config context_config = ma_context_config_init();
+        ok[i] = ma_context_init(&backends[i], 1, &context_config, &ctx[i]) == MA_SUCCESS;
+        tried[i] = true;
+    }
+    if (!ok[i]) why = std::string("can't start ") + driver_name(driver);
+    return ok[i] ? &ctx[i] : nullptr;
 }
 
 std::vector<Device> list_devices(std::string& why) {
     std::vector<Device> out;
-    ma_context* ctx = context(why);
-    ma_device_info *outputs, *inputs;
-    ma_uint32 n_outputs, n_inputs;
-    if (!ctx || ma_context_get_devices(ctx, &outputs, &n_outputs, &inputs, &n_inputs) != MA_SUCCESS) {
-        if (why.empty()) why = "can't list the audio devices";
-        return out;
+    for (Driver driver : {Driver::Wasapi, Driver::DirectSound, Driver::Mme}) {
+        std::string failed;
+        ma_context* ctx = context(driver, failed);
+        ma_device_info *outputs, *inputs;
+        ma_uint32 n_outputs, n_inputs;
+        if (!ctx || ma_context_get_devices(ctx, &outputs, &n_outputs, &inputs, &n_inputs) != MA_SUCCESS) {
+            why += (why.empty() ? "" : "; ") +
+                   (failed.empty() ? std::string("can't list the ") + driver_name(driver) + " devices" : failed);
+            continue;
+        }
+        if (driver == Driver::Wasapi)  // loopback exists only on WASAPI
+            for (ma_uint32 i = 0; i < n_outputs; ++i) out.push_back({outputs[i].name, true, driver});
+        for (ma_uint32 i = 0; i < n_inputs; ++i) out.push_back({inputs[i].name, false, driver});
     }
-    for (ma_uint32 i = 0; i < n_outputs; ++i) out.push_back({outputs[i].name, true});
-    for (ma_uint32 i = 0; i < n_inputs; ++i) out.push_back({inputs[i].name, false});
     return out;
 }
 
 bool Capture::start(const Device* device, std::string& why) {
     stop();
-    ma_context* ctx = context(why);
+    ma_context* ctx = context(device ? device->driver : Driver::Wasapi, why);
     if (!ctx) return false;
     ma_device_id id;
     if (device) {  // found by name: ids aren't kept across listings

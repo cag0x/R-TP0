@@ -1,0 +1,44 @@
+# The documentation site: each published release's Doxygen HTML goes to the doc-deploy branch, at <version>/docs/
+# (release/v0.1.0 -> v0.1.0/docs/index.html), which GitHub Pages serves; the site's root redirects to the newest.
+# It runs when a maintainer publishes a draft release (release.yml makes them), from the workflows of the released
+# commit. doc-deploy holds only the site; the "work from forks" ruleset blocks creating branches, not pushing to it.
+name: Docs
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: docs  # one push to doc-deploy at a time
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: "Doxygen, its theme and the std:: links (as in bootstrap.sh)"
+        run: sudo apt-get update && sudo apt-get install -y doxygen doxygen-awesome-css cppreference-doc-en-html
+      - name: whisper.cpp's headers, whose documentation ours links into (docs/whisper.Doxyfile)
+        run: git submodule update --init --depth 1 plugins/whisper/whisper.cpp
+      - run: make docs-build
+      - uses: actions/checkout@v7
+        with:
+          ref: doc-deploy
+          path: site
+      - name: Into <version>/docs/ on doc-deploy, the root redirecting there
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#release/}"
+          rm -rf "site/$version/docs" && mkdir -p "site/$version" && cp -r build/docs/html "site/$version/docs"
+          # shortcut: the root follows the release published last, so publishing an older patch release moves it back.
+          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=%s/docs/">\n' \
+            "$version" > site/index.html
+          touch site/.nojekyll  # served as is, no Jekyll
+          cd site && git add -A
+          git diff --cached --quiet && { echo "doc-deploy has these docs already"; exit 0; }
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "docs: $TAG" && git push origin HEAD:doc-deploy
