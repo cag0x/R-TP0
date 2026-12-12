@@ -1192,7 +1192,14 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             SendMessageW(g_window->hwnd(), WM_CLOSE, 0, 0);
         else
             g_window->set_visible(arg == "" ? !g_window->visible() : arg == "show");
-        return std::string("ok settings=") + (g_window->visible() ? "visible" : "hidden");
+        return std::string("ok settings=") + (g_window->visible() ? "visible" : "hidden") +
+               " cues=" + (g_window->focus_cues() ? "shown" : "hidden");
+    }
+    if (name == "settings-key") {  // `settings-key <down|up|tab>`: a key press in the settings window
+        UINT vk = arg == "down" ? VK_DOWN : arg == "up" ? VK_UP : arg == "tab" ? VK_TAB : 0;
+        if (!vk) return "err usage: settings-key <down|up|tab>";
+        g_window->press(vk);
+        return "ok";
     }
     if (name == "debug") {  // the debug window; no argument: toggle
         if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";

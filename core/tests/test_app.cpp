@@ -52,8 +52,13 @@ static void test_settings_window() {
     start_app("window", false, L"test-plugins", L"");  // without --debug
     EXPECT("err no debug window: start R-TP0 with --debug", "debug show");
     EXPECT("err no debug window: start R-TP0 with --debug", "debug-log-has started");
-    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok settings=visible cues=hidden", "settings show");  // no focus ring for mouse users
     EXPECT("ok page=home", "settings-page");
+    EXPECT("ok", "settings-key down");  // the keyboard moves in the navigation and shows the focus ring
+    EXPECT("ok page=speech detection", "settings-page");
+    EXPECT("ok settings=hidden cues=shown", "settings hide");
+    EXPECT("ok settings=visible cues=hidden", "settings show");  // reopening hides it again
+    EXPECT("ok page=home", "settings-page home");
     EXPECT(
         "ok home | speech detection | subtitles | where subtitles go | shortcuts | plugins | echo output | "
         "level detector | about and help",

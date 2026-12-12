@@ -106,6 +106,16 @@ HWND make_nav(HWND parent, HINSTANCE inst, const Fonts& fonts) {
     return nav;
 }
 
+int text_width(HWND control, const std::wstring& text) {
+    HDC dc = GetDC(control);
+    HGDIOBJ old = SelectObject(dc, (HFONT)SendMessageW(control, WM_GETFONT, 0, 0));
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
+    SelectObject(dc, old);
+    ReleaseDC(control, dc);
+    return size.cx;
+}
+
 void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts, wchar_t icon, bool sub) {
     if (d.itemID == (UINT)-1) return;
     HDC dc = d.hDC;
@@ -145,10 +155,12 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
     HGDIOBJ old = SelectObject(dc, fonts.text);
     DrawTextW(dc, name, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old);
-    if (d.itemState & ODS_FOCUS) {  // 2 px ring, always visible while the list has the focus
+    // 2 px ring, only while the window shows focus cues (after keyboard use)
+    if ((d.itemState & ODS_FOCUS) && !(SendMessageW(d.hwndItem, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
         HPEN pen = CreatePen(PS_INSIDEFRAME, px(2), p.focus);
         HGDIOBJ old_p = SelectObject(dc, pen), old_b = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        RoundRect(dc, row.left, row.top, row.right, row.bottom, px(8), px(8));
+        RoundRect(dc, rc.left + px(2), rc.top, rc.right - px(2), rc.bottom, px(10),
+                  px(10));  // around the row, not on its bar
         SelectObject(dc, old_p);
         SelectObject(dc, old_b);
         DeleteObject(pen);

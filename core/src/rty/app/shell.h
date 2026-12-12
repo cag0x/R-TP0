@@ -3,6 +3,7 @@
 /// The look the settings and debug windows share (issue #54's design): colors, fonts, the Windows 11 frame and the
 /// navigation list on the left.
 #include <windows.h>
+#include <string>
 
 namespace rty::app {
 
@@ -78,6 +79,12 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
 /// The navigation's width, 280 px at 100 %.
 /// @return The width in pixels.
 inline int nav_width() { return px(280); }
+
+/// How wide a text is in a control's font.
+/// @param control The control (its WM_GETFONT font is used).
+/// @param text The text.
+/// @return The width in pixels.
+int text_width(HWND control, const std::wstring& text);
 
 /// The width of a check box that shows only its box: its label stays as the accessible name, clipped away. The box
 /// is drawn at Windows' own scaling, not px()'s (--dpi), so this one isn't px().

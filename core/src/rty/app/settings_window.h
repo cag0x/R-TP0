@@ -43,6 +43,12 @@ public:
     /// Whether it is shown.
     /// @return True if it is visible.
     bool visible() const;
+    /// Whether focus cues (the navigation's focus ring) show: hidden when the window opens, shown after a key press.
+    /// @return True if they show.
+    bool focus_cues() const;
+    /// A key press in the focused control, as if typed: it goes through translate() as the message loop does.
+    /// @param vk The virtual key.
+    void press(UINT vk);
     /// Switches to a page, as a click on its navigation row does.
     /// @param name A row's name, any case: "home", "subtitles", "speech detection", a plugin page's title.
     /// @return False if there is no such row.

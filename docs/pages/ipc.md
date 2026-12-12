@@ -61,7 +61,8 @@ point the app at test folders and a test server.
 
 | Command | Reply, what it does |
 |---|---|
-| `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs) |
+| `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs). The reply adds `cues=hidden\|shown`: the focus ring shows only after keyboard use, and opening the window hides it again |
+| `settings-key <down\|up\|tab>` | a key press in the focused control, as if typed (it shows the focus cues) |
 | `settings-page [<name>\|next\|prev\|list]` | reports or selects a page by its navigation row's name in lowercase (`home`, `subtitles`, `where subtitles go`, a plugin page's title such as `hello world`); `next`/`prev` as Ctrl+Tab/Ctrl+Shift+Tab; `list` every row in order |
 | `settings-control <key> [<value>]` | reads a control on the Subtitles page, or types into it |
 | `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |

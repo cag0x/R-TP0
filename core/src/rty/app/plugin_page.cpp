@@ -90,11 +90,11 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
                                  UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0);
                 SendMessageW(row.extra, UDM_SETBUDDY, (WPARAM)row.control, 0);
                 SendMessageW(row.extra, UDM_SETRANGE32, f.min, f.max);
-                if (!f.unit.empty()) row.unit = make(0, L"STATIC", widen(f.unit).c_str(), SS_CENTERIMAGE, x, y, px(60), px(24));
+                if (!f.unit.empty())
+                    row.unit = make(0, L"STATIC", widen(f.unit).c_str(), SS_CENTERIMAGE, x, y, px(60), px(24));
                 break;
             case Field::Type::Bool:  // its text, cut off by its width, names it for screen readers (see below)
-                row.control =
-                    make(0, L"BUTTON", widen(f.label).c_str(), BS_AUTOCHECKBOX, x, y, check_width(), px(24));
+                row.control = make(0, L"BUTTON", widen(f.label).c_str(), BS_AUTOCHECKBOX, x, y, check_width(), px(24));
                 break;
             case Field::Type::Choice:  // drawn above
                 break;
@@ -142,13 +142,42 @@ PluginPage::~PluginPage() {
     DestroyWindow(wnd_);
 }
 
+/// A window's text.
+/// @param h The window.
+/// @return Its text.
+static std::wstring text_of(HWND h) {
+    std::wstring s(GetWindowTextLengthW(h), L'\0');
+    GetWindowTextW(h, s.data(), (int)s.size() + 1);
+    return s;
+}
+
+/// Sizes a drop-down to its longest item: at least 260 px, at most max_w; its open list shows whole items.
+/// @param combo The drop-down.
+/// @param max_w The widest it may be (0 or less: no limit).
+static void fit_combo(HWND combo, int max_w) {
+    int widest = 0, n = (int)SendMessageW(combo, CB_GETCOUNT, 0, 0);
+    for (int i = 0; i < n; ++i) {
+        std::wstring item(SendMessageW(combo, CB_GETLBTEXTLEN, i, 0), L'\0');
+        SendMessageW(combo, CB_GETLBTEXT, i, (LPARAM)item.data());
+        widest = std::max(widest, text_width(combo, item));
+    }
+    widest += px(40);  // the padding and the arrow
+    int w = std::max(px(260), max_w > 0 ? std::min(widest, max_w) : widest);
+    SetWindowPos(combo, nullptr, 0, 0, w, px(300), SWP_NOMOVE | SWP_NOZORDER);
+    SendMessageW(combo, CB_SETDROPPEDWIDTH, widest + GetSystemMetrics(SM_CXVSCROLL), 0);
+}
+
 void PluginPage::arrange() {
-    const int label_w = label_w_, row_h = px(36), x0 = px(16), y0 = px(16);
+    const int row_h = px(36), x0 = px(16), y0 = px(16), gap = px(16);
+    RECT client;
+    GetClientRect(wnd_, &client);
+    // The label column fits the widest label (label_w_), up to 45 % of the page; longer labels wrap to a second line.
+    int label_w = label_w_;
+    if (client.right > 0) label_w = std::min(label_w, std::max(px(120), (int)client.right * 45 / 100));
+    const int control_max = (int)client.right - x0 - label_w - gap;  // what's left right of the labels
     int y = advanced_box_ ? y0 + row_h : y0;
     for (auto& row : rows_)
         if (!row.field->advanced || advanced_) y += row_h;
-    RECT client;
-    GetClientRect(wnd_, &client);
     int height = client.bottom, total = y + y0 - px(12);
     scroll_ = std::clamp(scroll_, 0, std::max(0, total - height));
     SCROLLINFO si{sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, total - 1, (UINT)height, scroll_};
@@ -166,8 +195,13 @@ void PluginPage::arrange() {
         for (HWND h : {row.label, row.control, row.extra, row.unit})
             if (h) ShowWindow(h, shown ? SW_SHOW : SW_HIDE);
         if (!shown) continue;
-        place(row.label, x0, y);
+        bool wraps = text_width(row.label, text_of(row.label)) + gap > label_w;
+        LONG_PTR style = GetWindowLongPtrW(row.label, GWL_STYLE);  // centered vertically only on one line
+        SetWindowLongPtrW(row.label, GWL_STYLE, wraps ? style & ~SS_CENTERIMAGE : style | SS_CENTERIMAGE);
+        SetWindowPos(row.label, nullptr, x0, wraps ? y - px(5) : y, label_w - gap / 2, wraps ? px(34) : px(24),
+                     SWP_NOZORDER);
         place(row.control, x0 + label_w, y);
+        if (is_combo(*row.field)) fit_combo(row.control, control_max);
         if (row.field->type == Field::Type::Int &&
             row.extra) {  // the arrows sit right of the box (attached once: it shrank it then)
             RECT r;
@@ -369,6 +403,7 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
             SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
         syncing_ = false;
         show(row);
+        arrange();  // the drop-down fits its new items
         return true;
     }
     return false;

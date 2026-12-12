@@ -580,9 +580,20 @@ void SettingsWindow::set_visible(bool visible) {
     if (!visible) return;
     SetForegroundWindow(wnd_);  // allowed: we're handling our own hotkey, the tray or IPC
     SetFocus(nav_);             // the keyboard starts in the navigation
+    // Focus cues (the nav's ring) start hidden, as in Windows' own windows; a key press shows them (translate()).
+    SendMessageW(wnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
+    InvalidateRect(nav_, nullptr, FALSE);
 }
 
 bool SettingsWindow::visible() const { return IsWindowVisible(wnd_); }
+
+bool SettingsWindow::focus_cues() const { return !(SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
+
+void SettingsWindow::press(UINT vk) {
+    HWND focus = GetFocus();
+    MSG msg{focus && (focus == wnd_ || IsChild(wnd_, focus)) ? focus : nav_, WM_KEYDOWN, vk, 1};
+    if (!translate(msg)) DispatchMessageW(&msg);  // as the message loop does, but now: IPC replies come first
+}
 
 bool SettingsWindow::select_page(const std::string& name) {
     for (size_t i = 0; i < nav_entries_.size(); ++i) {
@@ -615,6 +626,11 @@ void SettingsWindow::step_page(int step) {
 
 bool SettingsWindow::translate(MSG& msg) {
     if (!IsWindowVisible(wnd_) || (msg.hwnd != wnd_ && !IsChild(wnd_, msg.hwnd))) return false;
+    // Keyboard use shows the focus cues (arrows in the nav included).
+    if (msg.message == WM_KEYDOWN && (SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        SendMessageW(wnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
+        InvalidateRect(nav_, nullptr, FALSE);
+    }
     if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB && GetKeyState(VK_CONTROL) < 0) {
         step_page(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
         return true;
