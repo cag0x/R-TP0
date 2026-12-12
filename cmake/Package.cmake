@@ -46,15 +46,41 @@ include(CPack)
 # per user, into %LOCALAPPDATA%\Programs\R-TP0, with a Start-menu entry and an uninstaller. The same files as the zip.
 find_program(MAKENSIS makensis)
 if(MAKENSIS)
+    # The welcome/finish and header images, from assets/logo/ at twice their size (the installer scales them to the
+    # DPI): rsvg-convert renders PNG, Pillow (python3-pil, a build tool only) writes the 24-bit BMP NSIS needs.
+    set(images)
+    foreach(image welcome:328:628 header:300:114)
+        string(REPLACE ":" ";" image ${image})
+        list(GET image 0 name)
+        list(GET image 1 w)
+        list(GET image 2 h)
+        set(png ${CMAKE_BINARY_DIR}/generated/installer/${name}.png)
+        set(bmp ${CMAKE_BINARY_DIR}/generated/installer/${name}.bmp)
+        add_custom_command(OUTPUT ${bmp}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated/installer
+            COMMAND ${RSVG_CONVERT} -w ${w} -h ${h} -o ${png} ${CMAKE_SOURCE_DIR}/assets/logo/${name}-c2.svg
+            COMMAND ${Python3_EXECUTABLE} -I -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2])" ${png} ${bmp}
+            DEPENDS ${CMAKE_SOURCE_DIR}/assets/logo/${name}-c2.svg
+            COMMENT "Making the installer's ${name} image"
+            VERBATIM)
+        list(APPEND images ${bmp})
+    endforeach()
+    add_custom_target(installer-images DEPENDS ${images})
+    execute_process(COMMAND ${Python3_EXECUTABLE} -I -c "import PIL" RESULT_VARIABLE no_pil OUTPUT_QUIET ERROR_QUIET)
+    if(no_pil)
+        message(FATAL_ERROR "Pillow not found for ${Python3_EXECUTABLE}: the installer's images need it "
+                            "(run ./bootstrap.sh --install)")
+    endif()
     set(stage ${CMAKE_BINARY_DIR}/stage)
     add_custom_target(installer
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${stage}
         COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --prefix ${stage} --strip
-        COMMAND ${MAKENSIS} -V2 -DVERSION=${PROJECT_VERSION} -DSTAGE=${stage} -DICON=${RTY_ICON}
+        COMMAND ${MAKENSIS} -V2 -DVERSION=${PROJECT_VERSION} -DSTAGE=${stage} -DICON=${RTY_ICON} -DWELCOME_BMP=${CMAKE_BINARY_DIR}/generated/installer/welcome.bmp
+                -DHEADER_BMP=${CMAKE_BINARY_DIR}/generated/installer/header.bmp
                 -DOUT=${CMAKE_BINARY_DIR}/r-tp0-${PROJECT_VERSION}-setup.exe ${CMAKE_SOURCE_DIR}/installer/r-tp0.nsi
         COMMENT "Building r-tp0-${PROJECT_VERSION}-setup.exe"
         VERBATIM)
-    add_dependencies(installer r-tp0 r-tp0-bench icon ${RTY_SHIPPED_PLUGINS})
+    add_dependencies(installer r-tp0 r-tp0-bench icon installer-images ${RTY_SHIPPED_PLUGINS})
 else()
     message(WARNING "makensis not found: no installer target (run ./bootstrap.sh --install)")
 endif()
