@@ -87,7 +87,8 @@ static void send_all(SOCKET s, const std::string& data) {
     }
 }
 
-bool ipc_serve(HWND ui, const rty::logging::Logger& parent) {
+bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
+               std::function<void(uintptr_t socket, const std::string& command)> results) {
     if (!wsa_init()) return false;
     SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in a = loopback();
@@ -97,24 +98,30 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent) {
     }
     rty::logging::Logger log("Ipc", parent);
     std::string token = new_token();  // only now: we're the running instance
-    std::thread([ls, ui, log, token] {
+    std::thread([ls, ui, log, token, results] {
         for (;;) {
             SOCKET c = accept(ls, nullptr, nullptr);
             if (c == INVALID_SOCKET) continue;
-            IpcCommand cmd;
-            if (!read_line(c, cmd.line) || cmd.line != "token " + token) {
-                LOG_WARN(log, "a connection without the right token was refused");
-                send_all(c, "err bad token\n");
+            std::thread([c, ui, log, token, results] {
+                IpcCommand cmd;
+                if (!read_line(c, cmd.line) || cmd.line != "token " + token) {
+                    LOG_WARN(log, "a connection without the right token was refused");
+                    send_all(c, "err bad token\n");
+                    closesocket(c);
+                    return;
+                }
+                while (read_line(c, cmd.line)) {
+                    if (results && cmd.line.rfind("results ", 0) == 0) {  // the connection becomes a result stream
+                        results((uintptr_t)c, cmd.line);
+                        break;
+                    }
+                    cmd.reply = "err app is closing";
+                    SendMessageW(ui, WM_IPC_COMMAND, 0, (LPARAM)&cmd);  // runs on the UI thread, blocks until handled
+                    LOG_DEBUG(log, "%s  ->  %s", cmd.line.c_str(), cmd.reply.c_str());
+                    send_all(c, cmd.reply + "\n");
+                }
                 closesocket(c);
-                continue;
-            }
-            while (read_line(c, cmd.line)) {
-                cmd.reply = "err app is closing";
-                SendMessageW(ui, WM_IPC_COMMAND, 0, (LPARAM)&cmd);  // runs on the UI thread, blocks until handled
-                LOG_DEBUG(log, "%s  ->  %s", cmd.line.c_str(), cmd.reply.c_str());
-                send_all(c, cmd.reply + "\n");
-            }
-            closesocket(c);
+            }).detach();
         }
     }).detach();
     return true;
@@ -132,3 +139,25 @@ bool ipc_send(const std::string& line, std::string& reply) {
     closesocket(s);
     return ok;
 }
+
+uintptr_t ipc_open(const std::string& line) {
+    if (!wsa_init()) return ~(uintptr_t)0;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in a = loopback();
+    if (s == INVALID_SOCKET || connect(s, (sockaddr*)&a, sizeof a) != 0) {
+        closesocket(s);
+        return ~(uintptr_t)0;
+    }
+    send_all(s, "token " + read_token() + "\n" + line + "\n");
+    return (uintptr_t)s;
+}
+
+void ipc_write(uintptr_t socket, const std::string& line) { send_all((SOCKET)socket, line + "\n"); }
+
+bool ipc_read(uintptr_t socket, std::string& line, int timeout_ms) {
+    DWORD wait = (DWORD)timeout_ms;
+    setsockopt((SOCKET)socket, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
+    return read_line((SOCKET)socket, line);
+}
+
+void ipc_close(uintptr_t socket) { closesocket((SOCKET)socket); }

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include "app_test.h"
+#include "rty/plugins/plugin_api.h"
 
 using app_test::send;
 using app_test::start_app;
@@ -25,13 +26,15 @@ static void test_starts_with_plugins() {
     EXPECT("ok visible=1 topmost=1", "state");
     EXPECT("ok tab=input", "debug-tab");  // opens on the user's settings, not the log
     std::string plugins = send("plugins");
-    for (const char* want : {"echo-engine engine 1.0", "echo-output output 1.0",
-                             "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
-                             "bad-abi.dll REJECTED built for plugin ABI 7, this app needs 6",
+    using rty::plugins::ABI_VERSION;  // bad-abi is built for the next one
+    std::string bad_abi = "bad-abi.dll REJECTED built for plugin ABI " + std::to_string(ABI_VERSION + 1) +
+                          ", this app needs " + std::to_string(ABI_VERSION);
+    for (std::string want : {"echo-engine engine 1.0", "echo-output output 1.0",
+                             "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)", bad_abi.c_str(),
                              "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
                              "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
                              "not-a-dll.dll REJECTED can't load it"})
-        TEST_ASSERT_TRUE_MESSAGE(plugins.find(want) != std::string::npos, want);
+        TEST_ASSERT_TRUE_MESSAGE(plugins.find(want) != std::string::npos, want.c_str());
     EXPECT("ok results=1 flags=2 language=en text=echo 16000 samples", "plugin-test echo-engine");
     EXPECT("err no loaded engine plugin named bad-magic", "plugin-test bad-magic");
     EXPECT_LOG(R"(rejected .*bad-magic\.dll: not an R-TP0 plugin)");
@@ -116,6 +119,57 @@ static void test_listening_and_lost_device() {
     EXPECT_LOG("the default output is gone: waiting for it");
     EXPECT_LOG("the default output is back: listening again");
     EXPECT("ok running=0", "live stop");
+}
+
+// The subtitle's text once it contains part, polled (results from a proxy arrive later); "" if it never does.
+static std::string subtitle_has(const std::string& part) {
+    std::string state;
+    for (int i = 0; i < 40; ++i, Sleep(50))
+        if ((state = send("state")).find(part) != std::string::npos) return state;
+    return "";
+}
+
+static void test_results_over_ipc() {
+    start_app("results");
+    std::string line;
+    uintptr_t listener = ipc_open("results listen");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    ASSERT_STR("ok", line);
+    EXPECT("ok", "result final plain");  // no proxy: straight to the outputs and the listener
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("flags":["final"])") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"plain")") != std::string::npos, line.c_str());
+
+    uintptr_t proxy = ipc_open("results proxy 1500");
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ASSERT_STR("ok", line);
+    uintptr_t second = ipc_open("results proxy");
+    TEST_ASSERT_TRUE(ipc_read(second, line, 2000));
+    ASSERT_STR("err a proxy is already connected", line);
+    ipc_close(second);
+
+    EXPECT("ok", "result clear+final original");  // the proxy changes it
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("id":1)") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE(send("state").find("text=original") == std::string::npos);  // held: no output has it yet
+    ipc_write(proxy, R"({"id":1,"text":"changed"})");
+    TEST_ASSERT_FALSE(subtitle_has("text=changed").empty());
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"changed")") != std::string::npos, line.c_str());
+
+    EXPECT("ok", "result clear+final dropped");  // the proxy drops it
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ipc_write(proxy, R"({"id":2,"drop":true})");
+    EXPECT("ok", "result clear+final next");  // unanswered: passed on as it was after 1.5 s
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 4000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"next")") != std::string::npos, line.c_str());  // not "dropped"
+
+    ipc_close(proxy);  // gone: results go straight on again
+    Sleep(300);
+    EXPECT("ok", "result clear+final direct");
+    EXPECT_HAS("text=direct", "state");
+    ipc_close(listener);
 }
 
 static void test_outputs_get_results() {
@@ -252,6 +306,11 @@ static void test_plugin_settings_page() {
     EXPECT("ok echo-output running", "output echo-output on");
     EXPECT("ok", "result final hello from the app");
     EXPECT("ok", "debug-log-has hi there: got");
+    EXPECT("ok", "result final set-field mood happy");  // the plugin sets its own field (Host::set_field)
+    std::string mood;
+    for (int i = 0; i < 40 && (mood = send("plugin-setting echo-output mood")) != "ok mood=happy"; ++i) Sleep(50);
+    TEST_ASSERT_EQUAL_STRING("ok mood=happy", mood.c_str());
+    EXPECT("ok", "debug-log-has on_change mood = happy");
     std::string log = app_test::run_log();
     size_t lines = 0;
     for (size_t at = 0; (at = log.find("hi there: got \"hello from the app\"", at)) != std::string::npos; ++at) ++lines;
@@ -445,7 +504,8 @@ static void test_settings_are_kept() {
 
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
-              RUN_TEST(test_outputs_get_results); RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
+              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
+              RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

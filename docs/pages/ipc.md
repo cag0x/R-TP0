@@ -84,6 +84,40 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `capture start [<source>]\|stop\|take <engine>\|save <wav>` | records the default output, or a source as `devices` lists it, then transcribes or saves it |
 | `play <audio file>\|stop` | plays a file on the default output |
 
+## Results: listening and proxying {#ipc_results}
+
+A connection can stay open and get results instead of sending commands. After the token, it sends one of:
+
+| Command | What the connection gets |
+|---|---|
+| `results listen` | `ok`, then every result the outputs get, one JSON line each; it sends nothing back. Any number may listen. |
+| `results proxy [timeout_ms]` | `ok`, then every result *before* the outputs get it, with an `id`; it answers each one. One at a time: a second gets `err a proxy is already connected`. `timeout_ms`: 1 to 60000, default 1000. |
+
+A result line:
+
+```json
+{"id":1,"text":"Hello.","flags":["final"],"language":"ja","confidence":0.9,"start_ms":1200,"end_ms":2400}
+```
+
+`flags` holds `partial`, `final`, `clear` and `paragraph` (see rty::models::ResultFlags); `confidence` is -1 if
+unknown; `id` only goes to a proxy. A proxy answers each result with a JSON line holding its `id`:
+
+- `{"id":1}` passes it on as it is;
+- `{"id":1,"text":"Hallo."}` passes it on changed: any field it gives replaces the result's, the rest stay;
+- `{"id":1,"drop":true}` drops it: no output gets it.
+
+A result the proxy doesn't answer within `timeout_ms` goes on unchanged, and a late answer to it is ignored. When
+the proxy disconnects, results go straight to the outputs again. With nothing connected nothing changes: results go
+straight to the outputs. The streams are served by `core/src/rty/app/ipc_results.cpp`, each on its connection's own
+thread, so they never block other commands.
+
+**From Python:** `tools/results/r_tp0_results.py` (standard library only) does the token and the protocol:
+`listen()` yields each result as a dict, `proxy(handler)` passes each through `handler`, which returns the result,
+changed or not, or `None` to drop it. Two examples beside it: `uppercase_proxy.py` (final results in upper case,
+"uh" and "um" dropped) and `word_transcript.py` (a listener that writes the transcript into a Word document made
+from your own .docx or .dotx template, with python-docx). Run them on Windows, next to the app: WSL's network
+can't reach the app's loopback port.
+
 ## Adding a command
 
 Commands are handled on the UI thread in `handle_command()` (`core/src/rty/app/main.cpp`); the listener thread

@@ -45,3 +45,7 @@
 /// @defgroup plugin_vrchat_osc VRChat chatbox
 /// @ingroup plugins
 /// What the subtitle shows, in VRChat's chatbox over OSC (UDP).
+
+/// @defgroup plugin_transcriber Transcriber
+/// @ingroup plugins
+/// While recording, the transcript as files: subtitles, text and documents.

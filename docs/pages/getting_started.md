@@ -17,7 +17,7 @@ cd R-TP0
 ```
 
 `bootstrap.sh` is the list of build dependencies: it checks them (`--install` installs the missing ones with apt),
-fetches the submodules (whisper.cpp, miniaudio, inih, libcurl, Unity), configures CMake into `build/`, and installs the git
+fetches the submodules (whisper.cpp, miniaudio, inih, libcurl, nlohmann/json, inja, miniz, Unity), configures CMake into `build/`, and installs the git
 hooks in a Python venv in `build/venv`. Without `--install` it only checks and says what is missing.
 
 To contribute, fork the repository on GitHub, clone your fork instead, and work on a branch from `dev`
@@ -90,7 +90,7 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 | `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin API and loader, settings fields, the listening pipeline |
 | `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
 | `core/src/rty/bench` | `r-tp0-bench` |
-| `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/vrchat-osc`: the VRChat chatbox) |
+| `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/vrchat-osc`: the VRChat chatbox, `plugins/transcriber`: the transcript as files) |
 | `examples/hello-world` | the example plugin of @ref writing_a_plugin "Writing a plugin"; never shipped |
 | `tests/` | cross-module tests |
 | `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers |

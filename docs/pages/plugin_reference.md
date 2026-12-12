@@ -53,6 +53,7 @@ rty::plugins::Host is valid from create() until destroy().
 | log() | the plugin's logger | any |
 | register_settings_page() | shows its settings tab; once, from create() | create() |
 | setting(), set_setting() | its own `settings.ini` (`%APPDATA%\R-TP0\plugins\<name>`), saved at once | any |
+| set_field() | sets a field on its page as if the user had: shown, saved, on_change called later on the UI thread (a toggle flipped by its own shortcut) | any |
 | data_dir() | that folder, for its other files | any |
 | subtitle() | the subtitle's sentence count and linger time, to show what it shows (with rty::outputs::SubtitleText) | UI thread |
 | tracing(), trace_value(), trace_event() | debug marks on the audio's timeline (see @ref debugging "Debugging") | during an app call |

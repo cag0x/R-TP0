@@ -36,7 +36,7 @@ fi
 [[ -z "${WSL_DISTRO_NAME:-}" || -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
     echo "warning: vulkan-1.dll not found on Windows; install or update the GPU driver" >&2
 
-# Pinned third-party sources (whisper.cpp, miniaudio, inih, libcurl, Unity) are git submodules.
+# Pinned third-party sources (whisper.cpp, miniaudio, inih, libcurl, json, inja, miniz, Unity) are git submodules.
 git -C "$(dirname "$0")" submodule update --init
 
 # The Python tools (tools/baseline, tools/viewer), in a venv inside build/.

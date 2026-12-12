@@ -22,7 +22,7 @@ namespace rty::plugins {
 /// @{
 
 /// Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 6;
+constexpr uint32_t ABI_VERSION = 7;
 
 /// What a plugin makes: the object its create() returns.
 enum class Kind : uint32_t {
@@ -114,6 +114,12 @@ public:
     /// @param ms When, as for trace_value().
     /// @param text The label.
     virtual void trace_event(const std::string& track, double ms, const std::string& text) = 0;
+    /// Sets a field on the plugin's settings page as if the user had: the page shows it, it's saved, and on_change
+    /// gets it. Any thread; it only queues the change, which the UI thread applies later. For a value the plugin
+    /// changes itself, such as a toggle flipped by its own shortcut (set_setting() saves but doesn't show it).
+    /// @param key The field's key.
+    /// @param value Its new value, as the field takes it; an invalid one is logged and dropped.
+    virtual void set_field(const std::string& key, const std::string& value) = 0;
 };
 
 /// What rty_plugin_info() returns. The first three fields never move, so any version of the app can read them.
