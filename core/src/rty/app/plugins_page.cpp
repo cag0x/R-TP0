@@ -54,11 +54,17 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
     std::vector<const plugins::Plugin*> failed;
     for (auto& pl : setup_.loader->plugins())
         if (!pl.info) failed.push_back(&pl);
-    if (failed.size() == 1) p.info(Page::Info::Error, plain_error(failed[0]->name, failed[0]->error));
+    if (failed.size() == 1) {
+        info_ = plain_error(failed[0]->name, failed[0]->error);
+        p.info(Page::Info::Error, info_);
+    }
     if (failed.size() > 1) {
-        std::wstring text = std::to_wstring(failed.size()) + L" plugins couldn't start";
-        for (auto* pl : failed) text += L"\n\u2022 " + widen(pl->name) + L": " + plain_reason(pl->error);
-        p.info(Page::Info::Error, text);
+        std::wstring title = std::to_wstring(failed.size()) + L" plugins couldn't start", text;
+        for (auto* pl : failed)
+            text += (text.empty() ? L"" : L"\n") + std::wstring(L"\u2022 ") + widen(pl->name) + L": " +
+                    plain_reason(pl->error);
+        p.info(Page::Info::Error, text, title);  // the count in bold, a line each under it
+        info_ = title + L"\n" + text;
     }
 
     p.group(L"");

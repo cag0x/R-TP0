@@ -55,9 +55,9 @@ public:
     /// The page's rows, for IPC and tests.
     /// @return Page::describe()'s lines.
     std::vector<std::string> describe() const { return view_.describe(); }
-    /// The info bar's text (plugins that didn't load), for IPC and tests.
-    /// @return It, or "".
-    const std::wstring& info_text() const { return view_.info_text(); }
+    /// The info bar (plugins that didn't load), for IPC and tests: its title, if any, then its text.
+    /// @return It, lines separated by "\n"; "" when everything loaded.
+    const std::wstring& info_text() const { return info_; }
     /// Shows or hides the advanced part (Details), as its toggle does.
     /// @param on Shown.
     void set_advanced(bool on) { view_.set_advanced(on); }
@@ -98,6 +98,7 @@ private:
     Setup setup_;                     ///< what it shows
     Page view_;                       ///< the page
     std::vector<OutputRow> outputs_;  ///< the outputs' rows
+    std::wstring info_;               ///< the info bar's title and text, for info_text()
 };
 
 /// @}
