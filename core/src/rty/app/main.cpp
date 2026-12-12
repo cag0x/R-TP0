@@ -16,6 +16,7 @@
 #include "rty/pipeline/listening.h"
 #include "rty/pipeline/offline.h"
 #include "rty/core/hotkey.h"
+#include "rty/core/presets.h"
 #include "rty/core/settings.h"
 #include "rty/plugins/fields.h"
 #include "rty/core/audio_play.h"
@@ -695,40 +696,20 @@ static std::string run_shortcut(const std::string& key) {
 /// The Settings page's style, kept in [style]; values that aren't valid are logged and skipped.
 /// @param settings The settings file.
 static void load_style(const rty::settings::Store& settings) {
-    g_style.font = widen(settings.get("style", "font", narrow(g_style.font)));
-    for (auto& f : rty::render::INT_FIELDS) {
-        std::string v = settings.get("style", f.key, "");
-        char* end = nullptr;
-        long n = v.empty() ? 0 : std::strtol(v.c_str(), &end, 10);
-        if (!v.empty() && *end == 0 && n >= f.min && n <= f.max)
-            g_style.*f.field = (int)n;
-        else if (!v.empty())
-            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not %d..%d", f.key, v.c_str(), f.min, f.max);
-    }
-    for (auto& f : rty::render::COLOR_FIELDS) {
-        std::string v = settings.get("style", f.key, "");
-        rty::color::Rgba c;
-        if (!v.empty() && rty::color::parse(v, c))
-            g_style.*f.field = c;
-        else if (!v.empty())
-            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not a color", f.key, v.c_str());
-    }
-    for (auto& f : rty::render::BOOL_FIELDS) {
-        std::string v = settings.get("style", f.key, "");
-        if (v == "true" || v == "false")
-            g_style.*f.field = v == "true";
-        else if (!v.empty())
-            LOG_WARN(g_log, "saved style.%s \"%s\" ignored: not true or false", f.key, v.c_str());
-    }
+    std::vector<std::string> problems;
+    rty::presets::apply_style(
+        [&](const std::string& k, std::string& v) {
+            v = settings.get("style", k, "");
+            return settings.has("style", k);
+        },
+        g_style, problems);
+    for (auto& p : problems) LOG_WARN(g_log, "saved style.%s", p.c_str());
 }
 
 /// Writes the style to [style].
 /// @param settings The settings file.
 static void save_style(rty::settings::Store& settings) {
-    settings.set("style", "font", narrow(g_style.font));
-    for (auto& f : rty::render::INT_FIELDS) settings.set("style", f.key, std::to_string(g_style.*f.field));
-    for (auto& f : rty::render::COLOR_FIELDS) settings.set("style", f.key, rty::color::format(g_style.*f.field));
-    for (auto& f : rty::render::BOOL_FIELDS) settings.set("style", f.key, g_style.*f.field ? "true" : "false");
+    for (auto& [k, v] : rty::presets::style_values(g_style)) settings.set("style", k, v);
 }
 
 /// IPC `get <key>` / `set <key> <value>` for the subtitle style.

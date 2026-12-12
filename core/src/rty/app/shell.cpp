@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/shell.h"
 #include <dwmapi.h>
+#include "rty/core/presets.h"
 
 namespace rty::app {
 
@@ -50,22 +51,6 @@ int px(int px) {
     return MulDiv(px, s_dpi, 96);
 }
 
-/// Whether a font family is installed.
-/// @param face The family's name.
-/// @return True if it is.
-static bool installed(const wchar_t* face) {
-    LOGFONTW query{};
-    query.lfCharSet = DEFAULT_CHARSET;
-    wcsncpy(query.lfFaceName, face, LF_FACESIZE - 1);
-    bool found = false;
-    HDC dc = GetDC(nullptr);
-    EnumFontFamiliesExW(
-        dc, &query, [](const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM found) { return *(bool*)found = true, 0; },
-        (LPARAM)&found, 0);
-    ReleaseDC(nullptr, dc);
-    return found;
-}
-
 /// A font at a size in pixels at 100 %.
 /// @param face Its family.
 /// @param size Its height in pixels at 100 %.
@@ -76,10 +61,11 @@ static HFONT font(const wchar_t* face, int size, int weight) {
 }
 
 Fonts::Fonts() {
-    bool variable = installed(L"Segoe UI Variable Text");  // Windows 11
+    bool variable = rty::presets::font_installed(L"Segoe UI Variable Text");  // Windows 11
     text = font(variable ? L"Segoe UI Variable Text" : L"Segoe UI", 14, FW_NORMAL);
     title = font(variable ? L"Segoe UI Variable Display" : L"Segoe UI", 28, FW_SEMIBOLD);
-    icons = font(installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets", 16, FW_NORMAL);
+    icons = font(rty::presets::font_installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets", 16,
+                 FW_NORMAL);
 }
 
 Fonts::~Fonts() {

@@ -14,6 +14,7 @@ rty_unit_test(cfar)
 rty_unit_test(clips)
 rty_unit_test(glue)
 rty_unit_test(settings)
+rty_unit_test(presets)
 rty_unit_test(hotkey)
 
 add_subdirectory(plugins)
