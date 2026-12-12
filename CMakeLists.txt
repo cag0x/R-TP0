@@ -20,7 +20,7 @@ target_link_options(r-tp0 PRIVATE -municode)
 target_include_directories(r-tp0 PRIVATE third_party/json/single_include)  # IPC result streams speak JSON
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
-add_executable(r-tp0-bench core/src/rty/bench/main.cpp)
+add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/bench.rc)
 target_link_libraries(r-tp0-bench PRIVATE rty_host)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
@@ -37,6 +37,12 @@ add_subdirectory(plugins/transcriber)  # the transcript as files
 
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")
+# The version as numbers and text for the .rc files' VERSIONINFO (core/src/rty/app/version.rc).
+configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
+target_include_directories(r-tp0 PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(r-tp0-bench PRIVATE ${CMAKE_BINARY_DIR}/generated)
+include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
+set_source_files_properties(core/src/rty/app/app.rc core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
 
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.

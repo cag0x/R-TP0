@@ -16,3 +16,6 @@ set_tests_properties(build_plugin PROPERTIES LABELS build)
 # The jank metrics' self-test (python3 only, no GPU): unit for `-L unit`, build so CI's Linux build job runs it.
 add_test(NAME jank COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/baseline/jank.py)
 set_tests_properties(jank PROPERTIES LABELS "unit;build")
+# The app icon holds every size the design asks for (cmake/Icon.cmake, tools/make_ico.py).
+add_test(NAME icon COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/make_ico.py --check ${RTY_ICON} ${RTY_ICON_SIZES})
+set_tests_properties(icon PROPERTIES LABELS "unit;build")

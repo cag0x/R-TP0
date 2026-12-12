@@ -2,6 +2,7 @@
 /// Implementation of rty/app/debug_window.h.
 /// @ingroup app
 #include "rty/app/debug_window.h"
+#include "rty/app/app_icon.h"
 #include "rty/core/utf8.h"
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -100,6 +101,7 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
 
     wnd_ = CreateWindowExW(0, L"rty-debug", L"R-TP0 debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 820, 620,
                            nullptr, nullptr, inst, this);
+    set_app_icon(wnd_);
     tabs_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, wnd_, nullptr,
                             inst, nullptr);
     SendMessageW(tabs_, WM_SETFONT, (WPARAM)ui_font_, FALSE);

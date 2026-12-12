@@ -1,7 +1,8 @@
 ; R-TP0's installer (NSIS). Per user, no admin rights: the program goes to %LOCALAPPDATA%\Programs\R-TP0, the
 ; Start-menu entry and the "Installed apps" entry are the user's (HKCU). Settings, logs and models stay in the
 ; user's AppData too. The uninstaller removes all of it; the user's data only if they say so.
-; Built by `cmake --build build --target installer`, which passes VERSION, STAGE (the installed files) and OUT.
+; Built by `cmake --build build --target installer`, which passes VERSION, STAGE (the installed files), ICON
+; (the app icon, cmake/Icon.cmake) and OUT.
 Unicode true
 !include MUI2.nsh
 
@@ -15,6 +16,20 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 SetCompressor /SOLID lzma
 BrandingText "${APP} ${VERSION}"
+
+; Version info (Properties > Details of the setup exe), as the app's in core/src/rty/app/version.rc.
+VIProductVersion "${VERSION}.0"
+VIFileVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "FileDescription" "${APP} installer"
+VIAddVersionKey "CompanyName" "cag0x"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 cag0x. MIT License."
+VIAddVersionKey "FileVersion" "${VERSION}.0"
+VIAddVersionKey "ProductVersion" "${VERSION}.0"
+VIAddVersionKey "OriginalFilename" "r-tp0-${VERSION}-setup.exe"
+
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
 
 !insertmacro MUI_PAGE_LICENSE "${STAGE}\LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
