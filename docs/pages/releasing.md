@@ -24,6 +24,8 @@ forks go there. Both are protected; nobody pushes to them directly.
 5. Publishing it runs `.github/workflows/docs.yml`: it builds this documentation from the release's tag
    (`make docs-build`) and puts it on the `doc-deploy` branch at `v<version>/docs/`, which GitHub Pages serves at
    https://cag0x.github.io/R-TP0/ (the root opens the release published last). `doc-deploy` holds only the site.
+   It is built in Debian with Doxygen 1.9.8 and doxygen-awesome-css 2.3.4, as `bootstrap.sh` installs them: the look
+   is made for those, and the Makefile warns about another Doxygen (CI refuses one).
 
 ## Issues fixed in a release
 

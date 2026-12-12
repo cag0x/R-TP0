@@ -107,6 +107,12 @@ format-all:
 # Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
 DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
           RTY_DOCS_OUT=$(abspath $(BUILD))/docs doxygen
+# The theme (Debian's doxygen-awesome-css 2.3.4) and docs/header.html, footer.html and DoxygenLayout.xml are made for
+# Doxygen 1.9 (bootstrap.sh installs 1.9.8); later ones change the HTML and break the look. Another Doxygen gets a
+# warning, and an error with DOCS_STRICT=1, which CI sets.
+DOXYGEN_FOUND = $(shell doxygen --version 2>/dev/null)
+DOXYGEN_WRONG = Doxygen $(or $(DOXYGEN_FOUND),missing); the docs are made for 1.9 (./bootstrap.sh installs it)
+CHECK_DOXYGEN = $(if $(filter 1.9.%,$(DOXYGEN_FOUND)),,$(if $(DOCS_STRICT),$(error $(DOXYGEN_WRONG)),$(warning $(DOXYGEN_WRONG))))
 # The look both sites share (docs/Doxyfile, docs/whisper.Doxyfile).
 DOCS_LOOK = docs/header.html docs/footer.html docs/rtd.css docs/rtd.js assets/logo/c2.svg assets/logo/c2-16.svg
 # whisper.cpp's API (docs/whisper.Doxyfile), which ours links into through its tag file; rebuilt when its headers or
@@ -114,6 +120,7 @@ DOCS_LOOK = docs/header.html docs/footer.html docs/rtd.css docs/rtd.js assets/lo
 WHISPER_TAG = $(BUILD)/docs/html/whisper/whisper.tag
 WHISPER_HEADERS = $(addprefix plugins/whisper/whisper.cpp/,include/whisper.h ggml/include/ggml.h ggml/include/ggml-backend.h)
 $(WHISPER_TAG): docs/whisper.Doxyfile docs/whisper_main.md $(DOCS_LOOK) $(WHISPER_HEADERS)
+	$(CHECK_DOXYGEN)
 	@mkdir -p $(BUILD)/docs/html
 	@RTY_WHISPER_HEADERS="$(WHISPER_HEADERS)" $(DOXYGEN) docs/whisper.Doxyfile
 
@@ -125,12 +132,14 @@ docs:
 ## docs-check: fails on any Doxygen warning (an undocumented symbol, a parameter or return value, a broken link)
 # Into a folder it then deletes: with GENERATE_HTML = NO, Doxygen skips the member docs and misses their warnings.
 docs-check: $(WHISPER_TAG)
+	$(CHECK_DOXYGEN)
 	@rm -rf $(BUILD)/docs-check && mkdir -p $(BUILD)/docs-check
 	@{ cat docs/Doxyfile; echo "OUTPUT_DIRECTORY = $(abspath $(BUILD))/docs-check"; } | $(DOXYGEN) - && \
 	 rm -rf $(BUILD)/docs-check && echo "docs: no warnings"
 
 ## docs-build: the HTML into BUILD/docs/html; fails on warnings like docs-check
 docs-build: $(WHISPER_TAG)
+	$(CHECK_DOXYGEN)
 	@mkdir -p $(BUILD)/docs
 	$(DOXYGEN) docs/Doxyfile
 	@echo "built $(BUILD)/docs/html/index.html"

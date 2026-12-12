@@ -16,10 +16,19 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Debian, as bootstrap.sh: Doxygen 1.9.8 and doxygen-awesome-css 2.3.4, the versions the look is made for (a
+    # newer Doxygen, as Ubuntu's, breaks it; DOCS_STRICT makes the Makefile refuse one).
+    container: debian:trixie
+    env:
+      DOCS_STRICT: 1
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: "git, make, Doxygen, its theme and the std:: links (as in bootstrap.sh)"
+        run: apt-get update && apt-get install -y git make doxygen doxygen-awesome-css cppreference-doc-en-html
       - uses: actions/checkout@v7
-      - name: "Doxygen, its theme and the std:: links (as in bootstrap.sh)"
-        run: sudo apt-get update && sudo apt-get install -y doxygen doxygen-awesome-css cppreference-doc-en-html
+      - run: git config --global --add safe.directory '*'
       - name: whisper.cpp's headers, whose documentation ours links into (docs/whisper.Doxyfile)
         run: git submodule update --init --depth 1 plugins/whisper/whisper.cpp
       - run: make docs-build
