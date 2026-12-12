@@ -18,7 +18,8 @@ forks go there. Both are protected; nobody pushes to them directly.
    - `r-tp0-<version>-setup.exe`, the installer (NSIS, `installer/r-tp0.nsi`): per user, no admin rights;
    - `r-tp0-<version>-win64.zip`: the app, `r-tp0-bench`, the shipped plugins, `LICENSE`, the README and
      `THIRD_PARTY_NOTICES.txt`;
-   - the unstripped binaries, for reading users' crash dumps (see @ref debugging "Debugging").
+   - the unstripped binaries (the app, `r-tp0-bench` and every shipped plugin), for reading users' crash dumps (see
+     @ref debugging "Debugging").
 4. A maintainer checks the draft (install it, run it) and publishes it.
 5. Publishing it runs `.github/workflows/docs.yml`: it builds this documentation from the release's tag
    (`make docs-build`) and puts it on the `doc-deploy` branch at `v<version>/docs/`, which GitHub Pages serves at
@@ -45,3 +46,6 @@ cmake --build build --target installer     # build/r-tp0-<version>-setup.exe
 
 `THIRD_PARTY_NOTICES.txt` is built from the licenses of every library in the binaries (`cmake/Package.cmake`). A new
 dependency adds its notice there, its line in `bootstrap.sh` and in the README.
+
+The shipped plugins are the targets in `RTY_SHIPPED_PLUGINS`, set in the root `CMakeLists.txt` where the plugins are
+added: the zip, the installer and the symbols take them from there. A new shipped plugin goes on that list.

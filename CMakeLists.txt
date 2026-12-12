@@ -25,9 +25,12 @@ target_link_libraries(r-tp0-bench PRIVATE rty_host)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
 # Shipped plugins, built into build/plugins next to the app. The whisper engine needs a Vulkan GPU driver on Windows.
+# RTY_SHIPPED_PLUGINS: their targets, which the zip and the installer hold (cmake/Package.cmake): add a new one here.
 option(RTY_WHISPER "Build the whisper engine plugin (whisper.cpp + Vulkan; slow first build)" ON)
+set(RTY_SHIPPED_PLUGINS vrchat-osc transcriber)
 if(RTY_WHISPER)
     add_subdirectory(plugins/whisper)
+    list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine)
 endif()
 add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
 add_subdirectory(plugins/transcriber)  # the transcript as files

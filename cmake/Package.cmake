@@ -30,10 +30,7 @@ rty_notice("MinGW-w64 runtime (CRT, winpthreads), as packaged by Debian" ${RTY_M
 file(WRITE ${notices} "${text}")
 
 install(TARGETS r-tp0 r-tp0-bench RUNTIME DESTINATION .)
-if(RTY_WHISPER)
-    install(TARGETS whisper-engine RUNTIME DESTINATION plugins)
-endif()
-install(TARGETS transcriber RUNTIME DESTINATION plugins)
+install(TARGETS ${RTY_SHIPPED_PLUGINS} RUNTIME DESTINATION plugins)  # the root CMakeLists.txt lists them
 # Python scripts for results over IPC (docs/pages/ipc.md): the client and its examples.
 install(FILES ${CMAKE_SOURCE_DIR}/tools/results/r_tp0_results.py ${CMAKE_SOURCE_DIR}/tools/results/uppercase_proxy.py
               ${CMAKE_SOURCE_DIR}/tools/results/word_transcript.py DESTINATION scripts)
@@ -57,10 +54,7 @@ if(MAKENSIS)
                 -DOUT=${CMAKE_BINARY_DIR}/r-tp0-${PROJECT_VERSION}-setup.exe ${CMAKE_SOURCE_DIR}/installer/r-tp0.nsi
         COMMENT "Building r-tp0-${PROJECT_VERSION}-setup.exe"
         VERBATIM)
-    add_dependencies(installer r-tp0 r-tp0-bench)
-    if(RTY_WHISPER)
-        add_dependencies(installer whisper-engine)
-    endif()
+    add_dependencies(installer r-tp0 r-tp0-bench ${RTY_SHIPPED_PLUGINS})
 else()
     message(WARNING "makensis not found: no installer target (run ./bootstrap.sh --install)")
 endif()
