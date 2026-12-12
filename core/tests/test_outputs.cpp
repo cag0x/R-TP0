@@ -132,6 +132,24 @@ static void test_router() {
     TEST_ASSERT_EQUAL(0, b.stops);
     ASSERT_STR("off", router.find("a")->status);
 }
+static std::vector<std::string> warnings;
+// The test's log level lets only warnings through.
+static void keep_warnings(const std::string& line) { warnings.push_back(line); }
+static void test_warns_only_on_failure() {
+    logging::set_level(logging::Level::Warn);
+    logging::set_sink(keep_warnings);
+    outputs::Router router(logging::Logger("Test"));  // no on_switch, as at the app's start
+    FakeOutput a, b;
+    b.can_start = false;
+    router.add("a", "1", &a);
+    router.add("b", "1", &b);
+    TEST_ASSERT_TRUE(router.set_enabled("a", true));
+    TEST_ASSERT_EQUAL(0, warnings.size());
+    TEST_ASSERT_FALSE(router.set_enabled("b", true));
+    TEST_ASSERT_EQUAL(1, warnings.size());
+    logging::set_sink(nullptr);
+    logging::set_level(logging::Level::Off);
+}
 static void test_proxy_and_observe() {
     logging::set_level(logging::Level::Off);
     outputs::Router router(logging::Logger("Test"));
@@ -155,4 +173,4 @@ static void test_proxy_and_observe() {
 RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
           RUN_TEST(test_open_sentence_continued); RUN_TEST(test_sentence_ends);
           RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_router);
-          RUN_TEST(test_proxy_and_observe);)
+          RUN_TEST(test_warns_only_on_failure); RUN_TEST(test_proxy_and_observe);)
