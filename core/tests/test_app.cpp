@@ -68,7 +68,7 @@ static void test_settings_window() {
     EXPECT("ok page=home", "settings-page prev");
     EXPECT("ok page=about and help", "settings-page prev");  // round the end
     EXPECT("ok page=plugins", "settings-page plugins");
-    EXPECT_HAS("| *Settings* | - | Quit R-TP0", "tray menu");  // no Debug window
+    EXPECT_HAS("| *Settings* | - | Report a problem\u2026 | Quit R-TP0", "tray menu");  // no Debug window
     EXPECT("ok", "screenshot settings " + tmp("app-window-plugins.png"));
     EXPECT("ok settings=hidden", "settings hide");
 }
@@ -88,7 +88,8 @@ static void test_tray() {
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
     EXPECT(
         "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
-        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | "
+        "Report a problem\u2026 | Quit R-TP0",
         "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
@@ -748,7 +749,7 @@ static void test_about_page() {
            "toggle | Licenses › Third-party software: link",
            "about");
     EXPECT("ok https://github.com/cag0x/R-TP0/releases", "about link whats-new");
-    EXPECT("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml", "about link report");
+    EXPECT("err no link report", "about link report");  // Report a problem opens its window now
     EXPECT("ok https://github.com/cag0x/R-TP0#first-start", "about link guide");
     EXPECT_HAS("THIRD_PARTY_NOTICES.txt", "about link notices");
     EXPECT_HAS("\\R-TP0", "about link log-folder");
@@ -778,6 +779,21 @@ static void test_about_page() {
     TEST_ASSERT_TRUE_MESSAGE(url.find("%3A%5C") == std::string::npos, "no Windows path in the report");
     TEST_ASSERT_TRUE_MESSAGE(url.find("input.source") == std::string::npos, "no device in the report");
     TEST_ASSERT_TRUE_MESSAGE(url.size() < 6200, "under the length cap");
+
+    // The Report a problem window: Continue waits for text; the details fold; it opens nothing in a test.
+    EXPECT("ok visible=0", "report");
+    EXPECT("ok visible=1 continue=off | What went wrong?: area | What's sent with it: expander | : button accent",
+           "report show");
+    // Opened: exactly the text that goes into Details, read-only, under its one-line summary (greta).
+    EXPECT_HAS("| What's sent with it: expander |   : area |", "report expand on");
+    EXPECT_HAS("ok visible=1 continue=on", "report type \"The subtitle froze\"");
+    EXPECT_HAS("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=The%20subtitle%20froze",
+               "report url");
+    EXPECT("ok", "screenshot report " + tmp("app-report.png"));
+    EXPECT("ok visible=0", "report close");
+    EXPECT("ok", "tray menu report");  // the tray's entry opens it too
+    EXPECT_HAS("ok visible=1 continue=off", "report");
+    EXPECT("ok visible=0", "report close");
 
     std::string details = send("about details");
     for (std::string want : {"ok R-TP0 " RTY_VERSION " | ", "Windows", "Graphics card: ", "Plugins:",

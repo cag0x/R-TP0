@@ -247,6 +247,9 @@ void SettingsWindow::set_about(AboutPage::Setup setup) {
     setup.run_setup = [this] {
         if (on_run_setup) on_run_setup();
     };
+    setup.report = [this] {
+        if (on_report) on_report();
+    };
     about_ = std::make_unique<AboutPage>(inst_, wnd_, fonts_, palette_, std::move(setup));
     rebuild_nav();
     layout();

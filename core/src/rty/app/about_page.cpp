@@ -28,7 +28,9 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     p.add_button(again, L"Start", [this] { run_setup(); });
     details_row_ = p.row(L"Something doesn't work", details_note_);
     p.add_button(details_row_, L"Copy details", [this] { copy_details(); });
-    p.add_button(details_row_, L"Report a problem \u2197", [this] { open("report"); });
+    p.add_button(details_row_, L"Report a problem", [this] {  // a window: no outward glyph
+        if (setup_.report) setup_.report();
+    });
     Page::RowId log =
         p.row(L"Open log folder",
               L"For the full log. Check it before you share it: it can contain device names and folder paths");
@@ -57,7 +59,6 @@ AboutPage::~AboutPage() {
 
 std::wstring AboutPage::target(const std::string& name) const {
     if (name == "whats-new") return L"https://github.com/cag0x/R-TP0/releases";
-    if (name == "report") return L"https://github.com/cag0x/R-TP0/issues/new?template=bug.yml";
     if (name == "guide") return L"https://github.com/cag0x/R-TP0#first-start";
     if (name == "notices") return setup_.notices;
     if (name == "log-folder") return setup_.log_dir;

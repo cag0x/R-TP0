@@ -25,6 +25,7 @@ public:
         std::wstring log_dir;                   ///< the folder of run.log
         std::wstring run_key;    ///< the HKCU key holding "Start with Windows" (Windows' Run key; a test key in tests)
         std::wstring run_value;  ///< its value's name, "R-TP0" as the installer writes it
+        std::function<void()> report;     ///< Report a problem: opens its window
         std::function<void()> run_setup;  ///< Set up again's Start: opens the first run (issue #81)
     };
 
@@ -54,7 +55,7 @@ public:
     /// @return False when the app gave the page no first run.
     bool run_setup() const;
 
-    /// Where a link or button leads, for IPC: `whats-new`, `report`, `guide` (web pages), `notices` (a file),
+    /// Where a link or button leads, for IPC: `whats-new`, `guide` (web pages), `notices` (a file),
     /// `log-folder` (a folder).
     /// @param name The link's name.
     /// @return The URL or path; "" for an unknown name.
