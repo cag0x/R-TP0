@@ -143,6 +143,10 @@ public:
     /// @param arg `<plugin> [on|off|bottom]`.
     /// @return The IPC reply, `ok advanced=on|off` or `err ...`.
     std::string advanced(const std::string& arg);
+    /// IPC `scroll <row|top|bottom>`: scrolls the page shown so a row's at the top, or to an end.
+    /// @param arg A row's label (any case), top or bottom.
+    /// @return The IPC reply.
+    std::string scroll(const std::string& arg);
     /// IPC `page <plugin>`: the rows a plugin's page shows now, as PluginPage::describe().
     /// @param plugin The plugin's name.
     /// @return The IPC reply, `ok <row> | <row> ...` or `err ...`.

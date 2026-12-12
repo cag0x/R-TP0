@@ -662,7 +662,11 @@ static void test_home_page() {
     EXPECT("ok R-TP0 is off: accent", "page home");
     EXPECT("ok page=speech detection", "settings-page speech detection");
     // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
-    EXPECT("ok Model \u203a Test model: radio drawn", "page speech model");
+    EXPECT("ok intro: The model turns speech into text", "page speech model");  // greta, D8
+    EXPECT_HAS("| Model \u203a Test model: radio badge", "page speech model");  // Recommended after the name (D10)
+    EXPECT("ok page=speech model", "settings-page speech model");
+    EXPECT("ok scrolled=model", "scroll model");  // IPC scroll: a group's heading
+    EXPECT("err no row", "scroll nothing like it");
 }
 
 static void test_shortcuts_page() {
@@ -674,10 +678,12 @@ static void test_shortcuts_page() {
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=shortcuts", "settings-page shortcuts");
     EXPECT("ok", "screenshot settings " + tmp("app-shortcuts.png"));
-    // #79: key chips with Change...: Esc keeps the shortcut, Backspace clears it
+    // #79: key chips with Change: Esc keeps the shortcut, Backspace clears it. One page line, listening first (D14,
+    // D15)
     EXPECT(
-        "ok Open or close Settings: keys button | Start or stop listening: keys button | Show or hide subtitles on "
-        "screen: keys button | Clear the subtitle: keys button",
+        "ok intro: These keys work everywhere, also inside games | Start or stop listening: keys button | Open or "
+        "close Settings: keys button | Show or hide subtitles on screen: keys button | Clear the subtitle: keys "
+        "button",
         "page shortcuts");
     EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
     EXPECT("ok", "settings-key esc");

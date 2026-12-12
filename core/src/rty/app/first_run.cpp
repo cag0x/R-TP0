@@ -398,7 +398,7 @@ void FirstRun::build_model() {
             model_pick_ = id;
             name_next();
         });
-        if (i == advised) page_->add_pill(row, L"Recommended");
+        if (i == advised) page_->add_pill(row, L"Recommended", true);
         page_->add_pill(row, m.on_disk ? L"\u2713 Downloaded" : size_text(m.download_bytes));
     }
     if (pick < models_.size()) model_pick_ = models_[pick].id;
@@ -549,7 +549,7 @@ void FirstRun::build_sound() {
                 }
             meter(i);
         });
-        if (src.recommended) page_->add_pill(row, L"Recommended");
+        if (src.recommended) page_->add_pill(row, L"Recommended", true);
         m->bar = add_level(row, &m->shown);
         meters_.push_back(std::move(m));
     }

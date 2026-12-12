@@ -782,12 +782,20 @@ struct Shortcut {
 };
 /// Every shortcut, in the page's order.
 static const Shortcut SHORTCUTS[] = {
-    {"debug", "Open or close Settings", "Ctrl+Alt+U", "Works everywhere, also inside games"},
-    {"listen", "Start or stop listening", "Ctrl+Alt+L", "Works everywhere, also inside games"},
+    {"listen", "Start or stop listening", "Ctrl+Alt+L", ""},  // greta, D15: the one used most, first
+    {"debug", "Open or close Settings", "Ctrl+Alt+U", ""},
     {"subtitle", "Show or hide subtitles on screen", "Ctrl+Alt+S",
      "Hides them without stopping listening; press again to show them"},
     {"clear", "Clear the subtitle", "Ctrl+Alt+X", "Removes the text on the subtitle right away"},
 };
+/// A shortcut's default keys, by its key: SHORTCUTS' order is the page's and may change.
+/// @param key A SHORTCUTS key.
+/// @return Its default_combo.
+static const char* default_keys(const std::string& key) {
+    for (auto& s : SHORTCUTS)
+        if (key == s.key) return s.default_combo;
+    return "";
+}
 static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHORTCUTS; told after the page is up
 
 /// The Shortcuts page: a hotkey field per SHORTCUTS entry.
@@ -796,6 +804,7 @@ static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHOR
 static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
     rty::plugins::SettingsPage page;
     page.title = "Shortcuts";
+    page.description = "These keys work everywhere, also inside games";  // once, not on every row (greta, D14)
     for (auto& s : SHORTCUTS)
         page.fields.push_back(
             {s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo, 0, 0, {}, false, s.description});
@@ -1373,7 +1382,7 @@ static void tray_setup(const std::string& id) {
 static std::vector<rty::app::TrayItem> tray_menu() {
     std::vector<rty::app::TrayItem> items;
     items.push_back({"listen", g_input.listen ? L"Stop listening" : L"Start listening",
-                     widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo))});
+                     widen(g_settings->get("shortcuts", "listen", default_keys("listen")))});
     const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
     items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
     items.push_back({"move", L"Move subtitle"});
@@ -1590,6 +1599,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return out;
     }
     if (name == "picker") return g_window->picker_command(arg);
+    if (name == "scroll") return g_window->scroll(arg);  // the settings page shown, to a row or an end
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
          name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups") &&
@@ -2073,7 +2083,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             rty::app::set_compat_win10(true);
     migrate_place(settings);
     if (first_start)  // until the first result: a new user must learn how to reach the settings (issue #68)
-        g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", SHORTCUTS[0].default_combo)) +
+        g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", default_keys("debug"))) +
                  L" to open the settings.";
     load_style(settings);
     g_style.scale = (float)rty::app::px(1000) / 1000;
@@ -2474,7 +2484,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         return g_fetch_state;
     };
     hooks.cancel_download = [hwnd] { cancel_fetch(hwnd); };
-    hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };
+    hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", default_keys("listen")); };
     hooks.done = [&settings](bool skipped) {
         settings.set("app", "first_run", "done");
         LOG_INFO(g_log, "First run %s", skipped ? "skipped" : "finished");

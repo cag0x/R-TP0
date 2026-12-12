@@ -34,6 +34,10 @@ std::wstring ModelCards::describe(const ModelCard& m) const {
 void ModelCards::add(Page& view, bool advanced) {
     view_ = &view;
     if (advanced && !has_more()) return;
+    if (!advanced)  // greta, D8
+        view.intro(
+            L"The model turns speech into text. Bigger models make fewer mistakes but need a stronger "
+            L"graphics card");
     view.group(advanced ? L"More models" : L"Model", advanced);
     for (auto& m : models_) {
         if (m.title.empty() != advanced) continue;
@@ -45,7 +49,7 @@ void ModelCards::add(Page& view, bool advanced) {
             std::string why;
             if (input && source_.choice) input->set("model", source_.choice(name), why);
         });
-        if (m.recommended) view.add_pill(row, L"Recommended");  // as the first run shows it
+        if (m.recommended) view.add_pill(row, L"Recommended", true);  // as the first run shows it
         shown_.push_back({&m, row, radio});
     }
 }

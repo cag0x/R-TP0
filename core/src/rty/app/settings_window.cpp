@@ -277,6 +277,14 @@ std::string SettingsWindow::find(const std::string& arg) {
     return out + " " + narrow(find_->footer());
 }
 
+std::string SettingsWindow::scroll(const std::string& arg) {
+    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+    Page* page = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[sel].page) : nullptr;
+    if (!page) return "err the page shown isn't built on the page kit";
+    if (arg.empty()) return "err usage: scroll <row|top|bottom>";
+    return page->scroll_to(arg) ? "ok scrolled=" + arg : "err no row " + arg + " on this page";
+}
+
 std::string SettingsWindow::page_rows(const std::string& plugin) {
     if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_) || plugin == "subtitles" ||
         (plugin == "outputs" && outputs_page_)) {

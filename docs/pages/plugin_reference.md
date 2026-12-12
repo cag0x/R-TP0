@@ -108,7 +108,7 @@ group}` initializes the common ones in order; set the rest by name.
 
 How each type is drawn: Bool a toggle; Int a number box with its unit after it, or a slider (`style`), or a
 drop-down of its `choices`; Choice a drop-down; Text a text box; Color a swatch with Change…; Hotkey key chips with
-Change… (the user presses the new keys); Folder the path with Open and Change…; File the path with Choose file…
+Change (the user presses the new keys); Folder the path with Open and Change…; File the path with Choose file…
 (`filter`). Fields sit in groups by `group`, in the order the groups first come; each field's `description` is
 under its label.
 

@@ -72,6 +72,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
             }
         }
     };
+    if (!page_.description.empty()) view_.intro(widen(page_.description));
     if (extra) extra(view_, false);
     pass(false);
     if (extra_advanced ||

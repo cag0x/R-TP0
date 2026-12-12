@@ -102,9 +102,9 @@ void HomePage::refresh() {
     input_.get("listen", on);
     bool listening = on == "true";
     view_.set_label(start_, listening ? L"Listening" : L"R-TP0 is off");
-    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak."
+    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak"
                                             : L"Press Start, then play something with speech. Subtitles appear at "
-                                              L"the bottom of your screen.");
+                                              L"the bottom of your screen");
     SetWindowTextW(start_button_, listening ? L"Stop" : L"Start");
     InvalidateRect(start_button_, nullptr, TRUE);
 
@@ -129,7 +129,7 @@ void HomePage::refresh() {
                 if (s.id == current)  // greta: "My own setup" warns what picking another one changes
                     view_.set_description(setup_, current == CUSTOM_SETUP
                                                       ? L"Your own settings. Picking a setup changes the sound, "
-                                                        L"outputs and speech detection."
+                                                        L"outputs and speech detection"
                                                       : widen(s.description));
         }
 
