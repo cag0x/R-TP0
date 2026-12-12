@@ -19,13 +19,15 @@ const std::vector<Synonym>& synonyms() {
         {{L"mic", L"microphone"}, L"Sound"},
         {{L"translate", L"translation"}, L"Show subtitles in"},
         {{L"hotkey", L"keyboard"}, L"Shortcuts"},
-        {{L"gpu", L"graphics card", L"vram"}, L"Speech model"},
+        {{L"gpu", L"vram"}, L"Use the graphics card"},  // greta: the setting that is about the GPU
+        {{L"graphics card"}, L"Speech model"},
         {{L"autostart", L"startup"}, L"Start with Windows"},
         {{L"record", L"transcript"}, L"Save to a file"},
         {{L"chatbox", L"osc"}, L"VRChat chatbox"},
         {{L"font", L"color", L"size"}, L"Subtitles"},  // "colour" is spelt "color" first (search())
         {{L"dark", L"light", L"dark mode", L"theme", L"colors"}, L"Theme"},  // greta: dark mode is looked for elsewhere
         {{L"update", L"updates", L"version"}, L"About and help"},            // What's new is at its top
+        {{L"bigger", L"smaller", L"larger"}, L"Size"},
     };
     return table;
 }
@@ -100,6 +102,26 @@ Hit hit_for(const std::vector<Item>& items, size_t i) {
     return h;
 }
 
+/// Whether one typed word is an everyday word for an item: for "font" in "font size", the Subtitles page's rows.
+/// @param word The typed word.
+/// @param it The item.
+/// @return True if it is a synonym naming the item's row or one of its pages.
+bool means(const std::wstring& word, const Item& it) {
+    for (auto& s : synonyms())
+        for (auto& w : s.words) {
+            if (!same(w, word)) continue;  // typed in full: "co" isn't "color"
+            if (same(it.label, s.target)) return true;
+            for (size_t from = 0;;) {  // each page of "Plugins › VRChat chatbox"
+                size_t at = it.page.find(L" › ", from);
+                if (same(it.page.substr(from, at == std::wstring::npos ? std::wstring::npos : at - from), s.target))
+                    return true;
+                if (at == std::wstring::npos) break;
+                from = at + 3;
+            }
+        }
+    return false;
+}
+
 }  // namespace
 
 bool word_starts(const std::wstring& text, const std::wstring& typed) {
@@ -155,7 +177,18 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
             chose = true;
             break;  // one choice a row: a list of devices would fill the hits
         }
-        if (!chose && !taken[i] && all_start(it.page + L" " + it.group + L" " + it.label + L" " + it.description, said))
+        std::wstring all = it.page + L" " + it.group + L" " + it.label + L" " + it.description;
+        if (!chose && !taken[i] && all_start(it.group, said)) {  // its group's heading counts as its name
+            tiers[1].push_back(hit_for(items, i));
+            continue;
+        }
+        // Every word starts a word of it, or is an everyday word for it ("font size"), in any order; an everyday word
+        // counts only with another word in its name ("text size" isn't every Text setting).
+        bool named = std::any_of(said.begin(), said.end(), [&](auto& w) { return word_starts(it.label, w); });
+        if (!chose && !taken[i] &&
+            std::any_of(said.begin(), said.end(), [&](auto& w) { return word_starts(all, w); }) &&
+            std::all_of(said.begin(), said.end(),
+                        [&](auto& w) { return word_starts(all, w) || (named && means(w, it)); }))
             tiers[3].push_back(hit_for(items, i));
     }
     // One hit a setting: a page that matches stands for rows of its name (its toggle on Where subtitles go, its row
@@ -164,14 +197,19 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
     for (auto& t : tiers)
         for (auto& h : t)
             if (items[h.item].label.empty()) pages.push_back(h.name);
+    std::vector<Hit> ranked;  // by kind; in each, the advanced settings after the others ("language": Languages)
+    for (auto& t : tiers) {
+        std::stable_sort(t.begin(), t.end(),
+                         [&](const Hit& a, const Hit& b) { return !items[a.item].advanced && items[b.item].advanced; });
+        ranked.insert(ranked.end(), t.begin(), t.end());
+    }
     std::vector<Hit> out;
-    for (auto& t : tiers)
-        for (auto& h : t) {
-            bool page = items[h.item].label.empty(), dup = false;
-            for (auto& p : pages) dup |= !page && same(p, h.name);
-            for (auto& o : out) dup |= same(o.name, h.name) && same(o.place, h.place);
-            if (!dup && out.size() < most) out.push_back(h);
-        }
+    for (auto& h : ranked) {
+        bool page = items[h.item].label.empty(), dup = false;
+        for (auto& p : pages) dup |= !page && same(p, h.name);
+        for (auto& o : out) dup |= same(o.name, h.name) && same(o.place, h.place);
+        if (!dup && out.size() < most) out.push_back(h);
+    }
     return out;
 }
 

@@ -84,6 +84,12 @@ static void test_search() {
     TEST_ASSERT_EQUAL(search(v, L"color").size(), search(v, L"colour").size());  // British spelling
     TEST_ASSERT_EQUAL_STRING("Theme", narrow(search(v, L"colours")[0].name).c_str());
     TEST_ASSERT_EQUAL_STRING("About and help", narrow(search(v, L"update")[0].name).c_str());
+    hits = search(v, L"font size");  // two words, any order, one an everyday word for the page
+    TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Size", narrow(search(v, L"bigger")[0].name).c_str());
+    hits = search(v, L"detect");  // a group's heading counts as a name; the advanced row after the page
+    TEST_ASSERT_EQUAL_STRING("Speech detection", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Voice filter", narrow(hits[1].name).c_str());
     TEST_ASSERT_EQUAL(2, (int)search(v, L"home", 2).size());  // at most this many (of 6)
 }
 
