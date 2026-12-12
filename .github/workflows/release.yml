@@ -1,83 +1,119 @@
-# A release: push a tag release/v<version> on main, e.g. `git tag -s release/v0.1.0 && git push origin release/v0.1.0`.
-# Builds and packages like CI, runs the unit tests on Windows, then makes a DRAFT release with the installer, the zip
-# and the unstripped binaries (for reading users' crash dumps with tools/symbolize.sh). A maintainer reviews and publishes it.
+# A stable release: every push to main (a merge from dev) releases the version in CMakeLists.txt, so bump it on dev
+# first; a version already released stops the run. Builds and packages like CI, runs the tests on Windows, then
+# makes a DRAFT release, tag release/v<version>, with the installer, the zip and the unstripped binaries (for reading
+# users' crash dumps with tools/symbolize.sh). A maintainer reviews and publishes it.
+# Then it closes the issues fixed in dev (labelled `awaiting release` by issues.yml).
 name: Release
 on:
   push:
-    tags: ["release/v*"]
+    branches: [main]
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  version:
     runs-on: ubuntu-latest
-    container: debian:trixie
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
+      - name: The version in CMakeLists.txt is not released yet
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -nE 's/^project\(r-tp0 VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)"
+          [[ -n "$version" ]] || { echo "no version in CMakeLists.txt"; exit 1; }
+          if gh release view "release/v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release/v$version exists already: bump the version in CMakeLists.txt on dev"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
       - run: apt-get update && apt-get install -y git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-          fetch-depth: 0
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: The tag names the project's version and is on main
-        id: version
-        shell: bash
-        run: |
-          tag="${GITHUB_REF_NAME#release/v}"
-          project="$(sed -nE 's/^project\(r-tp0 VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)"
-          [[ "$tag" == "$project" ]] || { echo "tag $GITHUB_REF_NAME, but CMakeLists.txt says $project"; exit 1; }
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
-          echo "version=$project" >> "$GITHUB_OUTPUT"
       - run: ./bootstrap.sh --install
       - run: cmake --build build
       - run: cmake --build build --target package
       - run: cmake --build build --target installer
       - name: Symbols (the unstripped binaries)
-        run: |
+        run: |  # the plugins the installer staged (build/stage), unstripped from build/plugins
           cd build && mkdir -p symbols/plugins && cp r-tp0.exe r-tp0-bench.exe symbols/ &&
-            cp plugins/whisper-engine.dll symbols/plugins/ &&
-            (cd symbols && cmake -E tar cf ../r-tp0-${{ steps.version.outputs.version }}-win64-symbols.zip --format=zip .)
-      - uses: actions/upload-artifact@v4
+            for f in stage/plugins/*.dll; do cp "plugins/$(basename "$f")" symbols/plugins/; done &&
+            (cd symbols && cmake -E tar cf ../r-tp0-${{ needs.version.outputs.version }}-win64-symbols.zip --format=zip .)
+      - name: Build tests (ctest -L build)
+        run: ctest --test-dir build -L build --output-on-failure
+      - uses: actions/upload-artifact@v7
         with:
-          name: unit-tests
-          path: build/tests/test_*.exe
-      - uses: actions/upload-artifact@v4
+          name: tests  # every test group: the core's, each plugin's, the cross-module ones
+          path: |
+            build/tests/*.exe
+            build/tests/ci-tests.txt
+            build/plugins/*/tests/*.exe
+            build/plugins/*/tests/ci-tests.txt
+            build/cross-tests/*.exe
+            build/cross-tests/ci-tests.txt
+      - uses: actions/upload-artifact@v7
         with:
           name: release
           path: |
             build/r-tp0-*.zip
             build/r-tp0-*-setup.exe
 
-  unit-tests:
+  tests:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
         with:
-          name: unit-tests
-      - shell: bash
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: tests
+          path: tests
+      - name: The core's, each plugin's, then the cross-module tests (as in CI)
+        shell: bash
         run: |
           fail=0
-          for t in test_*.exe; do
-            case "$t" in test_app.exe|test_whisper.exe) continue;; esac  # they need the app, a desktop, a GPU
-            echo "== $t"; ./"$t" || fail=1
-          done
+          for dir in tests/tests tests/plugins/*/tests tests/cross-tests; do tools/run_tests.sh "$dir" || fail=1; done
           exit $fail
 
   release:
-    needs: [build, unit-tests]
+    needs: [version, build, tests]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "R-TP0 ${{ needs.build.outputs.version }}" --generate-notes \
+          gh release create "release/v${{ needs.version.outputs.version }}" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" \
+            --title "R-TP0 ${{ needs.version.outputs.version }}" --generate-notes \
             r-tp0-*.zip r-tp0-*-setup.exe
+
+  close-issues:  # the issues fixed in dev (issues.yml labelled them) ship in this release
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --label "awaiting release" --state open --limit 1000 \
+              --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" \
+              --comment "Released in release/v${{ needs.version.outputs.version }}."
+            gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --remove-label "awaiting release"
+          done

@@ -1,0 +1,82 @@
+# Architecture {#architecture}
+
+How R-TP0 is put together: the modules, the path from sound to subtitle, the threads, and where data lives.
+
+## Modules
+
+```
+r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
+        \                                   /
+         rty_host (core/src/rty/plugins, core/src/rty/pipeline)
+                         |
+         rty_core (core/src/rty/core)              <- plugin DLLs (plugins/<name>) build on it too
+```
+
+- **rty_core** (`core/src/rty/core`) is what everything builds on, with no GUI and no knowledge of plugins: logging,
+  settings.ini, audio capture and files, the CFAR speech detector, gluing overlapping texts, rendering the subtitle,
+  colors, hotkeys and model downloads; also rty::outputs::SubtitleText, the subtitle's text rules, so output plugins
+  can show what the subtitle shows.
+- **rty_host** (`core/src/rty/plugins`, `core/src/rty/pipeline`) loads plugins and keeps their settings, and runs
+  audio through the detector and an engine: the Listening settings and the offline runner.
+- **The plugin API** is three headers: `plugins/plugin_api.h`, `models/engine.h` and `outputs/output.h`. A plugin
+  includes only the first; see the @ref plugin_reference "plugin reference".
+- **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its tabs, the live pipeline, IPC
+  and the crash handler.
+- **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out.
+- **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, the VRChat chatbox
+  output (`vrchat-osc`, OSC over UDP) and the transcriber output (`transcriber`, the transcript as files). Outputs are plugins too; the on-screen subtitle is the one built in.
+
+## From sound to subtitle
+
+```
+capture --> detector --> engine --> glue --> UI thread --> router --> on-screen subtitle
+ WASAPI      CFAR        plugin    overlap   (posted)                 output plugins
+ 16 kHz      clips       results   words
+```
+
+1. **Capture** (rty::audio::Capture): the chosen device's sound through WASAPI, loopback for an output device or
+   straight from a microphone, converted to 16 kHz mono floats.
+2. **Detection** (rty::audio, `cfar.h`): a CFAR detector, as radar uses, compares each 20 ms cell's power with the
+   noise around it and marks speech. Speech is cut into clips, with a little audio before and after, so the engine
+   only works when someone talks. Its settings are the Listening tab.
+3. **The engine** (rty::models::Engine) turns each clip into results: text, the language, timing, a confidence.
+4. **Glue** (rty::text): clips overlap, so the words a clip repeats from the one before are dropped.
+5. **The router** (rty::outputs::Router), on the UI thread, hands each result to every output that is on: the
+   on-screen subtitle (rty::outputs::OnScreenOutput, which decides which sentences show and when they fade) and the
+   output plugins (the VRChat chatbox mirrors the subtitle with the same rules, rty::plugins::Host::subtitle()).
+   A script connected over IPC as a proxy gets each result first and may change or drop it; scripts listening get
+   what the outputs get (@ref ipc_results "Results over IPC").
+
+The **offline runner** (`pipeline/offline.h`) is the same path over a recorded file, on a simulated clock: each
+engine run advances it by its measured time, so delays match live use while silence is skipped. `r-tp0-bench` and
+the app's `detect` IPC command use it, so benchmarks measure what users get.
+
+## Threads
+
+| Thread | What runs there |
+|---|---|
+| UI thread | the windows and their messages, the router and every output, plugins' settings pages, every IPC command |
+| capture | miniaudio's audio thread (MMCSS "Pro Audio" with WASAPI): the speech detector runs on each block as it arrives, never stalled by the engine, and queues finished clips (rty::app::Pipeline) |
+| pipeline | the engine and the glue on the queued clips while Listening is on; results are posted to the UI thread |
+| IPC listener | accepts connections, each on its own thread that hands its lines to the UI thread (SendMessage), waiting for the reply; a `results` connection's thread sends it results instead |
+| model load, download | loading a model and fetching one, so the windows stay responsive |
+
+Since outputs and IPC both run on the UI thread, they need no locks; whatever the pipeline thread shares with the
+UI or the capture thread (the Listening settings, the detector, the clip queue) is behind a mutex.
+
+## Where data lives
+
+| What | Where |
+|---|---|
+| the app's settings | `%APPDATA%\R-TP0\settings.ini` (rty::settings), or `--settings-dir <folder>` |
+| a plugin's settings | `%APPDATA%\R-TP0\plugins\<name>\settings.ini` |
+| models | `%LOCALAPPDATA%\R-TP0\models` (or `--models-dir <folder>`), or `models\` next to the app; tests serve the catalog's downloads from a local server with `--catalog-url <url>` |
+| the user's own plugins | `%LOCALAPPDATA%\R-TP0\plugins` (shipped ones are in `plugins\` next to the app) |
+| the log, crash dumps, saved clips | `%LOCALAPPDATA%\R-TP0`: `run.log`, `crash.dmp`, `clips\` |
+| the IPC token | `%LOCALAPPDATA%\R-TP0\ipc-token` |
+
+## Names
+
+The project was first called rty: code keeps that prefix (`rty::`, `RTY_`, the plugin magic `RTYPLUG`), and only
+what users see says R-TP0 (`r-tp0.exe`, the folders above). Includes start at `core/src`:
+`#include "rty/core/logging.h"`.

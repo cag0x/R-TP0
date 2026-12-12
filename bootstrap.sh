@@ -6,12 +6,13 @@ cd "$(dirname "$0")"
 
 # Every build tool and library the build needs; README.md lists them for people.
 packages=(
-    cmake ninja-build git g++ curl                                  # build basics
+    cmake ninja-build make git g++ curl                             # build basics
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
     libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
     nsis                                                            # Windows installer
     python3 python3-venv                                            # tools/readdump.py, tools/baseline
     python3-tk libportaudio2 libasound2-plugins                     # tools/viewer: plot window, playback
+    doxygen doxygen-awesome-css cppreference-doc-en-html            # make docs: Doxygen, its theme, std:: links
 )
 
 missing=()
@@ -35,12 +36,14 @@ fi
 [[ -z "${WSL_DISTRO_NAME:-}" || -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
     echo "warning: vulkan-1.dll not found on Windows; install or update the GPU driver" >&2
 
-# Pinned third-party sources (whisper.cpp, miniaudio) are git submodules.
+# Pinned third-party sources (whisper.cpp, miniaudio, inih, libcurl, json, inja, miniz, Unity) are git submodules.
 git -C "$(dirname "$0")" submodule update --init
 
 # The Python tools (tools/baseline, tools/viewer), in a venv inside build/.
 [[ -x build/venv/bin/python ]] || python3 -m venv build/venv
-build/venv/bin/pip install -q -r tools/viewer/requirements.txt
+build/venv/bin/pip install -q -r tools/viewer/requirements.txt -r tools/requirements-dev.txt
+# The git hooks: format (clang-format, ruff) and checks before each commit; see .pre-commit-config.yaml.
+[[ -e .git ]] && build/venv/bin/pre-commit install
 
 # Under WSL, PortAudio (ALSA) reaches the speakers through WSLg's PulseAudio only with ALSA's pulse plugin set as the
 # default device. That's the user's own ~/.asoundrc, so it is only suggested.
@@ -51,4 +54,4 @@ if [[ -n "${WSL_DISTRO_NAME:-}" && ! -f ~/.asoundrc ]]; then
 fi
 
 cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
-echo "configured. build with: cmake --build build"
+echo "configured. build with: make build"

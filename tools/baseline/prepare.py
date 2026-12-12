@@ -12,10 +12,11 @@ Each set is a folder under build/tmp/baseline/sets/ with 16 kHz mono WAV files a
 
 SNR is speech power (over the speech only, not the gaps) against noise power.
 """
+
 import csv
-import subprocess
 import random
 import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -29,8 +30,8 @@ DATA, DL, SETS = BASE / "data", BASE / "download", BASE / "sets"
 RATE = 16000
 SEED = 1234
 
-SESSION_S = 90           # LibriSpeech session length per speaker
-SPEAKERS = 10            # target speakers (the other 30 make the babble)
+SESSION_S = 90  # LibriSpeech session length per speaker
+SPEAKERS = 10  # target speakers (the other 30 make the babble)
 AMI_WINDOWS = [(300, 480), (600, 780)]  # seconds into each meeting
 AMI_MEETINGS = ["ES2004a", "EN2002a"]
 FLEURS_COUNT = 60
@@ -57,7 +58,7 @@ def power(x):
 def librispeech(rng):
     root = DATA / "LibriSpeech/test-clean"
     speakers = sorted(p.name for p in root.iterdir())
-    targets = speakers[::len(speakers) // SPEAKERS][:SPEAKERS]
+    targets = speakers[:: len(speakers) // SPEAKERS][:SPEAKERS]
     others = [s for s in speakers if s not in targets]
 
     def utterances(speaker):
@@ -90,6 +91,7 @@ def librispeech(rng):
 
     # Babble: 6 streams of other speakers' utterances, back to back, summed.
     pool = [path for s in others for path, _ in utterances(s)]
+
     def babble(n):
         mix = np.zeros(n)
         for _ in range(6):
@@ -100,6 +102,7 @@ def librispeech(rng):
         return mix
 
     cafe = sf.read(DATA / "PCAFETER/ch01.wav", dtype="float32")[0]
+
     def cafeteria(n):
         start = int(rng.integers(0, len(cafe)))
         return np.resize(np.roll(cafe, -start), n)  # loops the 5-minute recording if needed
@@ -128,7 +131,7 @@ def ami():
             words.sort()
             for start, end in AMI_WINDOWS:
                 uid = f"{meeting}-{start}"
-                items.append((uid, audio[start * RATE:end * RATE]))
+                items.append((uid, audio[start * RATE : end * RATE]))
                 refs[uid] = " ".join(t for s, e, t in words if s >= start and e <= end)
         write_set(name, items, refs)
 
@@ -137,6 +140,7 @@ def fleurs():
     def table(path):
         with open(path, encoding="utf-8") as f:
             return list(csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+
     english = {}
     for split in ("train", "dev", "test"):
         for row in table(DL / f"fleurs-en_us-{split}.tsv"):
@@ -161,8 +165,19 @@ def tts():
     script = Path(__file__).with_name("tts_script.tsv")
     wav = BASE / "tts_baseline.wav"
     win = lambda p: subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
-    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                    win(Path(__file__).with_name("tts.ps1")), win(script), win(wav)], check=True)
+    subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            win(Path(__file__).with_name("tts.ps1")),
+            win(script),
+            win(wav),
+        ],
+        check=True,
+    )
     audio, rate = sf.read(wav, dtype="float32")
     assert rate == RATE
     lines = [row.split("\t", 1)[1] for row in script.read_text(encoding="utf-8").splitlines() if row]

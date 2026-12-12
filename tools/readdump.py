@@ -8,10 +8,12 @@ The trace is a stack scan: every value on the crashed thread's stack that points
 one of our modules (found under the build dir). It can include a few stale frames from earlier calls, and it skips
 Windows' own DLLs, whose code isn't on disk here. tools/symbolize.sh names the exact unwound trace from run.log.
 """
+
 import os
 import struct
 import subprocess
 import sys
+from pathlib import Path
 
 EXCEPTION_NAMES = {
     0xC0000005: "access violation",
@@ -35,7 +37,7 @@ def localappdata_dump():
 
 class Dump:
     def __init__(self, path):
-        self.data = open(path, "rb").read()
+        self.data = Path(path).read_bytes()
         if self.data[:4] != b"MDMP":
             sys.exit(f"{path}: not a minidump")
         count, rva = struct.unpack_from("<II", self.data, 8)
@@ -46,12 +48,15 @@ class Dump:
             self.streams[kind] = (size, at)
         self.memory = self._memory()
 
-    def u32(self, at): return struct.unpack_from("<I", self.data, at)[0]
-    def u64(self, at): return struct.unpack_from("<Q", self.data, at)[0]
+    def u32(self, at):
+        return struct.unpack_from("<I", self.data, at)[0]
+
+    def u64(self, at):
+        return struct.unpack_from("<Q", self.data, at)[0]
 
     def string(self, rva):
         n = self.u32(rva)
-        return self.data[rva + 4:rva + 4 + n].decode("utf-16-le")
+        return self.data[rva + 4 : rva + 4 + n].decode("utf-16-le")
 
     def modules(self):
         if MODULE_LIST not in self.streams:
@@ -84,7 +89,7 @@ class Dump:
     def read(self, address, size):
         for start, offset, length in self.memory:
             if start <= address and address + size <= start + length:
-                return self.data[offset + address - start:offset + address - start + size]
+                return self.data[offset + address - start : offset + address - start + size]
         return None
 
     def threads(self):  # [(thread id, stack start, stack bytes, context offset)]
@@ -97,7 +102,7 @@ class Dump:
             tid = self.u32(t)
             stack_start, stack_size, stack_rva = self.u64(t + 24), self.u32(t + 32), self.u32(t + 36)
             context_rva = self.u32(t + 44)
-            out.append((tid, stack_start, self.data[stack_rva:stack_rva + stack_size], context_rva))
+            out.append((tid, stack_start, self.data[stack_rva : stack_rva + stack_size], context_rva))
         return out
 
     def exception(self):  # (thread id, code, address, parameters, context offset) or None
@@ -114,7 +119,7 @@ class PeFile:
 
     def __init__(self, path):
         self.path = path
-        d = open(path, "rb").read()
+        d = Path(path).read_bytes()
         pe = struct.unpack_from("<I", d, 0x3C)[0]
         self.timestamp = struct.unpack_from("<I", d, pe + 8)[0]
         n_sections, opt_size = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
@@ -129,7 +134,7 @@ class PeFile:
     def bytes_at(self, rva, n):
         for va, size, raw, raw_size in self.sections:
             if va <= rva and rva + n <= va + raw_size:
-                return self.d[raw + rva - va:raw + rva - va + n]
+                return self.d[raw + rva - va : raw + rva - va + n]
         return None
 
     def follows_call(self, rva):
@@ -163,8 +168,12 @@ def find_local(build_dir, name, stamp):
 def symbolize(pe, rvas):
     if not rvas:
         return []
-    out = subprocess.run(["x86_64-w64-mingw32-addr2line", "-f", "-C", "-i", "-p", "-e", pe.path] +
-                         [hex(pe.image_base + r) for r in rvas], capture_output=True, text=True).stdout
+    out = subprocess.run(
+        ["x86_64-w64-mingw32-addr2line", "-f", "-C", "-i", "-p", "-e", pe.path]
+        + [hex(pe.image_base + r) for r in rvas],
+        capture_output=True,
+        text=True,
+    ).stdout
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/"
     names = []  # one per address: inlined callers (-i) come as extra " (inlined by) ..." lines, joined here
     for line in out.splitlines():
@@ -204,8 +213,10 @@ def main():
         tid, code, address, params, context = exc
         what = EXCEPTION_NAMES.get(code, "exception")
         if code == 0xC0000005 and len(params) >= 2:
-            what += f" {['reading', 'writing', '?', '?', '?', '?', '?', '?', 'executing'][min(params[0], 8)]}" \
-                    f" {params[1]:#x}"
+            what += (
+                f" {['reading', 'writing', '?', '?', '?', '?', '?', '?', 'executing'][min(params[0], 8)]}"
+                f" {params[1]:#x}"
+            )
         name, offset, _ = where(address)
         print(f"\ncrash: {what} (code {code:#010x}) at {name or '?'}+{offset:#x}, thread {tid}")
         threads = [t for t in dump.threads() if t[0] == tid]

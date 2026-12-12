@@ -1,0 +1,43 @@
+/// @file
+/// Implementation of rty/outputs/on_screen.h.
+/// @ingroup host
+#include "rty/outputs/on_screen.h"
+#include <chrono>
+#include <utility>
+
+namespace rty::outputs {
+
+using namespace models;
+
+OnScreenOutput::OnScreenOutput(std::function<void(const std::string&)> show, std::function<void(bool)> set_visible,
+                               const render::Style& style, Clock now)
+    : text_(style.sentences),
+      show_(std::move(show)),
+      set_visible_(std::move(set_visible)),
+      style_(style),
+      now_(now ? std::move(now) : [] {
+          return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now().time_since_epoch())
+              .count();
+      }) {}
+
+bool OnScreenOutput::start() {
+    set_visible_(true);
+    return true;
+}
+
+void OnScreenOutput::on_result(const Result& r) {
+    text_.set_keep(style_.sentences);
+    if (text_.apply(r)) show_(text_.text());
+    last_change_ = now_();
+}
+
+void OnScreenOutput::tick() {
+    if (style_.linger_ms <= 0 || text_.empty() || now_() - last_change_ < style_.linger_ms) return;
+    if (text_.drop_oldest()) show_(text_.text());
+    last_change_ = now_();  // the next sentence gets its own linger time
+}
+
+void OnScreenOutput::stop() { set_visible_(false); }
+
+}  // namespace rty::outputs

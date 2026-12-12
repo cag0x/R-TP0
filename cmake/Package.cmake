@@ -22,13 +22,18 @@ if(RTY_WHISPER)
 endif()
 rty_notice("miniaudio, public domain or MIT No Attribution" ${CMAKE_SOURCE_DIR}/third_party/miniaudio/LICENSE)
 rty_notice("inih, BSD-3-Clause" ${CMAKE_SOURCE_DIR}/third_party/inih/LICENSE.txt)
+rty_notice("libcurl, curl license (MIT-like)" ${CMAKE_SOURCE_DIR}/third_party/curl/COPYING)
+rty_notice("nlohmann/json (transcriber plugin), MIT" ${CMAKE_SOURCE_DIR}/third_party/json/LICENSE.MIT)
+rty_notice("inja (transcriber plugin), MIT" ${CMAKE_SOURCE_DIR}/third_party/inja/LICENSE)
+rty_notice("miniz (transcriber plugin), MIT" ${CMAKE_SOURCE_DIR}/third_party/miniz/LICENSE)
 rty_notice("MinGW-w64 runtime (CRT, winpthreads), as packaged by Debian" ${RTY_MINGW_COPYRIGHT})
 file(WRITE ${notices} "${text}")
 
 install(TARGETS r-tp0 r-tp0-bench RUNTIME DESTINATION .)
-if(RTY_WHISPER)
-    install(TARGETS whisper-engine RUNTIME DESTINATION plugins)
-endif()
+install(TARGETS ${RTY_SHIPPED_PLUGINS} RUNTIME DESTINATION plugins)  # the root CMakeLists.txt lists them
+# Python scripts for results over IPC (docs/pages/ipc.md): the client and its examples.
+install(FILES ${CMAKE_SOURCE_DIR}/tools/results/r_tp0_results.py ${CMAKE_SOURCE_DIR}/tools/results/uppercase_proxy.py
+              ${CMAKE_SOURCE_DIR}/tools/results/word_transcript.py DESTINATION scripts)
 install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/README.md ${notices} DESTINATION .)
 
 set(CPACK_STRIP_FILES ON)  # debug info stays in the build's binaries, for tools/symbolize.sh on users' crash dumps
@@ -49,10 +54,7 @@ if(MAKENSIS)
                 -DOUT=${CMAKE_BINARY_DIR}/r-tp0-${PROJECT_VERSION}-setup.exe ${CMAKE_SOURCE_DIR}/installer/r-tp0.nsi
         COMMENT "Building r-tp0-${PROJECT_VERSION}-setup.exe"
         VERBATIM)
-    add_dependencies(installer r-tp0 r-tp0-bench)
-    if(RTY_WHISPER)
-        add_dependencies(installer whisper-engine)
-    endif()
+    add_dependencies(installer r-tp0 r-tp0-bench ${RTY_SHIPPED_PLUGINS})
 else()
     message(WARNING "makensis not found: no installer target (run ./bootstrap.sh --install)")
 endif()

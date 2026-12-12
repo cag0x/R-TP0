@@ -1,0 +1,53 @@
+/// @file
+/// What each of R-TP0's namespaces holds.
+
+/// @namespace rty
+/// R-TP0: everything of ours, and the UTF-8 helpers widen() and narrow().
+
+/// @namespace rty::app
+/// The app (r-tp0.exe): its windows, pages, IPC and crash handling.
+
+/// @namespace rty::audio
+/// Audio in and out: capture, files, playback, and the speech detector.
+
+/// @namespace rty::color
+/// Colors: RGBA, HSV and HSL, and their "#RRGGBBAA" form.
+
+/// @namespace rty::download
+/// Model downloads, checked against their SHA-256.
+
+/// @namespace rty::hotkey
+/// Global shortcuts and their text form, like "Ctrl+Alt+U".
+
+/// @namespace rty::logging
+/// The log: loggers tagged by where they are, backends where the lines go.
+
+/// @namespace rty::models
+/// Engines: the interface speech recognition and translation plugins implement.
+
+/// @namespace rty::outputs
+/// Outputs: the on-screen subtitle, the router, and the interface of output plugins.
+
+/// @namespace rty::pipeline
+/// What runs audio through the detector and an engine: the Listening settings and the offline runner.
+
+/// @namespace rty::plugins
+/// The plugin API, and the host that loads plugins and their settings.
+
+/// @namespace rty::render
+/// Drawing the subtitle.
+
+/// @namespace rty::settings
+/// settings.ini: reading, writing, and where it lives.
+
+/// @namespace rty::text
+/// Text from consecutive clips, glued into sentences.
+
+/// @namespace rty::trace
+/// Debug marks on the audio's timeline, for tools/viewer.
+
+/// @namespace rty::vrchat
+/// The VRChat chatbox plugin's own code.
+
+/// @namespace rty::whisper
+/// The whisper engine plugin's own code.

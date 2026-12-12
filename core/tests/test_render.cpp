@@ -1,0 +1,93 @@
+// Unit test for rty::render: wrap (each character is 10 px wide) and the close button.
+#include "rty/core/render.h"
+#include "rty_test.h"
+#include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
+#include <gdiplus.h>
+
+// GDI+ for the drawing tests, started once: a restart after GdiplusShutdown crashes in GDI+'s cached
+// StringFormat::GenericTypographic().
+static void start_gdiplus() {
+    static ULONG_PTR token = [] {
+        ULONG_PTR t;
+        Gdiplus::GdiplusStartupInput input;
+        Gdiplus::GdiplusStartup(&t, &input, nullptr);
+        return t;
+    }();
+    (void)token;
+}
+
+using Paragraphs = std::vector<std::vector<std::wstring>>;
+
+static std::string show(const Paragraphs& ps) {  // "| 'a b' 'c' | ''": paragraphs, then their lines
+    std::string out;
+    for (auto& p : ps) {
+        out += out.empty() ? "|" : " |";
+        for (auto& l : p) out += " '" + std::string(l.begin(), l.end()) + "'";
+    }
+    return out;
+}
+static void wraps(const wchar_t* text, int width, const Paragraphs& want) {
+    auto measure = [](const std::wstring& s) { return (int)s.size() * 10; };
+    ASSERT_STR(show(want), show(rty::render::wrap(text, width, measure)));
+}
+
+static void test_fits_on_one_line() { wraps(L"hello world", 200, {{L"hello world"}}); }
+static void test_wraps_at_the_width() { wraps(L"aaa bbb ccc", 70, {{L"aaa bbb", L"ccc"}}); }
+static void test_exact_fit_stays() { wraps(L"aaa bbb", 70, {{L"aaa bbb"}}); }
+static void test_long_word_own_line() { wraps(L"a verylongword b", 50, {{L"a", L"verylongword", L"b"}}); }
+static void test_newline_splits_paragraphs() { wraps(L"one\ntwo", 200, {{L"one"}, {L"two"}}); }
+static void test_spaces_collapse() { wraps(L"  a   b  ", 200, {{L"a b"}}); }
+static void test_empty_text_one_empty_line() { wraps(L"", 200, {{L""}}); }
+static void test_empty_paragraph_kept() { wraps(L"a\n\nb", 200, {{L"a"}, {L""}, {L"b"}}); }
+
+// The button stays clear of the 8 px resize edge; its x is the background color, opaque, on a text-colored disc.
+static void test_close_button() {
+    start_gdiplus();
+    rty::render::Style style;  // white text on a translucent black box
+    {
+        rty::render::Image image = rty::render::draw(L"hi", 300, style);
+        TEST_ASSERT_NOT_NULL(image.bitmap);
+        RECT r = rty::render::close_button(image.width);
+        TEST_ASSERT_TRUE(r.right <= image.width - 8 && r.left >= 0 && r.bottom <= image.height);
+        rty::render::draw_close_button(image, style);
+        DIBSECTION dib;
+        GetObject(image.bitmap, sizeof dib, &dib);
+        auto pixel = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x]; };
+        int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+        TEST_ASSERT_EQUAL_HEX32(0xFF000000, pixel(cx, cy));          // the x: opaque black
+        TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, pixel(cx, r.top + 3));   // the disc: white
+        TEST_ASSERT_EQUAL_HEX32(0xC8000000, pixel(r.left - 3, cy));  // beside it: the box, untouched
+        DeleteObject(image.bitmap);
+    }
+}
+
+// Borders are off by default; on, the frame takes the box's edge and the outline puts its color around the letters.
+static void test_borders() {
+    start_gdiplus();
+    auto count = [](const rty::render::Style& style, UINT32 argb, UINT32* corner) {
+        rty::render::Image image = rty::render::draw(L"Hello", 300, style);
+        TEST_ASSERT_NOT_NULL(image.bitmap);
+        DIBSECTION dib;
+        GetObject(image.bitmap, sizeof dib, &dib);
+        auto* px = (const UINT32*)dib.dsBm.bmBits;
+        int n = 0;
+        for (int i = 0; i < image.width * image.height; ++i) n += px[i] == argb;
+        *corner = px[0];
+        DeleteObject(image.bitmap);
+        return n;
+    };
+    rty::render::Style style;  // white text on translucent black; outline black, frame white
+    UINT32 corner;
+    TEST_ASSERT_EQUAL(0, count(style, 0xFF000000, &corner));  // no opaque black without the outline
+    TEST_ASSERT_EQUAL_HEX32(0xC8000000, corner);              // the box, no frame
+    style.text_border = true;
+    TEST_ASSERT_GREATER_THAN(20, count(style, 0xFF000000, &corner));  // the outline
+    style.background_border = true;
+    count(style, 0xFF000000, &corner);
+    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
+}
+
+RTY_TESTS(RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_fits_on_one_line);
+          RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line);
+          RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
+          RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)

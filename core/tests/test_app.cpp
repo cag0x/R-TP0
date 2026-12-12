@@ -1,0 +1,554 @@
+// The app as a user drives it: started for real, driven over IPC, checked by its replies, run.log and files.
+#include <algorithm>
+#include <cstdlib>
+#include "app_test.h"
+#include "rty/plugins/plugin_api.h"
+
+using app_test::send;
+using app_test::start_app;
+using app_test::tmp;
+
+static int box_height() {
+    std::smatch m;
+    std::string state = send("state");
+    if (!std::regex_search(state, m, std::regex(R"(rect=-?\d+,-?\d+,\d+,(\d+))"))) return -1;
+    return std::atoi(m[1].str().c_str());
+}
+
+static bool is_png(const std::string& path) {
+    return app_test::read_file(rty::widen(path)).rfind("\x89PNG\r\n\x1a\n", 0) == 0;
+}
+
+static void test_starts_with_plugins() {
+    EXPECT("err no running instance", "ping");
+    start_app("start");
+    EXPECT("ok " RTY_VERSION, "version");
+    EXPECT("ok visible=1 topmost=1", "state");
+    EXPECT_HAS("debug=hidden", "state");
+    EXPECT_HAS("text=R-TP0 is running. Press Ctrl+Alt+U to open the settings.", "state");  // first start: the hint
+    EXPECT("ok tab=input", "debug-tab");  // opens on the user's settings, not the log
+    std::string plugins = send("plugins");
+    using rty::plugins::ABI_VERSION;  // bad-abi is built for the next one
+    std::string bad_abi = "bad-abi.dll REJECTED built for plugin ABI " + std::to_string(ABI_VERSION + 1) +
+                          ", this app needs " + std::to_string(ABI_VERSION);
+    for (std::string want : {"echo-engine engine 1.0", "echo-output output 1.0",
+                             "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)", bad_abi.c_str(),
+                             "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
+                             "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
+                             "not-a-dll.dll REJECTED can't load it"})
+        TEST_ASSERT_TRUE_MESSAGE(plugins.find(want) != std::string::npos, want.c_str());
+    EXPECT("ok results=1 flags=2 language=en text=echo 16000 samples", "plugin-test echo-engine");
+    EXPECT("err no loaded engine plugin named bad-magic", "plugin-test bad-magic");
+    EXPECT_LOG(R"(rejected .*bad-magic\.dll: not an R-TP0 plugin)");
+    EXPECT_LOG(R"(\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:\d+  created)");
+    // A second copy finds the first, has it show its settings window and exits 3; the first keeps the log.
+    TEST_ASSERT_EQUAL(3, app_test::launch(L"--settings-dir \"" + app_test::g_settings + L"\"", 10000));
+    EXPECT_HAS("debug=visible", "state");
+    EXPECT_LOG(R"(info  \[App\] main\.cpp:\d+  started)");
+}
+
+static void test_ipc_token() {
+    start_app("token");
+    std::wstring file = app_test::local_dir() + L"\\ipc-token";
+    std::string token = app_test::read_file(file);
+    TEST_ASSERT_EQUAL(64, token.size());  // 256 random bits, in hex
+    app_test::write_file(file, "wrong");
+    std::string reply = send("ping");
+    app_test::write_file(file, token);
+    ASSERT_STR("err bad token", reply);
+    EXPECT("ok pong", "ping");
+    EXPECT_LOG("a connection without the right token was refused");
+}
+
+static void test_capture_loopback() {
+    start_app("capture");
+    EXPECT("ok recording", "capture start");  // the default output, silent or not
+    Sleep(1000);
+    std::string got = send("capture take echo-engine");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(got, std::regex(R"(seconds=(0\.[89]|1\.\d).*text=echo 1\d{4} samples)")),
+                             got.c_str());
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("ok recording", "capture start");
+    Sleep(1000);
+    EXPECT("ok seconds=1", "capture save " + tmp("app-capture.wav"));
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("err usage: capture", "capture sideways");
+}
+
+static void test_devices_by_driver() {
+    start_app("drivers");
+    std::string got = send("devices");
+    TEST_ASSERT_TRUE_MESSAGE(got.find(" | WASAPI: Output: ") != std::string::npos, got.c_str());
+    // Grouped: every WASAPI source, then DirectSound, then MME, each driver's microphone opened through it.
+    const char* drivers[] = {"WASAPI", "DirectSound", "MME"};
+    bool recorded[3] = {};
+    size_t last_group = 0;
+    std::regex source(R"( \| (\w+): (Output|Microphone): ([^|]*[^ |]))");
+    std::smatch m;
+    for (auto it = got.cbegin(); std::regex_search(it, got.cend(), m, source); it = m[0].second) {
+        size_t group = std::find(drivers, drivers + 3, m[1].str()) - drivers;
+        TEST_ASSERT_TRUE_MESSAGE(group < 3 && group >= last_group, got.c_str());
+        last_group = group;
+        if (m[2] != "Microphone" || recorded[group]) continue;
+        recorded[group] = true;  // the first microphone of each driver records through it
+        EXPECT("ok recording", "capture start " + m[1].str() + ": Microphone: " + m[3].str());
+        Sleep(1500);
+        EXPECT("ok seconds=1", "capture save " + tmp("app-capture-" + m[1].str() + ".wav"));
+    }
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("err no source MME: Microphone: nothing", "capture start MME: Microphone: nothing");
+}
+
+static void test_listening_and_lost_device() {
+    start_app("listen");
+    EXPECT("ok |", "devices");
+    EXPECT("ok source=Default output", "plugin-setting input source");
+    EXPECT("ok engine=echo-engine", "plugin-setting input engine");
+    EXPECT("ok listen=false", "plugin-setting input listen");
+    if (send("plugin-setting input model").find(".bin") != std::string::npos) {  // a model file to listen with
+        EXPECT("ok listen=true", "plugin-setting input listen true");
+        Sleep(500);
+        EXPECT("ok running=1", "live state");
+        EXPECT("ok", "live heard");
+        EXPECT("ok listen=false", "plugin-setting input listen false");
+        Sleep(500);
+        EXPECT("ok running=0", "live state");
+    }
+    // A device that goes away (unplugged, disabled): listening waits and carries on by itself when it's back.
+    EXPECT("ok running=1 waiting=0", "live start echo-engine");
+    EXPECT("ok running=1", "live lose");
+    Sleep(1500);
+    EXPECT("ok running=1 waiting=0", "live state");
+    EXPECT_HAS(" wait_p99=", "live state");  // how long audio waits for the detector
+    EXPECT_LOG("the default output is gone: waiting for it");
+    EXPECT_LOG("the default output is back: listening again");
+    EXPECT("ok running=0", "live stop");
+}
+
+// The subtitle's text once it contains part, polled (results from a proxy arrive later); "" if it never does.
+static std::string subtitle_has(const std::string& part) {
+    std::string state;
+    for (int i = 0; i < 40; ++i, Sleep(50))
+        if ((state = send("state")).find(part) != std::string::npos) return state;
+    return "";
+}
+
+static void test_results_over_ipc() {
+    start_app("results");
+    std::string line;
+    uintptr_t listener = ipc_open("results listen");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    ASSERT_STR("ok", line);
+    EXPECT("ok", "result final plain");  // no proxy: straight to the outputs and the listener
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("flags":["final"])") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"plain")") != std::string::npos, line.c_str());
+
+    uintptr_t proxy = ipc_open("results proxy 1500");
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ASSERT_STR("ok", line);
+    uintptr_t second = ipc_open("results proxy");
+    TEST_ASSERT_TRUE(ipc_read(second, line, 2000));
+    ASSERT_STR("err a proxy is already connected", line);
+    ipc_close(second);
+
+    EXPECT("ok", "result clear+final original");  // the proxy changes it
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("id":1)") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE(send("state").find("text=original") == std::string::npos);  // held: no output has it yet
+    ipc_write(proxy, R"({"id":1,"text":"changed"})");
+    TEST_ASSERT_FALSE(subtitle_has("text=changed").empty());
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"changed")") != std::string::npos, line.c_str());
+
+    EXPECT("ok", "result clear+final dropped");  // the proxy drops it
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ipc_write(proxy, R"({"id":2,"drop":true})");
+    EXPECT("ok", "result clear+final next");  // unanswered: passed on as it was after 1.5 s
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 4000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"next")") != std::string::npos, line.c_str());  // not "dropped"
+
+    ipc_close(proxy);  // gone: results go straight on again
+    Sleep(300);
+    EXPECT("ok", "result clear+final direct");
+    EXPECT_HAS("text=direct", "state");
+    ipc_close(listener);
+}
+
+static void test_outputs_get_results() {
+    start_app("outputs");
+    EXPECT("ok on-screen built-in running | echo-output 1.0 off", "outputs");  // the subtitle on, plugins off
+    EXPECT("ok", "result final hello from the app");
+    EXPECT_HAS("text=hello from the app", "state");
+    EXPECT("ok echo-output running", "output echo-output on");
+    EXPECT("ok", "result final hello from the app");
+    EXPECT("ok", "result partial and more");
+    EXPECT_HAS("text=hello from the app hello from the app and more", "state");  // partial follows final
+    EXPECT("ok", "result clear+final+paragraph fresh");
+    EXPECT_HAS("text=fresh", "state");
+    EXPECT("err usage: result", "result loud nope");
+    EXPECT_LOG(
+        R"(\[Sender\]\[echo-output\]\[Plugins\]\[App\] echo_output\.cpp:\d+  echo: got "hello from the app" flags=2)");
+    EXPECT("ok on-screen off", "output on-screen off");
+    EXPECT("ok visible=0", "state");
+    EXPECT("ok on-screen running", "output on-screen on");
+    EXPECT("ok visible=1", "state");
+    EXPECT("err no output named nope", "output nope on");
+    EXPECT("err usage: output <name> on|off", "output on-screen maybe");
+    EXPECT("ok tab=outputs", "debug-tab outputs");
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok", "theme dark");
+    EXPECT("ok", "screenshot debug " + tmp("app-outputs-dark.png"));
+}
+
+static void test_subtitle_style() {
+    start_app("style");
+    EXPECT("ok", "text héllo wörld, 你好");
+    EXPECT_HAS("text=héllo wörld, 你好", "state");  // UTF-8 round-trips
+    int h1 = box_height();
+    EXPECT("ok font_size=28", "get font_size");
+    EXPECT("ok font_size=40", "set font_size 40");
+    EXPECT("err font_size must be 8-144", "set font_size 999");
+    EXPECT("err font_size must be 8-144", "set font_size 12abc");
+    EXPECT("err unknown setting: colour", "get colour");
+    EXPECT("ok font=Consolas", "set font Consolas");
+    EXPECT("ok line_spacing=150", "set line_spacing 150");
+    EXPECT("ok paragraph_spacing=30", "set paragraph_spacing 30");
+    int h2 = box_height();
+    TEST_ASSERT_GREATER_THAN_MESSAGE(h1, h2, "a bigger font grows the box");
+    EXPECT("ok", "text first paragraph\\nsecond paragraph");
+    TEST_ASSERT_GREATER_THAN_MESSAGE(h2, box_height(), "a second paragraph grows the box");
+    EXPECT("ok debug=visible", "debug");
+    EXPECT("ok tab=settings", "debug-tab settings");
+    EXPECT("err unknown tab: foo", "debug-tab foo");
+    EXPECT("ok font_size=40", "debug-control font_size");  // IPC `set` reached the Settings page
+    EXPECT("ok font=Consolas", "debug-control font");
+    EXPECT("ok font_size=32", "debug-control font_size 32");  // typing into the Settings page...
+    EXPECT("ok font_size=32", "get font_size");               // ...changes the style
+    EXPECT("ok font=Arial", "debug-control font Arial");
+    EXPECT("ok font=Arial", "get font");
+    EXPECT("ok font_size=999", "debug-control font_size 999");  // out of range: the control shows it...
+    EXPECT("ok font_size=32", "get font_size");                 // ...the style keeps the last valid value
+    EXPECT("err unknown control: colour", "debug-control colour");
+    EXPECT("ok text_color=#FFFFFFFF", "get text_color");
+    EXPECT("ok background_color=#000000C8", "get background_color");
+    EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
+    EXPECT("err text_color must be #RRGGBB or #RRGGBBAA", "set text_color gold");
+    EXPECT("ok text_color=#FFD700FF", "debug-control text_color");                        // reached the swatch
+    EXPECT("ok background_color=#10203080", "debug-control background_color #10203080");  // as if picked...
+    EXPECT("ok background_color=#10203080", "get background_color");                      // ...changes the style
+    EXPECT("err can't set control background_color to blue", "debug-control background_color blue");
+    EXPECT("ok", "debug-log-has background_color = #10203080");
+}
+
+// Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
+// page; in edit mode the mouse over the subtitle highlights its frame, even with the borders off.
+static void test_subtitle_borders() {
+    start_app("borders");
+    EXPECT("ok", "text Borders");
+    EXPECT("ok text_border=false", "get text_border");
+    EXPECT("ok background_border=false", "get background_border");
+    EXPECT("ok", "screenshot subtitle " + tmp("app-borders-off.png"));
+    EXPECT("ok text_border=true", "set text_border true");
+    EXPECT("err text_border must be true or false", "set text_border yes");
+    EXPECT("ok text_border_width=3", "set text_border_width 3");
+    EXPECT("err text_border_width must be 1-10", "set text_border_width 11");
+    EXPECT("ok text_border_color=#202060FF", "set text_border_color #202060");
+    EXPECT("ok background_border=true", "set background_border true");
+    EXPECT("ok background_border_width=4", "set background_border_width 4");
+    EXPECT("ok background_border_color=#FFD700FF", "set background_border_color #ffd700");
+    EXPECT("ok", "screenshot subtitle " + tmp("app-borders-on.png"));
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok tab=settings", "debug-tab settings");
+    EXPECT("ok text_border=true", "debug-control text_border");                     // IPC `set` reached the checkbox
+    EXPECT("ok background_border=false", "debug-control background_border false");  // as if unticked...
+    EXPECT("ok background_border=false", "get background_border");                  // ...changes the style
+    EXPECT("ok background_border_color=#FFD700FF", "debug-control background_border_color");
+    EXPECT("ok", "screenshot debug " + tmp("app-borders-settings.png"));
+    EXPECT_HAS("highlight=0", "subtitle");
+    EXPECT_HAS("highlight=1", "subtitle hover");  // edit mode: the frame lights up at once, borders on or off
+    EXPECT("ok", "screenshot subtitle " + tmp("app-borders-hover.png"));
+    EXPECT_HAS("highlight=0", "subtitle leave");
+    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT_HAS("highlight=0", "subtitle hover");  // not out of edit mode
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
+    start_app("borders", true);
+    EXPECT("ok text_border=true", "get text_border");  // kept
+    EXPECT("ok text_border_width=3", "get text_border_width");
+    EXPECT("ok background_border=false", "get background_border");
+}
+
+static void test_color_picker() {
+    start_app("picker");
+    EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok tab=settings", "debug-tab settings");
+    EXPECT("err no picker open", "picker state");
+    EXPECT("ok picker=text_color", "picker open text_color");
+    EXPECT("ok mode=hsv color=#FFD700FF", "picker state");
+    EXPECT("ok mode=hsv color=#FF0000FF h=0 s=100 v=100 a=100", "picker type hex #FF0000");
+    EXPECT("ok mode=hsv color=#800000FF h=0 s=100 v=50", "picker type v 50");
+    EXPECT("ok mode=hsl", "picker mode hsl");
+    EXPECT("ok mode=hsl color=#800000FF h=0 s=100 l=25", "picker state");
+    EXPECT("ok mode=hsl color=#000000FF h=0 s=100 l=0", "picker type l 0");    // black, but HSL keeps saturation...
+    EXPECT("ok mode=hsl color=#FF0000FF h=0 s=100 l=50", "picker type l 50");  // ...so red comes back
+    EXPECT("ok mode=rgb", "picker mode rgb");
+    EXPECT("ok mode=rgb color=#FFFF00FF r=255 g=255 b=0", "picker type g 255");
+    EXPECT("ok mode=rgb color=#FFFF0080 r=255 g=255 b=0 a=50", "picker type a 50");
+    EXPECT("ok text_color=#FFFF0080", "get text_color");            // live preview while the picker is open
+    EXPECT("ok mode=rgb color=#FFFFFF80", "picker click 150 170");  // centre of the circle: no saturation
+    EXPECT("ok mode=rgb color=#FF000080", "picker click 270 170");  // right edge: hue 0, full saturation
+    EXPECT("ok mode=rgb color=#FF000080", "picker type hex nope");  // not a color yet: ignored
+    EXPECT("err usage: picker type", "picker type h 10");           // no H box in RGB mode
+    EXPECT("ok", "screenshot picker " + tmp("app-picker.png"));
+    TEST_ASSERT_TRUE_MESSAGE(is_png(tmp("app-picker.png")), "the screenshot is a PNG");
+    EXPECT("ok text_color=#FFD700FF", "picker cancel");  // back to where it started
+    EXPECT("ok text_color=#FFD700FF", "get text_color");
+    EXPECT("err no picker open", "picker state");
+    EXPECT("ok picker=background_color", "picker open background_color");
+    EXPECT("ok mode=hsv color=#00FF0040", "picker type hex #00ff0040");
+    EXPECT("ok background_color=#00FF0040", "picker ok");
+    EXPECT("ok background_color=#00FF0040", "get background_color");
+    EXPECT("ok", "debug-log-has background_color = #00FF0040");
+    EXPECT("ok", "debug-log-has [DebugWindow][App]");
+}
+
+static void test_theme_follows_windows() {
+    start_app("theme");
+    DWORD light = 1, size = sizeof light;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+    std::string system = std::string("ok theme=") + (light ? "light" : "dark") + " mode=system";
+    EXPECT(system, "theme");
+    EXPECT("ok theme=light mode=light", "theme light");
+    EXPECT("ok theme=dark mode=dark", "theme dark");
+    EXPECT("err usage: theme [system|dark|light]", "theme purple");
+    EXPECT(system, "theme system");
+}
+
+static void test_plugin_settings_page() {
+    start_app("plugin-page");
+    EXPECT("ok tab=echo output", "debug-tab Echo output");
+    EXPECT("ok repeat=1", "plugin-setting echo-output repeat");
+    EXPECT("ok repeat=3", "plugin-setting echo-output repeat 3");
+    EXPECT("err repeat must be a whole number from 1 to 5", "plugin-setting echo-output repeat 9");
+    EXPECT("ok repeat=3", "plugin-setting echo-output repeat");
+    EXPECT("ok prefix=hi there", "plugin-setting echo-output prefix hi there");
+    EXPECT("ok loud=true", "plugin-setting echo-output loud true");
+    EXPECT("err loud must be true or false", "plugin-setting echo-output loud yes");
+    EXPECT("ok mood=grumpy", "plugin-setting echo-output mood grumpy");
+    EXPECT("err mood must be one of: calm happy grumpy", "plugin-setting echo-output mood sad");
+    EXPECT("ok tint=#FF8000C0", "plugin-setting echo-output tint #ff8000c0");
+    EXPECT("err no field nope", "plugin-setting echo-output nope 1");
+    EXPECT("err no settings page for plugin echo-engine", "plugin-setting echo-engine x");
+    EXPECT("ok", "debug-log-has [echo-output][DebugWindow][App]");
+    EXPECT("ok", "debug-log-has setting repeat = 3");
+    EXPECT("ok echo-output running", "output echo-output on");
+    EXPECT("ok", "result final hello from the app");
+    EXPECT("ok", "debug-log-has hi there: got");
+    EXPECT("ok", "result final set-field mood happy");  // the plugin sets its own field (Host::set_field)
+    std::string mood;
+    for (int i = 0; i < 40 && (mood = send("plugin-setting echo-output mood")) != "ok mood=happy"; ++i) Sleep(50);
+    TEST_ASSERT_EQUAL_STRING("ok mood=happy", mood.c_str());
+    EXPECT("ok", "debug-log-has on_change mood = happy");
+    std::string log = app_test::run_log();
+    size_t lines = 0;
+    for (size_t at = 0; (at = log.find("hi there: got \"hello from the app\"", at)) != std::string::npos; ++at) ++lines;
+    TEST_ASSERT_EQUAL_MESSAGE(3, lines, "repeat=3 gives 3 lines");
+    EXPECT_LOG("on_change repeat = 1");  // the plugin got its defaults at start
+    EXPECT("ok debug=visible", "debug show");
+    for (const char* theme : {"dark", "light"}) {
+        EXPECT("ok", std::string("theme ") + theme);
+        EXPECT("ok", "screenshot debug " + tmp(std::string("app-plugin-page-") + theme + ".png"));
+    }
+    EXPECT("ok", "theme system");
+    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT("err the debug window is hidden", "screenshot debug " + tmp("app-hidden.png"));
+}
+
+static void test_log_levels() {
+    start_app("log");
+    EXPECT("err unknown command: bogus", "bogus");
+    EXPECT("ok log-level=info", "log-level");
+    EXPECT("ok log-level=debug", "log-level debug");
+    EXPECT("ok", "debug-log-has [Ipc][App]");
+    EXPECT("err not in the Log page: zzz", "debug-log-has zzz");
+    EXPECT("err unknown log level: loud", "log-level loud");
+    EXPECT("ok log-level=debug", "log-level");
+    EXPECT("ok verbosity=3", "verbosity");
+    EXPECT("ok verbosity=2", "verbosity 2");
+    EXPECT("err verbosity must be 0-3", "verbosity 9");
+    EXPECT("ok verbosity=3", "verbosity 3");
+    EXPECT_LOG(R"(debug \[Ipc\]\[App\] ipc\.cpp:\d+  log-level  ->  ok log-level=debug)");
+    EXPECT_LOG(R"(\n[\d:.]+ debug \[Ipc\]\[App\] verbosity 2  ->  ok verbosity=2)");
+}
+
+static void test_shortcuts_page() {
+    start_app("shortcuts");
+    EXPECT("ok debug=Ctrl+Alt+U", "plugin-setting shortcuts debug");
+    EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug alt+ctrl+f11");
+    EXPECT("err debug needs Ctrl, Alt or Win", "plugin-setting shortcuts debug U");
+    EXPECT("ok clear=", "plugin-setting shortcuts clear ");
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok tab=shortcuts", "debug-tab shortcuts");
+    EXPECT("ok", "screenshot debug " + tmp("app-shortcuts.png"));
+    EXPECT("ok debug=hidden", "debug hide");
+    EXPECT("ok subtitle", "shortcut subtitle");
+    EXPECT("ok on-screen built-in off", "outputs");
+    EXPECT("ok subtitle", "shortcut subtitle");
+    EXPECT("ok on-screen built-in running", "outputs");
+    EXPECT("ok clear", "shortcut clear");
+    EXPECT("err no shortcut nope", "shortcut nope");
+}
+
+static void test_advanced_and_about() {
+    start_app("advanced");
+    EXPECT("ok advanced=off", "advanced listening");  // technical settings wait behind the page's checkbox
+    EXPECT("ok advanced=on", "advanced listening on");
+    EXPECT("ok advanced=off", "advanced listening off");
+    EXPECT("err input has no advanced settings", "advanced input");
+    EXPECT("ok debug=visible", "debug show");
+    EXPECT("ok tab=about", "debug-tab about");
+    EXPECT("ok", "screenshot debug " + tmp("app-about.png"));
+    EXPECT("ok tab=listening", "debug-tab listening");
+    EXPECT("ok", "screenshot debug " + tmp("app-listening-basic.png"));
+    EXPECT("ok advanced=on", "advanced listening on");
+    EXPECT("ok advanced=on", "advanced listening bottom");  // scrolled to the end
+    EXPECT("ok", "screenshot debug " + tmp("app-listening-advanced.png"));
+}
+
+static void test_moving_the_subtitle() {
+    start_app("place");
+    EXPECT("ok debug=hidden", "debug hide");
+    std::smatch m;
+    std::string place = send("subtitle");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
+                             place.c_str());
+    int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
+    auto hit = [](int hx, int hy) { return "subtitle hit " + std::to_string(hx) + " " + std::to_string(hy); };
+    EXPECT("ok none", hit(x + w / 2, y + 10));  // locked
+    EXPECT("ok debug=visible", "debug show");   // edit mode
+    EXPECT("ok move", hit(x + w / 2, y + 10));
+    EXPECT("ok left", hit(x + 2, y + 10));
+    EXPECT("ok right", hit(x + w - 2, y + 10));
+    EXPECT("err width under 200", "subtitle place 100 100 50");
+    EXPECT("ok x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
+    start_app("place", true);
+    EXPECT("ok x=120 y=140 width=640", "subtitle");  // kept
+}
+
+// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of edit mode; clicking it exits.
+static void test_close_button() {
+    start_app("close");
+    EXPECT("ok debug=visible", "debug show");  // edit mode: the button takes the click, not the move
+    std::smatch m;
+    std::string place = send("subtitle");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
+                             place.c_str());
+    int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
+    std::string button = std::to_string(x + w - 21) + " " + std::to_string(y + 15);  // render::close_button's middle
+    EXPECT_HAS("close=0", "subtitle hover");
+    EXPECT("ok move", "subtitle hit " + button);  // not before 500 ms
+    Sleep(700);
+    EXPECT_HAS("close=1", "subtitle");
+    EXPECT("ok close", "subtitle hit " + button);
+    EXPECT("ok right", "subtitle hit " + std::to_string(x + w - 2) + " " + std::to_string(y + 15));  // resize kept
+    EXPECT("ok", "screenshot subtitle " + tmp("app-close-button.png"));
+    EXPECT_HAS("close=0", "subtitle leave");
+    EXPECT("ok move", "subtitle hit " + button);
+    EXPECT("ok debug=hidden", "debug hide");  // out of edit mode too
+    EXPECT("ok", "subtitle hover");
+    Sleep(700);
+    EXPECT_HAS("close=1", "subtitle click " + std::to_string(x + w / 2) + " " + std::to_string(y + 15));  // elsewhere
+    EXPECT("ok", "subtitle click " + button);
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "the close button exits cleanly");
+    EXPECT_LOG("exit with the close button");
+}
+
+// A drag snaps the subtitle's center and edges to the anchor lines and holds it there for SNAP_REACH (10 px); Alt
+// (free) doesn't snap. A place on a line is saved against the line and comes back from it.
+static void test_sticky_anchors() {
+    start_app("anchors");
+    EXPECT("ok debug=visible", "debug show");
+    std::smatch m;
+    std::string place = send("subtitle");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(width=(\d+))")), place.c_str());
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = std::atoi(m[1].str().c_str());
+    int cx = (int)std::lround(sw * 0.5) - w / 2, top = (int)std::lround(sh * 0.4);  // centered, top on the 2/5 line
+    auto drag = [](int x, int y, const char* extra = "") {
+        return "subtitle drag " + std::to_string(x) + " " + std::to_string(y) + extra;
+    };
+    auto at = [](int x, int y) { return "ok x=" + std::to_string(x) + " y=" + std::to_string(y) + " "; };
+    EXPECT(at(cx, top), drag(cx + 4, top - 3));  // pulled onto the center and the 2/5 line
+    EXPECT_HAS("anchor_x=0.5000:center anchor_y=0.4000:start", "subtitle");
+    EXPECT("ok", "screenshot anchors " + tmp("app-anchors.png"));
+    EXPECT(at(cx, top), drag(cx + 9, top));        // sticky: a small pull stays
+    EXPECT(at(cx + 40, top), drag(cx + 40, top));  // a deliberate one leaves
+    EXPECT_HAS("anchor_x=free", "subtitle");
+    EXPECT(at(cx + 4, top), drag(cx + 4, top, " free"));  // Alt: no snapping
+    EXPECT(at(cx, top), drag(cx + 4, top));
+    EXPECT("ok", "subtitle drop");
+    EXPECT("err the anchors window is hidden", "screenshot anchors " + tmp("app-anchors.png"));
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
+    std::wstring ini = app_test::g_settings + L"\\settings.ini";
+    std::string text = app_test::read_file(ini);
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(text, std::regex("\nanchor_x=0.500000 -" + std::to_string(w / 2))),
+                             "settings.ini has the anchor");
+    // A saved x that disagrees (another resolution) gives way to the line.
+    app_test::write_file(ini, std::regex_replace(text, std::regex("\nx=[^\r\n]*"), "\nx=7"));
+    start_app("anchors", true);
+    EXPECT(at(cx, top), "subtitle");
+}
+
+// Settings outlive the app, in settings.ini and each plugin's own folder; Esc twice exits.
+static void test_settings_are_kept() {
+    start_app("kept");
+    EXPECT("ok font_size=33", "set font_size 33");
+    EXPECT("ok repeat=4", "plugin-setting echo-output repeat 4");
+    EXPECT("ok post_ms=700", "plugin-setting listening post_ms 700");
+    EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug alt+ctrl+f11");
+    EXPECT("ok echo-output running", "output echo-output on");
+    EXPECT("ok", "key esc");  // the first Esc only asks...
+    EXPECT_HAS("exit_prompt=1 text=", "state");
+    EXPECT("ok pong", "ping");  // ...and the app keeps running
+    Sleep(3500);
+    EXPECT_HAS("exit_prompt=0 text=", "state");  // the prompt timed out
+    EXPECT("ok", "key esc");
+    EXPECT("ok", "key esc");  // a second Esc within 3 s exits
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "Esc Esc exits cleanly");
+    EXPECT("err no running instance", "ping");
+    EXPECT_LOG("exit confirmed with Esc");
+
+    std::wstring ini = app_test::g_settings + L"\\settings.ini";
+    std::string text = app_test::read_file(ini);
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(text, std::regex("\nfont_size=33")), "settings.ini has the font size");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(text, std::regex("\necho-output=true")), "settings.ini has the output");
+    TEST_ASSERT_TRUE_MESSAGE(
+        std::regex_search(app_test::read_file(app_test::g_settings + L"\\plugins\\echo-output\\settings.ini"),
+                          std::regex("\nrepeat=4")),
+        "the plugin's settings are in its folder");
+    app_test::write_file(ini, std::regex_replace(text, std::regex("min_speech_ms=[^\r\n]*"), "min_speech_ms=lots"));
+    start_app("kept", true);
+    EXPECT("ok font_size=33", "get font_size");
+    TEST_ASSERT_TRUE_MESSAGE(send("state").find("Press") == std::string::npos, "the hint is for the first start only");
+    EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug");
+    EXPECT("ok repeat=4", "plugin-setting echo-output repeat");
+    EXPECT("ok post_ms=700", "plugin-setting listening post_ms");
+    EXPECT("ok min_speech_ms=300", "plugin-setting listening min_speech_ms");  // a bad saved value: the default
+    EXPECT("ok listen=false", "plugin-setting input listen");                  // never kept
+    EXPECT_HAS("echo-output 1.0 running", "outputs");
+    EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
+}
+
+RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
+              RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
+              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
+              RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
+              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
+              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

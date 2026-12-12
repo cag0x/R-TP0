@@ -1,0 +1,51 @@
+/// @file
+/// The topics (Doxygen groups) the API reference is sorted into. A header joins one with `@addtogroup <name>`
+/// around its namespace's contents; a source file with `@ingroup <name>` in its `@file` comment.
+
+/// @defgroup core Core library
+/// rty_core: what the app, the bench and the plugins all build on. No GUI, no plugin knowledge.
+
+/// @defgroup core_audio Audio
+/// @ingroup core
+/// Capture (WASAPI loopback and microphones), audio files, playback, and the CFAR speech detector.
+
+/// @defgroup core_text Text
+/// @ingroup core
+/// UTF-8 and UTF-16 conversion, and gluing the texts of overlapping clips.
+
+/// @defgroup core_render Rendering and colors
+/// @ingroup core
+/// Drawing the subtitle (GDI+, per-pixel alpha) and color conversions.
+
+/// @defgroup core_system Logging, settings and system
+/// @ingroup core
+/// The log, debug traces, settings.ini, global hotkeys and model downloads.
+
+/// @defgroup plugin_api Plugin API
+/// What a plugin DLL and the app share: plugin_api.h, the engine and output interfaces. A plugin includes only
+/// rty/plugins/plugin_api.h.
+
+/// @defgroup host Plugin host and pipeline
+/// rty_host: loading plugins, their settings fields, the listening pipeline (detector -> engine -> outputs), the
+/// offline runner, and the output router.
+
+/// @defgroup app The app
+/// r-tp0.exe: the subtitle window, the debug window and its pages, IPC, crash dumps.
+
+/// @defgroup bench Benchmark tool
+/// r-tp0-bench.exe: the pipeline without the GUI, audio files in, JSON results out.
+
+/// @defgroup plugins Plugins
+/// The plugins shipped with R-TP0.
+
+/// @defgroup plugin_whisper Whisper engine
+/// @ingroup plugins
+/// Speech in any language to English text, with whisper.cpp on the GPU (Vulkan).
+
+/// @defgroup plugin_vrchat_osc VRChat chatbox
+/// @ingroup plugins
+/// What the subtitle shows, in VRChat's chatbox over OSC (UDP).
+
+/// @defgroup plugin_transcriber Transcriber
+/// @ingroup plugins
+/// While recording, the transcript as files: subtitles, text and documents.

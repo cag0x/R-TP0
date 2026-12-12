@@ -1,0 +1,36 @@
+# Issues a pull request into dev fixes wait for the release: GitHub closes `Closes #n` issues only on a merge into the
+# default branch (main), so on a merge into dev each issue named with Closes/Fixes/Resolves #n in the pull request's
+# description gets the `awaiting release` label and a comment; release.yml closes them when dev merges into main.
+# It runs on the push to dev, not on pull_request_target: GitHub reads pull_request_target workflows only from the
+# default branch, so one on dev would never run. A push runs this file from dev and never runs a fork's code.
+name: Issues
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  awaiting-release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The pull request this push merged (none for a direct push); open ones that contain the commit are skipped.
+          pulls="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls"
+          merged="map(select(.merge_commit_sha == \"$GITHUB_SHA\"))[0]"
+          number="$(gh api "$pulls" --jq "$merged.number // empty")"
+          [[ -n "$number" ]] || exit 0
+          issues="$(gh api "$pulls" --jq "$merged.body // \"\"" |
+            grep -iE '^ *(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]' |  # lines like the template's `Closes #<n>`
+            grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' | grep -oE '[0-9]+$' | sort -u)" || true
+          [[ -n "$issues" ]] || exit 0
+          gh label create "awaiting release" --repo "$GITHUB_REPOSITORY" --force --color fbca04 \
+            --description "Fixed in dev; closes when dev merges into main"
+          for n in $issues; do
+            gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --add-label "awaiting release"
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "Fixed in #$number; ships in the next release."
+          done

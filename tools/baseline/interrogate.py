@@ -8,6 +8,7 @@ back over IPC (`live heard`) and scored. The score is word accuracy (100 - WER) 
 falls below --min the interrogator says so and the test fails; a last line of the script is the passing verdict.
 Exit code: 0 within tolerance, 1 off baseline.
 """
+
 import argparse
 import subprocess
 import sys
@@ -41,8 +42,19 @@ def speak(rows, name):
     """rows: [(voice, text)] -> a WAV in WORK, spoken by tts.ps1."""
     script, wav = WORK / f"{name}.tsv", WORK / f"{name}.wav"
     script.write_text("".join(f"{v}\t{t}\n" for v, t in rows), encoding="utf-8")
-    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", win(HERE / "tts.ps1"),
-                    win(script), win(wav)], check=True)
+    subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            win(HERE / "tts.ps1"),
+            win(script),
+            win(wav),
+        ],
+        check=True,
+    )
     return wav
 
 
@@ -61,14 +73,15 @@ def main():
     args = args.parse_args()
 
     rows = [tuple(r.split("\t", 1)) for r in (HERE / "tts_script.tsv").read_text(encoding="utf-8").splitlines() if r]
-    exchanges = [rows[i:i + 2] for i in range(0, len(rows) - 1, 2)]
+    exchanges = [rows[i : i + 2] for i in range(0, len(rows) - 1, 2)]
     verdict = rows[-1:] if len(rows) % 2 else [("Zira", "You're within tolerance. You can go.")]
 
     WORK.mkdir(parents=True, exist_ok=True)
     if subprocess.run([str(EXE), "--send", "ping"], capture_output=True, text=True).stdout.startswith("ok"):
         sys.exit("R-TP0 is already running: close it first")
-    subprocess.Popen([str(EXE), "--settings-dir", win(WORK / "settings")],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(
+        [str(EXE), "--settings-dir", win(WORK / "settings")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
     for _ in range(50):
         time.sleep(0.2)
         if subprocess.run([str(EXE), "--send", "ping"], capture_output=True, text=True).stdout.startswith("ok"):

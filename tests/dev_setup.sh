@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Tests the developer setup: every make target, what it builds, and what each clean deletes and keeps.
+# Usage: tests/dev_setup.sh [build-dir]   (default build/tmp/dev-setup; a full build, whisper included, so it is slow)
+# It ends with make distclean on that folder. CI runs it in a fresh checkout after ./bootstrap.sh.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+B="${1:-build/tmp/dev-setup}"
+m() { make --no-print-directory BUILD="$B" "$@"; }
+pass=0
+ok() { echo "ok: $*"; pass=$((pass + 1)); }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+has() { for f; do [[ -e "$B/$f" ]] || fail "$B/$f is missing"; done; }
+gone() { for f; do [[ ! -e "$B/$f" ]] || fail "$B/$f is still there"; done; }
+refuses() { if m "$@" >/dev/null 2>&1; then fail "make $* should fail"; fi; }
+
+APP=(r-tp0.exe r-tp0-bench.exe librty_core.a librty_host.a tests/test_cfar.exe test-plugins/echo-output.dll)
+WHISPER=(plugins/whisper-engine.dll plugins/whisper/whisper.cpp/ggml/src/ggml-base.a)
+
+m build
+has "${APP[@]}" "${WHISPER[@]}" build.ninja
+ok "make build builds the app, the tests and whisper"
+
+mkdir -p "$B/tmp" "$B/venv" && touch "$B/tmp/keep" "$B/venv/keep"
+# Plugins link against rty_core, so their DLLs relink after make clean (seconds); their own libraries must not rebuild.
+stamp=$(stat -c %Y "$B/plugins/whisper/whisper.cpp/ggml/src/ggml-base.a")
+m clean
+gone "${APP[@]}"
+has "${WHISPER[@]}" build.ninja tmp/keep
+ok "make clean removes the app and the tests, keeps the plugins"
+
+m build
+has "${APP[@]}"
+[[ $(stat -c %Y "$B/plugins/whisper/whisper.cpp/ggml/src/ggml-base.a") == "$stamp" ]] ||
+    fail "make build after make clean rebuilt whisper.cpp"
+ok "make build after make clean rebuilds the app and only relinks the plugins"
+
+m plugin examples/hello-world
+has plugins/hello-world.dll plugin-builds/hello-world/build.ninja
+m clean-plugin examples/hello-world
+gone plugins/hello-world.dll plugin-builds/hello-world
+ok "make plugin / clean-plugin <path> builds and removes an out-of-tree plugin"
+
+m clean-plugin whisper
+gone "${WHISPER[@]}"
+has "${APP[@]}"
+m plugin whisper
+has "${WHISPER[@]}"
+ok "make clean-plugin whisper removes only whisper; make plugin whisper brings it back"
+
+refuses plugin
+refuses clean-plugin
+refuses plugin no-such-plugin
+refuses clean-plugin no-such-plugin
+refuses distclean BUILD=/tmp
+refuses distclean BUILD=..
+ok "missing or unknown names, and a distclean outside the repository, are refused"
+
+m plugin examples/hello-world
+m clean-all
+gone "${APP[@]}" "${WHISPER[@]}" plugins/hello-world.dll plugin-builds
+has build.ninja CMakeCache.txt tmp/keep venv/keep
+ok "make clean-all removes everything built, keeps the configuration, tmp and venv"
+
+probe=tests/dev_setup_format_probe.py
+trap 'rm -f "$probe"' EXIT
+printf 'x=1\n' >"$probe"
+make --no-print-directory format >/dev/null
+[[ "$(cat "$probe")" == "x = 1" ]] || fail "make format did not fix the branch's new file $probe"
+rm "$probe"
+ok "make format fixes the branch's files (an untracked one here)"
+
+tree=$(git status --porcelain)
+make --no-print-directory format-all >/dev/null
+[[ "$(git status --porcelain)" == "$tree" ]] || fail "make format-all changed files the hooks accept"
+ok "make format-all leaves a tree the hooks accept as it is"
+
+m distclean
+[[ ! -e "$B" ]] || fail "$B is still there"
+ok "make distclean deletes the build folder"
+
+echo "dev setup: $pass checks passed"

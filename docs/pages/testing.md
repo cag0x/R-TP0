@@ -1,0 +1,80 @@
+# Testing {#testing}
+
+Every feature can be checked without a person: unit tests for the code, app tests that start R-TP0 and drive it over
+@ref ipc "IPC", and build tests. All of them run through ctest.
+
+## Running them
+
+```sh
+ctest --test-dir build -L unit            # headless unit tests: what CI runs
+ctest --test-dir build -L app             # start the app and drive it; close your own copy first
+ctest --test-dir build -L gpu             # need a GPU and a model (models/ggml-small-q5_1.bin)
+ctest --test-dir build -L build           # build something, like the example plugin on its own
+ctest --test-dir build                    # all of them
+ctest --test-dir build -R cfar            # by name: each test case is its own ctest test, <file>.<function>
+```
+
+The `app` tests run one at a time: the app is single-instance, so they fail if your own copy runs. Each starts its
+own app with a settings folder in `build/tmp`, never your real settings.
+
+## Where tests go
+
+| Folder | What | Built into |
+|---|---|---|
+| `core/tests/` | the core's unit tests, its app tests (`test_app.cpp`), `crash.sh`, and the loader's fixture plugins (`plugins/`: echo, bad-*) | `build/tests` |
+| `plugins/<name>/tests/` | one plugin's own tests, without the app | `build/plugins/<name>/tests` |
+| `tests/` | only what needs several modules: the core with a plugin, the whole repository (`test_whisper`, `test_vrchat_osc`, `bench.sh`, `dev_setup.sh`, `build_plugin`) | `build/cross-tests` |
+
+## Writing a unit test
+
+Tests use [Unity](https://github.com/ThrowTheSwitch/Unity). A test file `test_<name>.cpp` has `test_*` functions
+and ends with `RTY_TESTS(...)`:
+
+```cpp
+#include "rty_test.h"
+
+static void test_empty_is_silence() { TEST_ASSERT_TRUE(is_silence({})); }
+static void test_loud_is_not() { TEST_ASSERT_FALSE(is_silence({0.5f})); }
+
+RTY_TESTS(RUN_TEST(test_empty_is_silence); RUN_TEST(test_loud_is_not);)
+```
+
+and is registered in its folder's `CMakeLists.txt`:
+
+```cmake
+rty_unit_test(silence)                          # test_silence.cpp, labelled unit
+rty_unit_test(app ws2_32 LABELS app)            # with libraries, and labels other than unit
+```
+
+`rty_unit_test()` (`cmake/RtyTest.cmake`) makes each `RUN_TEST` a ctest test named `<name>.<function>`; Unity's `-n`
+matches substrings, so no function name may contain another's. New tests show up on the next build.
+
+## App tests
+
+`core/tests/app_test.h` starts the real app and talks to it: `start_app()`, then `send("command")` and checks on the
+reply; tearDown quits the app even after a failed check. A new feature gets an IPC command and an app test that uses
+it, as `test_app.cpp` does for the subtitle, the settings window and the plugins. `test_app_download.cpp` drives
+model downloads: `http_server.h` serves the echo engine's catalog model from inside the test (slowed down, with byte
+ranges, or with one byte changed), and the app gets it through `--catalog-url` into its own `--models-dir`.
+
+## What CI runs
+
+CI builds once on Debian, runs the `build` tests, then on Windows runs the headless tests: the core's, each plugin's
+(one job per plugin with tests) and the cross-module ones. It runs only tests labelled `unit` and nothing else:
+each test folder's build lists their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. App and
+GPU tests run on developers' machines.
+
+## The developer setup
+
+`tests/dev_setup.sh` checks every make target and what each clean removes and keeps, with a full build of its own in
+`build/tmp/dev-setup` (slow). Run it when you change the Makefile, `bootstrap.sh` or a `plugin.mk`; CI runs it on
+every pull request.
+
+## Accuracy and speed
+
+Tests say whether something works; how well the speech pipeline works is measured with `r-tp0-bench` and
+`tools/baseline/`: `fetch.sh` downloads public test sets, `run.sh <model>` runs them and prints word error rate and
+delay per set, and the jank metrics (`jank.py`, from the subtitle's timeline): words changed while shown per minute,
+how long a replaced word was on screen, and each word's lag from being spoken to taking its final form. Run it before
+and after a change to the detector or an engine, and put the numbers in the pull request. `ctest -R jank` runs
+`jank.py`'s self-test.

@@ -10,13 +10,30 @@ add_compile_options(-g)
 # Static runtime: nothing we build may need MinGW DLLs next to it.
 add_link_options(-static)
 
+# libcurl (third_party/curl, curl license): the model downloads (download.cpp). Static, HTTP(S) only, TLS through
+# Windows' Schannel, so there is no DLL or certificate bundle to ship. Its options are set in a function, so they stay
+# out of the rest of the build.
+enable_language(C)  # here, not in the function below: curl's project() would enable it in the function's scope only
+function(rty_add_curl)
+    foreach(off BUILD_SHARED_LIBS BUILD_CURL_EXE BUILD_TESTING BUILD_EXAMPLES BUILD_LIBCURL_DOCS BUILD_MISC_DOCS
+                ENABLE_CURL_MANUAL CURL_USE_LIBPSL CURL_USE_LIBSSH2 CURL_ZLIB CURL_BROTLI CURL_ZSTD USE_NGHTTP2
+                USE_LIBIDN2 ENABLE_UNIX_SOCKETS)
+        set(${off} OFF)
+    endforeach()
+    foreach(on BUILD_STATIC_LIBS CURL_DISABLE_INSTALL HTTP_ONLY CURL_USE_SCHANNEL)
+        set(${on} ON)
+    endforeach()
+    add_subdirectory(${RTY_ROOT}/third_party/curl ${CMAKE_BINARY_DIR}/third_party/curl EXCLUDE_FROM_ALL)
+endfunction()
+rty_add_curl()
+
 # Logging, colors, subtitle rendering, audio file decoding (miniaudio).
-add_library(rty_core STATIC ${RTY_ROOT}/src/core/logging.cpp ${RTY_ROOT}/src/core/render.cpp
-                            ${RTY_ROOT}/src/core/color.cpp
-                            ${RTY_ROOT}/src/core/audio_file.cpp ${RTY_ROOT}/src/core/audio_capture.cpp ${RTY_ROOT}/src/core/cfar.cpp ${RTY_ROOT}/src/core/glue.cpp ${RTY_ROOT}/src/core/trace.cpp ${RTY_ROOT}/src/core/audio_play.cpp ${RTY_ROOT}/src/core/settings.cpp ${RTY_ROOT}/src/core/hotkey.cpp ${RTY_ROOT}/src/core/download.cpp ${RTY_ROOT}/third_party/inih/ini.c
-                            ${RTY_ROOT}/src/core/miniaudio_impl.c)
-target_include_directories(rty_core PUBLIC ${RTY_ROOT}/src PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih)
+add_library(rty_core STATIC ${RTY_ROOT}/core/src/rty/core/logging.cpp ${RTY_ROOT}/core/src/rty/core/render.cpp ${RTY_ROOT}/core/src/rty/core/anchors.cpp
+                            ${RTY_ROOT}/core/src/rty/core/color.cpp ${RTY_ROOT}/core/src/rty/outputs/subtitle_text.cpp
+                            ${RTY_ROOT}/core/src/rty/core/audio_file.cpp ${RTY_ROOT}/core/src/rty/core/audio_capture.cpp ${RTY_ROOT}/core/src/rty/core/cfar.cpp ${RTY_ROOT}/core/src/rty/core/glue.cpp ${RTY_ROOT}/core/src/rty/core/trace.cpp ${RTY_ROOT}/core/src/rty/core/audio_play.cpp ${RTY_ROOT}/core/src/rty/core/settings.cpp ${RTY_ROOT}/core/src/rty/core/hotkey.cpp ${RTY_ROOT}/core/src/rty/core/download.cpp ${RTY_ROOT}/third_party/inih/ini.c
+                            ${RTY_ROOT}/core/src/rty/core/miniaudio_impl.c)
+target_include_directories(rty_core PUBLIC ${RTY_ROOT}/core/src PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih)
 # inih: no inline comments (values may hold ; or #), no continuation lines, lines up to 64 KiB.
 target_compile_definitions(rty_core PRIVATE INI_ALLOW_INLINE_COMMENTS=0 INI_ALLOW_MULTILINE=0 INI_USE_STACK=0
                            INI_ALLOW_REALLOC=1 INI_MAX_LINE=65536)
-target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 wininet bcrypt)
+target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 bcrypt winhttp PRIVATE CURL::libcurl)

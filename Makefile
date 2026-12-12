@@ -1,0 +1,142 @@
+# The one entry point for building R-TP0: CMake and Ninja do the work; ./bootstrap.sh installs the tools first.
+# `make help` lists every target, the core's and the plugins'. Each target has a `## <target>: <what>` line above it.
+#
+# Plugins may add their own rules in plugins/<folder>/plugin.mk (examples/<folder>/plugin.mk for the example plugins,
+# core/tests/plugins/<folder>/plugin.mk for the core's test plugins), which this file includes. Their targets are named <folder>-<what>, their variables <FOLDER>_<NAME>, and each target
+# has a `##` line; tools/check_plugin_mk.py checks that on every commit and in CI.
+#
+# Variables: BUILD=<dir> another build folder inside the repository (tests/dev_setup.sh uses one);
+#            PLUGIN_OUT=<dir> where `make plugin <path>` puts an out-of-tree plugin's DLL (default $(BUILD)/plugins);
+#            DOCS_PORT=<port> where `make docs-host` serves the documentation (default 8000).
+BUILD ?= build
+PLUGIN_OUT ?= $(BUILD)/plugins
+DOCS_PORT ?= 8000
+.PHONY: help build plugin clean clean-plugin clean-all distclean format format-all docs docs-check docs-build docs-host
+
+## help: lists the targets, the core's and the plugins'
+help:
+	@sed -n 's/^## //p' $(MAKEFILE_LIST)
+
+## build: the app, r-tp0-bench, the tests and the plugins in plugins/ (configures BUILD the first time)
+build: $(BUILD)/build.ninja
+	cmake --build $(BUILD)
+
+$(BUILD)/build.ninja:
+	cmake -B $(BUILD) -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake
+
+# `make plugin whisper`, `make clean-plugin whisper`: the word after the goal is its argument, not a goal of its own.
+ifneq ($(filter plugin clean-plugin,$(firstword $(MAKECMDGOALS))),)
+NAME := $(word 2,$(MAKECMDGOALS))
+ifneq ($(NAME),)
+.PHONY: $(NAME)
+$(eval $(NAME):;@:)
+endif
+endif
+# The CMake target of a plugin in plugins/, from its rty_add_plugin(); empty for a folder outside plugins/.
+TARGET = $(shell sed -n 's/^rty_add_plugin.\([^ ]*\).*/\1/p' "plugins/$(NAME)/CMakeLists.txt" 2>/dev/null)
+NEED_NAME = @test -n "$(NAME)" || { echo "usage: make $@ <name>   (a folder in plugins/ or a plugin folder's path)"; exit 2; }
+OUT_OF_TREE = $(BUILD)/plugin-builds/$(notdir $(abspath $(NAME)))
+
+## plugin <name>: one plugin: a folder in plugins/ (make plugin whisper) or a plugin folder's path, built on its own
+plugin:
+	$(NEED_NAME)
+	@if [ -f "plugins/$(NAME)/CMakeLists.txt" ]; then \
+	    test -n "$(TARGET)" || { echo "plugins/$(NAME) has no rty_add_plugin()"; exit 2; }; \
+	    $(MAKE) --no-print-directory $(BUILD)/build.ninja && cmake --build $(BUILD) --target "$(TARGET)"; \
+	elif [ -f "$(NAME)/CMakeLists.txt" ]; then \
+	    cmake -S cmake/plugin-host -B "$(OUT_OF_TREE)" -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake \
+	          -DRTY_PLUGIN_DIR="$(abspath $(NAME))" -DRTY_PLUGIN_OUTPUT_DIR="$(abspath $(PLUGIN_OUT))" >/dev/null && \
+	    cmake --build "$(OUT_OF_TREE)" && echo "built into $(PLUGIN_OUT)"; \
+	else echo "no plugin $(NAME): not a folder in plugins/ nor a folder with a CMakeLists.txt"; exit 2; fi
+
+# The app's own outputs: the programs, and whatever the build puts in tests/, cross-tests/ and test-plugins/ (the
+# test programs and the tests' fixture plugins), as Ninja lists them.
+CORE = r-tp0.exe r-tp0-bench.exe \
+       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^((cross-)?tests/[^/:]*\.exe|test-plugins/[^/:]*\.dll)')
+
+## clean: the app, r-tp0-bench and the tests; plugins keep their libraries (and only relink)
+clean:
+	@test -f $(BUILD)/build.ninja || { echo "nothing to clean: $(BUILD) is not configured"; exit 0; }; \
+	ninja -C $(BUILD) -t clean $(CORE)
+
+# What a plugin in plugins/ owns: every output under BUILD/plugins/<folder>/ and its DLL. Not `ninja -t clean
+# <target>`: that follows the plugin's link to rty_core and would delete the core too.
+PLUGIN_FILES = $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^(plugins/$(NAME)/[^:]*|[^:]*/$(TARGET)\.dll)')
+
+## clean-plugin <name>: one plugin and the libraries only it uses (for whisper: whisper.cpp and ggml)
+clean-plugin:
+	$(NEED_NAME)
+	@if [ -f "plugins/$(NAME)/CMakeLists.txt" ]; then \
+	    test -n "$(TARGET)" || { echo "plugins/$(NAME) has no rty_add_plugin()"; exit 2; }; \
+	    cd $(BUILD) && n=0 && for f in $(PLUGIN_FILES); do [ -f "$$f" ] && rm -f "$$f" && n=$$((n + 1)); done; \
+	    echo "removed $$n files of plugin $(NAME)"; \
+	elif [ -d "$(OUT_OF_TREE)" ]; then \
+	    ninja -C "$(OUT_OF_TREE)" -t clean && rm -rf "$(OUT_OF_TREE)"; \
+	else echo "no plugin $(NAME): not in plugins/ and not built from a folder of that name"; exit 2; fi
+
+## clean-all: everything built, packages and docs included; keeps the configuration, BUILD/tmp (test data) and BUILD/venv
+clean-all:
+	@if [ -f $(BUILD)/build.ninja ]; then ninja -C $(BUILD) -t clean; fi
+	@for d in $(BUILD)/plugin-builds/*/; do [ -f "$$d/build.ninja" ] && ninja -C "$$d" -t clean; done; true
+	rm -rf $(BUILD)/plugin-builds $(BUILD)/stage $(BUILD)/_CPack_Packages $(BUILD)/symbols $(BUILD)/r-tp0-*.zip \
+	       $(BUILD)/r-tp0-*-setup.exe $(BUILD)/docs $(BUILD)/docs-check
+
+## distclean: deletes BUILD entirely, test data, the Python venv and the git hooks' tools too (then ./bootstrap.sh)
+# The guard keeps a stray BUILD=/ or BUILD=.. from deleting anything outside the repository.
+distclean:
+	@case "$(abspath $(BUILD))" in "$(CURDIR)"/?*) ;; *) echo "refusing: BUILD=$(BUILD) is not inside $(CURDIR)"; exit 2;; esac
+	rm -rf "$(abspath $(BUILD))"
+	@echo "deleted $(BUILD). Set up again with ./bootstrap.sh (the git hooks need its venv)."
+
+FIX_HOOKS = clang-format-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer
+
+## format: fixes what the git hooks report (clang-format, ruff, whitespace, final newlines) in the branch's files only: changed since origin/dev, uncommitted or untracked
+format:
+	@base=$$(git merge-base origin/dev HEAD) || { echo "make format: no origin/dev to compare with (git fetch origin)" >&2; exit 1; }; \
+	 for hook in $(FIX_HOOKS); do \
+	    { git diff -z --name-only --diff-filter=d "$$base" --; git ls-files -z --others --exclude-standard; } | \
+	    xargs -0r build/venv/bin/pre-commit run --hook-stage manual "$$hook" --files >/dev/null || true; done
+	@git status --short
+
+## format-all: the same fixes in every file of the repository, not only the branch's
+format-all:
+	@for hook in $(FIX_HOOKS); do \
+	    build/venv/bin/pre-commit run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
+	@git status --short
+
+# Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
+DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
+          RTY_DOCS_OUT=$(abspath $(BUILD))/docs doxygen
+# whisper.cpp's API (docs/whisper.Doxyfile), which ours links into through its tag file; rebuilt when its headers change.
+WHISPER_TAG = $(BUILD)/docs/html/whisper/whisper.tag
+WHISPER_HEADERS = $(addprefix plugins/whisper/whisper.cpp/,include/whisper.h ggml/include/ggml.h ggml/include/ggml-backend.h)
+$(WHISPER_TAG): docs/whisper.Doxyfile $(WHISPER_HEADERS)
+	@mkdir -p $(BUILD)/docs/html
+	@RTY_WHISPER_HEADERS="$(WHISPER_HEADERS)" $(DOXYGEN) docs/whisper.Doxyfile
+
+## docs: checks the documentation, builds it and serves it (docs-check, docs-build, docs-host)
+docs:
+	@$(MAKE) --no-print-directory docs-check && $(MAKE) --no-print-directory docs-build && \
+	 $(MAKE) --no-print-directory docs-host
+
+## docs-check: fails on any Doxygen warning (an undocumented symbol, a parameter or return value, a broken link)
+# Into a folder it then deletes: with GENERATE_HTML = NO, Doxygen skips the member docs and misses their warnings.
+docs-check: $(WHISPER_TAG)
+	@rm -rf $(BUILD)/docs-check && mkdir -p $(BUILD)/docs-check
+	@{ cat docs/Doxyfile; echo "OUTPUT_DIRECTORY = $(abspath $(BUILD))/docs-check"; } | $(DOXYGEN) - && \
+	 rm -rf $(BUILD)/docs-check && echo "docs: no warnings"
+
+## docs-build: the HTML into BUILD/docs/html; fails on warnings like docs-check
+docs-build: $(WHISPER_TAG)
+	@mkdir -p $(BUILD)/docs
+	$(DOXYGEN) docs/Doxyfile
+	@echo "built $(BUILD)/docs/html/index.html"
+
+## docs-host: serves BUILD/docs/html at http://localhost:DOCS_PORT (Ctrl+C stops it; WSL forwards it to Windows)
+docs-host:
+	@test -f $(BUILD)/docs/html/index.html || { echo "no documentation built yet: make docs-build"; exit 2; }
+	@echo "serving http://localhost:$(DOCS_PORT)/ (Ctrl+C stops)"
+	@python3 -m http.server $(DOCS_PORT) --bind 127.0.0.1 --directory $(BUILD)/docs/html
+
+# Plugins' own rules, last, so `make` with no goal still means `make help`.
+include $(wildcard plugins/*/plugin.mk examples/*/plugin.mk core/tests/plugins/*/plugin.mk)

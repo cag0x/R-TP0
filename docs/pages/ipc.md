@@ -1,0 +1,127 @@
+# IPC: driving the app {#ipc}
+
+The app takes commands over TCP on `127.0.0.1:47800`, one line each, with one reply line back. Tests drive it this
+way, and so can you: every feature has a command, so it can be checked without a person at the screen.
+
+## Sending a command
+
+```sh
+build/r-tp0.exe --send ping            # ok pong
+build/r-tp0.exe --send "text Hello"    # quote commands with spaces
+```
+
+`--send` connects to the running app, sends the command and prints the reply; it exits with an error if no app
+runs. A reply starts with `ok` or `err <why>`. The app is single-instance: a second copy finds the port taken, has the
+running one show its settings window (`debug show`) and exits.
+
+**Security.** A connection first sends `token <hex>`, the token the running app wrote to
+`%LOCALAPPDATA%\R-TP0\ipc-token`, which only the same Windows user can read; a wrong token gets `err bad token` and
+the connection is closed. `--send` and the tests (`core/tests/app_test.h`, ipc_send()) do this for you. The port
+listens on the loopback address only.
+
+Commands that need the plugins reply `err still starting` until they are loaded.
+
+## Commands
+
+**The app**
+
+| Command | Reply, what it does |
+|---|---|
+| `ping` | `ok pong` |
+| `version` | `ok 0.1.0` |
+| `state` | the subtitle window: visible, topmost, rect, whether the settings window is up, `exit_prompt` (0, 1: Esc again exits, 2: Esc again cancels the model download), its text |
+| `quit` | closes the app (after the reply) |
+| `log-level [trace\|debug\|info\|warn\|error\|off]` | reports or sets the log level; `trace` also saves each clip as a WAV |
+| `verbosity [0-3]` | reports or sets how much each line shows: 0 the message, 1 + time and level, 2 + tags, 3 + file:line |
+| `crash [cpp]` | crashes on purpose (an access violation, or `cpp`: an uncaught exception), to test the crash handler |
+
+**The subtitle**
+
+| Command | Reply, what it does |
+|---|---|
+| `text <text>` | shows the text; `\n` starts a new paragraph |
+| `result <partial\|final\|clear\|paragraph, joined by +> [text]` | a result as if an engine made it, through every output that's on |
+| `get <key>`, `set <key> <value>` | the subtitle's style: `font`, `font_size`, `text_color` (`#RRGGBBAA`), `text_border` (`true`/`false`), `text_border_width`, `background_border_color` ... (render.h: INT_FIELDS, COLOR_FIELDS, BOOL_FIELDS) |
+| `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing`, `close` (the close button is up) and `highlight` (edit mode, mouse over it: its frame is lit in the Windows accent color) |
+| `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
+| `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
+| `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
+| `screenshot <subtitle\|debug\|picker\|anchors> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag |
+
+**The settings window**
+
+| Command | Reply, what it does |
+|---|---|
+| `debug [show\|hide]` | shows, hides or toggles it |
+| `debug-tab [<name>]` | reports or selects a tab, by its name in lowercase (`input`, `settings`, `hello world`) |
+| `debug-control <key> [<value>]` | reads a control on the Settings tab, or types into it |
+| `debug-log-has <text>` | `ok` if the Log tab shows the text |
+| `theme [system\|dark\|light]` | reports or sets the theme |
+| `picker open\|mode\|type\|click\|state\|ok\|cancel ...` | drives the color picker |
+| `shortcut <name>` | as if the shortcut's keys were pressed (`debug`, `listen`, `subtitle`, `clear`) |
+
+**Plugins and outputs**
+
+| Command | Reply, what it does |
+|---|---|
+| `plugins` | every plugin found: `<name> engine\|output <version>`, or `<name> REJECTED <why>` |
+| `plugin-setting <plugin> <key> [<value>]` | reads or sets a field on a plugin's page, as the page would |
+| `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings" |
+| `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
+| `outputs` | every output: name, version, status |
+| `output <name> on\|off` | turns an output on or off |
+
+**Audio and engines**
+
+| Command | Reply, what it does |
+|---|---|
+| `devices` | the Input tab's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
+| `fetch [state]` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done <model>, verified (SHA-256)`, `cancelled`, `err <why>` |
+| `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (its `.part` file is removed: the next one starts over) |
+| `model <engine> <model path>` | loads a model |
+| `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
+| `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |
+| `live start <engine>\|stop\|state\|heard\|lose` | the live pipeline: `heard` returns the text since the last call, `lose` acts as if the device was unplugged; `state` ends with `wait_p50` / `wait_p99`, how long audio waited from its arrival until the detector was done with it (ms, last 1000 feeds) |
+| `capture start [<source>]\|stop\|take <engine>\|save <wav>` | records the default output, or a source as `devices` lists it, then transcribes or saves it |
+| `play <audio file>\|stop` | plays a file on the default output |
+
+## Results: listening and proxying {#ipc_results}
+
+A connection can stay open and get results instead of sending commands. After the token, it sends one of:
+
+| Command | What the connection gets |
+|---|---|
+| `results listen` | `ok`, then every result the outputs get, one JSON line each; it sends nothing back. Any number may listen. |
+| `results proxy [timeout_ms]` | `ok`, then every result *before* the outputs get it, with an `id`; it answers each one. One at a time: a second gets `err a proxy is already connected`. `timeout_ms`: 1 to 60000, default 1000. |
+
+A result line:
+
+```json
+{"id":1,"text":"Hello.","flags":["final"],"language":"ja","confidence":0.9,"start_ms":1200,"end_ms":2400}
+```
+
+`flags` holds `partial`, `final`, `clear` and `paragraph` (see rty::models::ResultFlags); `confidence` is -1 if
+unknown; `id` only goes to a proxy. A proxy answers each result with a JSON line holding its `id`:
+
+- `{"id":1}` passes it on as it is;
+- `{"id":1,"text":"Hallo."}` passes it on changed: any field it gives replaces the result's, the rest stay;
+- `{"id":1,"drop":true}` drops it: no output gets it.
+
+A result the proxy doesn't answer within `timeout_ms` goes on unchanged, and a late answer to it is ignored. When
+the proxy disconnects, results go straight to the outputs again. With nothing connected nothing changes: results go
+straight to the outputs. The streams are served by `core/src/rty/app/ipc_results.cpp`, each on its connection's own
+thread, so they never block other commands.
+
+**From Python:** `tools/results/r_tp0_results.py` (standard library only) does the token and the protocol:
+`listen()` yields each result as a dict, `proxy(handler)` passes each through `handler`, which returns the result,
+changed or not, or `None` to drop it. Two examples beside it: `uppercase_proxy.py` (final results in upper case,
+"uh" and "um" dropped) and `word_transcript.py` (a listener that writes the transcript into a Word document made
+from your own .docx or .dotx template, with python-docx). Run them on Windows, next to the app: WSL's network
+can't reach the app's loopback port.
+
+## Adding a command
+
+Commands are handled on the UI thread in `handle_command()` (`core/src/rty/app/main.cpp`); the listener thread
+(`core/src/rty/app/ipc.cpp`) only passes lines through. Add a command with each feature, reply `ok ...` with what a
+test needs to check, `err usage: ...` for a malformed one, and add an `app` test that uses it (see @ref testing
+"Testing"). Then add it to this page.

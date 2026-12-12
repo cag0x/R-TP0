@@ -1,0 +1,10 @@
+# Weekly pull requests into dev that bump the GitHub Actions versions.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    commit-message:
+      prefix: ci  # the scope tools/check_commit_msg.py asks for
+    schedule:
+      interval: weekly
