@@ -135,6 +135,12 @@ void style_frame(HWND wnd, const Palette& p) {
              SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA));
     // The title bar takes a theme change only when its frame is redrawn (otherwise at the next activation).
     SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    // An inactive window's caption keeps its old colors even so: drawn active and back, it takes the new ones.
+    if (IsWindowVisible(wnd)) {
+        BOOL active = GetForegroundWindow() == wnd;  // the real state last: never paint a background window active
+        SendMessageW(wnd, WM_NCACTIVATE, !active, 0);
+        SendMessageW(wnd, WM_NCACTIVATE, active, 0);
+    }
 }
 
 HWND make_nav(HWND parent, HINSTANCE inst, const Fonts& fonts) {
