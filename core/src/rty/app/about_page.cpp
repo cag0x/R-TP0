@@ -25,7 +25,7 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     p.group(L"Help");
     details_row_ = p.row(L"Something doesn't work", details_note_);
     p.add_button(details_row_, L"Copy details", [this] { copy_details(); });
-    p.add_button(details_row_, L"Report a problem", [this] { open("report"); });
+    p.add_button(details_row_, L"Report a problem \u2197", [this] { open("report"); });
     Page::RowId log = p.row(L"Open log folder", L"For the full log: check it first, it contains what was said");
     p.add_link(log, [this] { open("log-folder"); }, true);
     Page::RowId guide = p.row(L"Guide", L"How to use R-TP0, step by step");

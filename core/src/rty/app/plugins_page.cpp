@@ -22,6 +22,19 @@ static wchar_t glyph(const char* hex) {
     return v > 0 && v <= 0xFFFF ? (wchar_t)v : (wchar_t)0xEA86;  // Puzzle, as the navigation's Plugins
 }
 
+/// Why the advanced part, where the loader's own words are.
+static const wchar_t* const SEE_WHY = L"Turn on Show advanced settings at the bottom of this page to see why.";
+
+std::wstring PluginsPage::plain_reason(const std::string& error) {
+    if (error.rfind("built for plugin ABI", 0) == 0 || error.rfind("built with compiler", 0) == 0)
+        return L"made for another version of R-TP0. Look for a newer version.";
+    if (error.rfind("not an R-TP0 plugin", 0) == 0)
+        return L"not an R-TP0 plugin. You can take it out of the plugins folder.";
+    if (error.find("is already loaded") != std::string::npos)
+        return L"in the plugins folders twice. The first one found is used.";
+    return L"couldn't load. " + std::wstring(SEE_WHY);
+}
+
 std::wstring PluginsPage::plain_error(const std::string& plugin, const std::string& error) {
     std::wstring who = L"\"" + widen(plugin) + L"\" ";
     if (error.rfind("built for plugin ABI", 0) == 0 || error.rfind("built with compiler", 0) == 0)
@@ -30,17 +43,23 @@ std::wstring PluginsPage::plain_error(const std::string& plugin, const std::stri
         return who + L"isn't an R-TP0 plugin. You can take it out of the plugins folder.";
     if (error.find("is already loaded") != std::string::npos)
         return who + L"is in the plugins folders twice. The first one found is used.";
-    return who + L"couldn't start. Show advanced settings below says why.";
+    return who + L"couldn't start. " + SEE_WHY;
 }
 
 PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, Setup setup)
     : setup_(std::move(setup)), view_(inst, parent, fonts, palette) {
     Page& p = view_;
     p.intro(L"Plugins add what R-TP0 can do: speech models, places to send subtitles, themes.");
-    std::wstring errors;
+    // One failure: a sentence. More: a count, then a line each.
+    std::vector<const plugins::Plugin*> failed;
     for (auto& pl : setup_.loader->plugins())
-        if (!pl.info) errors += (errors.empty() ? L"" : L"\n") + plain_error(pl.name, pl.error);
-    if (!errors.empty()) p.info(Page::Info::Error, errors);
+        if (!pl.info) failed.push_back(&pl);
+    if (failed.size() == 1) p.info(Page::Info::Error, plain_error(failed[0]->name, failed[0]->error));
+    if (failed.size() > 1) {
+        std::wstring text = std::to_wstring(failed.size()) + L" plugins couldn't start";
+        for (auto* pl : failed) text += L"\n\u2022 " + widen(pl->name) + L": " + plain_reason(pl->error);
+        p.info(Page::Info::Error, text);
+    }
 
     p.group(L"");
     for (auto& pl : setup_.loader->plugins()) {

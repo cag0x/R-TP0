@@ -728,9 +728,12 @@ static void test_plugins_page() {
     TEST_ASSERT_TRUE_MESSAGE(rows.find("Ocean") == std::string::npos, "the user's own themes aren't plugins");
     TEST_ASSERT_TRUE_MESSAGE(rows.find("Details") == std::string::npos, "file names wait behind advanced");
 
-    EXPECT_HAS("\"bad-abi.dll\" couldn't start. It was made for another version of R-TP0.", "plugins-page info");
-    EXPECT_HAS("\"bad-magic.dll\" isn't an R-TP0 plugin.", "plugins-page info");
-    EXPECT_HAS("\"not-a-dll.dll\" couldn't start. Show advanced settings below says why.", "plugins-page info");
+    EXPECT("ok 5 plugins couldn't start | ", "plugins-page info");  // several: a count, then a line each
+    EXPECT_HAS("| \u2022 bad-abi.dll: made for another version of R-TP0. Look for a newer version.",
+               "plugins-page info");
+    EXPECT_HAS("| \u2022 bad-magic.dll: not an R-TP0 plugin.", "plugins-page info");
+    EXPECT_HAS("| \u2022 not-a-dll.dll: couldn't load. Turn on Show advanced settings at the bottom of this page",
+               "plugins-page info");
 
     EXPECT("ok echo output", "plugins-page link echo-output");
     EXPECT("ok speech model", "plugins-page link echo-engine");
