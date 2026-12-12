@@ -123,6 +123,7 @@ void Pipeline::run() {
     std::string name = default_output_ ? "the default output" : device_.name;
     if (waiting_) post("Waiting for " + name + "...", models::RESULT_PARTIAL);
     DWORD last_try = GetTickCount();
+    std::string last_why;  // the last reason a retry failed, logged once
     while (!quit_) {
         // The device went away (unplugged, disabled): wait for it, trying every 500 ms, then carry on.
         if (!waiting_ && capture_.lost()) {
@@ -143,6 +144,10 @@ void Pipeline::run() {
                     post("", models::RESULT_CLEAR);
                     waiting_ = false;
                     glue = text::Gluer();
+                    last_why.clear();
+                } else if (why != last_why) {  // once per reason, not every 500 ms
+                    LOG_WARN(log_, "%s still can't be opened: %s", name.c_str(), why.c_str());
+                    last_why = why;
                 }
             }
             Sleep(50);
