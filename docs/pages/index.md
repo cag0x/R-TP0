@@ -7,7 +7,7 @@ engines and outputs are plugin DLLs.
 This is the developer documentation: guides first, then the API reference, where every class, function and member is
 documented.
 
-## Guides
+<h2>Guides</h2>
 
 - @ref getting_started "Getting started": set up the build, run the app, the tests and the checks.
 - @ref writing_a_plugin "Writing a plugin": the hello-world example plugin, built and run step by step.
@@ -18,7 +18,7 @@ documented.
 - @ref debugging "Debugging": the log, saved clips, the detector's trace viewer, crash dumps.
 - @ref releasing "Releasing": from a merge into main to a published release.
 
-## API reference
+<h2>API reference</h2>
 
 - [Topics](topics.html): the API sorted by what it does (core library, plugin API, host, app, bench, plugins).
 - [Namespaces](namespaces.html) and [classes](annotated.html).
