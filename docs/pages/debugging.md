@@ -30,7 +30,10 @@ build/r-tp0-bench.exe --model ... --set listening.post_ms=300 --log-level debug 
 ```
 
 `--set <page>.<key>=<value>` overrides a setting (`<page>` is `listening` or a plugin's name), `--settings-dir` uses another settings folder, `--list <file>`
-reads the audio files from a list (one per line, or `<id>\t<file>`), `--parallel <n>` runs several at once.
+reads the audio files from a list (one per line, or `<id>\t<file>`, or `<id>\t<file>\t<engine file>`: the detector
+hears the first and the engine the second, cut at the same times), `--parallel <n>` runs several at once, and
+`--detector none` sends each whole file to the engine as one clip, without the detector (for an engine that finds the
+speech itself: `--set whisper-engine.vad_model=<Silero model>`).
 
 ## What the detector did: the trace viewer
 

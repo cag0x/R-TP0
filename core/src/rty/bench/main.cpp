@@ -5,7 +5,7 @@
 /// ```
 /// r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
 ///             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
-///             [--list <file>] [<audio file>...]
+///             [--detector cfar|none] [--list <file>] [<audio file>...]
 /// ```
 ///
 /// Each line has the clips and the timeline: [ms, the whole subtitle text] each time it changed, for the jank
@@ -16,8 +16,11 @@
 ///
 /// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
 /// include the contention, and the wall time goes to stderr.
-/// `<page>` is a plugin's name or "listening". `--list` reads one file per line, or `<id>\t<file>`. Exit code: 0 when
-/// every file ran, 1 if any failed, 2 for a usage error.
+/// `<page>` is a plugin's name or "listening". `--list` reads one file per line, or `<id>\t<file>`, or
+/// `<id>\t<file>\t<engine file>`: the detector hears the first file and the engine the second, cut at the same times
+/// (the same length; e.g. denoised audio for the detector only, issue #51). `--detector none` skips the detector: the
+/// whole file goes to the engine as one clip (for an engine that finds the speech itself, whisper's vad_model).
+/// Exit code: 0 when every file ran, 1 if any failed, 2 for a usage error.
 /// @ingroup bench
 #include <windows.h>
 #include <fcntl.h>
@@ -93,7 +96,7 @@ static int usage(const char* why) {
     std::fprintf(stderr,
                  "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
                  "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
-                 "[--parallel <n>] [--trace <dir>] [--list <file>] [<audio file>...]\n",
+                 "[--parallel <n>] [--trace <dir>] [--detector cfar|none] [--list <file>] [<audio file>...]\n",
                  why);
     return 2;
 }
@@ -113,7 +116,12 @@ int wmain(int argc, wchar_t** argv) {
     int parallel = 1;
     std::wstring trace_dir;
     std::map<std::string, std::string> overrides;
-    std::vector<std::pair<std::string, std::wstring>> files;  // id, path
+    bool detector = true;
+    struct File {
+        std::string id;
+        std::wstring path, engine_path;  ///< engine_path: what the engine hears instead, if not empty
+    };
+    std::vector<File> files;
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
         if (a == L"--version") {
@@ -136,7 +144,11 @@ int wmain(int argc, wchar_t** argv) {
             trace_dir = argv[++i];
         else if (a == L"--parallel")
             parallel = std::max(1, _wtoi(argv[++i]));
-        else if (a == L"--log-level")
+        else if (a == L"--detector") {
+            std::wstring d = argv[++i];
+            if (d != L"cfar" && d != L"none") return usage("--detector is cfar or none");
+            detector = d == L"cfar";
+        } else if (a == L"--log-level")
             level = narrow(argv[++i]);
         else if (a == L"--set") {
             std::string kv = narrow(argv[++i]);
@@ -150,16 +162,19 @@ int wmain(int argc, wchar_t** argv) {
             for (std::string line; std::getline(list, line);) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
                 if (line.empty()) continue;
-                size_t tab = line.find('\t');
+                size_t tab = line.find('\t'), tab2 = tab == std::string::npos ? tab : line.find('\t', tab + 1);
                 if (tab == std::string::npos)
-                    files.push_back({line, widen(line)});
+                    files.push_back({line, widen(line), {}});
+                else if (tab2 == std::string::npos)
+                    files.push_back({line.substr(0, tab), widen(line.substr(tab + 1)), {}});
                 else
-                    files.push_back({line.substr(0, tab), widen(line.substr(tab + 1))});
+                    files.push_back({line.substr(0, tab), widen(line.substr(tab + 1, tab2 - tab - 1)),
+                                     widen(line.substr(tab2 + 1))});
             }
         } else if (a.rfind(L"--", 0) == 0) {
             return usage(("unknown option " + narrow(a)).c_str());
         } else {
-            files.push_back({narrow(a), a});
+            files.push_back({narrow(a), a, {}});
         }
     }
     if (model.empty()) return usage("--model is needed");
@@ -209,16 +224,23 @@ int wmain(int argc, wchar_t** argv) {
     std::mutex print;
     auto worker = [&] {
         for (size_t f; (f = next++) < files.size();) {
-            auto& [id, path] = files[f];
-            std::vector<float> samples;
+            auto& [id, path, engine_path] = files[f];
+            std::vector<float> samples, engine_samples;
             std::string why;
-            if (!rty::audio::read_file(path, samples, why)) {
+            bool read = rty::audio::read_file(path, samples, why) &&
+                        (engine_path.empty() || rty::audio::read_file(engine_path, engine_samples, why));
+            if (read && !engine_path.empty() && engine_samples.size() != samples.size())
+                read = false, why = "the engine file's length differs from the file's";
+            if (!read) {
                 std::lock_guard<std::mutex> lock(print);
                 std::printf("{\"id\":%s,\"error\":%s}\n", json(id).c_str(), json(why).c_str());
                 ++failed;
                 continue;
             }
-            auto run = rty::pipeline::run_offline(samples, config, *engine.object);
+            auto run = !detector
+                           ? rty::pipeline::run_whole(engine_path.empty() ? samples : engine_samples, *engine.object)
+                           : rty::pipeline::run_offline(samples, config, *engine.object,
+                                                        engine_path.empty() ? nullptr : &engine_samples);
             std::string clips;
             for (auto& c : run.clips) {
                 char nums[256];
