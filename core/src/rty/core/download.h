@@ -35,7 +35,7 @@ private:
 
 /// Fetches url into dest: written to dest + ".part", checked against sha256 (lowercase hex), then renamed, so dest is
 /// only ever a whole, checked file. false: why says what failed, and nothing is left behind. progress(got, total)
-/// at least 5 times a second (total 0 if the server didn't say); stop set: gives up.
+/// at least 5 times a second (total 0 if the server didn't say); stop set: gives up, why is "stopped".
 /// @param url Where to fetch it from.
 /// @param sha256 The file's SHA-256, lowercase hex.
 /// @param dest Where to put it.

@@ -1,8 +1,28 @@
 // The model downloader: the hash, that a failed download says why and leaves nothing behind, and the rate and time
-// left it shows.
+// left it shows. Downloads come from http_server.h on 127.0.0.1, so no internet.
 #include <cstdio>
+#include "http_server.h"
 #include "rty/core/download.h"
 #include "rty_test.h"
+
+static const wchar_t* const DEST = L"build_tmp_download_test.bin";
+static const wchar_t* const PART = L"build_tmp_download_test.bin.part";
+
+static bool exists(const wchar_t* path) {
+    FILE* f = _wfopen(path, L"rb");
+    if (f) fclose(f);
+    return f != nullptr;
+}
+
+// The served file's SHA-256.
+static std::string served_sha256(uint64_t size) {
+    rty::download::Sha256 sha;
+    for (uint64_t i = 0; i < size; ++i) {
+        uint8_t b = test_http::file_byte(i);
+        sha.add(&b, 1);
+    }
+    return sha.hex();
+}
 
 static void test_sha256_known_value() {
     rty::download::Sha256 sha;
@@ -14,11 +34,60 @@ static void test_sha256_known_value() {
 static void test_fetch_unreachable_says_why() {
     std::atomic<bool> stop{false};
     std::string why;
-    const wchar_t* dest = L"build_tmp_download_test.bin";
-    TEST_ASSERT_FALSE(rty::download::fetch("http://127.0.0.1:1/model.bin", "00", dest, nullptr, stop, why));
+    TEST_ASSERT_FALSE(rty::download::fetch("http://127.0.0.1:1/model.bin", "00", DEST, nullptr, stop, why));
     TEST_ASSERT_TRUE(why.find("can't reach") != std::string::npos);
-    TEST_ASSERT_NULL(_wfopen(dest, L"rb"));
-    TEST_ASSERT_NULL(_wfopen(L"build_tmp_download_test.bin.part", L"rb"));
+    TEST_ASSERT_FALSE(exists(DEST));
+    TEST_ASSERT_FALSE(exists(PART));
+}
+
+static void fetch_whole(bool ranges) {
+    const uint64_t size = 3 << 20;  // 4 parts when ranged: size / 1 MiB + 1
+    test_http::Server server(size, 64 << 20, ranges);
+    std::atomic<bool> stop{false};
+    std::string why;
+    _wremove(DEST);
+    TEST_ASSERT_TRUE_MESSAGE(rty::download::fetch(server.url("m.bin"), served_sha256(size), DEST, nullptr, stop, why),
+                             why.c_str());
+    TEST_ASSERT_EQUAL(ranges ? 4 : 1, server.gets.load());
+    TEST_ASSERT_FALSE(exists(PART));
+    _wremove(DEST);
+}
+
+static void test_fetch_ranged_whole_and_checked() { fetch_whole(true); }
+static void test_fetch_unranged_whole_and_checked() { fetch_whole(false); }
+
+static void test_fetch_stopped_partway_leaves_nothing_then_starts_again() {
+    const uint64_t size = 4 << 20;
+    test_http::Server server(size, 4 << 20);  // a second for the whole file
+    std::string sha = served_sha256(size);
+    std::atomic<bool> stop{false};
+    std::string why;
+    uint64_t stopped_at = 0;
+    _wremove(DEST);
+    auto progress = [&](uint64_t got, uint64_t total) {
+        if (got * 10 >= total * 3 && !stop) stopped_at = got, stop = true;  // cancel at 30%
+    };
+    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), sha, DEST, progress, stop, why));
+    ASSERT_STR("stopped", why);
+    TEST_ASSERT_TRUE(stopped_at > 0 && stopped_at < size);
+    TEST_ASSERT_FALSE(exists(PART));
+    TEST_ASSERT_FALSE(exists(DEST));
+    stop = false;  // what the app does before the next download
+    TEST_ASSERT_TRUE_MESSAGE(rty::download::fetch(server.url("m.bin"), sha, DEST, nullptr, stop, why), why.c_str());
+    TEST_ASSERT_TRUE(exists(DEST));
+    _wremove(DEST);
+}
+
+static void test_fetch_damaged_file_refused() {
+    const uint64_t size = 2 << 20;
+    test_http::Server server(size, 64 << 20);
+    server.corrupt = true;
+    std::atomic<bool> stop{false};
+    std::string why;
+    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), served_sha256(size), DEST, nullptr, stop, why));
+    ASSERT_STR("the file is damaged (its SHA-256 doesn't match)", why);
+    TEST_ASSERT_FALSE(exists(PART));
+    TEST_ASSERT_FALSE(exists(DEST));
 }
 
 static void test_rate_looks_back_a_few_seconds() {
@@ -45,4 +114,7 @@ static void test_describe_rate_and_time_left() {
 }
 
 RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_says_why);
-          RUN_TEST(test_rate_looks_back_a_few_seconds); RUN_TEST(test_describe_rate_and_time_left);)
+          RUN_TEST(test_fetch_ranged_whole_and_checked); RUN_TEST(test_fetch_unranged_whole_and_checked);
+          RUN_TEST(test_fetch_stopped_partway_leaves_nothing_then_starts_again);
+          RUN_TEST(test_fetch_damaged_file_refused); RUN_TEST(test_rate_looks_back_a_few_seconds);
+          RUN_TEST(test_describe_rate_and_time_left);)

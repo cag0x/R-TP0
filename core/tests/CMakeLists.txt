@@ -5,7 +5,7 @@
 rty_unit_test(render)
 rty_unit_test(color)
 rty_unit_test(anchors)
-rty_unit_test(download)
+rty_unit_test(download ws2_32)
 rty_unit_test(fields rty_host)
 rty_unit_test(outputs)
 target_sources(test_outputs PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/outputs/on_screen.cpp ${CMAKE_SOURCE_DIR}/core/src/rty/outputs/router.cpp)
