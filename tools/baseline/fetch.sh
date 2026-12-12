@@ -30,7 +30,8 @@ for entry in "${files[@]}"; do
     IFS='|' read -r name url md5 sha <<<"$entry"
     if [[ ! -f "$dl/$name" ]]; then
         echo "fetching $name"
-        curl -sSL --fail -o "$dl/$name.part" "$url"
+        # The sources sometimes answer 503 for a moment (AMI's server especially): curl tries again.
+        curl -sSL --fail --retry 5 --retry-all-errors --retry-delay 10 -o "$dl/$name.part" "$url"
         mv "$dl/$name.part" "$dl/$name"
     fi
     if [[ $sha != - ]]; then
