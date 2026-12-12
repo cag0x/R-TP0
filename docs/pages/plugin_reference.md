@@ -177,8 +177,9 @@ Both run on the audio's thread as it arrives: keep each call well under the bloc
 
 ## Themes {#themes}
 
-A theme is a plain INI file, not code: a plugin ships it in a `themes` folder beside its DLL's own folder
-(`plugins\<name>\themes\*.ini`), and a user can drop one into `%APPDATA%\R-TP0\themes\`. The settings window
+A theme is a plain INI file, not code: a plugin ships it in a `themes` folder inside a folder named after its DLL,
+next to the DLL (`plugins\vrchat-osc.dll` reads `plugins\vrchat-osc\themes\*.ini`), and a user can drop one into
+`%APPDATA%\R-TP0\themes\`. The settings window
 lists it by its `name`; IPC `theme <file name without .ini>` picks it. A file needs only what it changes; everything
 else comes from the built-in Light or Dark, whichever its `dark` says:
 
