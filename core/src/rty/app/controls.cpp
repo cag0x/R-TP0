@@ -405,7 +405,13 @@ LRESULT Page::draw_radio(NMCUSTOMDRAW& draw) {
 
 LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
-    FillRect(draw.hdc, &draw.rc, surface_);
+    if (c.wnd == info_action_.wnd || c.wnd == info_close_.wnd) {  // on the info bar's ground, not a card's
+        HBRUSH ground = CreateSolidBrush(info_fill());
+        FillRect(draw.hdc, &draw.rc, ground);
+        DeleteObject(ground);
+    } else {
+        FillRect(draw.hdc, &draw.rc, surface_);
+    }
     Gdiplus::Graphics g(draw.hdc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     bool hot = draw.uItemState & CDIS_HOT, pressed = draw.uItemState & CDIS_SELECTED;
@@ -721,9 +727,7 @@ void Page::arrange() {
         }
         info_rect_ = {};
         if (info_ != Info::None) {  // text beside the icon, wrapped, left of the bar's buttons
-            int buttons = (info_action_.clicked ? info_action_.width + px(8) : 0) +
-                          (info_close_.clicked ? info_close_.width + px(8) : 0);
-            int text_w = width - px(PAD * 2 + 32) - buttons;
+            int text_w = width - px(PAD * 2 + 32) - info_buttons_w();
             int h = wrapped_height(dc, fonts_.text, info_text_, text_w) + px(24) +
                     (info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w) + px(4));
             info_rect_ = {0, y, width, y + std::max(h, px(48))};
@@ -1246,7 +1250,8 @@ void Page::paint(HDC dc) {
         HGDIOBJ old = SelectObject(dc, fonts_.icons);
         DrawTextW(dc, &icon, 1, &ir, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         SelectObject(dc, fonts_.text);
-        RECT tr = {info_rect_.left + px(PAD + 32), info_rect_.top - scroll_ + px(12), info_rect_.right - px(PAD),
+        RECT tr = {info_rect_.left + px(PAD + 32), info_rect_.top - scroll_ + px(12),
+                   info_rect_.right - px(PAD) - info_buttons_w(),  // as arrange() wrapped it
                    info_rect_.bottom - scroll_ - px(12)};
         SetTextColor(dc, palette_.text);
         if (!info_title_.empty()) {  // the bold first line, then the text under it

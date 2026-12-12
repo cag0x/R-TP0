@@ -419,6 +419,12 @@ private:
     /// The info bar's ground: tinted by its kind.
     /// @return Its color.
     COLORREF info_fill() const;
+    /// The width the info bar's buttons take at its right, gaps included: its text wraps before them.
+    /// @return It, in pixels.
+    int info_buttons_w() const {
+        return (info_action_.clicked ? info_action_.width + px(8) : 0) +
+               (info_close_.clicked ? info_close_.width + px(8) : 0);
+    }
     Info info_ = Info::None;   ///< the info bar's kind
     std::wstring info_text_;   ///< its text
     std::wstring info_title_;  ///< its bold first line, or ""
