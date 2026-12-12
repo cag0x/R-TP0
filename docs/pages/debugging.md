@@ -12,6 +12,10 @@ build/r-tp0.exe --send "log-level debug"     # trace, debug, info (default), war
 build/r-tp0.exe --send "verbosity 3"         # 0 the message, 1 + time and level, 2 + [tags], 3 + file:line
 ```
 
+**Privacy:** at `info` and above the log holds no recognized or translated text, only each clip's numbers. At `trace`
+it holds what was heard (every clip's text) and at `debug` the IPC replies, which can include the subtitle's text, so
+share such a log only if that's fine. `run.log` is overwritten each time the app starts.
+
 At `trace`, the live pipeline also saves every clip it sends to the engine as
 `%LOCALAPPDATA%\R-TP0\clips\clip-NNN.wav` (NNN wraps at 1000), so you can replay exactly what the engine heard:
 

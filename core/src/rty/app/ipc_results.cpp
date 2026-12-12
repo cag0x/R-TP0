@@ -205,7 +205,8 @@ void ResultStreams::proxy_loop(uintptr_t socket, Stream& stream, int timeout_ms)
             models::Result out;
             std::string why;
             if (!parse_reply(line, r, got, drop, out, why)) {
-                LOG_WARN(log_, "the proxy's reply isn't valid (%s): %s", why.c_str(), line.c_str());
+                LOG_WARN(log_, "the proxy's reply isn't valid (%s)", why.c_str());
+                LOG_TRACE(log_, "the invalid reply: %s", line.c_str());  // may hold text: only at trace (privacy)
                 continue;
             }
             if (got != id) continue;  // a late reply to a result already passed on

@@ -462,7 +462,7 @@ public:
             LOG_TRACE(log_, "segment %d %lld..%lld ms (%s): \"%s\" tokens:%s", i, (long long)t0, (long long)t1, lang,
                       r.text.c_str(), tokens.c_str());
             bool drop = rty::whisper::not_speech(r.text, no_speech, no_speech_limit, logprob);
-            LOG_DEBUG(log_, "%s \"%s\" (no-speech %.0f%%, mean logprob %.2f)", drop ? "dropped" : "kept",
+            LOG_TRACE(log_, "%s \"%s\" (no-speech %.0f%%, mean logprob %.2f)", drop ? "dropped" : "kept",
                       r.text.c_str(), no_speech * 100, logprob);
             if (drop) continue;
             if (host_.tracing()) {  // for tools/viewer: what whisper made of the clip, and how sure it was
