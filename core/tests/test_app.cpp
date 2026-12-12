@@ -591,7 +591,7 @@ static void test_home_page() {
     EXPECT("ok R-TP0 is off: accent", "page home");
     EXPECT("ok page=speech detection", "settings-page speech detection");
     // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
-    EXPECT("ok Model \u203a Test model (recommended): radio", "page speech model");
+    EXPECT("ok Model \u203a Test model: radio drawn", "page speech model");
 }
 
 static void test_shortcuts_page() {

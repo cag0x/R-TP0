@@ -38,7 +38,6 @@ void ModelCards::add(Page& view, bool advanced) {
     for (auto& m : models_) {
         if (m.title.empty() != advanced) continue;
         std::wstring title = advanced ? widen(m.name) : m.title;
-        if (m.recommended) title += L" (recommended)";
         Page::RowId row = view.row(title, describe(m));
         std::string name = m.name;
         HWND radio = view.add_radio(row, false, [this, name] {
@@ -46,6 +45,7 @@ void ModelCards::add(Page& view, bool advanced) {
             std::string why;
             if (input && source_.choice) input->set("model", source_.choice(name), why);
         });
+        if (m.recommended) view.add_pill(row, L"Recommended");  // as the first run shows it
         shown_.push_back({&m, row, radio});
     }
 }

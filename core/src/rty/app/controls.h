@@ -110,6 +110,11 @@ public:
     /// @param accent The page's main action (the accent color).
     /// @return The control.
     HWND add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent = false);
+    /// A pill at the row's right: short text on a rounded field-colored ground ("Recommended", "✓ Downloaded").
+    /// @param row Its row.
+    /// @param text Its text, also its name for screen readers.
+    /// @return The control.
+    HWND add_pill(RowId row, const std::wstring& text);
     /// A small owner-drawn area: a color swatch, key chips.
     /// @param row Its row.
     /// @param width Its width at 100 %.

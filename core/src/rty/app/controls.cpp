@@ -278,6 +278,35 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
     return add(row, std::move(c));
 }
 
+HWND Page::add_pill(RowId row, const std::wstring& text) {
+    HWND wnd = add_drawn(row, 0, text, [this, text](HDC dc, const RECT& r, const Palette& p) {
+        int h = px(22), y = (r.top + r.bottom - h) / 2;
+        HBRUSH fill = CreateSolidBrush(p.field);
+        HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, r.left, y, r.right, y + h, h, h);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(fill);
+        RECT t{r.left, y, r.right, y + h};
+        HGDIOBJ of = SelectObject(dc, fonts_.small);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, p.text);
+        DrawTextW(dc, text.c_str(), -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, of);
+    });
+    if (Control* c = find(wnd)) {  // as wide as its text in the small font, and some room each side
+        HDC dc = GetDC(wnd);
+        HGDIOBJ of = SelectObject(dc, fonts_.small);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
+        SelectObject(dc, of);
+        ReleaseDC(wnd, dc);
+        c->width = size.cx + px(20);
+    }
+    arrange();
+    return wnd;
+}
+
 /// What key chips show now, as keys: "" for "None".
 /// @param chips The chips.
 /// @return The keys.
