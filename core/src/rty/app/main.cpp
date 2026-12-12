@@ -25,6 +25,9 @@
 #include "rty/outputs/on_screen.h"
 #include "rty/outputs/router.h"
 #include "rty/plugins/loader.h"
+#include "rty/plugins/catalog.h"
+#include "rty/core/gpu.h"
+#include <nlohmann/json.hpp>
 #include "rty/core/utf8.h"
 #include "rty/core/download.h"
 #include <algorithm>
@@ -112,6 +115,7 @@ struct CatalogModel {
     std::wstring path;   ///< `<g_models_dir>\<file>`
 };
 static std::vector<CatalogModel> g_catalog;       ///< the models on offer, not on disk
+static std::vector<std::wstring> g_model_dirs;    ///< where models are looked for (input_page), in order
 static std::wstring g_models_dir;                 ///< downloads go here: `%LOCALAPPDATA%\R-TP0\models`, or --models-dir
 static std::string g_catalog_url;                 ///< --catalog-url (tests): every download comes from here instead
 static const UINT WM_FETCH_DONE = WM_APP + 13;    ///< lParam: a std::string*, why the download failed (empty: it's in)
@@ -198,6 +202,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
     std::vector<std::wstring> dirs = {exe_dir + L"\\models", exe_dir + L"\\..\\models"};
     if (!g_models_dir.empty()) dirs.push_back(g_models_dir);
+    g_model_dirs = dirs;
     for (auto& dir : dirs) {
         std::error_code ec;
         for (auto& entry : std::filesystem::directory_iterator(dir, ec)) {
@@ -208,17 +213,14 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         }
     }
     // The engines' catalogs: the models not found above, offered for download, with their size and license.
-    for (auto& p : plugins.plugins()) {
-        if (g_models_dir.empty() || !p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
-        for (size_t i = 0; i < p.info->model_count; ++i) {
-            const auto& m = p.info->models[i];
-            std::string url = m.url, file = url.substr(url.rfind('/') + 1);
-            if (!g_catalog_url.empty()) url = g_catalog_url + "/" + file;
-            if (std::any_of(g_models.begin(), g_models.end(), [&](auto& g) { return g.first == file; })) continue;
-            std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
-                                m.license + " license)";
-            g_catalog.push_back({label, m.name, url, m.sha256, g_models_dir + L"\\" + widen(file)});
-        }
+    for (auto& c : rty::plugins::model_catalog(plugins, dirs)) {
+        const auto& m = *c.info;
+        std::string url = m.url, file = url.substr(url.rfind('/') + 1);
+        if (!g_catalog_url.empty()) url = g_catalog_url + "/" + file;
+        if (g_models_dir.empty() || !c.path.empty()) continue;
+        std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
+                            m.license + " license)";
+        g_catalog.push_back({label, m.name, url, m.sha256, g_models_dir + L"\\" + widen(file)});
     }
     F source{"source",
              "Sound",
@@ -1080,6 +1082,19 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         for (auto& m : g_models) out += " | model: " + m.first;
         for (auto& c : g_catalog) out += " | download: " + c.label;
         return out;
+    }
+    if (name == "models") {  // every engine's catalog and the graphics card, as one JSON line (docs/pages/ipc.md)
+        nlohmann::json j = {{"gpu", nullptr}, {"models", nlohmann::json::array()}};
+        if (auto g = rty::gpu_info())
+            j["gpu"] = {{"name", g->name}, {"total_bytes", g->total_bytes}, {"free_bytes", g->free_bytes}};
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
+            j["models"].push_back({{"engine", c.engine},
+                                   {"name", c.info->name},
+                                   {"download_bytes", c.info->download_bytes},
+                                   {"vram_bytes", c.info->vram_bytes},
+                                   {"license", c.info->license},
+                                   {"on_disk", !c.path.empty()}});
+        return "ok " + j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
     if (name == "fetch" && arg.rfind("start ", 0) == 0) {  // `fetch start <model>`: a catalog model, by its name
         for (auto& c : g_catalog)

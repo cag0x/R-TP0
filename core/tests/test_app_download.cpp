@@ -158,6 +158,27 @@ static void test_download_damaged_refused() {
     EXPECT("ok running=0", "live state");
 }
 
+// `models`: the catalog with its sizes in bytes and whether each model is on disk, and the graphics card if any.
+static void test_models_ipc() {
+    test_http::Server server(FILE_SIZE, 64 << 20);
+    start_with(server, "models");
+    const char* tiny = R"({"download_bytes":16777216,"engine":"echo-engine","license":"MIT","name":"echo-tiny",)"
+                       R"("on_disk":)";
+    std::string got = send("models");
+    TEST_ASSERT_TRUE_MESSAGE(app_test::starts_with(got, "ok {\"gpu\":"), got.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(got.find(std::string(tiny) + R"(false,"vram_bytes":1})") != std::string::npos,
+                             got.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(
+        got.find(R"("gpu":null)") != std::string::npos || got.find(R"("total_bytes":)") != std::string::npos,
+        got.c_str());
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    got = wait_for("fetch", done, 20000);
+    TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
+    got = send("models");
+    TEST_ASSERT_TRUE_MESSAGE(got.find(std::string(tiny) + R"(true,"vram_bytes":1})") != std::string::npos, got.c_str());
+}
+
 RTY_APP_TESTS(RUN_TEST(test_download_listen_off_and_on_again); RUN_TEST(test_download_quit_then_again);
               RUN_TEST(test_download_ipc_cancel_twice_and_again); RUN_TEST(test_download_cancel_then_quit);
-              RUN_TEST(test_download_esc_twice_cancels); RUN_TEST(test_download_damaged_refused);)
+              RUN_TEST(test_download_esc_twice_cancels); RUN_TEST(test_download_damaged_refused);
+              RUN_TEST(test_models_ipc);)
