@@ -19,6 +19,9 @@ set_tests_properties(jank PROPERTIES LABELS "unit;build")
 # The baseline's distributions and bootstrap intervals (tools/baseline/stats.py, standard library only), likewise.
 add_test(NAME baseline_stats COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/baseline/stats.py)
 set_tests_properties(baseline_stats PROPERTIES LABELS "unit;build")
+# The baseline's fixed tuning / test split (tools/baseline/split.py), likewise.
+add_test(NAME baseline_split COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/baseline/split.py --self-test)
+set_tests_properties(baseline_split PROPERTIES LABELS "unit;build")
 # The app icon holds every size the design asks for (cmake/Icon.cmake, tools/make_ico.py).
 add_test(NAME icon COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/make_ico.py --check ${RTY_ICON} ${RTY_ICON_SIZES})
 set_tests_properties(icon PROPERTIES LABELS "unit;build")

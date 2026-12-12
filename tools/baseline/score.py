@@ -80,6 +80,10 @@ def detection(runs, ids):
 
 def score(results_dir, name):
     refs = read_refs(SETS / name / "refs.tsv")
+    listed = results_dir / f"{name}.list"  # run.sh's files: with PART, only part of the set
+    if listed.exists():
+        ran = {line.split("\t", 1)[0] for line in listed.read_text(encoding="utf-8").splitlines()}
+        refs = {uid: ref for uid, ref in refs.items() if uid in ran}
     runs = {}
     for line in (results_dir / f"{name}.jsonl").read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
