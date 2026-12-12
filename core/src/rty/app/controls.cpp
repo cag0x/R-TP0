@@ -452,7 +452,8 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
         }
         SetTextColor(draw.hdc, palette_.text);
         old = SelectObject(draw.hdc, fonts_.icons);
-        const wchar_t chevron = c.external ? 0xE8A7 : 0xE76C;  // OpenInNewWindow, ChevronRight: in both icon fonts
+        // Cancel (✕), OpenInNewWindow, ChevronRight: in both icon fonts
+        const wchar_t chevron = c.kind == "close" ? 0xE711 : c.external ? 0xE8A7 : 0xE76C;
         DrawTextW(draw.hdc, &chevron, 1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     }
     SelectObject(draw.hdc, old);
@@ -653,15 +654,42 @@ void Page::set_advanced(bool on) {
     arrange();
 }
 
-void Page::info(Info kind, const std::wstring& text, const std::wstring& title) {
-    if (kind == info_ && text == info_text_ && title == info_title_) return;
+void Page::info(Info kind, const std::wstring& text, const std::wstring& title, const std::wstring& action,
+                std::function<void()> on_action, std::function<void()> on_close) {
     info_ = text.empty() && title.empty() ? Info::None : kind;
     info_text_ = info_ == Info::None ? L"" : text;
     info_title_ = info_ == Info::None ? L"" : title;
+    if (!info_action_.wnd) {  // made once, shown while the bar has them
+        info_action_.wnd = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON);
+        info_action_.kind = "button";
+        info_close_.wnd = make(L"BUTTON", L"Close", WS_TABSTOP | BS_PUSHBUTTON);  // its name for screen readers
+        info_close_.kind = "close";
+        info_close_.width = px(CONTROL_H);
+    }
+    std::wstring button = info_ == Info::None ? L"" : action;
+    SetWindowTextW(info_action_.wnd, button.c_str());
+    info_action_.width = button.empty() ? 0 : std::max(px(96), text_width(info_action_.wnd, button) + px(32));
+    info_action_.clicked = button.empty() ? nullptr : std::move(on_action);
+    info_close_.clicked = nullptr;
+    if (info_ != Info::None && on_close)
+        info_close_.clicked = [this, on_close = std::move(on_close)] {
+            info(Info::None, L"");
+            on_close();
+        };
     arrange();
 }
 
+bool Page::info_click(bool close) {
+    Control& c = close ? info_close_ : info_action_;
+    if (!c.clicked) return false;
+    auto clicked = c.clicked;  // it may replace itself (info())
+    clicked();
+    return true;
+}
+
 Page::Control* Page::find(HWND wnd) {
+    if (wnd && wnd == info_action_.wnd) return &info_action_;
+    if (wnd && wnd == info_close_.wnd) return &info_close_;
     for (auto& r : rows_)
         for (auto& c : r.controls)
             if (c.wnd == wnd) return &c;
@@ -692,8 +720,10 @@ void Page::arrange() {
             y = intro_h_ + px(GROUP_GAP - 4);
         }
         info_rect_ = {};
-        if (info_ != Info::None) {  // text beside the icon, wrapped
-            int text_w = width - px(PAD * 2 + 32);
+        if (info_ != Info::None) {  // text beside the icon, wrapped, left of the bar's buttons
+            int buttons = (info_action_.clicked ? info_action_.width + px(8) : 0) +
+                          (info_close_.clicked ? info_close_.width + px(8) : 0);
+            int text_w = width - px(PAD * 2 + 32) - buttons;
             int h = wrapped_height(dc, fonts_.text, info_text_, text_w) + px(24) +
                     (info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w) + px(4));
             info_rect_ = {0, y, width, y + std::max(h, px(48))};
@@ -799,6 +829,15 @@ void Page::arrange() {
                                SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     if (intro_) place(intro_, 0, 0, intro_w, intro_h_, true);
+    {  // the info bar's buttons, right to left: the ✕, then the action
+        int right = info_rect_.right - px(PAD), mid = (info_rect_.top + info_rect_.bottom) / 2;
+        for (Control* c : {&info_close_, &info_action_}) {
+            if (!c->wnd) continue;
+            bool show = info_ != Info::None && c->clicked;
+            place(c->wnd, right - c->width, mid - px(CONTROL_H) / 2, c->width, px(CONTROL_H), show);
+            if (show) right -= c->width + px(8);
+        }
+    }
     for (auto& r : rows_) {
         bool show = r.shown && !IsRectEmpty(&groups_[r.group].card);
         if (!r.controls.empty() && (r.controls[0].kind == "block" || r.controls[0].kind == "card")) {
@@ -973,6 +1012,12 @@ bool Page::scroll_to(const std::string& label) {
 std::vector<std::string> Page::describe() const {
     std::vector<std::string> out;
     if (intro_) out.push_back("intro: " + narrow(text_of(intro_)));
+    if (info_ != Info::None) {  // "info: <title>: <button> close": what the bar says and can do
+        std::string line = "info: " + narrow(info_title_.empty() ? info_text_ : info_title_) + ":";
+        if (info_action_.clicked) line += " " + narrow(text_of(info_action_.wnd));
+        if (info_close_.clicked) line += " close";
+        out.push_back(line);
+    }
     for (auto& r : rows_) {
         if (!r.shown || IsRectEmpty(&groups_[r.group].card)) continue;
         if (!r.controls.empty() && r.controls[0].kind == "block") {
@@ -1033,9 +1078,10 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             set_radio(c->wnd);
             if (!was && c->clicked) c->clicked();
-        } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link") && code == BN_CLICKED &&
-                   c->clicked) {
-            c->clicked();
+        } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link" || c->kind == "close") &&
+                   code == BN_CLICKED && c->clicked) {
+            auto clicked = c->clicked;  // the info bar's may replace itself
+            clicked();
         }
         return 0;
     }
@@ -1062,7 +1108,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "card") return draw_card(*(NMCUSTOMDRAW*)lp, *c);
-        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link"))
+        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link" || c->kind == "close"))
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }

@@ -206,7 +206,15 @@ public:
     /// @param kind Its kind; None hides it.
     /// @param text What happened and what to do, in plain words.
     /// @param title A bold first line ("5 plugins couldn't start"), or "" for none.
-    void info(Info kind, const std::wstring& text, const std::wstring& title = L"");
+    /// @param action A button at the bar's right that fixes it ("Try again"), or "" for none.
+    /// @param on_action Called when it's clicked.
+    /// @param on_close Given: a ✕ closes the bar, then this is called.
+    void info(Info kind, const std::wstring& text, const std::wstring& title = L"", const std::wstring& action = L"",
+              std::function<void()> on_action = nullptr, std::function<void()> on_close = nullptr);
+    /// Clicks the info bar's button or its ✕, as the user would (IPC, tests).
+    /// @param close True for the ✕.
+    /// @return False if the bar has no such button.
+    bool info_click(bool close);
     /// The info bar's text, for IPC and tests.
     /// @return It, or "" when hidden.
     const std::wstring& info_text() const { return info_text_; }
@@ -417,6 +425,8 @@ private:
     RECT info_rect_{};         ///< where it is
     std::wstring footnote_;    ///< footnote(), or ""
     RECT footnote_rect_{};     ///< where it is
+    Control info_action_;      ///< its button (wnd nullptr until there's one)
+    Control info_close_;       ///< its ✕ (kind "close")
     int scroll_ = 0;           ///< pixels scrolled down
     int flash_ = -1;           ///< the row reveal() outlines for a moment, or -1
     int height_ = 0;           ///< the content's height
