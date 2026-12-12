@@ -1,4 +1,6 @@
 #include "rty/app/plugins_page.h"
+
+#include <algorithm>
 #include <shellapi.h>
 #include <filesystem>
 #include "rty/core/utf8.h"
@@ -67,11 +69,26 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         info_ = title + L"\n" + text;
     }
 
+    // Speech models, speech detection, outputs, then the rest; by name within each (greta, P2).
+    auto label_of = [](const plugins::Plugin& pl) {
+        return *pl.info->display_name ? widen(pl.info->display_name) : widen(pl.name);
+    };
+    auto rank = [](plugins::Kind k) {
+        return k == plugins::Kind::Engine ? 0 : k == plugins::Kind::Detector ? 1 : k == plugins::Kind::Output ? 2 : 3;
+    };
+    std::vector<const plugins::Plugin*> loaded;
+    for (auto& pl : setup_.loader->plugins())
+        if (pl.info) loaded.push_back(&pl);
+    std::stable_sort(loaded.begin(), loaded.end(), [&](const plugins::Plugin* a, const plugins::Plugin* b) {
+        int ra = rank(a->info->kind), rb = rank(b->info->kind);
+        return ra != rb ? ra < rb : lstrcmpiW(label_of(*a).c_str(), label_of(*b).c_str()) < 0;
+    });
+
     p.group(L"");
-    for (auto& pl : setup_.loader->plugins()) {
-        if (!pl.info) continue;
+    for (const plugins::Plugin* plp : loaded) {
+        const plugins::Plugin& pl = *plp;
         const plugins::Info& info = *pl.info;
-        std::wstring label = *info.display_name ? widen(info.display_name) : widen(pl.name);
+        std::wstring label = label_of(pl);
         std::wstring desc = widen(info.description);
         auto add_sentence = [&](const wchar_t* s) { desc += (desc.empty() ? L"" : L" ") + std::wstring(s); };
         std::string name = pl.name;

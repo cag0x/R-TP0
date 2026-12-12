@@ -743,10 +743,9 @@ static void test_about_page() {
     RegDeleteKeyValueW(HKEY_CURRENT_USER, test_run, L"R-TP0");
     start_app("about");
     EXPECT("ok R-TP0 " RTY_VERSION
-           ": button | Help › Something doesn't work: button button | Help › Open log folder: "
-           "link | Help › Guide: link | Privacy › Everything runs on this PC: | Starting › Start with Windows: toggle "
-           "| Starting › Setup: button | "
-           "Licenses › Third-party software: link",
+           ": button | Help › Set up again: button | Help › Something doesn't work: button button | Help › Open log "
+           "folder: link | Help › Guide: link | Privacy › Everything runs on this PC: | Starting › Start with Windows: "
+           "toggle | Licenses › Third-party software: link",
            "about");
     EXPECT("ok https://github.com/cag0x/R-TP0/releases", "about link whats-new");
     EXPECT("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml", "about link report");
@@ -766,7 +765,7 @@ static void test_about_page() {
     TEST_ASSERT_TRUE_MESSAGE(run_value(real_run) == real_before, "tests never touch Windows' Run key");
 
     EXPECT("ok visible=0", "firstrun");
-    EXPECT("ok", "about run-setup");  // Run setup again opens the first run at Welcome
+    EXPECT("ok", "about run-setup");  // Set up again opens the first run at Welcome
     EXPECT_HAS("ok visible=1 step=1/6", "firstrun");
     EXPECT("ok visible=0", "firstrun skip");
 

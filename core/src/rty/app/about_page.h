@@ -25,7 +25,7 @@ public:
         std::wstring log_dir;                   ///< the folder of run.log
         std::wstring run_key;    ///< the HKCU key holding "Start with Windows" (Windows' Run key; a test key in tests)
         std::wstring run_value;  ///< its value's name, "R-TP0" as the installer writes it
-        std::function<void()> run_setup;  ///< "Run setup again": opens the first run (issue #81)
+        std::function<void()> run_setup;  ///< Set up again's Start: opens the first run (issue #81)
     };
 
     /// Makes the page (hidden).
@@ -50,7 +50,7 @@ public:
     /// @return Page::describe()'s lines.
     std::vector<std::string> describe() const { return view_.describe(); }
 
-    /// Presses "Run setup again": opens the first run.
+    /// Presses Set up again's Start: opens the first run.
     /// @return False when the app gave the page no first run.
     bool run_setup() const;
 

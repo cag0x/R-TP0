@@ -23,10 +23,15 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     p.add_button(top, L"What's new ↗", [this] { open("whats-new"); });
 
     p.group(L"Help");
+    Page::RowId again =
+        p.row(L"Set up again", L"Go through the first start's steps again: the sound, languages and speech model.");
+    p.add_button(again, L"Start", [this] { run_setup(); });
     details_row_ = p.row(L"Something doesn't work", details_note_);
     p.add_button(details_row_, L"Copy details", [this] { copy_details(); });
     p.add_button(details_row_, L"Report a problem \u2197", [this] { open("report"); });
-    Page::RowId log = p.row(L"Open log folder", L"For the full log: check it first, it contains what was said");
+    Page::RowId log =
+        p.row(L"Open log folder",
+              L"For the full log. Check it before you share it: it can contain device names and folder paths");
     p.add_link(log, [this] { open("log-folder"); }, true);
     Page::RowId guide = p.row(L"Guide", L"How to use R-TP0, step by step");
     p.add_link(guide, [this] { open("guide"); }, true);
@@ -39,9 +44,6 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
                               L"R-TP0 waits in the corner of the taskbar, ready for "
                               L"Ctrl+Alt+L. Double-click its icon to open this window.");
     autostart_ = p.add_toggle(start, autostart(), [this](bool on) { set_autostart(on); });
-    Page::RowId again =
-        p.row(L"Setup", L"Go through the first start's steps again: the sound, languages and speech model.");
-    p.add_button(again, L"Run setup again", [this] { run_setup(); });
 
     p.group(L"Licenses");
     Page::RowId notices = p.row(L"Third-party software", L"whisper.cpp, Whisper models and more, all free licenses");
