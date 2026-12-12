@@ -4,7 +4,7 @@ Where to look when R-TP0 misbehaves: the log, the saved clips, the detector's tr
 
 ## The log
 
-`%LOCALAPPDATA%\R-TP0\run.log`, also on the settings window's Log tab. Each line is tagged by who wrote it, child
+`%LOCALAPPDATA%\R-TP0\run.log`, also on the debug window's Log page (start the app with `--debug`). Each line is tagged by who wrote it, child
 first: `[Pipeline][App]`, `[whisper-engine][Plugins][App]`. Change how much it says while the app runs:
 
 ```sh

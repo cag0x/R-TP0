@@ -60,7 +60,7 @@ rty::plugins::Host is valid from create() until destroy().
 | Call | What | Thread |
 |---|---|---|
 | log() | the plugin's logger | any |
-| register_settings_page() | shows its settings tab; once, from create() | create() |
+| register_settings_page() | shows its settings page (under Plugins); once, from create() | create() |
 | setting(), set_setting() | its own `settings.ini` (`%APPDATA%\R-TP0\plugins\<name>`), saved at once | any |
 | set_field() | sets a field on its page as if the user had: shown, saved, on_change called later on the UI thread (a toggle flipped by its own shortcut) | any |
 | data_dir() | that folder, for its other files | any |
@@ -110,10 +110,10 @@ is registered (rty::plugins::check_page()): a bad one (an empty key, a default t
 
 ## Outputs
 
-rty::outputs::Output gets each rty::models::Result while the user has it on (the Outputs tab, or IPC
+rty::outputs::Output gets each rty::models::Result while the user has it on (the "Where subtitles go" page, or IPC
 `output <name> on`):
 
-- start(): when turned on; return false if it can't start (the reason goes in the log, and the Outputs tab shows it
+- start(): when turned on; return false if it can't start (the reason goes in the log, and the "Where subtitles go" page shows it
   failed).
 - on_result(): each result. `flags` says what it is: rty::models::RESULT_PARTIAL (may still change; the next one
   replaces it), RESULT_FINAL (settled), RESULT_CLEAR (clear what is shown), RESULT_NEW_PARAGRAPH. Bits 16-31 are

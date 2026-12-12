@@ -106,6 +106,9 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
     ui_font_ = CreateFontIndirectW(&ncm.lfMessageFont);
 
+    // shortcut: the picker's layout and drawing are in pixels at 100 %, so it's made DPI unaware and Windows scales it
+    // (blurry at 150 %); px() throughout would make it sharp.
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     RECT frame{0, 0, CLIENT_W, CLIENT_H};
     AdjustWindowRect(&frame, style, FALSE);
@@ -134,6 +137,7 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
     cancel_button_ =
         make(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, CLIENT_W - 96, CLIENT_H - 44, 80, 28, IDCANCEL);
 
+    SetThreadDpiAwarenessContext(was);
     set_theme(theme);
     set_mode("hsv");
     ShowWindow(wnd_, SW_SHOW);

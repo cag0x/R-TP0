@@ -58,7 +58,7 @@ again. The example is never part of `make build` or a release.
 
 ## Try it
 
-Start the app with your trial settings (see @ref getting_started "Getting started"). It loads every DLL in
+Start the app with your trial settings and `--debug` (see @ref getting_started "Getting started"). It loads every DLL in
 `build/plugins`; installed copies also load the user's own from `%LOCALAPPDATA%\R-TP0\plugins`. Then drive it over
 @ref ipc "IPC":
 
@@ -70,8 +70,8 @@ build/r-tp0.exe --send "debug-log-has Hello: Testing one two"    # ok
 build/r-tp0.exe --send "plugin-setting hello-world greeting Hi"  # ok greeting=Hi
 ```
 
-The settings window (Ctrl+Alt+U) has a "hello world" tab with the greeting, and its Outputs tab turns the output on
-and off. If the plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
+The settings window (Ctrl+Alt+U) has a "hello world" page under Plugins with the greeting, and its "Where subtitles
+go" page turns the output on and off. If the plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
 
 ## Make it yours
 

@@ -40,13 +40,17 @@ unpack it anywhere and open `r-tp0.exe`.
 ## First start
 
 1. Start R-TP0 from the Start menu. A subtitle bar appears at the bottom of your screen and tells you how to open the
-   settings.
-2. Press **Ctrl+Alt+U** to open the settings.
-3. On the **Input** tab, choose the **Sound** to listen to. The first time, the speech model is downloaded when you
-   start listening (181 MB); after that it's on your PC.
-4. Tick **Listening**, or press **Ctrl+Alt+L**. Subtitles appear when someone speaks.
+   settings, and the R-TP0 icon appears in the taskbar corner, next to the clock (it may be under the **^** arrow).
+2. Double-click the icon, or press **Ctrl+Alt+U**, to open the settings.
+3. On **Home**, choose the **Sound** to listen to. The first time, the speech model is downloaded when you start
+   listening (181 MB); after that it's on your PC.
+4. Tick **Listening**, press **Ctrl+Alt+L**, or right-click the icon and choose **Start listening**. Subtitles appear
+   when someone speaks.
 
-<img src="assets/screenshots/settings.png" width="560" alt="The settings window, Input tab">
+<img src="assets/screenshots/settings.png" width="560" alt="The settings window, Home">
+
+Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**, or click
+the **×** that appears when you point at the subtitle.
 
 While the settings are open you can drag the subtitle where you want it, and drag its left or right edge to make it
 wider or narrower.
@@ -58,16 +62,16 @@ wider or narrower.
 | Ctrl+Alt+S | show or hide the subtitle |
 | Ctrl+Alt+X | clear the subtitle |
 
-You can change them on the **Shortcuts** tab. They work while a game is in front, too.
+You can change them on the **Shortcuts** page. They work while a game is in front, too.
 
 ## More things it can do
 
 - **Subtitles in the spoken language:** set **Show subtitles in** to **The spoken language** on the
-  **Whisper** tab.
-- **VRChat chatbox:** shows the subtitle above your avatar. Turn it on under **Outputs**, and in VRChat turn on OSC
-  once: Action Menu > Options > OSC > Enabled.
+  **Speech model** page.
+- **VRChat chatbox:** shows the subtitle above your avatar. Turn it on under **Where subtitles go**, and in VRChat
+  turn on OSC once: Action Menu > Options > OSC > Enabled.
 - **Save to a file:** writes what was said to a folder you choose, as text or as subtitles for a video. Turn it on
-  under **Outputs**, then press **Ctrl+Alt+R** to start and stop saving.
+  under **Where subtitles go**, then press **Ctrl+Alt+R** to start and stop saving.
 - **Follows your headset:** unplug it and R-TP0 waits, then carries on when it's back.
 
 ## What your PC needs

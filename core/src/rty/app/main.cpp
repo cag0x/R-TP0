@@ -4,6 +4,9 @@
 #include "rty/core/anchors.h"
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
+#include "rty/app/settings_window.h"
+#include "rty/app/tray.h"
+#include "rty/app/shell.h"
 #include "rty/app/ipc.h"
 #include "rty/app/ipc_results.h"
 #include "rty/core/logging.h"
@@ -51,22 +54,35 @@ static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";  ///< the 
 /// The subtitle after a first Esc while a model downloads: then Esc Esc cancels the download, not the app.
 static const wchar_t* const CANCEL_PROMPT = L"A model is downloading. Press Esc again to cancel the download";
 static const UINT_PTR CLOSE_HOVER_TIMER = 3;  ///< shows the close button once the mouse has been over the subtitle
-static const UINT CLOSE_HOVER_MS = 500;       ///< how long the mouse is over the subtitle before the close button shows
+static const UINT_PTR SHAKE_TIMER = 4;        ///< steps the close button's shake
+static const UINT SHAKE_STEP_MS = 40;         ///< one step of the shake; SHAKE's steps take about 300 ms
+static const int SHAKE[] = {3, -3, 2, -2, 1, -1, 0};  ///< the close button's sideways offsets as it appears, px
+static int g_shake = 0;                               ///< 1 + the shake's step shown; 0: not shaking
+/// The close button's tooltip (issue #54): the button quits, and hiding the subtitle is elsewhere.
+static const wchar_t CLOSE_TIP[] =
+    L"Quit R-TP0. To hide only the subtitle, right-click the R-TP0 icon in the taskbar corner.";
+static HWND g_close_tip = nullptr;       ///< the tooltip control
+static const UINT CLOSE_HOVER_MS = 500;  ///< how long the mouse is over the subtitle before the close button shows
 /// The subtitle in edit mode, when it has no text.
 static const wchar_t* const EDIT_HINT = L"Drag to move the subtitle, drag its sides to change its width";
-static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels
-static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its first text
-static const int SNAP_REACH = 10;  ///< pixels a dragged subtitle snaps from (the app is DPI-unaware: Windows scales it)
-/// Edit mode: while the debug window is up, the subtitle can be moved and resized.
+static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels at 100 % (scaled with px())
+static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its first text, at 100 % (px())
+static const int SNAP_REACH = 10;      ///< pixels a dragged subtitle snaps from, at 100 % (scaled with px())
+/// Edit mode: while the settings window is up, the subtitle can be moved and resized.
 /// @return True in edit mode.
 static bool editing();
 static int g_exit_prompt = 0;  ///< a first Esc was pressed, the subtitle asks to confirm: 1 exit, 2 cancel the download
 static bool g_hover = false;   ///< the mouse is over the subtitle
-static bool g_close_shown = false;                 ///< the close button is up (after CLOSE_HOVER_MS of hover)
-static std::wstring g_text = L"hello world";       ///< the subtitle's text
-static const rty::logging::Logger g_log("App");    ///< the app's logger
-static rty::render::Style g_style;                 ///< the subtitle's look, from [style]
-static rty::app::DebugWindow* g_debug = nullptr;   ///< the debug window; lives all of wWinMain
+static bool g_close_shown = false;                       ///< the close button is up (after CLOSE_HOVER_MS of hover)
+static std::wstring g_text = L"hello world";             ///< the subtitle's text
+static const rty::logging::Logger g_log("App");          ///< the app's logger
+static rty::render::Style g_style;                       ///< the subtitle's look, from [style]
+static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
+static rty::app::DebugWindow* g_debug_window = nullptr;  ///< the debug window, only with --debug
+static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; lives all of the message loop
+static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
+/// The first-close notification (issue #54): closing the settings window doesn't quit, and nothing else says so.
+static const wchar_t CLOSE_HINT[] = L"R-TP0 is still running. Double-click its icon here to open the settings.";
 static rty::render::Image g_image;                 ///< what the subtitle window shows now
 static rty::plugins::Loader* g_plugins = nullptr;  ///< the loaded plugins; lives all of wWinMain
 /// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
@@ -383,6 +399,17 @@ static bool cancel_fetch(HWND hwnd) {
     return true;
 }
 
+/// Every plugin found, a line each: loaded ones with their kind and version, rejected ones with the reason.
+/// @param plugins The loader.
+/// @return The lines.
+static std::vector<std::string> plugin_lines(const rty::plugins::Loader& plugins) {
+    std::vector<std::string> out;
+    for (auto& p : plugins.plugins())
+        out.push_back(p.info ? p.name + " " + rty::plugins::kind_name(p.info->kind) + " " + p.info->version
+                             : p.name + " REJECTED " + p.error);
+    return out;
+}
+
 /// The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
 /// to the exe.
 /// @param plugins The loaded plugins, for their models.
@@ -451,7 +478,7 @@ static void refresh_devices() {
     g_sources = now;
     std::vector<std::string> choices = {DEFAULT_SOURCE};
     for (auto& s : g_sources) choices.push_back(s.first);
-    g_debug->set_choices("input", "source", choices);
+    g_window->set_choices("input", "source", choices);
 }
 
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
@@ -505,7 +532,7 @@ static void apply_input(HWND hwnd) {
     }
     LOG_WARN(g_log, "not listening: %s", why.c_str());
     g_input.listen = g_input_applied.listen = false;
-    g_debug->plugin_setting("input listen false");
+    g_window->plugin_setting("input listen false");
     MessageBoxW(hwnd, widen(why).c_str(), L"R-TP0", MB_ICONWARNING);
 }
 
@@ -557,6 +584,15 @@ static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
     ReleaseDC(nullptr, screen);
 }
 
+/// Where a click hits the close button: 32 px square (issue #54), grown left and down from the drawn button so it
+/// stays clear of the resize edge on the right.
+/// @param width The subtitle's width in pixels.
+/// @return The area, in the subtitle's pixels.
+static RECT close_area(int width) {
+    RECT b = rty::render::close_button(width, g_style.scale);
+    return {b.right - rty::app::px(32), 0, b.right, rty::app::px(32)};
+}
+
 /// Redraws the subtitle with per-pixel transparency. The box height fits the text and grows downward: the top edge
 /// stays put.
 /// @param hwnd The subtitle window.
@@ -567,6 +603,10 @@ static void relayout(HWND hwnd) {
                                : g_exit_prompt               ? EXIT_PROMPT
                                : g_text.empty() && editing() ? EDIT_HINT
                                                              : g_text;
+    if (g_close_tip) {  // the tooltip's area follows the width
+        TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, hwnd, 1, close_area(r.right - r.left)};
+        SendMessageW(g_close_tip, TTM_NEWTOOLRECTW, 0, (LPARAM)&tool);
+    }
     rty::render::Style style = g_style;
     if (editing() && g_hover) {  // edit mode: the mouse over it highlights its frame, so it reads as movable
         DWORD argb = 0;
@@ -581,7 +621,7 @@ static void relayout(HWND hwnd) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
     }
-    if (g_close_shown) rty::render::draw_close_button(image, g_style);
+    if (g_close_shown) rty::render::draw_close_button(image, g_style, g_shake ? rty::app::px(SHAKE[g_shake - 1]) : 0);
     DeleteObject(g_image.bitmap);
     g_image = image;
 
@@ -634,13 +674,13 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
 /// @return The IPC reply.
 static std::string run_shortcut(const std::string& key) {
     if (key == "debug") {
-        g_debug->set_visible(!g_debug->visible());
+        g_window->set_visible(!g_window->visible());
     } else if (key == "listen") {
-        g_debug->plugin_setting(std::string("input listen ") + (g_input.listen ? "false" : "true"));
+        g_window->plugin_setting(std::string("input listen ") + (g_input.listen ? "false" : "true"));
     } else if (key == "subtitle") {
         const auto* row = g_router->find("on-screen");
         g_router->set_enabled("on-screen", !row->running);
-        g_debug->refresh_outputs();
+        g_window->refresh_outputs();
     } else if (key == "clear") {
         rty::models::Result r;
         r.flags = rty::models::RESULT_CLEAR;
@@ -737,14 +777,14 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     if (key == "font") value = narrow(g_style.font);
     if (set) {
         relayout(hwnd);
-        g_debug->sync_settings();
+        g_window->sync_settings();
         save_style(*g_settings);
         LOG_INFO(g_log, "style %s = %s", key.c_str(), value.c_str());
     }
     return "ok " + key + "=" + value;
 }
 
-static bool editing() { return g_debug && g_debug->visible(); }
+static bool editing() { return g_window && g_window->visible(); }
 
 static HWND g_anchor_window = nullptr;     ///< shows the anchor lines while the subtitle is dragged
 static rty::render::Image g_anchor_image;  ///< what it shows
@@ -838,7 +878,7 @@ static void drag(HWND hwnd, RECT& r, bool free) {
     MONITORINFOEXW mi = monitor_of(r);
     Snap s{};
     if (!free) {
-        s = anchors_of(r, mi.rcMonitor, SNAP_REACH);
+        s = anchors_of(r, mi.rcMonitor, rty::app::px(SNAP_REACH));
         OffsetRect(&r, s.x.set ? s.x.delta : 0, s.y.set ? s.y.delta : 0);
     }
     show_anchors(hwnd, mi, s);
@@ -849,10 +889,10 @@ static void drag(HWND hwnd, RECT& r, bool free) {
 /// placed from the line, so it keeps its place when the resolution or monitor changes. A saved place on no monitor
 /// now (one was unplugged, or the layout changed) falls back to the default: centered, its top at 3/4 of the screen.
 /// @param settings The settings file.
-/// @return The window's rectangle; its height is DEFAULT_HEIGHT until the text sets it.
+/// @return The window's rectangle; its height is rty::app::px(DEFAULT_HEIGHT) until the text sets it.
 static RECT subtitle_place(const rty::settings::Store& settings) {
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = sw * 6 / 10;
-    RECT place{(sw - w) / 2, sh * 3 / 4, (sw - w) / 2 + w, sh * 3 / 4 + DEFAULT_HEIGHT};
+    RECT place{(sw - w) / 2, sh * 3 / 4, (sw - w) / 2 + w, sh * 3 / 4 + rty::app::px(DEFAULT_HEIGHT)};
     long v[3];
     const char* keys[] = {"x", "y", "width"};
     for (int i = 0; i < 3; ++i) {
@@ -869,11 +909,31 @@ static RECT subtitle_place(const rty::settings::Store& settings) {
         if (rty::anchors::parse(ax, line, offset)) v[0] = rty::anchors::pixel(line, m.left, m.right - m.left) + offset;
         if (rty::anchors::parse(ay, line, offset)) v[1] = rty::anchors::pixel(line, m.top, m.bottom - m.top) + offset;
     }
-    RECT saved{v[0], v[1], v[0] + v[2], v[1] + DEFAULT_HEIGHT};
-    if (v[2] >= MIN_WIDTH && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) return saved;
+    RECT saved{v[0], v[1], v[0] + v[2], v[1] + rty::app::px(DEFAULT_HEIGHT)};
+    if (v[2] >= rty::app::px(MIN_WIDTH) && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) return saved;
     LOG_WARN(g_log, "saved subtitle place %ld,%ld width %ld is off every screen: back to the default", v[0], v[1],
              v[2]);
     return place;
+}
+
+/// A place saved before the app was DPI aware (issue #77) is in pixels at 100 % (Windows scaled the app): scales it
+/// once to real pixels, so the subtitle doesn't jump after the update.
+/// @param settings The settings, [subtitle].
+static void migrate_place(rty::settings::Store& settings) {
+    if (!settings.has("subtitle", "x") || settings.get("subtitle", "units", "") == "screen") return;
+    double scale = rty::app::px(1000) / 1000.0;
+    for (const char* key : {"x", "y", "width"}) {
+        long v = std::strtol(settings.get("subtitle", key, "0").c_str(), nullptr, 10);
+        settings.set("subtitle", key, std::to_string(std::lround(v * scale)));
+    }
+    for (const char* key : {"anchor_x", "anchor_y"}) {
+        double line;
+        int offset;
+        if (rty::anchors::parse(settings.get("subtitle", key, ""), line, offset))
+            settings.set("subtitle", key, rty::anchors::format(line, (int)std::lround(offset * scale)));
+    }
+    settings.set("subtitle", "units", "screen");
+    LOG_INFO(g_log, "the saved subtitle place was scaled by %.2f to real pixels", scale);
 }
 
 /// Saves the subtitle's place to [subtitle] after a move or resize.
@@ -895,6 +955,7 @@ static void save_place(HWND hwnd) {
         "subtitle", "anchor_y",
         s.y.set ? rty::anchors::format(s.y.line, r.top - rty::anchors::pixel(s.y.line, m.top, m.bottom - m.top)) : "");
     g_settings->set("subtitle", "monitor", narrow(mi.szDevice));
+    g_settings->set("subtitle", "units", "screen");  // real pixels: see migrate_place
     LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld, anchors x '%s' y '%s'", r.left, r.top, r.right - r.left,
              g_settings->get("subtitle", "anchor_x", "").c_str(), g_settings->get("subtitle", "anchor_y", "").c_str());
 }
@@ -906,7 +967,7 @@ static void save_place(HWND hwnd) {
 static bool on_close_button(HWND hwnd, POINT pt) {
     RECT w;
     GetWindowRect(hwnd, &w);
-    RECT b = rty::render::close_button(w.right - w.left);
+    RECT b = close_area(w.right - w.left);
     OffsetRect(&b, w.left, w.top);
     return g_close_shown && PtInRect(&b, pt);
 }
@@ -930,6 +991,8 @@ static void pointer_over(HWND hwnd, DWORD track) {
 /// @param hwnd The subtitle window.
 static void pointer_gone(HWND hwnd) {
     g_hover = false;
+    TTTOOLINFOW pin{sizeof pin, 0, hwnd, 2};  // a tip pinned by `subtitle tip show`
+    SendMessageW(g_close_tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&pin);
     KillTimer(hwnd, CLOSE_HOVER_TIMER);
     if (!g_close_shown && !editing()) return;
     g_close_shown = false;
@@ -948,7 +1011,7 @@ static void pointer_gone(HWND hwnd) {
 static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     long x, y, w;
     if (std::sscanf(arg.c_str(), "place %ld %ld %ld", &x, &y, &w) == 3) {
-        if (w < MIN_WIDTH) return "err width under " + std::to_string(MIN_WIDTH);
+        if (w < rty::app::px(MIN_WIDTH)) return "err width under " + std::to_string(MIN_WIDTH);
         RECT r;
         GetWindowRect(hwnd, &r);
         SetWindowPos(hwnd, nullptr, x, y, w, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -978,16 +1041,32 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         pointer_over(hwnd, 0);
     } else if (arg == "leave") {
         pointer_gone(hwnd);
+    } else if (arg == "tip" || arg == "tip show") {  // the close button's tooltip; show: up now, for a screenshot
+        if (arg == "tip show") {  // pinned under the button as a tracking tip (id 2): TTM_POPUP needs the real mouse
+            TTTOOLINFOW pin{sizeof pin, TTF_TRACK | TTF_ABSOLUTE, hwnd, 2};
+            pin.lpszText = (LPWSTR)CLOSE_TIP;
+            SendMessageW(g_close_tip, TTM_ADDTOOLW, 0, (LPARAM)&pin);
+            RECT b;
+            GetWindowRect(hwnd, &b);
+            RECT area = close_area(b.right - b.left);
+            SendMessageW(g_close_tip, TTM_TRACKPOSITION, 0, MAKELPARAM(b.left + area.left, b.top + area.bottom));
+            SendMessageW(g_close_tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&pin);
+        }
+        wchar_t text[256] = L"";
+        TTTOOLINFOW tool{sizeof tool, 0, hwnd, 1};
+        tool.lpszText = text;
+        SendMessageW(g_close_tip, TTM_GETTEXTW, std::size(text), (LPARAM)&tool);
+        return "ok " + narrow(text);
     } else if (!arg.empty()) {
         return "err usage: subtitle [place <x> <y> <width> | hit <x> <y> | hover | leave | click <x> <y> | "
-               "drag <x> <y> [free] | drop]";
+               "drag <x> <y> [free] | drop | tip [show]]";
     }
     RECT r;
     GetWindowRect(hwnd, &r);
-    char out[112];
-    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d", r.left,
-                  r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
-                  editing() && g_hover ? 1 : 0);
+    char out[128];
+    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d shake=%d",
+                  r.left, r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
+                  editing() && g_hover ? 1 : 0, g_shake ? 1 : 0);
     Snap s = anchors_of(r, monitor_of(r).rcMonitor, 0);
     auto name = [](const rty::anchors::Anchor& a) {
         return a.set ? std::to_string(a.line).substr(0, 6) + ":" + PART_NAMES[(int)a.part] : std::string("free");
@@ -1017,6 +1096,77 @@ static void on_escape(HWND hwnd) {
     relayout(hwnd);
 }
 
+/// The tray's tooltip: whether R-TP0 listens.
+/// @return The text.
+static std::wstring tray_tip() { return g_input.listen ? L"R-TP0: listening" : L"R-TP0: off"; }
+
+/// The tray menu, as it is now (issue #54's design; entries that would do nothing yet aren't there).
+/// @return Its entries.
+static std::vector<rty::app::TrayItem> tray_menu() {
+    std::vector<rty::app::TrayItem> items;
+    items.push_back({"listen", g_input.listen ? L"Stop listening" : L"Start listening",
+                     widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo))});
+    const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
+    items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
+    items.push_back({});
+    items.push_back({"settings", L"Settings", L"", false, true});
+    if (g_debug_window) items.push_back({"debug", L"Debug window"});
+    items.push_back({});
+    items.push_back({"quit", L"Quit R-TP0"});
+    return items;
+}
+
+/// Does what a tray menu entry says.
+/// @param hwnd The subtitle window.
+/// @param id The entry's id.
+/// @return False if there is no such entry now.
+static bool tray_pick(HWND hwnd, const std::string& id) {
+    if (id == "listen" || id == "subtitle")
+        run_shortcut(id);
+    else if (id == "settings")
+        g_window->set_visible(true);
+    else if (id == "debug" && g_debug_window)
+        g_debug_window->set_visible(true);
+    else if (id == "quit")
+        SetTimer(hwnd, QUIT_TIMER, 0, nullptr);  // same path as `quit`; not while the menu's call is on the stack
+    else
+        return false;
+    return true;
+}
+
+/// IPC `tray ...`: the tray icon as the user would use it.
+/// @param hwnd The subtitle window.
+/// @param arg "" (its tooltip and last notification), `menu` (the entries), `menu <id>` (picks one), `menu open`,
+/// `menu close` (the real menu, for screenshots), `open` (a double-click).
+/// @return The IPC reply.
+static std::string tray_command(HWND hwnd, const std::string& arg) {
+    if (arg.empty()) return "ok tip=" + narrow(g_tray->tip()) + " balloon=" + narrow(g_tray->last_balloon());
+    if (arg == "open") {
+        g_tray->on_open();
+        return "ok";
+    }
+    if (arg == "menu") {  // `- ` a separator, `[x]` checked, `*...*` the default
+        std::string out = "ok";
+        for (auto& it : tray_menu()) {
+            std::string text = it.id.empty() ? "-" : narrow(it.text);
+            if (it.checked) text = "[x] " + text;
+            if (it.bold) text = "*" + text + "*";
+            if (!it.shortcut.empty()) text += " (" + narrow(it.shortcut) + ")";
+            out += (out == "ok" ? " " : " | ") + text;
+        }
+        return out;
+    }
+    if (arg == "menu open") return PostMessageW(hwnd, WM_TRAY_MENU, 0, 0), "ok";
+    if (arg == "menu close") return EndMenu() ? "ok" : "err no menu open";
+    if (arg.rfind("menu ", 0) == 0) {
+        std::string id = arg.substr(5);
+        for (auto& it : tray_menu())
+            if (!it.id.empty() && it.id == id) return tray_pick(hwnd, id) ? "ok" : "err";
+        return "err no tray menu entry " + id;
+    }
+    return "err usage: tray [open | menu [<id> | open | close]]";
+}
+
 /// Handles one IPC command on the UI thread.
 /// @param hwnd The subtitle window.
 /// @param line The command line, without the token.
@@ -1035,26 +1185,55 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return "ok";
     }
     if (name == "get" || name == "set") return style_command(hwnd, name == "set", arg);
-    if (name == "debug") {  // no argument: toggle, like Ctrl+Alt+U
+    if (name == "settings") {  // no argument: toggle, like Ctrl+Alt+U; close: as the window's close button
+        if (arg != "" && arg != "show" && arg != "hide" && arg != "close")
+            return "err usage: settings [show|hide|close]";
+        if (arg == "close")
+            SendMessageW(g_window->hwnd(), WM_CLOSE, 0, 0);
+        else
+            g_window->set_visible(arg == "" ? !g_window->visible() : arg == "show");
+        return std::string("ok settings=") + (g_window->visible() ? "visible" : "hidden") +
+               " cues=" + (g_window->focus_cues() ? "shown" : "hidden");
+    }
+    if (name == "settings-key") {  // `settings-key <down|up|tab>`: a key press in the settings window
+        UINT vk = arg == "down" ? VK_DOWN : arg == "up" ? VK_UP : arg == "tab" ? VK_TAB : 0;
+        if (!vk) return "err usage: settings-key <down|up|tab>";
+        g_window->press(vk);
+        return "ok";
+    }
+    if (name == "debug") {  // the debug window; no argument: toggle
+        if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";
         if (arg != "" && arg != "show" && arg != "hide") return "err usage: debug [show|hide]";
-        g_debug->set_visible(arg == "" ? !g_debug->visible() : arg == "show");
-        return std::string("ok debug=") + (g_debug->visible() ? "visible" : "hidden");
+        g_debug_window->set_visible(arg == "" ? !g_debug_window->visible() : arg == "show");
+        return std::string("ok debug=") + (g_debug_window->visible() ? "visible" : "hidden");
     }
     if (name == "subtitle") return subtitle_command(hwnd, arg);
-    if (name == "debug-tab") {  // no argument: report the current tab
-        if (!arg.empty() && !g_debug->select_tab(arg)) return "err unknown tab: " + arg;
-        return "ok tab=" + g_debug->tab();
+    if (name == "tray") return tray_command(hwnd, arg);
+    if (name == "settings-page") {  // no argument: report the page shown; next/prev: as Ctrl+Tab, Ctrl+Shift+Tab
+        if (arg == "list") {
+            std::string out = "ok";
+            for (auto& n : g_window->page_names()) out += (out == "ok" ? " " : " | ") + n;
+            return out;
+        }
+        if (arg == "next" || arg == "prev")
+            g_window->step_page(arg == "next" ? 1 : -1);
+        else if (!arg.empty() && !g_window->select_page(arg))
+            return "err unknown page: " + arg;
+        return "ok page=" + g_window->page();
     }
-    if (name == "screenshot") {  // `screenshot <subtitle|debug> <png path, as Windows sees it>`
+    if (name == "screenshot") {  // `screenshot <subtitle|settings|debug|picker|anchors> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
-        HWND target = which == "subtitle"  ? hwnd
-                      : which == "debug"   ? g_debug->hwnd()
-                      : which == "picker"  ? g_debug->picker_hwnd()
-                      : which == "anchors" ? g_anchor_window
-                                           : nullptr;
+        HWND target = which == "subtitle"   ? hwnd
+                      : which == "settings" ? g_window->hwnd()
+                      : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
+                      : which == "picker"   ? g_window->picker_hwnd()
+                      : which == "anchors"  ? g_anchor_window
+                      : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
+                      : which == "tip"      ? g_close_tip
+                                            : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|debug|picker|anchors> <path.png>";
+            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip> <path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
@@ -1064,10 +1243,10 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return saved ? "ok" : "err can't save the screenshot";
     }
     if (name == "theme") {  // no argument: report; `theme system|dark|light` sets the mode
-        if (!arg.empty() && !g_debug->set_theme_mode(arg)) return "err usage: theme [system|dark|light]";
-        return std::string("ok theme=") + (g_debug->dark() ? "dark" : "light") + " mode=" + g_debug->theme_mode();
+        if (!arg.empty() && !g_window->set_theme_mode(arg)) return "err usage: theme [system|dark|light]";
+        return std::string("ok theme=") + (g_window->dark() ? "dark" : "light") + " mode=" + g_window->theme_mode();
     }
-    if (name == "picker") return g_debug->picker_command(arg);
+    if (name == "picker") return g_window->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
          name == "devices" || name == "shortcut" || name == "plugin-info") &&
@@ -1141,7 +1320,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             return "err " + why;
         return std::string("ok playing=") + (rty::audio::playing() ? "1" : "0");
     }
-    if (name == "output") return g_debug->output_command(arg);
+    if (name == "output") return g_window->output_command(arg);
     if (name == "outputs") {  // every output: name, version, status
         std::string out = "ok";
         for (auto& row : g_router->rows())
@@ -1150,11 +1329,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "plugins") {  // every plugin found: loaded ones with kind and version, rejected ones with the reason
         std::string out = "ok";
-        for (auto& p : g_plugins->plugins()) {
-            out += out == "ok" ? " " : " | ";
-            out += p.info ? p.name + " " + rty::plugins::kind_name(p.info->kind) + " " + p.info->version
-                          : p.name + " REJECTED " + p.error;
-        }
+        for (auto& line : plugin_lines(*g_plugins)) out += (out == "ok" ? " " : " | ") + line;
         return out;
     }
     if (name == "plugin-info") {  // a loaded plugin's plain name, description and icon
@@ -1164,9 +1339,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                        " | description=" + p.info->description + " | icon=" + p.info->icon;
         return "err no loaded plugin named " + arg;
     }
-    if (name == "plugin-setting") return g_debug->plugin_setting(arg);
-    if (name == "plugin-field") return g_debug->plugin_field(arg);
-    if (name == "advanced") return g_debug->advanced(arg);
+    if (name == "plugin-setting") return g_window->plugin_setting(arg);
+    if (name == "plugin-field") return g_window->plugin_field(arg);
+    if (name == "advanced") return g_window->advanced(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
             std::vector<rty::models::Result> results;
@@ -1245,13 +1420,17 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         out.pop_back();
         return out;
     }
-    if (name == "debug-log-has") return g_debug->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
-    if (name == "debug-control") {  // `debug-control <key>` reads a Settings control, `... <key> <value>` types into it
+    if (name == "debug-log-has") {
+        if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";
+        return g_debug_window->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
+    }
+    if (name ==
+        "settings-control") {  // `settings-control <key>` reads a Subtitles page control, `... <key> <value>` types
         size_t sp2 = arg.find(' ');
         std::string key = arg.substr(0, sp2), text;
-        if (sp2 != std::string::npos && !g_debug->set_control_text(key, arg.substr(sp2 + 1)))
+        if (sp2 != std::string::npos && !g_window->set_control_text(key, arg.substr(sp2 + 1)))
             return "err can't set control " + key + " to " + arg.substr(sp2 + 1);
-        if (!g_debug->control_text(key, text)) return "err unknown control: " + key;
+        if (!g_window->control_text(key, text)) return "err unknown control: " + key;
         return "ok " + key + "=" + text;
     }
     if (name == "state") {
@@ -1259,9 +1438,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         GetWindowRect(hwnd, &r);
         bool topmost = GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST;
         char buf[160];
-        std::snprintf(buf, sizeof buf, "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld debug=%s exit_prompt=%d text=",
+        std::snprintf(buf, sizeof buf, "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld settings=%s exit_prompt=%d text=",
                       (int)IsWindowVisible(hwnd), (int)topmost, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                      g_debug->visible() ? "visible" : "hidden", g_exit_prompt);
+                      g_window->visible() ? "visible" : "hidden", g_exit_prompt);
         return buf + narrow(g_text);  // text last: it may contain spaces
     }
     if (name == "log-level") {  // no argument: report the current level
@@ -1300,7 +1479,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
 /// The subtitle window's procedure: drawing, timers, hotkeys, edit mode, and the app's own messages.
 /// @wndproc
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_tray && g_tray->handle(msg, wp, lp)) return 0;
     switch (msg) {
+    case WM_TRAY_MENU:
+        if (g_tray) g_tray->open_menu();
+        return 0;
     case WM_IPC_COMMAND: {
         auto* cmd = (IpcCommand*)lp;
         cmd->reply = handle_command(hwnd, cmd->line);
@@ -1317,7 +1500,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_loaded_model = *loaded;
         } else {
             g_input.listen = false;
-            g_debug->plugin_setting("input listen false");
+            g_window->plugin_setting("input listen false");
             MessageBoxW(hwnd, L"The model didn't load; the log says why.", L"R-TP0", MB_ICONWARNING);
         }
         g_input_applied = InputChoice{};  // apply again: listening starts with the loaded model
@@ -1331,7 +1514,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_PLUGIN_FIELD: {
         std::unique_ptr<std::string> change((std::string*)lp);
-        std::string reply = g_debug->plugin_setting(*change);
+        std::string reply = g_window->plugin_setting(*change);
         if (reply.rfind("ok", 0) != 0) LOG_WARN(g_log, "plugin field %s: %s", change->c_str(), reply.c_str());
         return 0;
     }
@@ -1352,7 +1535,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!why->empty()) {
             LOG_WARN(g_log, "%s", why->c_str());
             g_input.listen = false;
-            g_debug->plugin_setting("input listen false");
+            g_window->plugin_setting("input listen false");
             MessageBoxW(hwnd, widen(*why).c_str(), L"R-TP0", MB_ICONWARNING);
         }
         g_input_applied = InputChoice{};  // apply again: listening starts with the new model
@@ -1379,10 +1562,20 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
+        // shortcut: the tooltip follows listening on this 250 ms timer; a hook where listening changes would be exact.
+        if (wp == LINGER_TIMER && g_tray) g_tray->set_tip(tray_tip());
         if (wp == DEVICE_TIMER && g_plugins) refresh_devices();
         if (wp == CLOSE_HOVER_TIMER) {
             KillTimer(hwnd, CLOSE_HOVER_TIMER);
             g_close_shown = true;
+            BOOL animate = TRUE;  // one small shake so it's noticed, unless the user turned animations off
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
+            g_shake = animate ? 1 : 0;
+            if (animate) SetTimer(hwnd, SHAKE_TIMER, SHAKE_STEP_MS, nullptr);
+            relayout(hwnd);
+        }
+        if (wp == SHAKE_TIMER) {
+            if (++g_shake > (int)std::size(SHAKE)) g_shake = 0, KillTimer(hwnd, SHAKE_TIMER);
             relayout(hwnd);
         }
         if (wp == EXIT_PROMPT_TIMER) {  // no second Esc in time: back to the subtitle
@@ -1422,11 +1615,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!editing() || on_close_button(hwnd, {(short)LOWORD(lp), (short)HIWORD(lp)})) return HTCLIENT;
         RECT r;
         GetWindowRect(hwnd, &r);
-        int x = (short)LOWORD(lp), edge = 8;
+        int x = (short)LOWORD(lp), edge = rty::app::px(8);
         return x < r.left + edge ? HTLEFT : x >= r.right - edge ? HTRIGHT : HTCAPTION;
     }
     case WM_GETMINMAXINFO:
-        ((MINMAXINFO*)lp)->ptMinTrackSize.x = MIN_WIDTH;
+        ((MINMAXINFO*)lp)->ptMinTrackSize.x = rty::app::px(MIN_WIDTH);
         return 0;
     case WM_WINDOWPOSCHANGED:  // a new width: redraw at it (the height follows the text)
         if (!(((WINDOWPOS*)lp)->flags & SWP_NOSIZE) && ((WINDOWPOS*)lp)->cx != g_image.width) relayout(hwnd);
@@ -1489,10 +1682,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     std::error_code ec;
     bool first_start = !std::filesystem::exists(settings_dir + L"\\settings.ini", ec);
     rty::settings::Store settings(settings_dir + L"\\settings.ini", g_log);
+    // `--dpi <n>`, for developers: lay out as at that DPI (144: 150 %) on any screen, for screenshots.
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--dpi") rty::app::set_dpi(_wtoi(argv[i + 1]));
+    migrate_place(settings);
     if (first_start)  // until the first result: a new user must learn how to reach the settings (issue #68)
         g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", SHORTCUTS[0].default_combo)) +
                  L" to open the settings.";
     load_style(settings);
+    g_style.scale = (float)rty::app::px(1000) / 1000;
     g_settings = &settings;
 
     ULONG_PTR gdiplus;
@@ -1512,19 +1710,37 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                 place.left, place.top, place.right - place.left, place.bottom - place.top, nullptr,
                                 nullptr, inst, nullptr);
     if (!hwnd) return 1;
+    // The close button's tooltip, after the mouse rests on it about a second.
+    g_close_tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0,
+                                  0, 0, 0, hwnd, nullptr, inst, nullptr);
+    TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, hwnd, 1, close_area(place.right - place.left)};
+    tool.lpszText = (LPWSTR)CLOSE_TIP;
+    SendMessageW(g_close_tip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
+    SendMessageW(g_close_tip, TTM_SETDELAYTIME, TTDT_INITIAL, 1000);
+    SendMessageW(g_close_tip, TTM_SETMAXTIPWIDTH, 0, 320);  // wraps the long text
     relayout(hwnd);
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
     // Before the IPC server starts: commands use it.
-    rty::app::DebugWindow debug(
+    rty::app::SettingsWindow debug(
         inst, g_style,
         [hwnd, &settings] {
             relayout(hwnd);
             save_style(settings);
         },
         g_log);
-    g_debug = &debug;
+    g_window = &debug;
     debug.on_visible = [hwnd](bool) { relayout(hwnd); };  // the edit hint comes and goes
+    // The debug window, only for developers (`--debug`): made now, so it shows the log from here on.
+    std::unique_ptr<rty::app::DebugWindow> debug_window;
+    for (int i = 1; i < argc; ++i)
+        if (std::wstring(argv[i]) == L"--debug")
+            debug_window = std::make_unique<rty::app::DebugWindow>(inst, debug.fonts(), g_log);
+    g_debug_window = debug_window.get();
+    if (debug_window) {
+        debug_window->set_palette(rty::app::palette(debug.dark()));
+        debug.on_theme = [&debug_window](const rty::app::Palette& p) { debug_window->set_palette(p); };
+    }
 
     g_streams = new rty::app::ResultStreams(hwnd, WM_RESULT_DELIVER, g_log);
     auto serve_results = [](uintptr_t socket, const std::string& command) { g_streams->serve(socket, command); };
@@ -1532,7 +1748,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         // Starting it again must not look like nothing happened: the running copy shows its settings window.
         AllowSetForegroundWindow(ASFW_ANY);  // we were just started, so we may hand the foreground on
         std::string reply;
-        ipc_send("debug show", reply);
+        ipc_send("settings show", reply);
         return 3;
     }
 
@@ -1635,14 +1851,31 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                                   settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
     debug.set_about(about_text(plugins));
-    debug.select_tab("input");  // what a user comes for first
+    std::wstring plugins_text;
+    for (auto& line : plugin_lines(plugins)) plugins_text += widen(line) + L"\r\n";
+    debug.set_plugins_text(plugins_text);
+    debug.select_page("home");  // what a user comes for first
     g_plugins = &plugins;       // only now: IPC may use the plugins and outputs
+
+    // The tray icon, always there (issue #54): every start shows something, even with the subtitle off.
+    rty::app::Tray tray(hwnd, tray_tip());
+    tray.menu = tray_menu;
+    tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
+    tray.on_open = [] { g_window->set_visible(true); };
+    debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
+        if (settings.get("app", "close_hint_shown", "") == "true") return;
+        settings.set("app", "close_hint_shown", "true");
+        tray.balloon(CLOSE_HINT);
+    };
+    g_tray = &tray;
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (debug.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    g_tray = nullptr;  // the icon goes with this scope
     for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
     KillTimer(hwnd, LINGER_TIMER);

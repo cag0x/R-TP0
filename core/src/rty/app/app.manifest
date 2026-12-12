@@ -7,4 +7,11 @@
                         processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
     </dependentAssembly>
   </dependency>
+  <!-- System DPI aware: sharp at the scaling Windows had at sign-in; the app scales its own layout (shell.h px()).
+       shortcut: on a second monitor at another scaling Windows stretches it; per-monitor awareness would fix that. -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+    </windowsSettings>
+  </application>
 </assembly>

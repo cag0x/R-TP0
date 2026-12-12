@@ -28,6 +28,7 @@ struct Style {
     color::Rgba text_border_color{0, 0, 0, 255};  ///< the outline's color
     bool background_border = false;               ///< a frame around the box
     int background_border_width = 2;              ///< the frame's width, pixels
+    float scale = 1;  ///< the screen's scaling (1.5 at 150 %): every size above is at 100 %; not a setting
     color::Rgba background_border_color{255, 255, 255, 255};  ///< the frame's color
 };
 
@@ -102,14 +103,16 @@ Image draw(const std::wstring& text, int width, const Style& style);
 /// Where the close button sits in a box this wide: its top-right corner, clear of the 8 px edge that resizes the box
 /// in edit mode.
 /// @param width The box's width in pixels.
+/// @param scale The screen's scaling (Style::scale).
 /// @return The button's rectangle, in the box's pixels.
-RECT close_button(int width);
+RECT close_button(int width, float scale = 1);
 
 /// Draws the close button (an x on a disc) onto a drawn box: the disc in the text color, the x in the background color
 /// made opaque, so it reads on any pair of colors the text does. GDI+ must be started.
 /// @param image The box, from draw.
 /// @param style The colors it was drawn with.
-void draw_close_button(Image& image, const Style& style);
+/// @param dx Moves it this many pixels sideways (the shake that makes it noticed when it appears).
+void draw_close_button(Image& image, const Style& style, int dx = 0);
 
 /// Draws a monitor's anchor lines for a drag: faint white lines with a dark edge, so they show on any picture, and the
 /// lines the subtitle is on in a strong color. GDI+ must be started.
