@@ -357,22 +357,29 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     bool ring = (draw.uItemState & CDIS_FOCUS) && focus_cues(draw.hdr.hwndFrom);
     SetBkMode(draw.hdc, TRANSPARENT);
     HGDIOBJ old;
-    if (c.kind == "accent") {  // the accent color, its text on it; lighter while the mouse is over it
+    if (c.kind == "accent" || c.kind == "button") {
+        // accent: the accent color, its text on it; button: the field color with a border edge (greta), as the
+        // dialogs' Back. Either lighter while the mouse is over it.
+        bool accent = c.kind == "accent";
         Gdiplus::RectF r((float)draw.rc.left + 2, (float)draw.rc.top + 2, (float)(draw.rc.right - draw.rc.left) - 5,
                          (float)(draw.rc.bottom - draw.rc.top) - 5);
         Gdiplus::GraphicsPath path;
         rounded(r, (float)px(4), path);
-        Gdiplus::SolidBrush fill(gp(palette_.accent));
+        Gdiplus::SolidBrush fill(gp(accent ? palette_.accent : palette_.field));
         g.FillPath(&fill, &path);
         if (hot || pressed) {
-            Gdiplus::SolidBrush veil(Gdiplus::Color(pressed ? 60 : 30, 255, 255, 255));
+            Gdiplus::SolidBrush veil(accent ? Gdiplus::Color(pressed ? 60 : 30, 255, 255, 255) : gp(palette_.selected));
             g.FillPath(&veil, &path);
+        }
+        if (!accent && !ring) {
+            Gdiplus::Pen edge(gp(palette_.border), 1.0f);
+            g.DrawPath(&edge, &path);
         }
         if (ring) {
             Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
             g.DrawPath(&pen, &path);
         }
-        SetTextColor(draw.hdc, palette_.accent_text);
+        SetTextColor(draw.hdc, accent ? palette_.accent_text : palette_.text);
         old = SelectObject(draw.hdc, fonts_.text);
         DrawTextW(draw.hdc, text_of(c.wnd).c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     } else {  // a link: the chevron, as in Windows' Settings
@@ -838,7 +845,8 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "toggle") return draw_toggle(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
-        if (c && (c->kind == "accent" || c->kind == "link")) return draw_button(*(NMCUSTOMDRAW*)lp, *c);
+        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link"))
+            return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
     case WM_DRAWITEM: {

@@ -278,7 +278,7 @@ private:
     /// @param draw The control's custom draw.
     /// @return What custom draw returns.
     LRESULT draw_radio(NMCUSTOMDRAW& draw);
-    /// Draws an accent button or a link's chevron (custom draw).
+    /// Draws a button (accent or plain) or a link's chevron (custom draw).
     /// @param draw The control's custom draw.
     /// @param c The control.
     /// @return What custom draw returns.
