@@ -61,23 +61,6 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
         return CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-settings-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr,
                                inst, nullptr);
     };
-    outputs_page_ = page();
-    outputs_list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Outputs",
-                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
-                                    0, 0, 0, 0, outputs_page_, nullptr, inst, nullptr);
-    SendMessageW(outputs_list_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-    ListView_SetExtendedListViewStyle(outputs_list_, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-    const wchar_t* const columns[] = {L"Output", L"Version", L"Status"};
-    const int widths[] = {220, 120, 300};
-    for (int i = 0; i < 3; ++i) {
-        LVCOLUMNW col{};
-        col.mask = LVCF_TEXT | LVCF_WIDTH;
-        col.pszText = (LPWSTR)columns[i];
-        col.cx = px(widths[i]);
-        ListView_InsertColumn(outputs_list_, i, &col);
-    }
-
-    SetWindowSubclass(outputs_list_, list_proc, 0, (DWORD_PTR)this);
     apply_theme();
     subtitles_page_ = std::make_unique<SubtitlesPage>(
         inst, *this, fonts_, palette_, style_, [this] { on_style_changed_(); },
@@ -176,27 +159,31 @@ void SettingsWindow::clear_plugin_pages() {
     rebuild_nav();  // a plugin's page was shown: the first row is
 }
 
-void SettingsWindow::set_outputs(outputs::Router* router) {
+void SettingsWindow::set_outputs(outputs::Router* router, std::map<std::string, OutputLabel> labels) {
     outputs_ = router;
-    refresh_outputs();
+    outputs_page_.reset();
+    if (router) {
+        for (auto& p : plugin_pages_) labels[p->plugin()].page = true;  // a › to it
+        outputs_page_ = std::make_unique<OutputsPage>(
+            inst_, wnd_, fonts_, palette_, *router, std::move(labels),
+            [this](const std::string& name) {
+                if (name == "on-screen") return (void)select_page("subtitles");
+                for (size_t i = 0; i < nav_entries_.size(); ++i)
+                    for (auto& p : plugin_pages_)
+                        if (p->plugin() == name && nav_entries_[i].page == p->hwnd()) {
+                            SendMessageW(nav_, LB_SETCURSEL, i, 0);
+                            show_page((int)i);
+                        }
+            },
+            log_);
+        outputs_page_->on_switched = [this] { refresh_outputs(); };
+    }
+    rebuild_nav();
+    layout();
 }
 
 void SettingsWindow::refresh_outputs() {
-    syncing_ = true;  // checkbox changes made here aren't the user's
-    ListView_DeleteAllItems(outputs_list_);
-    for (size_t i = 0; outputs_ && i < outputs_->rows().size(); ++i) {
-        const auto& row = outputs_->rows()[i];
-        std::wstring name = widen(row.name), version = widen(row.version), status = widen(row.status);
-        LVITEMW item{};
-        item.mask = LVIF_TEXT;
-        item.iItem = (int)i;
-        item.pszText = name.data();
-        ListView_InsertItem(outputs_list_, &item);
-        ListView_SetItemText(outputs_list_, (int)i, 1, version.data());
-        ListView_SetItemText(outputs_list_, (int)i, 2, status.data());
-        ListView_SetCheckState(outputs_list_, (int)i, row.running);
-    }
-    syncing_ = false;
+    if (outputs_page_) outputs_page_->refresh();
     if (plugins_) plugins_->refresh(outputs_ ? outputs_->rows() : std::vector<outputs::Router::Row>{});
 }
 
@@ -204,13 +191,9 @@ std::string SettingsWindow::output_command(const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string name = arg.substr(0, sp), state = sp == std::string::npos ? "" : arg.substr(sp + 1);
     if (!outputs_ || (state != "on" && state != "off")) return "err usage: output <name> on|off";
-    for (size_t i = 0; i < outputs_->rows().size(); ++i) {
-        if (outputs_->rows()[i].name != name) continue;
-        ListView_SetCheckState(outputs_list_, (int)i, state == "on");  // notifies, as the user's click does
-        const auto& row = outputs_->rows()[i];
-        return std::string(row.running == (state == "on") ? "ok " : "err ") + name + " " + row.status;
-    }
-    return "err no output named " + name;
+    if (!outputs_page_->set(name, state == "on")) return "err no output named " + name;  // as the user's click
+    const auto* row = outputs_->find(name);
+    return std::string(row->running == (state == "on") ? "ok " : "err ") + name + " " + row->status;
 }
 
 std::vector<std::string> SettingsWindow::plain_settings() const {
@@ -253,10 +236,12 @@ void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
 }
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
-    if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_) || plugin == "subtitles") {
+    if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_) || plugin == "subtitles" ||
+        (plugin == "outputs" && outputs_page_)) {
         std::string out = "ok";
         for (auto& row : plugin == "home"           ? home_->describe()
                          : plugin == "speech model" ? model_view_->describe()
+                         : plugin == "outputs"      ? outputs_page_->describe()
                                                     : subtitles_page_->describe())
             out += (out == "ok" ? " " : " | ") + row;
         return out;
@@ -422,11 +407,7 @@ void SettingsWindow::apply_theme() {
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(nav_, explorer, nullptr);
-    SetWindowTheme(outputs_list_, explorer, nullptr);
-    SetWindowTheme(ListView_GetHeader(outputs_list_), dark_ ? L"DarkMode_ItemsView" : nullptr, nullptr);
-    ListView_SetBkColor(outputs_list_, bg_rgb_);
-    ListView_SetTextBkColor(outputs_list_, bg_rgb_);
-    ListView_SetTextColor(outputs_list_, text_rgb_);
+    if (outputs_page_) outputs_page_->set_palette(palette_);
     if (subtitles_page_) subtitles_page_->set_palette(palette_);
     for (auto& p : plugin_pages_) p->set_palette(palette_);
     if (home_) home_->set_palette(palette_);
@@ -482,28 +463,12 @@ LRESULT SettingsWindow::color_control(HDC dc, bool field) {
     return (LRESULT)(field ? field_brush_ : bg_brush_);
 }
 
-/// The list's header reports its drawing to the list, not to us: its dark style keeps dark text unless set here.
-/// @subclassproc
-LRESULT CALLBACK SettingsWindow::list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
-    auto* self = (SettingsWindow*)ref;
-    if (msg == WM_NOTIFY && ((NMHDR*)lp)->code == NM_CUSTOMDRAW && self->dark_) {
-        auto* draw = (NMCUSTOMDRAW*)lp;
-        if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-        if (draw->dwDrawStage == CDDS_ITEMPREPAINT) {
-            SetTextColor(draw->hdc, self->text_rgb_);
-            return CDRF_DODEFAULT;
-        }
-    }
-    return DefSubclassProc(hwnd, msg, wp, lp);
-}
-
 void SettingsWindow::layout() {
     RECT rc;
     GetClientRect(wnd_, &rc);
     MoveWindow(nav_, px(8), px(8), nav_width(), rc.bottom - px(16), TRUE);
     int x = px(8) + nav_width() + px(16), y = px(72), w = rc.right - x - px(8), h = rc.bottom - y;
     for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
-    MoveWindow(outputs_list_, 0, 0, w - px(16), h - px(16), TRUE);
     RECT title = {x, 0, rc.right, y};
     InvalidateRect(wnd_, &title, TRUE);
 }
@@ -545,7 +510,7 @@ void SettingsWindow::rebuild_nav() {
     add(L"Home", 0xE80F, home_ ? home_->hwnd() : nullptr);
     add(L"Speech detection", 0, plugin_page("listening"), L"Home");
     add(L"Subtitles", 0xE8F2, subtitles_page_->hwnd());
-    add(L"Where subtitles go", 0xE72A, outputs_page_);
+    if (outputs_page_) add(L"Where subtitles go", 0xE72A, outputs_page_->hwnd());
     // shortcut: one engine's page is Speech model; a second engine needs the Engine choice back on it.
     add(L"Speech model", 0xE720, engine ? engine->hwnd() : model_view_ ? model_view_->hwnd() : nullptr);
     add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
@@ -571,7 +536,8 @@ void SettingsWindow::rebuild_nav() {
 }
 
 void SettingsWindow::show_page(int index) {
-    for (auto& w : {subtitles_page_->hwnd(), outputs_page_}) ShowWindow(w, SW_HIDE);
+    ShowWindow(subtitles_page_->hwnd(), SW_HIDE);
+    if (outputs_page_) ShowWindow(outputs_page_->hwnd(), SW_HIDE);
     if (about_) ShowWindow(about_->hwnd(), SW_HIDE);
     if (plugins_) {
         ShowWindow(plugins_->hwnd(), SW_HIDE);
@@ -710,18 +676,6 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (nav_) layout();
         return 0;
     case WM_NOTIFY:
-        if (((NMHDR*)lp)->hwndFrom == outputs_list_ && ((NMHDR*)lp)->code == LVN_ITEMCHANGED) {
-            auto* change = (NMLISTVIEW*)lp;
-            bool check_changed =
-                (change->uChanged & LVIF_STATE) && ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK);
-            if (syncing_ || !outputs_ || !check_changed || change->iItem < 0 ||
-                change->iItem >= (int)outputs_->rows().size())
-                return 0;
-            bool on = ListView_GetCheckState(outputs_list_, change->iItem);
-            outputs_->set_enabled(outputs_->rows()[change->iItem].name, on);
-            PostMessageW(wnd_, WM_OUTPUTS_REFRESH, 0, 0);  // not now: we're inside the list's notification
-            return 0;
-        }
         return 0;
     case WM_COMMAND:
         if ((HWND)lp == nav_ && HIWORD(wp) == LBN_SELCHANGE) {

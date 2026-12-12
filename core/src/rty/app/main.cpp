@@ -2249,7 +2249,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_router = &router;
     router.proxy = [](const rty::models::Result& r) { return g_streams->proxy(r); };
     router.observe = [](const rty::models::Result& r) { g_streams->observe(r); };
-    debug.set_outputs(&router);
+    std::map<std::string, rty::app::OutputLabel> output_labels;  // plain names (Info, #78), not file names
+    for (auto& o : g_outputs) {
+        const auto* info = plugins.find(o.host->name())->info;
+        output_labels[o.host->name()] = {widen(info->display_name ? info->display_name : ""),
+                                         widen(info->description ? info->description : "")};
+    }
+    debug.set_outputs(&router, output_labels);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
     g_pipeline = &pipeline;
     {

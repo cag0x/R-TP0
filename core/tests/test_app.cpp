@@ -279,6 +279,7 @@ static void test_outputs_get_results() {
     EXPECT("err no output named nope", "output nope on");
     EXPECT("err usage: output <name> on|off", "output on-screen maybe");
     EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
+    EXPECT_HAS("ok On my screen: toggle link | ", "page outputs");  // plain names, not "on-screen"
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok", "theme dark");
     EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));

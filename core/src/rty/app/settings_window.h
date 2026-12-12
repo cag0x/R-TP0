@@ -13,6 +13,7 @@
 #include "rty/app/plugins_page.h"
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
+#include "rty/app/outputs_page.h"
 #include "rty/app/subtitles_page.h"
 #include "rty/core/logging.h"
 #include "rty/core/render.h"
@@ -92,11 +93,12 @@ public:
     /// @return The fonts.
     const Fonts& fonts() const { return fonts_; }
 
-    /// The Outputs page lists the router's outputs; its checkboxes turn them on and off.
-    /// @param router The router, kept; nullptr empties the page.
-    void set_outputs(outputs::Router* router);
+    /// The "Where subtitles go" page shows the router's outputs; their switches turn them on and off.
+    /// @param router The router, kept; nullptr removes the page.
+    /// @param labels Each output's plain name and description (its plugin's Info), by name.
+    void set_outputs(outputs::Router* router, std::map<std::string, OutputLabel> labels = {});
     void refresh_outputs();  ///< after the router changed elsewhere
-    /// IPC `output <name> on|off`: clicks the output's checkbox.
+    /// IPC `output <name> on|off`: clicks the output's switch.
     /// @param arg `<name> on|off`.
     /// @return The IPC reply.
     std::string output_command(const std::string& arg);
@@ -236,7 +238,6 @@ private:
     /// @wndproc
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    static LRESULT CALLBACK list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
     /// Works out the theme from theme_id_ (and the Windows app theme for "system") and recolors every control.
     void apply_theme();
     /// Answers WM_CTLCOLOR*: the theme's text and background.
@@ -277,8 +278,7 @@ private:
     Palette palette_;                                ///< the colors in use
     HWND nav_ = nullptr;                             ///< the navigation list
     std::vector<NavEntry> nav_entries_;              ///< its rows, in order
-    HWND outputs_page_ = nullptr;                    ///< the Outputs page
-    HWND outputs_list_ = nullptr;                    ///< the Outputs page's list, a checkbox per output
+    std::unique_ptr<OutputsPage> outputs_page_;      ///< "Where subtitles go", once there's a router
     outputs::Router* outputs_ = nullptr;             ///< the router the Outputs page shows, or nullptr
     std::unique_ptr<SubtitlesPage> subtitles_page_;  ///< the Subtitles page
     HFONT ui_font_ = nullptr;                        ///< the controls' font (fonts_.text)
