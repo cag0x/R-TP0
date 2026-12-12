@@ -128,6 +128,34 @@ RECT close_button(int width, float scale = 1);
 /// @param dx Moves it this many pixels sideways (the shake that makes it noticed when it appears).
 void draw_close_button(Image& image, const Style& style, int dx = 0);
 
+/// The colors of the move bar: the settings window's, so it reads the same over any game and in any subtitle style.
+struct BarColors {
+    color::Rgba surface;      ///< the bar
+    color::Rgba border;       ///< its edge and the plain button's
+    color::Rgba text;         ///< the plain button's text
+    color::Rgba muted;        ///< the hint
+    color::Rgba accent;       ///< the main button
+    color::Rgba accent_text;  ///< its text
+};
+
+/// What the move bar says before its buttons (greta: else nobody learns about resizing and Esc).
+inline const wchar_t* const MOVE_HINT = L"Drag to move, drag the sides to resize. Esc cancels.";
+
+/// The bar under the subtitle in move mode (issue #79): a hint (MOVE_HINT), then Done, the main button, and Reset, on a
+/// rounded card. GDI+ must be started.
+/// @param colors Its colors.
+/// @param scale The screen's scaling (1.5 at 150 %).
+/// @param done Gets the Done button's rectangle, in the image's pixels.
+/// @param reset Gets the Reset button's.
+/// @return The bar; an empty Image if the bitmap can't be made.
+Image draw_move_bar(const BarColors& colors, float scale, RECT& done, RECT& reset);
+
+/// Draws a dashed frame around the subtitle in move mode, so it reads as movable. GDI+ must be started.
+/// @param image The subtitle, as draw() made it.
+/// @param color The frame's color.
+/// @param scale The screen's scaling.
+void draw_move_frame(Image& image, color::Rgba color, float scale);
+
 /// Draws a monitor's anchor lines for a drag: faint white lines with a dark edge, so they show on any picture, and the
 /// lines the subtitle is on in a strong color. GDI+ must be started.
 /// @param width The monitor's width in pixels.

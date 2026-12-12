@@ -52,8 +52,9 @@ unpack it anywhere and open `r-tp0.exe`.
 Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**, or click
 the **×** that appears when you point at the subtitle.
 
-While the settings are open you can drag the subtitle where you want it, and drag its left or right edge to make it
-wider or narrower.
+To move the subtitle, press **Move** on the Subtitles page (or right-click the R-TP0 icon in the taskbar corner and
+pick **Move subtitle**): drag it where you want it, drag its left or right edge to make it wider or narrower, then
+press **Done** or Enter. Esc puts it back where it was; **Reset** puts it at its first place.
 
 | Press | To |
 |---|---|

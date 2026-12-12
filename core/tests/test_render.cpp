@@ -40,6 +40,28 @@ static void test_spaces_collapse() { wraps(L"  a   b  ", 200, {{L"a b"}}); }
 static void test_empty_text_one_empty_line() { wraps(L"", 200, {{L""}}); }
 static void test_empty_paragraph_kept() { wraps(L"a\n\nb", 200, {{L"a"}, {L""}, {L"b"}}); }
 
+// The move bar: Done (accent) left of Reset, both inside the bar and apart; at 150 % everything is 1.5 times bigger.
+static void test_move_bar() {
+    start_gdiplus();
+    rty::render::BarColors c{{251, 251, 251, 255}, {200, 200, 200, 255}, {26, 26, 26, 255},
+                             {93, 93, 93, 255},    {0, 95, 184, 255},    {255, 255, 255, 255}};
+    RECT done, reset;
+    rty::render::Image image = rty::render::draw_move_bar(c, 1, done, reset);
+    TEST_ASSERT_NOT_NULL(image.bitmap);
+    TEST_ASSERT_TRUE(done.left > 150 && done.right < reset.left && reset.right < image.width);  // the hint first
+    TEST_ASSERT_TRUE(done.top > 0 && done.bottom < image.height);
+    DIBSECTION dib;
+    GetObject(image.bitmap, sizeof dib, &dib);
+    auto pixel = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x]; };
+    TEST_ASSERT_EQUAL_HEX32(0xFF005FB8, pixel(done.left + 4, done.top + 4));    // Done: the accent, opaque
+    TEST_ASSERT_EQUAL_HEX32(0xFFFBFBFB, pixel(reset.left + 4, reset.top + 4));  // Reset: the surface
+    int w = image.width;
+    DeleteObject(image.bitmap);
+    image = rty::render::draw_move_bar(c, 1.5f, done, reset);
+    TEST_ASSERT_INT_WITHIN(4, w * 3 / 2, image.width);  // the hint's width rounds
+    DeleteObject(image.bitmap);
+}
+
 // The button stays clear of the 8 px resize edge; its x is the background color, opaque, on a text-colored disc.
 static void test_close_button() {
     start_gdiplus();
@@ -128,7 +150,8 @@ static void test_borders() {
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
 }
 
-RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_scales);
-          RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
-          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
-          RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)
+RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_move_bar);
+          RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width);
+          RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs);
+          RUN_TEST(test_spaces_collapse); RUN_TEST(test_empty_text_one_empty_line);
+          RUN_TEST(test_empty_paragraph_kept);)

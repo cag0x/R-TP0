@@ -87,8 +87,8 @@ static void test_tray() {
     start_app("tray");
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
     EXPECT(
-        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Setup > [(o) Games and videos, VRChat, Meetings "
-        "and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
+        "VRChat, Meetings and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
         "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
@@ -425,7 +425,7 @@ static void test_subtitles_page() {
 }
 
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
-// page; in edit mode the mouse over the subtitle highlights its frame, even with the borders off.
+// page; in move mode the mouse over the subtitle highlights its frame, even with the borders off.
 static void test_subtitle_borders() {
     start_app("borders");
     EXPECT("ok", "text Borders");
@@ -449,11 +449,12 @@ static void test_subtitle_borders() {
     EXPECT("ok background_border_color=#FFD700FF", "settings-control background_border_color");
     EXPECT("ok", "screenshot settings " + tmp("app-borders-settings.png"));
     EXPECT_HAS("highlight=0", "subtitle");
-    EXPECT_HAS("highlight=1", "subtitle hover");  // edit mode: the frame lights up at once, borders on or off
+    EXPECT_HAS("editing=1", "subtitle move");
+    EXPECT_HAS("highlight=1", "subtitle hover");  // move mode: the frame lights up at once, borders on or off
     EXPECT("ok", "screenshot subtitle " + tmp("app-borders-hover.png"));
     EXPECT_HAS("highlight=0", "subtitle leave");
-    EXPECT("ok settings=hidden", "settings hide");
-    EXPECT_HAS("highlight=0", "subtitle hover");  // not out of edit mode
+    EXPECT_HAS("editing=0", "subtitle done");
+    EXPECT_HAS("highlight=0", "subtitle hover");  // not out of move mode
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
     start_app("borders", true);
@@ -796,23 +797,38 @@ static void test_moving_the_subtitle() {
                              place.c_str());
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
     auto hit = [](int hx, int hy) { return "subtitle hit " + std::to_string(hx) + " " + std::to_string(hy); };
-    EXPECT("ok none", hit(x + w / 2, y + 10));       // locked
-    EXPECT("ok settings=visible", "settings show");  // edit mode
+    EXPECT("ok none", hit(x + w / 2, y + 10));  // locked
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok none", hit(x + w / 2, y + 10));  // the settings window alone doesn't unlock it
+    EXPECT_HAS("editing=1", "subtitle move");   // the Subtitles page's Move, the tray's "Move subtitle"
     EXPECT("ok move", hit(x + w / 2, y + 10));
     EXPECT("ok left", hit(x + 2, y + 10));
     EXPECT("ok right", hit(x + w - 2, y + 10));
+    EXPECT("ok", "screenshot subtitle " + tmp("app-move-mode.png"));
+    EXPECT("ok", "screenshot movebar " + tmp("app-move-bar.png"));
     EXPECT("err width under 200", "subtitle place 100 100 50");
-    EXPECT("ok x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT_HAS("x=" + std::to_string(x) + " y=" + std::to_string(y) + " ", "subtitle key esc");  // Esc: back...
+    EXPECT_HAS("editing=0", "subtitle");  // ...where move mode began, and out of it
+    EXPECT("err the movebar window is hidden", "screenshot movebar " + tmp("app-move-bar.png"));
+    EXPECT("ok", "tray menu move");
+    EXPECT_HAS("editing=1", "subtitle");
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT_HAS("editing=0", "subtitle key enter");  // Enter: Done, the new place kept
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle");
+    EXPECT_HAS("editing=1", "subtitle move");
+    EXPECT_HAS("x=" + std::to_string(x) + " y=" + std::to_string(y) + " ", "subtitle reset");  // the first place...
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle cancel");  // ...undone by Esc, like any move
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
     start_app("place", true);
     EXPECT("ok x=120 y=140 width=640", "subtitle");  // kept
 }
 
-// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of edit mode; clicking it exits.
+// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of move mode; clicking it exits.
 static void test_close_button() {
     start_app("close");
-    EXPECT("ok settings=visible", "settings show");  // edit mode: the button takes the click, not the move
+    EXPECT_HAS("editing=1", "subtitle move");  // move mode: the button takes the click, not the move
     std::smatch m;
     std::string place = send("subtitle");
     TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
@@ -831,7 +847,7 @@ static void test_close_button() {
     EXPECT("ok", "screenshot subtitle " + tmp("app-close-button.png"));
     EXPECT_HAS("close=0", "subtitle leave");
     EXPECT("ok move", "subtitle hit " + button);
-    EXPECT("ok settings=hidden", "settings hide");  // out of edit mode too
+    EXPECT_HAS("editing=0", "subtitle done");  // out of move mode too
     EXPECT("ok", "subtitle hover");
     Sleep(700);
     EXPECT_HAS("close=1", "subtitle click " + std::to_string(x + w / 2) + " " + std::to_string(y + 15));  // elsewhere

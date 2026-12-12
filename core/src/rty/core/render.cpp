@@ -163,6 +163,79 @@ void draw_close_button(Image& image, const Style& style, int dx) {
     g.DrawLine(&pen, x + size - m, y + m, x + m, y + size - m);
 }
 
+Image draw_move_bar(const BarColors& colors, float scale, RECT& done, RECT& reset) {
+    auto scaled = [&](int v) { return (int)std::lround(v * scale); };
+    const int pad = scaled(8), bw = scaled(96), bh = scaled(32), gap = scaled(8);
+    Gdiplus::FontFamily family(L"Segoe UI");
+    Gdiplus::Font font(&family, 14.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::Font small(&family, 12.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    int hint_w = 0;
+    {
+        HDC screen = GetDC(nullptr);
+        Gdiplus::Graphics measure(screen);
+        Gdiplus::RectF box;
+        measure.MeasureString(MOVE_HINT, -1, &small, Gdiplus::PointF(0, 0), &box);
+        hint_w = (int)std::ceil(box.Width);
+        ReleaseDC(nullptr, screen);
+    }
+    const int left = pad + scaled(4) + hint_w + scaled(12);  // the hint, then the buttons
+    const int width = left + bw * 2 + gap + pad, height = pad * 2 + bh;
+    void* bits = nullptr;
+    Image image{make_dib(width, height, &bits), width, height};
+    if (!image.bitmap) return {};
+    done = {left, pad, left + bw, pad + bh};
+    reset = {left + bw + gap, pad, left + bw * 2 + gap, pad + bh};
+    Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+    Gdiplus::Graphics g(&canvas);
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);  // no ClearType on a transparent window
+    auto round_rect = [&](const RECT& r, float radius, Gdiplus::Brush& fill, const Gdiplus::Pen* edge) {
+        Gdiplus::GraphicsPath path;
+        float x = (float)r.left + 0.5f, y = (float)r.top + 0.5f, w = (float)(r.right - r.left) - 1,
+              h = (float)(r.bottom - r.top) - 1, d = radius * 2;
+        path.AddArc(x, y, d, d, 180, 90);
+        path.AddArc(x + w - d, y, d, d, 270, 90);
+        path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+        path.AddArc(x, y + h - d, d, d, 90, 90);
+        path.CloseFigure();
+        g.FillPath(&fill, &path);
+        if (edge) g.DrawPath(edge, &path);
+    };
+    Gdiplus::SolidBrush surface(gdip(colors.surface)), accent(gdip(colors.accent));
+    Gdiplus::Pen border(gdip(colors.border), 1);
+    round_rect({0, 0, width, height}, (float)scaled(8), surface, &border);
+    round_rect(done, (float)scaled(4), accent, nullptr);
+    round_rect(reset, (float)scaled(4), surface, &border);
+    Gdiplus::StringFormat center;
+    center.SetAlignment(Gdiplus::StringAlignmentCenter);
+    center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    auto label = [&](const RECT& r, const wchar_t* text, color::Rgba c) {
+        Gdiplus::SolidBrush brush(gdip(c));
+        Gdiplus::RectF box((float)r.left, (float)r.top, (float)(r.right - r.left), (float)(r.bottom - r.top));
+        g.DrawString(text, -1, &font, box, &center, &brush);
+    };
+    Gdiplus::StringFormat middle;
+    middle.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    Gdiplus::SolidBrush muted(gdip(colors.muted));
+    g.DrawString(MOVE_HINT, -1, &small, Gdiplus::RectF((float)(pad + scaled(4)), 0, (float)hint_w + 2, (float)height),
+                 &middle, &muted);
+    label(done, L"Done", colors.accent_text);
+    label(reset, L"Reset", colors.text);
+    return image;
+}
+
+void draw_move_frame(Image& image, color::Rgba color, float scale) {
+    DIBSECTION dib;
+    if (!image.bitmap || !GetObject(image.bitmap, sizeof dib, &dib)) return;
+    Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
+    Gdiplus::Graphics g(&canvas);
+    float w = 2 * scale;
+    Gdiplus::Pen pen(gdip(color), w);
+    pen.SetDashStyle(Gdiplus::DashStyleDash);
+    g.DrawRectangle(&pen, w / 2, w / 2, (float)image.width - w, (float)image.height - w);
+}
+
 Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y) {
     void* bits = nullptr;
     Image image{make_dib(width, height, &bits), width, height};
