@@ -108,11 +108,14 @@ void HomePage::refresh() {
     // The current warning as the bar at the top (greta): the problem, what to do, the fix, a ✕ to close it.
     if (const Warning* w = current_warning()) {
         std::string id = w->id;
+        std::function<void()> act = w->act;
         view_.info(
             Page::Info::Warning, w->text, w->title, w->action,
-            [this, id] {
+            [this, id, act] {
                 std::string why;
-                if (id.rfind("shortcut:", 0) == 0)
+                if (act)
+                    act();
+                else if (id.rfind("shortcut:", 0) == 0)
                     go_("shortcuts");
                 else  // listen, model, download: listening again loads, downloads or opens the device again
                     input_.set("listen", "true", why);

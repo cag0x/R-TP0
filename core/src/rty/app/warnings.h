@@ -18,6 +18,8 @@ struct Warning {
     std::wstring title;   ///< the problem ("Couldn't download the speech model")
     std::wstring text;    ///< what to do next ("The server didn't answer. Try again later.")
     std::wstring action;  ///< the button that fixes it ("Try again", "Change shortcut"), or "" for none
+    /// What the button does; nullptr: Home's own fix for the id (listen again; the Shortcuts page for "shortcut:").
+    std::function<void()> act;
 };
 
 /// Adds a warning, the newest, so it's current; one with the same id goes (it happened again).
