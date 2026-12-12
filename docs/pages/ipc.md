@@ -103,6 +103,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `output <name> on\|off` | turns an output on or off, as its switch on "Where subtitles go" does |
 | `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own settings) is last |
 | `setup [<id>]` | the setup in use (`custom` when the settings match none); with an id, applies it (source, outputs, detection; Meetings and calls also turns on Saving) and replies with the one in use after |
+| `home-setup` | what Home's "Use R-TP0 for" shows now (`ok Games and videos`), as drawn, without working it out again: it must always match `setup` |
 
 **Audio and engines**
 

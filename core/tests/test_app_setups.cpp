@@ -66,4 +66,25 @@ static void test_setups() {
     EXPECT_HAS("~(o) My own settings~", "tray menu");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_setups);)
+// Home's "Use R-TP0 for" shows the setup the settings match at all times, whichever page changed them (greta, S-g).
+static void test_home_follows_the_setup() {
+    start_app("home-setup", false, L"plugins");
+    EXPECT("ok", "settings show");
+    EXPECT("ok page=home", "settings-page home");
+    EXPECT("ok games", "setup");
+    EXPECT("ok Games and videos", "home-setup");
+    EXPECT("ok post_ms=900", "plugin-setting listening post_ms 900");  // speech detection, with Home shown
+    EXPECT("ok custom", "setup");
+    EXPECT("ok My own settings", "home-setup");
+    EXPECT("ok post_ms=500", "plugin-setting listening post_ms 500");
+    EXPECT("ok Games and videos", "home-setup");
+    EXPECT("ok on-screen off", "output on-screen off");  // an output
+    EXPECT("ok custom", "setup");
+    EXPECT("ok My own settings", "home-setup");
+    EXPECT("ok on-screen running", "output on-screen on");
+    EXPECT("ok Games and videos", "home-setup");
+    EXPECT("ok", "theme dark");  // a theme isn't part of a setup
+    EXPECT("ok Games and videos", "home-setup");
+}
+
+RTY_APP_TESTS(RUN_TEST(test_setups); RUN_TEST(test_home_follows_the_setup);)

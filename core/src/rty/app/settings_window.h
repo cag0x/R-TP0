@@ -147,6 +147,9 @@ public:
     /// @param arg A row's label (any case), top or bottom.
     /// @return The IPC reply.
     std::string scroll(const std::string& arg);
+    /// IPC `home-setup`: what Home's "Use R-TP0 for" shows now, without refreshing it first.
+    /// @return `ok <name>` or `err no Home page`.
+    std::string home_setup() const;
     /// IPC `page <plugin>`: the rows a plugin's page shows now, as PluginPage::describe().
     /// @param plugin The plugin's name.
     /// @return The IPC reply, `ok <row> | <row> ...` or `err ...`.

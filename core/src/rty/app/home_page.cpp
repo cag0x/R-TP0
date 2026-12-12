@@ -97,6 +97,12 @@ void HomePage::add_choice(PluginPage& page, const Field& f) {
     choices_.push_back({p, key, control});
 }
 
+std::wstring HomePage::setup_shown() const {
+    wchar_t text[256] = L"";
+    GetWindowTextW(setup_list_, text, 256);
+    return text;
+}
+
 void HomePage::refresh() {
     std::string on;
     input_.get("listen", on);

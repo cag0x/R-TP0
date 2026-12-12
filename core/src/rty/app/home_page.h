@@ -35,6 +35,9 @@ public:
              std::function<void(const std::string&)> go, std::function<void(const std::string&)> use_setup);
     /// Shows the values the pages have now: the Start card, the setup in use, the drop-downs.
     void refresh();
+    /// What "Use R-TP0 for" shows now, for IPC `home-setup`.
+    /// @return The setup's name as shown.
+    std::wstring setup_shown() const;
     /// Stops following the pages it shows.
     ~HomePage();
     HomePage(const HomePage&) = delete;

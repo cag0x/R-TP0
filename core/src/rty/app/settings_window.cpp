@@ -217,6 +217,7 @@ void SettingsWindow::set_outputs(outputs::Router* router, std::map<std::string, 
 }
 
 void SettingsWindow::refresh_outputs() {
+    if (home_) home_->refresh();  // its setup follows the outputs (greta, S-g)
     if (outputs_page_) outputs_page_->refresh();
     if (plugins_) plugins_->refresh(outputs_ ? outputs_->rows() : std::vector<outputs::Router::Row>{});
 }
@@ -293,6 +294,10 @@ std::string SettingsWindow::scroll(const std::string& arg) {
     if (!page) return "err the page shown isn't built on the page kit";
     if (arg.empty()) return "err usage: scroll <row|top|bottom>";
     return page->scroll_to(arg) ? "ok scrolled=" + arg : "err no row " + arg + " on this page";
+}
+
+std::string SettingsWindow::home_setup() const {
+    return home_ ? "ok " + narrow(home_->setup_shown()) : "err no Home page";
 }
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
@@ -564,6 +569,11 @@ void SettingsWindow::rebuild_nav() {
             if (models_) models_->refresh();
         };
         if (models_) models_->refresh();
+        // A setup covers speech detection too: Home shows the setup the settings match at all times (greta, S-g).
+        if (PluginPage* listening = find("listening"))
+            listening->on_update = [this](const std::string&) {
+                if (home_) home_->refresh();
+            };
     }
     PluginPage* engine = model_engine_.empty() ? nullptr : find(model_engine_);
     auto add = [&](const std::wstring& name, wchar_t icon, HWND page, const wchar_t* under = nullptr) {
@@ -622,8 +632,9 @@ void SettingsWindow::set_visible(bool visible) {
     ShowWindow(wnd_, visible ? SW_SHOW : SW_HIDE);
     if (on_visible) on_visible(visible);
     if (!visible) return;
-    SetForegroundWindow(wnd_);  // allowed: we're handling our own hotkey, the tray or IPC
-    SetFocus(nav_);             // the keyboard starts in the navigation
+    if (home_) home_->refresh();  // settings changed while it was hidden (tray, shortcuts, IPC)
+    SetForegroundWindow(wnd_);    // allowed: we're handling our own hotkey, the tray or IPC
+    SetFocus(nav_);               // the keyboard starts in the navigation
     // Focus cues (the nav's ring) start hidden, as in Windows' own windows; a key press shows them (translate()).
     SendMessageW(wnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
     InvalidateRect(nav_, nullptr, FALSE);
