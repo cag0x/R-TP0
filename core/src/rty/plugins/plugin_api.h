@@ -22,7 +22,7 @@ namespace rty::plugins {
 /// @{
 
 /// Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 7;
+constexpr uint32_t ABI_VERSION = 8;
 
 /// What a plugin makes: the object its create() returns.
 enum class Kind : uint32_t {
@@ -40,6 +40,13 @@ struct Field {
         Choice,  ///< a drop-down: one of choices
         Color,   ///< a color button: "#RRGGBBAA"
         Hotkey,  ///< a global shortcut: "Ctrl+Alt+U", or "" for none
+        Folder,  ///< a folder's full path, picked with Open and Change
+        File,    ///< a file's full path, or "" for none, picked with Choose file (see filter)
+    };
+    /// How an Int is drawn on a normal page (advanced Ints are always a number box with their unit).
+    enum class Style {
+        Number,  ///< a number box
+        Slider,  ///< a slider, its value at the right (with its unit or choice label)
     };
     std::string key;                   ///< the setting's name in settings.ini, and in on_change
     std::string label;                 ///< what the page shows next to the control
@@ -48,8 +55,23 @@ struct Field {
                                        ///< Hotkey: "Ctrl+Alt+U" or "" (none), see core/hotkey.h
     int min = 0;                       ///< Int only: the smallest value
     int max = 0;                       ///< Int only: the largest value
-    std::vector<std::string> choices;  ///< Choice only
+    std::vector<std::string> choices;  ///< Choice: the values; Int: if any, the only values, shown as a drop-down
     bool advanced = false;             ///< technical: hidden until the page's "Show advanced settings" is ticked
+    /// One sentence in plain words under the label: what it does, and what changes if you change it.
+    std::string description;
+    std::string group;  ///< the heading it sits under; "" for the page's first group, which has none
+    /// Choice and Int with choices: what each value shows as, by position ("日本語 · Japanese" for "ja");
+    /// empty: the values as they are.
+    std::vector<std::string> choice_labels;
+    std::string unit;             ///< Int: shown after the number ("ms", "MB", "%"), never in the label
+    Style style = Style::Number;  ///< Int: number box or slider
+    /// The key of a Bool field above this one on the page: this field shows nested under it while it's on.
+    std::string depends_on;
+    /// Engine fields: shown on Home's Languages group instead of the engine's own page (whisper: language,
+    /// translate).
+    bool primary = false;
+    /// File: the file types offered, as "Name|*.ext;*.ext2" ("Jinja template|*.jinja;*.txt"); "" for any file.
+    std::string filter;
 };
 
 /// A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.
@@ -135,6 +157,9 @@ struct Info {
     size_t model_count;               ///< the catalog's length
     void* (*create)(Host& host);      ///< a new models::Engine* or outputs::Output*, by kind
     void (*destroy)(void* object);    ///< destroys what create() made
+    const char* display_name;         ///< its name in plain words, e.g. "VRChat chatbox"; "": name
+    const char* description;          ///< what it does, one plain sentence; "": none
+    const char* icon;  ///< a glyph code of Segoe Fluent Icons / MDL2 Assets in hex, e.g. "E8BD"; "": a generic one
 };
 
 /// The type of the function every plugin exports as INFO_EXPORT.

@@ -19,7 +19,8 @@ namespace rty::plugins {
 /// @return True if it's valid.
 bool check_value(const Field& field, const std::string& value, std::string& out, std::string& why);
 
-/// Checks a whole page as registered: keys unique and non-empty, defaults valid, Int min <= max, Choice non-empty.
+/// Checks a whole page as registered: keys unique and non-empty, defaults valid, Int min <= max (and its choices
+/// whole numbers in range), Choice non-empty, choice_labels one per choice, depends_on a Bool field above.
 /// @param page The page.
 /// @param why What's wrong, on failure.
 /// @return True if it's valid.

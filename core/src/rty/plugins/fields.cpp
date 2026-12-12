@@ -14,6 +14,8 @@ namespace rty::plugins {
 bool check_value(const Field& field, const std::string& value, std::string& out, std::string& why) {
     switch (field.type) {
     case Field::Type::Text:
+    case Field::Type::Folder:
+    case Field::Type::File:
         if (value.find_first_of("\r\n") != std::string::npos) return why = "must be one line", false;
         out = value;
         return true;
@@ -27,6 +29,12 @@ bool check_value(const Field& field, const std::string& value, std::string& out,
                        "must be a whole number from " + std::to_string(field.min) + " to " + std::to_string(field.max),
                    false;
         out = std::to_string(v);
+        if (!field.choices.empty() &&
+            std::find(field.choices.begin(), field.choices.end(), out) == field.choices.end()) {
+            why = "must be one of:";
+            for (auto& c : field.choices) why += " " + c;
+            return false;
+        }
         return true;
     }
     case Field::Type::Bool:
@@ -67,7 +75,18 @@ bool check_page(const SettingsPage& page, std::string& why) {
         if (!keys.insert(f.key).second) return why = "two fields have the key " + f.key, false;
         if (f.type == Field::Type::Int && f.min > f.max) return why = f.key + ": min is above max", false;
         if (f.type == Field::Type::Choice && f.choices.empty()) return why = f.key + ": no choices", false;
+        if (!f.choice_labels.empty() && f.choice_labels.size() != f.choices.size())
+            return why = f.key + ": choice_labels must match choices one to one", false;
+        if (!f.depends_on.empty()) {
+            auto on = std::find_if(page.fields.begin(), page.fields.end(),
+                                   [&](const Field& g) { return g.key == f.depends_on; });
+            if (on == page.fields.end() || &*on >= &f || on->type != Field::Type::Bool)
+                return why = f.key + ": depends_on must name a Bool field above it", false;
+        }
         std::string out, bad;
+        for (auto& c : f.type == Field::Type::Int ? f.choices : std::vector<std::string>{})
+            if (!check_value(Field{f.key, f.label, f.type, c, f.min, f.max}, c, out, bad) || out != c)
+                return why = f.key + ": choice " + c + " " + (bad.empty() ? "must be written as " + out : bad), false;
         if (!check_value(f, f.default_value, out, bad)) return why = f.key + ": default " + bad, false;
     }
     return true;

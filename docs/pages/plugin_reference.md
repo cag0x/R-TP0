@@ -22,6 +22,13 @@ A DLL is **rejected**, and never called, when:
 The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h` or the logger change shape, so a plugin is
 rebuilt for each such release.
 
+### ABI versions {#abi_versions}
+
+| ABI | R-TP0 | What changed |
+|---|---|---|
+| 8 | next | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). |
+| 7 | 0.1.0 | the first release: Host::set_field() |
+
 ## What a plugin defines
 
 | Symbol | Who | What |
@@ -29,10 +36,12 @@ rebuilt for each such release.
 | rty_plugin_create() | every plugin | makes the object: an rty::models::Engine* or rty::outputs::Output*, by kind |
 | rty_plugin_destroy() | every plugin | frees what create made: only the plugin frees what it allocated |
 | rty_plugin_models, rty_plugin_model_count | engines | the model catalog (rty::models::ModelInfo) |
-| `rty_plugin_info` | generated | rty::plugins::Info: magic, ABI, compiler, kind, name, version, license, the above |
+| `rty_plugin_info` | generated | rty::plugins::Info: magic, ABI, compiler, kind, name, version, license, the above, display name, description, icon |
 
 `rty_add_plugin()` (`cmake/RtyPlugin.cmake`) generates the Info from its arguments: `KIND`, `VERSION` and `LICENSE`
-(an SPDX id), and the name of the DLL.
+(an SPDX id), and the name of the DLL; optionally `DISPLAY_NAME` (its name in plain words, "VRChat chatbox"),
+`DESCRIPTION` (one plain sentence: what it does) and `ICON` (a glyph of Segoe Fluent Icons, 4 hex digits: `E8BD`),
+which the Plugins page shows.
 
 ## Rules for every call
 
@@ -71,10 +80,31 @@ has a key (its name in `settings.ini` and in on_change), a label, a type and a d
 | Choice | a drop-down | one of `choices` |
 | Color | a color button and picker | `#RRGGBBAA` |
 | Hotkey | a shortcut box | `Ctrl+Alt+U`, or empty for none |
+| Folder | a folder with Open and Change | a full path |
+| File | a file with Choose file (`filter`: `"Jinja template\|*.jinja;*.txt"`) | a full path, or empty for none |
+
+An Int with `choices` (whole numbers from `min` to `max`) takes only those values and shows as a drop-down of named
+steps: `choices = {"1000", "1500"}`, `choice_labels = {"1 second", "1.5 seconds"}`.
+
+How the page describes a field, all optional (the words follow the UI spec: plain words, no units in labels):
+
+| Member | What |
+|---|---|
+| `description` | one plain sentence under the label: what it does, what changes if you change it |
+| `group` | the heading it sits under; empty for the page's first group |
+| `choice_labels` | Choice and Int steps: what each choice shows as, one per choice ("日本語 · Japanese" for `ja`) |
+| `unit` | Int: shown after the number ("ms", "MB", "%") |
+| `style` | Int: `Number` (a box) or `Slider` |
+| `depends_on` | the key of a Bool field above it: shown nested under it while that one is on |
+| `primary` | engine fields shown on Home (the languages) instead of the engine's own page |
+| `filter` | File: the file types offered |
+
+Members are added at the end of Field, so `{key, label, type, default, min, max, choices, advanced, description,
+group}` initializes the common ones in order; set the rest by name.
 
 `advanced = true` hides a field until the page's "Show advanced settings" is ticked. The app checks a page when it
-is registered (rty::plugins::check_page()): a bad one (an empty key, a default that isn't valid for its type) is
-logged and dropped. A saved value that is no longer valid is skipped and the default used.
+is registered (rty::plugins::check_page()): a bad one (an empty key, a default that isn't valid for its type,
+`choice_labels` that don't match `choices`, a `depends_on` that isn't a Bool field above it) is logged and dropped. A saved value that is no longer valid is skipped and the default used.
 
 `on_change` runs on the UI thread: once per field at startup, with its saved value, then on every change.
 
