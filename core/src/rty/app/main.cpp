@@ -20,6 +20,7 @@
 #include "rty/core/settings.h"
 #include "rty/plugins/fields.h"
 #include "rty/core/audio_play.h"
+#include "rty/app/first_run.h"
 #include "rty/app/screenshot.h"
 #include "rty/app/setups.h"
 #include "rty/core/audio_capture.h"
@@ -82,6 +83,7 @@ static rty::render::Style g_style;                       ///< the subtitle's loo
 static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
 static rty::app::DebugWindow* g_debug_window = nullptr;  ///< the debug window, only with --debug
 static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; lives all of the message loop
+static rty::app::FirstRun* g_first_run = nullptr;        ///< the first run's window; lives all of the message loop
 static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
 /// The first-close notification (issue #54): closing the settings window doesn't quit, and nothing else says so.
 static const wchar_t CLOSE_HINT[] = L"R-TP0 is still running. Double-click its icon here to open the settings.";
@@ -120,6 +122,7 @@ static InputChoice g_input;                         ///< the Input page as it is
 static InputChoice g_input_applied;                 ///< what the pipeline was last brought in line with
 static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all of wWinMain
 static std::string g_loaded_model;                  ///< "<engine>|<path>" last loaded, so a restart doesn't reload it
+static std::string g_default_output;                ///< the name of Windows' default output now (refresh_devices())
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
@@ -224,7 +227,10 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
                                              const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
     std::string why;
-    for (auto& d : rty::audio::list_devices(why)) g_sources.push_back({source_label(d), d});
+    for (auto& d : rty::audio::list_devices(why)) {
+        g_sources.push_back({source_label(d), d});
+        if (d.output && d.is_default) g_default_output = d.name;
+    }
     if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
@@ -351,6 +357,18 @@ static void show_status(const rty::models::Result& r) {
 static void post_status(HWND hwnd, const std::string& text,
                         uint32_t flags = rty::models::RESULT_FINAL | rty::models::RESULT_NEW_PARAGRAPH) {
     PostMessageW(hwnd, WM_PIPELINE_RESULT, 1, (LPARAM) new rty::models::Result{text, flags});
+}
+
+/// The Input page's Model choice for a catalog model: its download entry, or its file's name if it was on disk at
+/// start.
+/// @param name The model's name in the catalog.
+/// @return The choice; "" if it's neither.
+static std::string model_choice(const std::string& name) {
+    for (auto& c : g_catalog)
+        if (c.name == name) return c.label;
+    for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
+        if (c.info->name == name && !c.path.empty()) return rty::narrow(std::filesystem::path(c.path).filename());
+    return "";
 }
 
 /// Downloads a catalog model on its own thread, the progress shown as the subtitle. When it's in (WM_FETCH_DONE),
@@ -489,7 +507,10 @@ static rty::audio::Device source_device(const std::string& label) {
 static void refresh_devices() {
     std::string why;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
-    for (auto& d : rty::audio::list_devices(why)) now.push_back({source_label(d), d});
+    for (auto& d : rty::audio::list_devices(why)) {
+        now.push_back({source_label(d), d});
+        if (d.output && d.is_default) g_default_output = d.name;
+    }
     auto same = [](auto& a, auto& b) { return a.first == b.first; };
     if (now.size() == g_sources.size() && std::equal(now.begin(), now.end(), g_sources.begin(), same)) return;
     for (auto& s : now)
@@ -509,10 +530,12 @@ static void refresh_devices() {
 /// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
     if (g_input == g_input_applied) return;
+    bool was_listening = g_input_applied.listen;
     g_input_applied = g_input;
     g_pipeline->stop();
     if (!g_input.listen) {
-        cancel_fetch(hwnd);  // turning listening off cancels a download
+        // Turning listening off cancels a download; one the first run started goes on while not listening.
+        if (was_listening) cancel_fetch(hwnd);
         return;
     }
     std::string why;
@@ -1277,6 +1300,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "subtitle") return subtitle_command(hwnd, arg);
     if (name == "tray") return tray_command(hwnd, arg);
+    if (name == "firstrun") return g_first_run ? g_first_run->command(arg) : "err still starting";
     if (name == "settings-page") {  // no argument: report the page shown; next/prev: as Ctrl+Tab, Ctrl+Shift+Tab
         if (arg == "list") {
             std::string out = "ok";
@@ -1289,7 +1313,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             return "err unknown page: " + arg;
         return "ok page=" + g_window->page();
     }
-    if (name == "screenshot") {  // `screenshot <subtitle|settings|debug|picker|anchors> <png path, as Windows sees it>`
+    if (name == "screenshot") {  // `screenshot <subtitle|settings|...|firstrun> <png path, as Windows sees it>`
         size_t sp2 = arg.find(' ');
         std::string which = arg.substr(0, sp2);
         if (which == "preview" && sp2 != std::string::npos) {  // the Subtitles page's preview, as #79 shows it
@@ -1305,9 +1329,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "anchors"  ? g_anchor_window
                       : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
                       : which == "tip"      ? g_close_tip
+                      : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview> <path.png>";
+            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview|firstrun> "
+                   "<path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
@@ -1681,6 +1707,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
         // shortcut: the tooltip follows listening on this 250 ms timer; a hook where listening changes would be exact.
         if (wp == LINGER_TIMER && g_tray) g_tray->set_tip(tray_tip());
+        if (wp == LINGER_TIMER && g_first_run) g_first_run->listening_changed();
         if (wp == DEVICE_TIMER && g_plugins) refresh_devices();
         if (wp == CLOSE_HOVER_TIMER) {
             KillTimer(hwnd, CLOSE_HOVER_TIMER);
@@ -2069,13 +2096,142 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     };
     g_tray = &tray;
 
+    // The first run (issue #81): at the first start, and again from About and help. Tests and tools pass
+    // --settings-dir, so it opens by itself only for a real user, or with --first-run.
+    rty::app::FirstRunHooks hooks;
+    hooks.summary = [] {
+        std::wstring source = g_input.source == DEFAULT_SOURCE ? L"Sound on this PC" : widen(g_input.source);
+        // The languages as the engine's page names them: "Find out by itself → English".
+        for (auto& e : g_engines) {
+            const auto* page = e.host->name() == g_input.engine ? e.host->page() : nullptr;
+            if (!page) continue;
+            std::string language, translate;
+            for (auto& f : page->fields) {
+                std::string value = e.host->store().get("settings", f.key, f.default_value);
+                if (f.key == "translate") translate = value;
+                if (f.key != "language") continue;
+                language = value;
+                for (size_t i = 0; i < f.choices.size() && i < f.choice_labels.size(); ++i)
+                    if (f.choices[i] == value) language = f.choice_labels[i];
+            }
+            if (!language.empty()) source += L" · " + widen(language) + (translate == "false" ? L"" : L" → English");
+        }
+        std::string model = g_input.model.substr(0, g_input.model.find(" ("));  // the label without its size
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))   // its card's name: "Balanced"
+            if (c.info->title && model_choice(c.info->name) == g_input.model) model = c.info->title;
+        return model.empty() ? source : source + L" · " + widen(model) + L" model";
+    };
+    hooks.scene = [](int w, int h) {
+        return g_window->preview(w, h, L"Where did you leave the map? We need to get to the bridge before the storm.");
+    };
+    hooks.sources = [] {  // the default output, then each device through WASAPI (the other drivers list them again)
+        std::vector<rty::app::FirstRunSource> out{{DEFAULT_SOURCE, L"Sound on this PC", false, true, std::nullopt}};
+        for (auto& [label, d] : g_sources)
+            if (d.driver == rty::audio::Driver::Wasapi) out.push_back({label, widen(d.name), !d.output, false, d});
+        return out;
+    };
+    hooks.source = [] { return g_input.source.empty() ? std::string(DEFAULT_SOURCE) : g_input.source; };
+    hooks.set_source = [](const std::string& id) { g_window->plugin_setting("input source " + id); };
+    hooks.default_output = [] { return widen(g_default_output); };
+    // The engine's language settings: its "Languages" group's main drop-downs (Whisper: People speak, Show
+    // subtitles in).
+    hooks.languages = [] {
+        std::vector<rty::app::FirstRunChoice> out;
+        for (auto& e : g_engines) {
+            const auto* page = e.host->name() == g_input.engine ? e.host->page() : nullptr;
+            for (size_t i = 0; page && i < page->fields.size(); ++i) {
+                const auto& f = page->fields[i];
+                if (f.group != "Languages" || !f.primary || f.type != rty::plugins::Field::Type::Choice) continue;
+                rty::app::FirstRunChoice c{f.key,
+                                           widen(f.label),
+                                           widen(f.description),
+                                           f.choices,
+                                           {},
+                                           e.host->store().get("settings", f.key, f.default_value)};
+                for (size_t k = 0; k < f.choices.size(); ++k)
+                    c.labels.push_back(widen(k < f.choice_labels.size() ? f.choice_labels[k] : f.choices[k]));
+                out.push_back(std::move(c));
+            }
+        }
+        return out;
+    };
+    hooks.set_language = [](const std::string& key, const std::string& value) {
+        g_window->plugin_setting(g_input.engine + " " + key + " " + value);
+    };
+    hooks.listening = [] { return g_input.listen; };
+    hooks.toggle_listening = [] { run_shortcut("listen"); };
+    hooks.models = [] {
+        std::vector<rty::app::FirstRunModel> out, all;
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs)) {
+            if (c.engine != g_input.engine) continue;
+            std::string file = c.info->url;
+            file = file.substr(file.rfind('/') + 1);
+            std::error_code ec;
+            bool on_disk = !c.path.empty() || std::filesystem::exists(g_models_dir + L"\\" + widen(file), ec);
+            rty::app::FirstRunModel m{c.info->name,           widen(c.info->name), L"",
+                                      c.info->download_bytes, c.info->vram_bytes,  on_disk,
+                                      c.info->recommended};
+            all.push_back(m);
+            if (!c.info->title) continue;  // the Speech model page's "More models"
+            m.card = widen(c.info->title);
+            m.description = widen(c.info->description ? c.info->description : "");
+            out.push_back(m);
+        }
+        std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.download_bytes < b.download_bytes; });
+        return out.empty() ? all : out;
+    };
+    hooks.gpu = [] { return rty::gpu_info(); };
+    hooks.model = [] {
+        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
+            if (model_choice(c.info->name) == g_input.model) return std::string(c.info->name);
+        return std::string();
+    };
+    hooks.set_model = [](const std::string& name) {
+        std::string choice = model_choice(name);
+        if (!choice.empty()) g_window->plugin_setting("input model " + choice);
+    };
+    hooks.download = [hwnd](const std::string& name) {
+        for (auto& c : g_catalog)
+            if (c.name == name) {
+                g_window->plugin_setting("input model " + c.label);
+                return start_fetch(hwnd, c);
+            }
+        return false;
+    };
+    hooks.download_state = [] {
+        std::lock_guard<std::mutex> lock(g_fetch_mutex);
+        return g_fetch_state;
+    };
+    hooks.cancel_download = [hwnd] { cancel_fetch(hwnd); };
+    hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };
+    hooks.done = [&settings](bool skipped) {
+        settings.set("app", "first_run", "done");
+        LOG_INFO(g_log, "First run %s", skipped ? "skipped" : "finished");
+    };
+    rty::app::FirstRun first_run(inst, debug.fonts(), debug.colors(), std::move(hooks));
+    g_first_run = &first_run;
+    auto theme = debug.on_theme;  // the debug window's, if any
+    debug.on_theme = [theme, &first_run](const rty::app::Palette& p) {
+        if (theme) theme(p);
+        first_run.set_palette(p);
+    };
+    debug.on_run_setup = [&first_run] { first_run.show(); };
+    bool tools = false, asked = false;
+    for (int i = 1; i < argc; ++i) {
+        tools = tools || std::wstring(argv[i]) == L"--settings-dir";
+        asked = asked || std::wstring(argv[i]) == L"--first-run";
+    }
+    if (asked || (!tools && !settings.has("app", "first_run"))) first_run.show();
+
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (first_run.translate(msg)) continue;
         if (debug.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
     g_tray = nullptr;  // the icon goes with this scope
+    g_first_run = nullptr;
     for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
     KillTimer(hwnd, LINGER_TIMER);
