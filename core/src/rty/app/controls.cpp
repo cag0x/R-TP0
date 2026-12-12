@@ -4,6 +4,7 @@
 #include "rty/app/controls.h"
 #include <algorithm>
 #include <commctrl.h>
+#include <windowsx.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <uxtheme.h>
@@ -256,6 +257,116 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
 static std::string shown_keys(HWND chips) {
     std::wstring text = text_of(chips);
     return text == L"None" ? "" : narrow(text);
+}
+
+HWND Page::add_radio(RowId row, bool selected, std::function<void()> chosen) {
+    // A radio button custom-drawn as a circle: screen readers read it as one of a set, named by the row's label.
+    bool first = true;  // the set's first starts a group: arrow keys move inside it
+    for (auto& r : rows_)
+        for (auto& c : r.controls) first &= !(c.kind == "radio" && r.group == rows_[row].group);
+    Control c;
+    c.wnd = make(L"BUTTON", text_of(rows_[row].label), WS_TABSTOP | BS_RADIOBUTTON | (first ? WS_GROUP : 0));
+    SendMessageW(c.wnd, BM_SETCHECK, selected ? BST_CHECKED : BST_UNCHECKED, 0);
+    c.width = px(20);
+    c.kind = "radio";
+    c.clicked = std::move(chosen);
+    return add(row, std::move(c));
+}
+
+void Page::set_radio(HWND radio) {
+    int group = -1;
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.wnd == radio) group = r.group;
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.kind == "radio" && r.group == group) {
+                SendMessageW(c.wnd, BM_SETCHECK, c.wnd == radio ? BST_CHECKED : BST_UNCHECKED, 0);
+                InvalidateRect(c.wnd, nullptr, TRUE);
+            }
+}
+
+HWND Page::add_link(RowId row, std::function<void()> opened) {
+    Control c;
+    c.wnd = make(L"BUTTON", text_of(rows_[row].label), WS_TABSTOP | BS_PUSHBUTTON);
+    c.width = px(32);
+    c.kind = "link";
+    c.clicked = std::move(opened);
+    return add(row, std::move(c));
+}
+
+LRESULT Page::draw_radio(NMCUSTOMDRAW& draw) {
+    if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    FillRect(draw.hdc, &draw.rc, surface_);
+    bool on = SendMessageW(draw.hdr.hwndFrom, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    Gdiplus::Graphics g(draw.hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    float d = (float)px(20), x = (float)draw.rc.left, y = (float)(draw.rc.top + draw.rc.bottom) / 2 - d / 2;
+    if (on) {  // an accent ring around a dot in the text-on-accent color
+        Gdiplus::SolidBrush ring(gp(palette_.accent)), dot(gp(palette_.accent_text));
+        g.FillEllipse(&ring, x, y, d, d);
+        float inner = (float)px((draw.uItemState & CDIS_HOT) ? 10 : 8);
+        g.FillEllipse(&dot, x + (d - inner) / 2, y + (d - inner) / 2, inner, inner);
+    } else {
+        Gdiplus::Pen edge(gp(palette_.muted), (float)px(1));
+        Gdiplus::SolidBrush fill(gp(palette_.field));
+        g.FillEllipse(&fill, x, y, d - 1, d - 1);
+        g.DrawEllipse(&edge, x, y, d - 1, d - 1);
+    }
+    if ((draw.uItemState & CDIS_FOCUS) && focus_cues(draw.hdr.hwndFrom)) {
+        Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+        g.DrawEllipse(&pen, x - px(3), y - px(3), d + px(5), d + px(5));
+    }
+    return CDRF_SKIPDEFAULT;
+}
+
+LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
+    if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    FillRect(draw.hdc, &draw.rc, surface_);
+    Gdiplus::Graphics g(draw.hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    bool hot = draw.uItemState & CDIS_HOT, pressed = draw.uItemState & CDIS_SELECTED;
+    bool ring = (draw.uItemState & CDIS_FOCUS) && focus_cues(draw.hdr.hwndFrom);
+    SetBkMode(draw.hdc, TRANSPARENT);
+    HGDIOBJ old;
+    if (c.kind == "accent") {  // the accent color, its text on it; lighter while the mouse is over it
+        Gdiplus::RectF r((float)draw.rc.left + 2, (float)draw.rc.top + 2, (float)(draw.rc.right - draw.rc.left) - 5,
+                         (float)(draw.rc.bottom - draw.rc.top) - 5);
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(4), path);
+        Gdiplus::SolidBrush fill(gp(palette_.accent));
+        g.FillPath(&fill, &path);
+        if (hot || pressed) {
+            Gdiplus::SolidBrush veil(Gdiplus::Color(pressed ? 60 : 30, 255, 255, 255));
+            g.FillPath(&veil, &path);
+        }
+        if (ring) {
+            Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+            g.DrawPath(&pen, &path);
+        }
+        SetTextColor(draw.hdc, palette_.accent_text);
+        old = SelectObject(draw.hdc, fonts_.text);
+        DrawTextW(draw.hdc, text_of(c.wnd).c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    } else {  // a link: the chevron, as in Windows' Settings
+        if (hot || ring) {
+            Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
+                             (float)(draw.rc.bottom - draw.rc.top) - 3);
+            Gdiplus::GraphicsPath path;
+            rounded(r, (float)px(4), path);
+            Gdiplus::SolidBrush fill(gp(palette_.selected));
+            if (hot) g.FillPath(&fill, &path);
+            if (ring) {
+                Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+                g.DrawPath(&pen, &path);
+            }
+        }
+        SetTextColor(draw.hdc, palette_.text);
+        old = SelectObject(draw.hdc, fonts_.icons);
+        const wchar_t chevron = 0xE76C;  // ChevronRight, in both icon fonts
+        DrawTextW(draw.hdc, &chevron, 1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    }
+    SelectObject(draw.hdc, old);
+    return CDRF_SKIPDEFAULT;
 }
 
 HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const std::string&)> changed) {
@@ -558,7 +669,13 @@ void Page::arrange() {
         int indent = r.parent >= 0 ? px(NEST) : 0;
         int right = r.rect.right - px(PAD);
         int mid = (r.rect.top + r.rect.bottom) / 2;
-        for (auto it = r.controls.rbegin(); it != r.controls.rend(); ++it) {  // right to left
+        int text_x = px(PAD) + indent;
+        for (auto it = r.controls.rbegin(); it != r.controls.rend(); ++it) {  // right to left; a radio at the left
+            if (it->kind == "radio") {
+                place(it->wnd, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
+                text_x += px(32);
+                continue;
+            }
             if (it->value) {
                 place(it->value, right - px(SLIDER_VALUE_W), mid - px(CONTROL_H) / 2, px(SLIDER_VALUE_W), px(CONTROL_H),
                       show);
@@ -574,7 +691,7 @@ void Page::arrange() {
             }
             right -= w + px(8);
         }
-        int text_x = px(PAD) + indent, text_w = right - text_x - px(8);
+        int text_w = right - text_x - px(8);
         HDC hdc = GetDC(wnd_);
         int label_h = wrapped_height(hdc, fonts_.text, text_of(r.label), text_w);
         int desc_h = r.description ? wrapped_height(hdc, fonts_.small, text_of(r.description), text_w) : 0;
@@ -630,7 +747,12 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             c->typed(text_of(c->wnd));
         } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
             c->clicked();
-        } else if ((c->kind == "button" || c->kind == "accent") && code == BN_CLICKED && c->clicked) {
+        } else if (c->kind == "radio" && code == BN_CLICKED) {
+            bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            set_radio(c->wnd);
+            if (!was && c->clicked) c->clicked();
+        } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link") && code == BN_CLICKED &&
+                   c->clicked) {
             c->clicked();
         }
         return 0;
@@ -656,6 +778,8 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         Control* c = find(n->hwndFrom);
         if (c && c->kind == "toggle") return draw_toggle(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
+        if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
+        if (c && (c->kind == "accent" || c->kind == "link")) return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
     case WM_DRAWITEM: {
@@ -695,6 +819,20 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(wnd_, &ps);
         paint(dc);
         EndPaint(wnd_, &ps);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {  // a click on a radio card or a link row is a click on its control
+        POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp) + scroll_};
+        for (auto& r : rows_) {
+            if (!r.shown || !PtInRect(&r.rect, at)) continue;
+            for (auto& c : r.controls)
+                if (c.kind == "radio" || c.kind == "link") {
+                    SetFocus(c.wnd);
+                    SendMessageW(c.wnd, BM_CLICK, 0, 0);
+                    break;
+                }
+            break;
+        }
         return 0;
     }
     case WM_SIZE:

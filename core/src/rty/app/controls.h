@@ -119,6 +119,23 @@ public:
                    std::function<void(HDC, const RECT&, const Palette&)> paint);
     /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc or the
     /// button, now "Cancel", cancels; Backspace clears.
+    /// A radio button at the left of the row, before its label: the rows of a group with one make a set (radio
+    /// cards), and a click anywhere on the row picks it.
+    /// @param row Its row.
+    /// @param selected It's the one picked.
+    /// @param chosen Called when the user picks it.
+    /// @return The control (a radio button; pick it from code with set_radio()).
+    HWND add_radio(RowId row, bool selected, std::function<void()> chosen);
+    /// Picks a radio button of a set, as the code's choice: no callback.
+    /// @param radio The radio button.
+    void set_radio(HWND radio);
+    /// A chevron at the right: the row leads somewhere (another page, a dialog); a click anywhere on it opens it.
+    /// @param row Its row.
+    /// @param opened Called when the user opens it.
+    /// @return The control (a button named by the row's label).
+    HWND add_link(RowId row, std::function<void()> opened);
+    /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc cancels,
+    /// Backspace clears.
     /// @param row Its row.
     /// @param keys The shortcut as hotkey::format() writes it; "" for none.
     /// @param changed Called with the new keys ("" for none) after the user pressed them.
@@ -243,6 +260,15 @@ private:
     /// @param draw The control's custom draw.
     /// @return What custom draw returns.
     LRESULT draw_slider(NMCUSTOMDRAW& draw);
+    /// Draws a radio button as a circle (custom draw).
+    /// @param draw The control's custom draw.
+    /// @return What custom draw returns.
+    LRESULT draw_radio(NMCUSTOMDRAW& draw);
+    /// Draws an accent button or a link's chevron (custom draw).
+    /// @param draw The control's custom draw.
+    /// @param c The control.
+    /// @return What custom draw returns.
+    LRESULT draw_button(NMCUSTOMDRAW& draw, const Control& c);
     /// Finds a control.
     /// @param wnd Its window.
     /// @return It, or nullptr.
