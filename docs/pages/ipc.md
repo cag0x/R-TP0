@@ -76,7 +76,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | Command | Reply, what it does |
 |---|---|
 | `devices` | the Input tab's sources, local models and downloadable ones |
-| `fetch` | the model download: `idle`, `downloading <model> <n>% of <MB> MB`, `done`, `err <why>` |
+| `fetch` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done`, `err <why>` |
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |

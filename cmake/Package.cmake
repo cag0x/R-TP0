@@ -22,6 +22,7 @@ if(RTY_WHISPER)
 endif()
 rty_notice("miniaudio, public domain or MIT No Attribution" ${CMAKE_SOURCE_DIR}/third_party/miniaudio/LICENSE)
 rty_notice("inih, BSD-3-Clause" ${CMAKE_SOURCE_DIR}/third_party/inih/LICENSE.txt)
+rty_notice("libcurl, curl license (MIT-like)" ${CMAKE_SOURCE_DIR}/third_party/curl/COPYING)
 rty_notice("MinGW-w64 runtime (CRT, winpthreads), as packaged by Debian" ${RTY_MINGW_COPYRIGHT})
 file(WRITE ${notices} "${text}")
 

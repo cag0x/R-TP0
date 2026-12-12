@@ -1,8 +1,11 @@
 #pragma once
 /// @file
-/// Model downloads: HTTPS through WinINet (proxy settings and redirects as Windows does them), SHA-256 through CNG.
+/// Model downloads: HTTPS through libcurl over several connections at once (with Windows' Schannel and proxy setting),
+/// SHA-256 through CNG.
 #include <atomic>
 #include <cstdint>
+#include <deque>
+#include <utility>
 #include <functional>
 #include <string>
 
@@ -32,16 +35,40 @@ private:
 
 /// Fetches url into dest: written to dest + ".part", checked against sha256 (lowercase hex), then renamed, so dest is
 /// only ever a whole, checked file. false: why says what failed, and nothing is left behind. progress(got, total)
-/// after each piece (total 0 if the server didn't say); stop set: gives up.
+/// at least 5 times a second (total 0 if the server didn't say); stop set: gives up.
 /// @param url Where to fetch it from.
 /// @param sha256 The file's SHA-256, lowercase hex.
 /// @param dest Where to put it.
-/// @param progress Called as progress(got, total) after each piece, on the calling thread.
+/// @param progress Called as progress(got, total) at least 5 times a second, on the calling thread.
 /// @param stop Set it to give up.
 /// @param why What failed, when it failed.
 /// @return True if dest is in place and checked.
 bool fetch(const std::string& url, const std::string& sha256, const std::wstring& dest,
            const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why);
+
+/// A download's rate over the last few seconds: reacts to changes without jumping with every read.
+class Rate {
+public:
+    /// @param window How many seconds the rate looks back.
+    explicit Rate(double window = 5) : window_(window) {}
+    /// Notes the progress.
+    /// @param seconds Since the download started.
+    /// @param got Bytes so far.
+    void add(double seconds, uint64_t got);
+    /// @return Bytes per second over the window; 0 until there are two samples a moment apart.
+    double bytes_per_second() const;
+
+private:
+    double window_;                                    ///< seconds looked back
+    std::deque<std::pair<double, uint64_t>> samples_;  ///< (seconds, got), oldest first, one at or before the window
+};
+
+/// How a download is going, for people: `42% of 1462 MB, 12.3 MB/s, about 1 min 05 s left`.
+/// @param got Bytes so far.
+/// @param total The size; 0 if the server didn't say (then: `120 MB, 12.3 MB/s, time left unknown`).
+/// @param bytes_per_second Rate::bytes_per_second(); 0 leaves out the rate and the time left.
+/// @return The text.
+std::string describe(uint64_t got, uint64_t total, double bytes_per_second);
 
 /// @}
 

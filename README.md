@@ -198,4 +198,5 @@ them; if you find a problem, please open an issue.
 MIT, see [LICENSE](LICENSE).
 
 Third-party code (git submodules): whisper.cpp and ggml (MIT), miniaudio (public domain or MIT-0), inih
-(BSD-3-Clause); for the tests only, Unity (MIT). The Whisper model weights are released by OpenAI under the MIT license.
+(BSD-3-Clause), libcurl (curl license, MIT-like); for the tests only, Unity (MIT). The Whisper model weights are
+released by OpenAI under the MIT license.

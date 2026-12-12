@@ -28,6 +28,7 @@
 #include "rty/core/download.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <thread>
 #include <shellapi.h>
@@ -246,12 +247,19 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
     g_fetch = std::thread([hwnd, m] {
         std::error_code ec;
         std::filesystem::create_directories(std::filesystem::path(m.path).parent_path(), ec);
+        // Shown once per percent, and once a second so a slow download still moves (its rate and time left).
+        auto start = std::chrono::steady_clock::now();
+        rty::download::Rate rate;
         int shown = -1;
+        double shown_at = -1;
         auto progress = [&](uint64_t got, uint64_t total) {
+            double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            rate.add(now, got);
             int percent = total ? int(got * 100 / total) : 0;
-            if (percent == shown) return;
+            if (percent == shown && now - shown_at < 1) return;
             shown = percent;
-            std::string state = m.name + " " + std::to_string(percent) + "% of " + std::to_string(total >> 20) + " MB";
+            shown_at = now;
+            std::string state = m.name + ": " + rty::download::describe(got, total, rate.bytes_per_second());
             {
                 std::lock_guard<std::mutex> lock(g_fetch_mutex);
                 g_fetch_state = "downloading " + state;
@@ -917,7 +925,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         for (auto& c : g_catalog) out += " | download: " + c.label;
         return out;
     }
-    if (name == "fetch") {  // the model download: idle, downloading <model> <n>% of <MB> MB, done, err <why>
+    if (name == "fetch") {  // the model download: idle, downloading <model>: <download::describe()>, done, err <why>
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
         return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
     }
