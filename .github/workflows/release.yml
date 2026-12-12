@@ -45,9 +45,9 @@ jobs:
       - run: cmake --build build --target package
       - run: cmake --build build --target installer
       - name: Symbols (the unstripped binaries)
-        run: |
+        run: |  # the plugins the installer staged (build/stage), unstripped from build/plugins
           cd build && mkdir -p symbols/plugins && cp r-tp0.exe r-tp0-bench.exe symbols/ &&
-            cp plugins/whisper-engine.dll symbols/plugins/ &&
+            for f in stage/plugins/*.dll; do cp "plugins/$(basename "$f")" symbols/plugins/; done &&
             (cd symbols && cmake -E tar cf ../r-tp0-${{ needs.version.outputs.version }}-win64-symbols.zip --format=zip .)
       - name: Build tests (ctest -L build)
         run: ctest --test-dir build -L build --output-on-failure
