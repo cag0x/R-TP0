@@ -15,14 +15,20 @@ namespace rty::render {
 
 /// How the subtitle looks; the Settings page's [style].
 struct Style {
-    std::wstring font = L"Segoe UI";             ///< the font family
-    int font_size = 28;                          ///< points
-    int line_spacing = 100;                      ///< percent of the font's line height
-    int paragraph_spacing = 12;                  ///< extra pixels between paragraphs
-    int sentences = 2;                           ///< newest whole sentences kept on screen
-    int linger_ms = 3000;                        ///< with no new text, the oldest sentence goes after this; 0: never
-    color::Rgba text_color{255, 255, 255, 255};  ///< the text's color
-    color::Rgba background_color{0, 0, 0, 200};  ///< the box's color, behind the text
+    std::wstring font = L"Segoe UI";              ///< the font family
+    int font_size = 28;                           ///< points
+    int line_spacing = 100;                       ///< percent of the font's line height
+    int paragraph_spacing = 12;                   ///< extra pixels between paragraphs
+    int sentences = 2;                            ///< newest whole sentences kept on screen
+    int linger_ms = 3000;                         ///< with no new text, the oldest sentence goes after this; 0: never
+    color::Rgba text_color{255, 255, 255, 255};   ///< the text's color
+    color::Rgba background_color{0, 0, 0, 200};   ///< the box's color, behind the text
+    bool text_border = false;                     ///< an outline around the letters
+    int text_border_width = 2;                    ///< the outline's width, pixels
+    color::Rgba text_border_color{0, 0, 0, 255};  ///< the outline's color
+    bool background_border = false;               ///< a frame around the box
+    int background_border_width = 2;              ///< the frame's width, pixels
+    color::Rgba background_border_color{255, 255, 255, 255};  ///< the frame's color
 };
 
 /// The numeric style settings with their allowed ranges, shared by IPC `get`/`set` and the Settings page.
@@ -39,6 +45,8 @@ inline const IntField INT_FIELDS[] = {
     {"paragraph_spacing", &Style::paragraph_spacing, 0, 200},
     {"sentences", &Style::sentences, 1, 10},
     {"linger_ms", &Style::linger_ms, 0, 60000},
+    {"text_border_width", &Style::text_border_width, 1, 10},  // PADDING leaves room for 10
+    {"background_border_width", &Style::background_border_width, 1, 10},
 };
 
 /// A color setting of Style, shared like IntField.
@@ -50,6 +58,19 @@ struct ColorField {
 inline const ColorField COLOR_FIELDS[] = {
     {"text_color", &Style::text_color},
     {"background_color", &Style::background_color},
+    {"text_border_color", &Style::text_border_color},
+    {"background_border_color", &Style::background_border_color},
+};
+
+/// A style setting that's on or off: its key and the member it sets.
+struct BoolField {
+    const char* key;      ///< its name in settings.ini and IPC
+    bool Style::* field;  ///< the Style member
+};
+/// Every on/off style setting, in the Settings page's order.
+inline const BoolField BOOL_FIELDS[] = {
+    {"text_border", &Style::text_border},
+    {"background_border", &Style::background_border},
 };
 
 constexpr int PADDING = 12;  ///< pixels around the text inside the subtitle box
