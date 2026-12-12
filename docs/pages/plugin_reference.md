@@ -160,3 +160,37 @@ rty::audio::Denoiser (`KIND denoiser`): audio in, cleaner audio out.
 The detectors always hear the cleaned audio; the clips get the original unless the chain is told to give them the
 cleaned audio too (issue #51 found Whisper does worse on denoised audio, so the original is the default).
 Both run on the audio's thread as it arrives: keep each call well under the block's length.
+
+## Themes {#themes}
+
+A theme is a plain INI file, not code: a plugin ships it in a `themes` folder beside its DLL's own folder
+(`plugins\<name>\themes\*.ini`), and a user can drop one into `%APPDATA%\R-TP0\themes\`. The settings window
+lists it by its `name`; IPC `theme <file name without .ini>` picks it. A file needs only what it changes; everything
+else comes from the built-in Light or Dark, whichever its `dark` says:
+
+```ini
+[theme]
+name=Ocean
+dark=true
+
+[window]
+accent=#00aacc
+
+[subtitle]
+text_color=#FFFFFFFF
+background_color=#002233C0
+```
+
+| Section | Key | What it sets |
+|---|---|---|
+| `[theme]` | `name` | the name users see (required) |
+| | `dark` | `true`: dark controls and title bar, and Dark's tokens for what the file leaves out |
+| `[window]` | `bg`, `surface`, `surface-2`, `text`, `muted`, `accent`, `accent-text`, `selected`, `focus`, `ok`, `warn`, `error` | the window's colors, `#rrggbb` (the design's tokens; `accent-text`, `ok`, `warn` and `error` are read but not drawn yet) |
+| | `radius` | rounded corners, 0 to 32 pixels at 100 % |
+| `[subtitle]` | `font`, `font_size`, `text_color`, `background_color`, `text_border`, `text_border_width`, `text_border_color`, `background_border`, `background_border_width`, `background_border_color` | the subtitle's look when its style is "From the theme"; the same keys and values as settings.ini's `[style]` (colors `#RRGGBBAA`) |
+
+What a theme can't do: set the window's font or spacing (they'd change the layout; the window stays in Segoe UI
+Variable, or Segoe UI on Windows 10). A file that can't be read, a name another theme has, a value that isn't valid,
+or a subtitle font that isn't installed (it becomes Segoe UI) is reported once in the log when the app starts, and
+the rest of the file still applies. Windows' high contrast mode replaces every theme's window colors with the
+user's own.
