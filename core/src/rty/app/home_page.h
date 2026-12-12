@@ -30,8 +30,11 @@ public:
     /// @param input The "input" page: source, engine, model, listen. Must outlive this page.
     /// @param find Finds the engine's page, for its languages (Field::primary).
     /// @param go Shows a page of the settings window by its name ("speech detection").
+    /// @param use_setup Applies a setup picked on the Setup card, by its id (as the tray does).
     HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, PluginPage& input, FindPage find,
-             std::function<void(const std::string&)> go);
+             std::function<void(const std::string&)> go, std::function<void(const std::string&)> use_setup);
+    /// Shows the values the pages have now: the Start card, the setup in use, the drop-downs.
+    void refresh();
     /// Stops following the pages it shows.
     ~HomePage();
     HomePage(const HomePage&) = delete;
@@ -54,20 +57,22 @@ private:
         std::string key;   ///< the field
         HWND control;      ///< the drop-down
     };
-    /// Shows the values the pages have now: the Start card, the drop-downs.
-    void refresh();
     /// Adds a drop-down for a Choice field of a page, picking writes the field.
     /// @param page The page.
     /// @param f The field.
     void add_choice(PluginPage& page, const plugins::Field& f);
 
-    Page view_;                                   ///< the page's window and rows
-    PluginPage& input_;                           ///< source, listen
-    PluginPage* engine_ = nullptr;                ///< the chosen engine's page, or nullptr
-    Page::RowId start_ = -1;                      ///< "R-TP0 is off" / "Listening", with Start or Stop
-    HWND start_button_ = nullptr;                 ///< Start or Stop
-    std::vector<Choice> choices_;                 ///< the drop-downs, to refresh
-    std::function<void(const std::string&)> go_;  ///< shows another page
+    Page view_;                                          ///< the page's window and rows
+    PluginPage& input_;                                  ///< source, listen
+    PluginPage* engine_ = nullptr;                       ///< the chosen engine's page, or nullptr
+    Page::RowId start_ = -1;                             ///< "R-TP0 is off" / "Listening", with Start or Stop
+    HWND start_button_ = nullptr;                        ///< Start or Stop
+    std::vector<Choice> choices_;                        ///< the drop-downs, to refresh
+    std::function<void(const std::string&)> go_;         ///< shows another page
+    std::function<void(const std::string&)> use_setup_;  ///< applies a setup
+    Page::RowId setup_ = -1;                             ///< the Setup row
+    HWND setup_list_ = nullptr;                          ///< its drop-down
+    std::vector<std::string> setup_ids_;                 ///< the drop-down's setups, in order
 };
 
 /// @}

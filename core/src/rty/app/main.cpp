@@ -1850,6 +1850,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         },
         g_log);
     g_window = &debug;
+    debug.on_setup = [](const std::string& id) { tray_setup(id); };
     debug.model_source.status = [](const std::string& name) -> std::wstring {
         for (auto& f : g_model_facts) {
             if (f.name != name) continue;

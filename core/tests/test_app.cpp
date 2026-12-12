@@ -582,7 +582,8 @@ static void test_log_levels() {
 static void test_home_page() {
     start_app("home");
     EXPECT(
-        "ok R-TP0 is off: accent | What to listen to \u203a Sound: dropdown | More \u203a Speech detection: link | "
+        "ok R-TP0 is off: accent | Setup \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: dropdown | "
+        "More \u203a Speech detection: link | "
         "More \u203a Speech model: link | More \u203a Shortcuts: link",
         "page home");
     EXPECT("ok listen=true", "plugin-setting input listen true");  // as the shortcut or the tray would

@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/home_page.h"
 #include <algorithm>
+#include "rty/app/setups.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -18,8 +19,9 @@ static std::wstring choice_label(const Field& f, size_t i) {
 }
 
 HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, PluginPage& input,
-                   FindPage find, std::function<void(const std::string&)> go)
-    : view_(inst, parent, fonts, palette), input_(input), go_(std::move(go)) {
+                   FindPage find, std::function<void(const std::string&)> go,
+                   std::function<void(const std::string&)> use_setup)
+    : view_(inst, parent, fonts, palette), input_(input), go_(std::move(go)), use_setup_(std::move(use_setup)) {
     std::string engine;
     input_.get("engine", engine);
     engine_ = find(engine);
@@ -34,6 +36,15 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
             input_.set("listen", on == "true" ? "false" : "true", why);
         },
         true);
+
+    // The setups (#80) are read when they're there: they're loaded after the pages (refresh() fills the list).
+    view_.group(L"Setup");
+    setup_ = view_.row(L"Use R-TP0 for", L"");
+    setup_list_ = view_.add_dropdown(setup_, {}, -1, [this](int i) {
+        if (i < 0 || i >= (int)setup_ids_.size() || setup_ids_[(size_t)i] == CUSTOM_SETUP) return;
+        if (use_setup_) use_setup_(setup_ids_[(size_t)i]);
+        refresh();
+    });
 
     view_.group(L"What to listen to");
     if (const Field* source = input_.field("source")) add_choice(input_, *source);
@@ -96,6 +107,27 @@ void HomePage::refresh() {
                                               L"the bottom of your screen.");
     SetWindowTextW(start_button_, listening ? L"Stop" : L"Start");
     InvalidateRect(start_button_, nullptr, TRUE);
+
+    std::vector<Setup> all = setups();
+    std::string current = current_setup();
+    std::vector<std::string> ids;
+    for (auto& s : all)
+        if (s.id != CUSTOM_SETUP || current == CUSTOM_SETUP) ids.push_back(s.id);  // "My own setup" only when it's so
+    if (ids != setup_ids_) {
+        setup_ids_ = ids;
+        SendMessageW(setup_list_, CB_RESETCONTENT, 0, 0);
+        for (auto& id : ids)
+            for (auto& s : all)
+                if (s.id == id) SendMessageW(setup_list_, CB_ADDSTRING, 0, (LPARAM)widen(s.name).c_str());
+        view_.fit_dropdown(setup_list_);
+        view_.arrange();
+    }
+    for (size_t i = 0; i < ids.size(); ++i)
+        if (ids[i] == current) {
+            SendMessageW(setup_list_, CB_SETCURSEL, i, 0);
+            for (auto& s : all)
+                if (s.id == current) view_.set_description(setup_, widen(s.description));
+        }
 
     for (auto& c : choices_) {  // a Choice's list changes as devices come and go
         const Field* f = c.page->field(c.key);

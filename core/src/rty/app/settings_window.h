@@ -72,6 +72,8 @@ public:
     std::function<void(const Palette&)> on_theme;
     /// Called after the theme changed, with the theme (its [subtitle] is "From the theme"), after on_theme.
     std::function<void(const presets::Preset&)> on_theme_preset;
+    /// Applies a setup picked on Home, by its id, as the tray does.
+    std::function<void(const std::string&)> on_setup;
     /// What Speech model's cards ask the app; set before the engine's page comes.
     ModelSource model_source;
     /// Shows each model's status again (a download started or ended).

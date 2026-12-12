@@ -654,8 +654,11 @@ void SettingsWindow::rebuild_nav() {
         return nullptr;
     };
     if (PluginPage* input = find("input")) {
-        home_ = std::make_unique<HomePage>(inst_, wnd_, fonts_, palette_, *input, find,
-                                           [this](const std::string& page) { select_page(page); });
+        home_ = std::make_unique<HomePage>(
+            inst_, wnd_, fonts_, palette_, *input, find, [this](const std::string& page) { select_page(page); },
+            [this](const std::string& id) {
+                if (on_setup) on_setup(id);
+            });
         auto home = input->on_update;  // Home's; Speech model follows the same changes
         input->on_update = [this, home](const std::string& key) {
             if (home) home(key);
@@ -701,7 +704,10 @@ void SettingsWindow::show_page(int index) {
     for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
     if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);
-    if (index >= 0 && index < (int)nav_entries_.size()) ShowWindow(nav_entries_[index].page, SW_SHOW);
+    if (index >= 0 && index < (int)nav_entries_.size()) {
+        if (home_ && nav_entries_[index].page == home_->hwnd()) home_->refresh();  // a setup changed meanwhile
+        ShowWindow(nav_entries_[index].page, SW_SHOW);
+    }
     layout();  // a page just added hasn't been placed yet; this also repaints the title
 }
 
