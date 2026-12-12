@@ -1,0 +1,21 @@
+var searchData=
+[
+  ['scoped_5fallocator_0',['scoped_allocator',['https://en.cppreference.com/w/cpp/header/scoped_allocator.html',1,'']]],
+  ['screenshot_2ecpp_1',['screenshot.cpp',['../screenshot_8cpp.html',1,'']]],
+  ['screenshot_2eh_2',['screenshot.h',['../screenshot_8h.html',1,'']]],
+  ['set_3',['set',['https://en.cppreference.com/w/cpp/header/set.html',1,'']]],
+  ['settings_2ecpp_4',['settings.cpp',['../settings_8cpp.html',1,'']]],
+  ['settings_2eh_5',['settings.h',['../settings_8h.html',1,'']]],
+  ['shared_5fmutex_6',['shared_mutex',['https://en.cppreference.com/w/cpp/header/shared_mutex.html',1,'']]],
+  ['speech_5ffilter_2eh_7',['speech_filter.h',['../speech__filter_8h.html',1,'']]],
+  ['sstream_8',['sstream',['https://en.cppreference.com/w/cpp/header/sstream.html',1,'']]],
+  ['stack_9',['stack',['https://en.cppreference.com/w/cpp/header/stack.html',1,'']]],
+  ['stdexcept_10',['stdexcept',['https://en.cppreference.com/w/cpp/header/stdexcept.html',1,'']]],
+  ['streambuf_11',['streambuf',['https://en.cppreference.com/w/cpp/header/streambuf.html',1,'']]],
+  ['string_12',['string',['https://en.cppreference.com/w/cpp/header/string.html',1,'']]],
+  ['string_5fview_13',['string_view',['https://en.cppreference.com/w/cpp/header/string_view.html',1,'']]],
+  ['strstream_14',['strstream',['https://en.cppreference.com/w/cpp/header/strstream.html',1,'']]],
+  ['subtitle_5ftext_2ecpp_15',['subtitle_text.cpp',['../subtitle__text_8cpp.html',1,'']]],
+  ['subtitle_5ftext_2eh_16',['subtitle_text.h',['../subtitle__text_8h.html',1,'']]],
+  ['system_5ferror_17',['system_error',['https://en.cppreference.com/w/cpp/header/system_error.html',1,'']]]
+];

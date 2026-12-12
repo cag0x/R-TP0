@@ -1,0 +1,20 @@
+var searchData=
+[
+  ['n_5fgrammar_5frules_0',['n_grammar_rules',['../structwhisper__full__params.html#ab5e231453d4ff3d81eef13d13f6b08dc',1,'whisper_full_params']]],
+  ['n_5fhead_1',['n_head',['../structwhisper__ahead.html#a1bc1a620037b9a69b3dfa3dc696660d7',1,'whisper_ahead']]],
+  ['n_5fheads_2',['n_heads',['../structwhisper__aheads.html#a9d305c1163bcfda6c33f287a101469fe',1,'whisper_aheads']]],
+  ['n_5fmax_5ftext_5fctx_3',['n_max_text_ctx',['../structwhisper__full__params.html#a8ddfaba7e2a71bc60575dac3ac43d03e',1,'whisper_full_params']]],
+  ['n_5fsegments_4',['n_segments',['../structggml__backend__meta__split__state.html#a8725f2245e15cd5dbd7d6e715c48f3b5',1,'ggml_backend_meta_split_state']]],
+  ['n_5ftext_5flayer_5',['n_text_layer',['../structwhisper__ahead.html#addf20eb73674f7939b95e2cfd3a83766',1,'whisper_ahead']]],
+  ['n_5fthreads_6',['n_threads',['../structwhisper__full__params.html#ac36b16491f58eab0c7e8b05a76c5291a',1,'whisper_full_params::n_threads'],['../structwhisper__vad__context__params.html#a3521e9beaa430ad754f94908411733a6',1,'whisper_vad_context_params::n_threads'],['../structggml__threadpool__params.html#a5e45e8b38f0bb33f61e840cbef8ceb3c',1,'ggml_threadpool_params::n_threads']]],
+  ['name_7',['name',['../structggml__tensor.html#a0aad729f1d19744dfb5b8818671468ac',1,'ggml_tensor::name'],['../structggml__backend__dev__props.html#a755cb8b60c7818d6ddbe27a481905e14',1,'ggml_backend_dev_props::name'],['../structggml__backend__feature.html#a6f8eff6512d21bdf5be8c4c2412f8e22',1,'ggml_backend_feature::name']]],
+  ['nb_8',['nb',['../structggml__tensor.html#a3c5716e4f971646b6f2fc743340038e3',1,'ggml_tensor']]],
+  ['ne_9',['ne',['../structggml__tensor.html#a424d46f8475a130abee0e22bf776045c',1,'ggml_tensor::ne'],['../structggml__backend__meta__split__state.html#ade3c278a5e8a702e367e1453873b7f13',1,'ggml_backend_meta_split_state::ne']]],
+  ['new_5fsegment_5fcallback_10',['new_segment_callback',['../structwhisper__full__params.html#a9c797ce9724c12781e770e14172ca931',1,'whisper_full_params']]],
+  ['new_5fsegment_5fcallback_5fuser_5fdata_11',['new_segment_callback_user_data',['../structwhisper__full__params.html#a1a6b5e8a71df640c0bef71ce6a83d07f',1,'whisper_full_params']]],
+  ['no_5falloc_12',['no_alloc',['../structggml__init__params.html#a5b4bf877ba8af2df9bb60e82d7c1cf01',1,'ggml_init_params']]],
+  ['no_5fcontext_13',['no_context',['../structwhisper__full__params.html#a82cc0e5f76b8d1b9fcf36169fb5f24c5',1,'whisper_full_params']]],
+  ['no_5fspeech_5fthold_14',['no_speech_thold',['../structwhisper__full__params.html#a235452664c4e0f9b857c21c8634c6410',1,'whisper_full_params']]],
+  ['no_5ftimestamps_15',['no_timestamps',['../structwhisper__full__params.html#ad52d96249d67737fbd39b6b704d10e7a',1,'whisper_full_params']]],
+  ['nr_16',['nr',['../structggml__backend__meta__split__state.html#a1a9a5a2fd235a9cc163a94779619cbf4',1,'ggml_backend_meta_split_state']]]
+];

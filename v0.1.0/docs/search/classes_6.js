@@ -1,0 +1,22 @@
+var searchData=
+[
+  ['gamma_5fdistribution_0',['gamma_distribution',['https://en.cppreference.com/w/cpp/numeric/random/gamma_distribution.html',1,'std']]],
+  ['geometric_5fdistribution_1',['geometric_distribution',['https://en.cppreference.com/w/cpp/numeric/random/geometric_distribution.html',1,'std']]],
+  ['ggml_5fbackend_5fdev_5fcaps_2',['ggml_backend_dev_caps',['whisper/structggml__backend__dev__caps.html',1,'']]],
+  ['ggml_5fbackend_5fdev_5fprops_3',['ggml_backend_dev_props',['whisper/structggml__backend__dev__props.html',1,'']]],
+  ['ggml_5fbackend_5ffeature_4',['ggml_backend_feature',['whisper/structggml__backend__feature.html',1,'']]],
+  ['ggml_5fbackend_5fgraph_5fcopy_5',['ggml_backend_graph_copy',['whisper/structggml__backend__graph__copy.html',1,'']]],
+  ['ggml_5fbackend_5fmeta_5fsplit_5fstate_6',['ggml_backend_meta_split_state',['whisper/structggml__backend__meta__split__state.html',1,'']]],
+  ['ggml_5fbf16_5ft_7',['ggml_bf16_t',['whisper/structggml__bf16__t.html',1,'']]],
+  ['ggml_5ffp8_5fe4m3_5ft_8',['ggml_fp8_e4m3_t',['whisper/structggml__fp8__e4m3__t.html',1,'']]],
+  ['ggml_5finit_5fparams_9',['ggml_init_params',['whisper/structggml__init__params.html',1,'']]],
+  ['ggml_5ftensor_10',['ggml_tensor',['whisper/structggml__tensor.html',1,'']]],
+  ['ggml_5fthreadpool_5fparams_11',['ggml_threadpool_params',['whisper/structggml__threadpool__params.html',1,'']]],
+  ['ggml_5ftype_5ftraits_12',['ggml_type_traits',['whisper/structggml__type__traits.html',1,'']]],
+  ['giga_13',['giga',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio.html',1,'std']]],
+  ['gluer_14',['Gluer',['../classrty_1_1text_1_1Gluer.html',1,'rty::text']]],
+  ['greater_15',['greater',['https://en.cppreference.com/w/cpp/utility/functional/greater.html',1,'std']]],
+  ['greater_5fequal_16',['greater_equal',['https://en.cppreference.com/w/cpp/utility/functional/greater_equal.html',1,'std']]],
+  ['gslice_17',['gslice',['https://en.cppreference.com/w/cpp/numeric/valarray/gslice.html',1,'std']]],
+  ['gslice_5farray_18',['gslice_array',['https://en.cppreference.com/w/cpp/numeric/valarray/gslice_array.html',1,'std']]]
+];

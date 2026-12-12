@@ -1,0 +1,28 @@
+var searchData=
+[
+  ['n_0',['n',['../structrty_1_1audio_1_1SpeechDetector_1_1Impl.html#aabeace278b9a5d96c0a953daa9793f05',1,'rty::audio::SpeechDetector::Impl']]],
+  ['n_5fgrammar_5frules_1',['n_grammar_rules',['whisper/structwhisper__full__params.html#ab5e231453d4ff3d81eef13d13f6b08dc',1,'whisper_full_params']]],
+  ['n_5fhead_2',['n_head',['whisper/structwhisper__ahead.html#a1bc1a620037b9a69b3dfa3dc696660d7',1,'whisper_ahead']]],
+  ['n_5fheads_3',['n_heads',['whisper/structwhisper__aheads.html#a9d305c1163bcfda6c33f287a101469fe',1,'whisper_aheads']]],
+  ['n_5fmax_5ftext_5fctx_4',['n_max_text_ctx',['whisper/structwhisper__full__params.html#a8ddfaba7e2a71bc60575dac3ac43d03e',1,'whisper_full_params']]],
+  ['n_5fsegments_5',['n_segments',['whisper/structggml__backend__meta__split__state.html#a8725f2245e15cd5dbd7d6e715c48f3b5',1,'ggml_backend_meta_split_state']]],
+  ['n_5ftext_5flayer_6',['n_text_layer',['whisper/structwhisper__ahead.html#addf20eb73674f7939b95e2cfd3a83766',1,'whisper_ahead']]],
+  ['n_5fthreads_7',['n_threads',['whisper/structwhisper__full__params.html#ac36b16491f58eab0c7e8b05a76c5291a',1,'whisper_full_params::n_threads'],['whisper/structwhisper__vad__context__params.html#a3521e9beaa430ad754f94908411733a6',1,'whisper_vad_context_params::n_threads'],['whisper/structggml__threadpool__params.html#a5e45e8b38f0bb33f61e840cbef8ceb3c',1,'ggml_threadpool_params::n_threads']]],
+  ['name_8',['name',['whisper/structggml__backend__dev__props.html#a755cb8b60c7818d6ddbe27a481905e14',1,'ggml_backend_dev_props::name'],['whisper/structggml__backend__feature.html#a6f8eff6512d21bdf5be8c4c2412f8e22',1,'ggml_backend_feature::name'],['whisper/structggml__tensor.html#a0aad729f1d19744dfb5b8818671468ac',1,'ggml_tensor::name'],['../structCatalogModel.html#a462b585839924062efb89dcc5a196733',1,'CatalogModel::name'],['../structrty_1_1audio_1_1Device.html#ad7454c973223f8c1a1b39f34ea34e7b8',1,'rty::audio::Device::name'],['../structrty_1_1models_1_1ModelInfo.html#ac02fa8535c5d04052a199d304a5b9914',1,'rty::models::ModelInfo::name'],['../structrty_1_1outputs_1_1Router_1_1Row.html#a169cebde17ce2501892fb98219b39e5a',1,'rty::outputs::Router::Row::name'],['../structrty_1_1plugins_1_1Plugin.html#ac3f1782a308678b03f245d874f079a19',1,'rty::plugins::Plugin::name'],['../structrty_1_1plugins_1_1Info.html#a7cbdda798e64ac33371ad21241212a9f',1,'rty::plugins::Info::name']]],
+  ['name_5f_9',['name_',['../classrty_1_1plugins_1_1PluginHost.html#aeed54fe9dfe4edbedfc0773d0ae1e92c',1,'rty::plugins::PluginHost::name_'],['../classanonymous__namespace_02transcriber_8cpp_03_1_1Transcriber.html#a8e295fe8001c32ef335966fa034e0017',1,'anonymous_namespace{transcriber.cpp}::Transcriber::name_']]],
+  ['names_10',['NAMES',['../namespacerty_1_1logging.html#a8b04229feb8c414a9e380b3ddb11befe',1,'rty::logging']]],
+  ['nb_11',['nb',['whisper/structggml__tensor.html#a3c5716e4f971646b6f2fc743340038e3',1,'ggml_tensor']]],
+  ['ne_12',['ne',['whisper/structggml__backend__meta__split__state.html#ade3c278a5e8a702e367e1453873b7f13',1,'ggml_backend_meta_split_state::ne'],['whisper/structggml__tensor.html#a424d46f8475a130abee0e22bf776045c',1,'ggml_tensor::ne']]],
+  ['negation_5fv_13',['negation_v',['https://en.cppreference.com/w/cpp/types/negation.html',1,'std']]],
+  ['new_5fsegment_5fcallback_14',['new_segment_callback',['whisper/structwhisper__full__params.html#a9c797ce9724c12781e770e14172ca931',1,'whisper_full_params']]],
+  ['new_5fsegment_5fcallback_5fuser_5fdata_15',['new_segment_callback_user_data',['whisper/structwhisper__full__params.html#a1a6b5e8a71df640c0bef71ce6a83d07f',1,'whisper_full_params']]],
+  ['no_5falloc_16',['no_alloc',['whisper/structggml__init__params.html#a5b4bf877ba8af2df9bb60e82d7c1cf01',1,'ggml_init_params']]],
+  ['no_5fcontext_17',['no_context',['whisper/structwhisper__full__params.html#a82cc0e5f76b8d1b9fcf36169fb5f24c5',1,'whisper_full_params']]],
+  ['no_5fmodel_18',['NO_MODEL',['../app_2main_8cpp.html#ab25a0b6fe760ba90831a7956b7e969d4',1,'main.cpp']]],
+  ['no_5fspeech_5f_19',['no_speech_',['../classanonymous__namespace_02whisper__engine_8cpp_03_1_1WhisperEngine.html#a6e76d84632a6abf29baf0b2d2e29251b',1,'anonymous_namespace{whisper_engine.cpp}::WhisperEngine']]],
+  ['no_5fspeech_5fthold_20',['no_speech_thold',['whisper/structwhisper__full__params.html#a235452664c4e0f9b857c21c8634c6410',1,'whisper_full_params']]],
+  ['no_5ftimestamps_21',['no_timestamps',['whisper/structwhisper__full__params.html#ad52d96249d67737fbd39b6b704d10e7a',1,'whisper_full_params']]],
+  ['notify_5f_22',['notify_',['../classrty_1_1app_1_1Pipeline.html#a701e5af637393c9be53aaf2536165ab3',1,'rty::app::Pipeline']]],
+  ['now_5f_23',['now_',['../classrty_1_1outputs_1_1OnScreenOutput.html#ab43815b6174058130a3ebc3af9692396',1,'rty::outputs::OnScreenOutput']]],
+  ['nr_24',['nr',['whisper/structggml__backend__meta__split__state.html#a1a9a5a2fd235a9cc163a94779619cbf4',1,'ggml_backend_meta_split_state']]]
+];

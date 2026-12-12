@@ -1,0 +1,11 @@
+var ipc_8h =
+[
+    [ "ipc_close", "group__app.html#ga45cfd714595d5a1fa7fa627404d8914a", null ],
+    [ "ipc_open", "group__app.html#ga9335d67a2d1bb9452dcca327115bf502", null ],
+    [ "ipc_read", "group__app.html#gabcae21be81ce1ab2b47fbf3366fc4e66", null ],
+    [ "ipc_send", "group__app.html#ga09646b7c20177b5ac2108e30c8eddf1e", null ],
+    [ "ipc_serve", "group__app.html#gae02a2bf4b0188d121b4360bcfb7ea711", null ],
+    [ "ipc_write", "group__app.html#ga46133f5f07c46d0a7ce4c2a8d67ecfbf", null ],
+    [ "IPC_PORT", "group__app.html#ga3c0e8d2dc0547e1b12fd828d31e90d64", null ],
+    [ "WM_IPC_COMMAND", "group__app.html#ga828aa7a89a94927ef10c62721c424c57", null ]
+];

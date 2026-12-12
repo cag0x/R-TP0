@@ -1,0 +1,27 @@
+var searchData=
+[
+  ['whisper_5faheads_5fbase_0',['WHISPER_AHEADS_BASE',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca5b93432abf28ab2930f1d061d490dabb',1,'whisper.h']]],
+  ['whisper_5faheads_5fbase_5fen_1',['WHISPER_AHEADS_BASE_EN',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916cae83b675a0605cfb67745a9234f783820',1,'whisper.h']]],
+  ['whisper_5faheads_5fcustom_2',['WHISPER_AHEADS_CUSTOM',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916cae16f8c8052cb9986b25a9301aaa33b9b',1,'whisper.h']]],
+  ['whisper_5faheads_5flarge_5fv1_3',['WHISPER_AHEADS_LARGE_V1',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca43cca337da7052865b44acfef198cb3f',1,'whisper.h']]],
+  ['whisper_5faheads_5flarge_5fv2_4',['WHISPER_AHEADS_LARGE_V2',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca99513865421851f1862740e493b0c16a',1,'whisper.h']]],
+  ['whisper_5faheads_5flarge_5fv3_5',['WHISPER_AHEADS_LARGE_V3',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca00e557f063e5cdf98800b6d81722aff7',1,'whisper.h']]],
+  ['whisper_5faheads_5flarge_5fv3_5fturbo_6',['WHISPER_AHEADS_LARGE_V3_TURBO',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca2687b2b1e530e5908af853d2400c5006',1,'whisper.h']]],
+  ['whisper_5faheads_5fmedium_7',['WHISPER_AHEADS_MEDIUM',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca1815f4e87689c8856f5f409eddbb1a6d',1,'whisper.h']]],
+  ['whisper_5faheads_5fmedium_5fen_8',['WHISPER_AHEADS_MEDIUM_EN',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916caed5fe91573c252518e7ef66f384d88d1',1,'whisper.h']]],
+  ['whisper_5faheads_5fn_5ftop_5fmost_9',['WHISPER_AHEADS_N_TOP_MOST',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916cae4d2b0515da2e461bf7d74e93be0c626',1,'whisper.h']]],
+  ['whisper_5faheads_5fnone_10',['WHISPER_AHEADS_NONE',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916cac8dfbac13bde19325bd964b8fc1e31bf',1,'whisper.h']]],
+  ['whisper_5faheads_5fsmall_11',['WHISPER_AHEADS_SMALL',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca24d6f9acdf432bf33942b60d3bc16bd1',1,'whisper.h']]],
+  ['whisper_5faheads_5fsmall_5fen_12',['WHISPER_AHEADS_SMALL_EN',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca949688c215e930ba1ffecae82688fdb5',1,'whisper.h']]],
+  ['whisper_5faheads_5ftiny_13',['WHISPER_AHEADS_TINY',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916cac81db530bc9e60409ee969e6ed9c0102',1,'whisper.h']]],
+  ['whisper_5faheads_5ftiny_5fen_14',['WHISPER_AHEADS_TINY_EN',['../whisper_8h.html#a5c911a44fbe3c2a071e5136eca77916ca1b907ac8818380989479a4310e90c24f',1,'whisper.h']]],
+  ['whisper_5fgretype_5falt_15',['WHISPER_GRETYPE_ALT',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aa5201bb6ae6fd280fed2253e8d8c02867',1,'whisper.h']]],
+  ['whisper_5fgretype_5fchar_16',['WHISPER_GRETYPE_CHAR',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aa0bae7649199244ce50411dbd4e3eb9dd',1,'whisper.h']]],
+  ['whisper_5fgretype_5fchar_5falt_17',['WHISPER_GRETYPE_CHAR_ALT',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aaa847386ade80992c2ae530d8a1dc41d4',1,'whisper.h']]],
+  ['whisper_5fgretype_5fchar_5fnot_18',['WHISPER_GRETYPE_CHAR_NOT',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aae386204a44cdfa9948c73caaf2b5fd38',1,'whisper.h']]],
+  ['whisper_5fgretype_5fchar_5frng_5fupper_19',['WHISPER_GRETYPE_CHAR_RNG_UPPER',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aa5603bad184515b54a9037bdbf6e3089a',1,'whisper.h']]],
+  ['whisper_5fgretype_5fend_20',['WHISPER_GRETYPE_END',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aadfca9fde280e72881ef7bf84eb30fc31',1,'whisper.h']]],
+  ['whisper_5fgretype_5frule_5fref_21',['WHISPER_GRETYPE_RULE_REF',['../whisper_8h.html#aec621a258343831124f35b6e21ec0f7aa723c9dcb1c9547d3c34a97e0adde9c9f',1,'whisper.h']]],
+  ['whisper_5fsampling_5fbeam_5fsearch_22',['WHISPER_SAMPLING_BEAM_SEARCH',['../whisper_8h.html#aa228dc9aa5df8281b2448e661428580ba16e93798ebd8ac30c2c3b68c03d1c403',1,'whisper.h']]],
+  ['whisper_5fsampling_5fgreedy_23',['WHISPER_SAMPLING_GREEDY',['../whisper_8h.html#aa228dc9aa5df8281b2448e661428580ba94fac01686f2658837f51cd66d73bb61',1,'whisper.h']]]
+];

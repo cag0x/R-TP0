@@ -1,0 +1,23 @@
+var searchData=
+[
+  ['ggml_5fbackend_5fbuffer_5fusage_0',['ggml_backend_buffer_usage',['../ggml-backend_8h.html#a9ac18ddffbc588ff4055160e9149e04d',1,'ggml-backend.h']]],
+  ['ggml_5fbackend_5fdev_5ftype_1',['ggml_backend_dev_type',['../ggml-backend_8h.html#acd2fb5a526ecb6e6896266568246cdaf',1,'ggml-backend.h']]],
+  ['ggml_5fbackend_5fmeta_5fsplit_5faxis_2',['ggml_backend_meta_split_axis',['../ggml-backend_8h.html#adcd35cb79511067897be12f032f892ed',1,'ggml-backend.h']]],
+  ['ggml_5fftype_3',['ggml_ftype',['../ggml_8h.html#acba87496796e2022217b6b0019ae17d2',1,'ggml.h']]],
+  ['ggml_5fglu_5fop_4',['ggml_glu_op',['../ggml_8h.html#aea55a6880f22411e530cff533c94d6ae',1,'ggml.h']]],
+  ['ggml_5flog_5flevel_5',['ggml_log_level',['../ggml_8h.html#a1b436409b9c6561e28378928e15953b9',1,'ggml.h']]],
+  ['ggml_5fobject_5ftype_6',['ggml_object_type',['../ggml_8h.html#afa4156bbb05b5471bfae9d4662c65874',1,'ggml.h']]],
+  ['ggml_5fop_7',['ggml_op',['../ggml_8h.html#a43beee4fa0ecff05f65724bab95fb265',1,'ggml.h']]],
+  ['ggml_5fop_5fhint_8',['ggml_op_hint',['../ggml_8h.html#a6e454d622db4014611ff73ac0529cf36',1,'ggml.h']]],
+  ['ggml_5fop_5fpool_9',['ggml_op_pool',['../ggml_8h.html#aad405a8cb1193e23af71367dc468b064',1,'ggml.h']]],
+  ['ggml_5fprec_10',['ggml_prec',['../ggml_8h.html#aa88b755ab74a5550cc83ecdfd7d7a0ef',1,'ggml.h']]],
+  ['ggml_5fscale_5fflag_11',['ggml_scale_flag',['../ggml_8h.html#a138745f85056846bf7d7f9c460807797',1,'ggml.h']]],
+  ['ggml_5fscale_5fmode_12',['ggml_scale_mode',['../ggml_8h.html#a299466c8abd7fe976d4cc88e5fb5e902',1,'ggml.h']]],
+  ['ggml_5fsched_5fpriority_13',['ggml_sched_priority',['../ggml_8h.html#a1a8f6bb8f3389277777ebfc9ef4ea74b',1,'ggml.h']]],
+  ['ggml_5fsort_5forder_14',['ggml_sort_order',['../ggml_8h.html#a5ae94dfc9235030e5e0cf1ceb12f12ab',1,'ggml.h']]],
+  ['ggml_5fstatus_15',['ggml_status',['../ggml_8h.html#a25b8976b70962cc9b52c3508eda235ad',1,'ggml.h']]],
+  ['ggml_5ftensor_5fflag_16',['ggml_tensor_flag',['../ggml_8h.html#ae69a06e7377614e5e3813d19470527c3',1,'ggml.h']]],
+  ['ggml_5ftri_5ftype_17',['ggml_tri_type',['../ggml_8h.html#a00888c48096dc415f9598f0c9ad2b78f',1,'ggml.h']]],
+  ['ggml_5ftype_18',['ggml_type',['../ggml_8h.html#a7f5db4faa296c99fcdd51cb4154df0ff',1,'ggml.h']]],
+  ['ggml_5funary_5fop_19',['ggml_unary_op',['../ggml_8h.html#a0e08ee0e653534b2c55133d0e6e93a11',1,'ggml.h']]]
+];

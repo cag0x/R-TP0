@@ -1,0 +1,27 @@
+var searchData=
+[
+  ['r_0',['r',['../structrty_1_1color_1_1anonymous__namespace_02color_8cpp_03_1_1Unit.html#a3d10a806c8e208da6749a35bb65919ef',1,'rty::color::anonymous_namespace{color.cpp}::Unit::r'],['../structrty_1_1color_1_1Rgba.html#aa27967750fb50c56f7d154f73c3da663',1,'rty::color::Rgba::r']]],
+  ['rank_5fv_1',['rank_v',['https://en.cppreference.com/w/cpp/types/rank.html',1,'std::rank_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::rank_v']]],
+  ['ratio_5fequal_5fv_2',['ratio_equal_v',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio_equal.html',1,'std::ratio_equal_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::ratio_equal_v']]],
+  ['ratio_5fgreater_5fequal_5fv_3',['ratio_greater_equal_v',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio_greater_equal.html',1,'std::ratio_greater_equal_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::ratio_greater_equal_v']]],
+  ['ratio_5fgreater_5fv_4',['ratio_greater_v',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio_greater.html',1,'std::ratio_greater_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::ratio_greater_v']]],
+  ['ratio_5fless_5fequal_5fv_5',['ratio_less_equal_v',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio_less_equal.html',1,'std::ratio_less_equal_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::ratio_less_equal_v']]],
+  ['ratio_5fless_5fv_6',['ratio_less_v',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio_less.html',1,'std::ratio_less_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::ratio_less_v']]],
+  ['ratio_5fnot_5fequal_5fv_7',['ratio_not_equal_v',['https://en.cppreference.com/w/cpp/numeric/ratio/ratio_not_equal.html',1,'std::ratio_not_equal_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::ratio_not_equal_v']]],
+  ['read_8',['read',['whisper/structwhisper__model__loader.html#aa981f1e6e8f8ba02d4c5bf797cc12ca9',1,'whisper_model_loader']]],
+  ['recording_5f_9',['recording_',['../classanonymous__namespace_02transcriber_8cpp_03_1_1Transcriber.html#a834dd880abcb0b09cef12c26cb33c165',1,'anonymous_namespace{transcriber.cpp}::Transcriber']]],
+  ['reference_5fcells_10',['reference_cells',['../structrty_1_1audio_1_1CfarConfig.html#a3e36805afabc2bbc3397098804a2d338',1,'rty::audio::CfarConfig']]],
+  ['rem_11',['rem',['https://en.cppreference.com/w/cpp/numeric/math/div.html',1,'std::imaxdiv_t::rem'],['https://en.cppreference.com/w/cpp/numeric/math/div.html',1,'std::div_t::rem'],['https://en.cppreference.com/w/cpp/numeric/math/div.html',1,'std::lldiv_t::rem'],['https://en.cppreference.com/w/cpp/numeric/math/div.html',1,'std::ldiv_t::rem']]],
+  ['reply_12',['reply',['../structIpcCommand.html#a3455329b31d4a60b66a1fc18f280443a',1,'IpcCommand']]],
+  ['results_5f_13',['results_',['../classrty_1_1app_1_1Pipeline.html#af4e41e252220c595133c0a74896199bc',1,'rty::app::Pipeline']]],
+  ['row_5fh_14',['ROW_H',['../namespacerty_1_1app_1_1anonymous__namespace_02color__picker_8cpp_03.html#a6c637e8756907559fb914fcfbaf67a5d',1,'rty::app::anonymous_namespace{color_picker.cpp}']]],
+  ['row_5fkeys_15',['ROW_KEYS',['../namespacerty_1_1app_1_1anonymous__namespace_02color__picker_8cpp_03.html#ae00630aea50e5744b243dbf0b4c1d64b',1,'rty::app::anonymous_namespace{color_picker.cpp}']]],
+  ['row_5fmax_16',['ROW_MAX',['../namespacerty_1_1app_1_1anonymous__namespace_02color__picker_8cpp_03.html#a4d25a8de97761154341dc792440c338d',1,'rty::app::anonymous_namespace{color_picker.cpp}']]],
+  ['row_5fy0_17',['ROW_Y0',['../namespacerty_1_1app_1_1anonymous__namespace_02color__picker_8cpp_03.html#a9c9be32c866ec69471cb590aaea7efc5',1,'rty::app::anonymous_namespace{color_picker.cpp}']]],
+  ['rows_5f_18',['rows_',['../classrty_1_1app_1_1PluginPage.html#a5e6fa296b793eb832e3ae6404d9f7031',1,'rty::app::PluginPage::rows_'],['../classrty_1_1outputs_1_1Router.html#a0ab5e9476e98f77837583f47b312a0d3',1,'rty::outputs::Router::rows_']]],
+  ['rst_5f_19',['rst_',['../classanonymous__namespace_02transcriber_8cpp_03_1_1Transcriber.html#a7475efcda1956aa552c9a91e6da66760',1,'anonymous_namespace{transcriber.cpp}::Transcriber']]],
+  ['rty_5fplugin_5fmodel_5fcount_20',['rty_plugin_model_count',['../group__plugin__api.html#gaa82e9b80f836527a456ded246180e123',1,'rty_plugin_model_count:&#160;whisper_engine.cpp'],['../group__plugin__api.html#gaa82e9b80f836527a456ded246180e123',1,'rty_plugin_model_count:&#160;whisper_engine.cpp']]],
+  ['rty_5fplugin_5fmodels_21',['rty_plugin_models',['../group__plugin__api.html#ga022e855b60d966e78517ab0f1ba301f6',1,'rty_plugin_models:&#160;whisper_engine.cpp'],['../group__plugin__api.html#ga022e855b60d966e78517ab0f1ba301f6',1,'rty_plugin_models:&#160;whisper_engine.cpp']]],
+  ['running_22',['running',['../structrty_1_1outputs_1_1Router_1_1Row.html#a0bcd9059e9bd74395cf89cfd9e222738',1,'rty::outputs::Router::Row']]],
+  ['running_5f_23',['running_',['../classanonymous__namespace_02transcriber_8cpp_03_1_1Transcriber.html#aaf9fa97ad6335d2496d1a5aa4db55f47',1,'anonymous_namespace{transcriber.cpp}::Transcriber']]]
+];
