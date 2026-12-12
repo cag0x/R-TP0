@@ -87,10 +87,14 @@ static void test_download_quit_then_again() {
     TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
 }
 
-// IPC: fetch start, a second start while it runs, cancel (twice), start again, done; then it's on disk.
+// IPC: fetch start, a second start while it runs, cancel (twice), start again, done; then it's on disk. The download's
+// lines (progress, already downloading, cancelled, verified) are on the subtitle only: an output (echo-output, as a
+// VRChat chatbox would) never gets them.
 static void test_download_ipc_cancel_twice_and_again() {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-ipc");
+    EXPECT("ok echo-output running", "output echo-output on");
+    EXPECT("ok", "result final a line from an engine.");  // the control: this one does reach the outputs
     EXPECT("ok idle", "fetch state");
     EXPECT("err nothing is downloading", "fetch cancel");
     EXPECT("err no model to download named nope", "fetch start nope");
@@ -107,6 +111,10 @@ static void test_download_ipc_cancel_twice_and_again() {
     TEST_ASSERT_TRUE(model_on_disk("download-ipc"));
     EXPECT_LOG(R"(downloaded the model echo-tiny, verified \(SHA-256\))");
     EXPECT("ok listen=false", "plugin-setting input listen");  // only downloaded: listening wasn't asked for
+    EXPECT_HAS("text=Downloaded the model echo-tiny, verified (SHA-256).", "state");  // the subtitle got it
+    EXPECT_LOG(R"(echo: got "a line from an engine\.")");
+    TEST_ASSERT_FALSE_MESSAGE(app_test::log_has(R"(echo: got "[^"]*(Download|download|already|cancelled))"),
+                              "an output got a download line");
 }
 
 // Cancelled, then quit: the app ends at once, nothing left behind.
