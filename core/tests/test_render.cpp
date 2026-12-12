@@ -1,4 +1,4 @@
-// Unit test for rty::render: wrap (each character is 10 px wide) and the close button.
+// Unit test for rty::render: wrap (each character is 10 px wide), the buttons on the subtitle.
 #include "rty/core/render.h"
 #include "rty_test.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
@@ -118,30 +118,29 @@ static void test_move_bar() {
     DeleteObject(image.bitmap);
 }
 
-// The button stays clear of the 8 px resize edge; its x is the background color, opaque, on a text-colored disc.
-static void test_close_button() {
+// The buttons on the subtitle: 24 px squares 4 px apart, each at its own strength; the hot one gets its fill.
+static void test_buttons() {
     start_gdiplus();
-    rty::render::Style style;  // white text on a translucent black box
-    {
-        rty::render::Image image = rty::render::draw(L"Where did you put the key?", 400, style);
-        TEST_ASSERT_NOT_NULL(image.bitmap);
-        TEST_ASSERT_TRUE(image.box_left > 0 && image.box_right < image.width);     // the box hugs the text (#54 S5)
-        TEST_ASSERT_INT_WITHIN(1, image.width - image.box_right, image.box_left);  // centered
-        RECT r = rty::render::close_button(image.box_right);  // at the box's corner, not the window's
-        TEST_ASSERT_TRUE(r.right <= image.box_right - 8 && r.left >= image.box_left && r.bottom <= image.height);
-        rty::render::draw_close_button(image, style);
-        DIBSECTION dib;
-        GetObject(image.bitmap, sizeof dib, &dib);
-        auto pixel = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x]; };
-        int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-        TEST_ASSERT_EQUAL_HEX32(0xFF000000, pixel(cx, cy));          // the x: opaque black
-        TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, pixel(cx, r.top + 3));   // the disc: white
-        TEST_ASSERT_EQUAL_HEX32(0xC8000000, pixel(r.left - 3, cy));  // beside it: the box, untouched
-        DeleteObject(image.bitmap);
-    }
+    rty::render::ButtonsLook look{{255, 255, 255, 255}, {0, 0, 0, 200}, {255, 255, 255, 41}, {255, 255, 255, 255}};
+    rty::render::Image image = rty::render::draw_buttons({0xE7C2, 0xE713, 0xE890}, {0.35f, 1, 0}, {0, 1, 0}, look);
+    TEST_ASSERT_NOT_NULL(image.bitmap);
+    TEST_ASSERT_EQUAL(3 * 24 + 2 * 4, image.width);
+    TEST_ASSERT_EQUAL(24, image.height);
+    DIBSECTION dib;
+    GetObject(image.bitmap, sizeof dib, &dib);
+    auto alpha = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x] >> 24; };
+    TEST_ASSERT_INT_WITHIN(2, 200 * 35 / 100, alpha(2, 12));  // the ghost: the plate at 35 %, beside its icon
+    TEST_ASSERT_TRUE(alpha(28 + 2, 12) > 200);                // the hot one: the plate with the fill over it
+    TEST_ASSERT_EQUAL(0, alpha(56 + 12, 12));                 // strength 0: not drawn
+    TEST_ASSERT_EQUAL(0, alpha(25, 12));                      // the gap
+    DeleteObject(image.bitmap);
+    look.scale = 1.5f;
+    image = rty::render::draw_buttons({0xE7C2}, {1}, {0}, look);
+    TEST_ASSERT_EQUAL(36, image.width);  // scaled
+    DeleteObject(image.bitmap);
 }
 
-// At 150 % (Style::scale) the text, its padding and the close button grow with the scaling.
+// At 150 % (Style::scale) the text and its padding grow with the scaling.
 static void test_scales() {
     start_gdiplus();
     rty::render::Style style;
@@ -149,9 +148,6 @@ static void test_scales() {
     style.scale = 1.5f;
     rty::render::Image big = rty::render::draw(L"hi", 600, style);
     TEST_ASSERT_INT_WITHIN(3, normal.height * 3 / 2, big.height);
-    RECT r1 = rty::render::close_button(600), r2 = rty::render::close_button(600, 1.5f);
-    TEST_ASSERT_EQUAL(33, r2.right - r2.left);  // 22 px at 100 %
-    TEST_ASSERT_EQUAL(22, r1.right - r1.left);
     DeleteObject(normal.bitmap);
     DeleteObject(big.bitmap);
 }
@@ -248,7 +244,7 @@ static void test_borders() {
 }
 
 RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_swatch);
-          RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_move_bar); RUN_TEST(test_scales);
+          RUN_TEST(test_borders); RUN_TEST(test_buttons); RUN_TEST(test_move_bar); RUN_TEST(test_scales);
           RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
           RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
           RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)

@@ -49,12 +49,17 @@ unpack it anywhere and open `r-tp0.exe`.
 
 <img src="assets/screenshots/settings.png" width="560" alt="The settings window, Home">
 
-Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**, or click
-the **×** that appears when you point at the subtitle.
+Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**.
 
-To move the subtitle, press **Move** on the Subtitles page (or right-click the R-TP0 icon in the taskbar corner and
-pick **Move subtitle**): drag it where you want it, drag its left or right edge to make it wider or narrower, then
-press **Done** or Enter. Esc puts it back where it was; **Reset** puts it at its first place.
+Rest the mouse on the subtitle and three faint buttons appear in its corner: **Move**, **Settings** and an **eye**
+that hides the subtitles (the same as **Subtitles on screen** in the icon's menu). Hidden, the eye stays in that
+corner to bring them back. The subtitle never takes the focus from a game, and a click anywhere else on it goes
+through to the game.
+
+To move the subtitle, press **Move** on the subtitle, on the Subtitles page, or right-click the R-TP0 icon in the
+taskbar corner and pick **Move subtitles**: drag it where you want it, drag its left or right edge to make it wider or narrower, then
+press **Done** or Enter. Esc puts it back where it was; **Reset** puts it at its first place. Left untouched for 30
+seconds, it goes back where it was.
 
 | Press | To |
 |---|---|

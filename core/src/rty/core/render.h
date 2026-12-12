@@ -129,19 +129,29 @@ Image preview(const Style& style, int width, int height, float scale, const std:
 /// @return An opaque image; an empty Image if it can't be made.
 Image swatch(const Style& style, int width, int height);
 
-/// Where the close button sits in a box this wide: its top-right corner, clear of the 8 px edge that resizes the box
-/// in edit mode.
-/// @param width The box's width in pixels.
-/// @param scale The screen's scaling (Style::scale).
-/// @return The button's rectangle, in the box's pixels.
-RECT close_button(int width, float scale = 1);
+/// The buttons on the subtitle (#54, "Buttons on the subtitle"): 24 px squares with 4 px corners, 4 px apart.
+constexpr int BUTTON_SIZE = 24;
+constexpr int BUTTON_GAP = 4;  ///< between two buttons, and from the box's corner
 
-/// Draws the close button (an x on a disc) onto a drawn box: the disc in the text color, the x in the background color
-/// made opaque, so it reads on any pair of colors the text does. GDI+ must be started.
-/// @param image The box, from draw.
-/// @param style The colors it was drawn with.
-/// @param dx Moves it this many pixels sideways (the shake that makes it noticed when it appears).
-void draw_close_button(Image& image, const Style& style, int dx = 0);
+/// How the buttons on the subtitle look.
+struct ButtonsLook {
+    color::Rgba icon;                                ///< the icons: the subtitle's text color
+    color::Rgba plate;                               ///< behind each button: the box's color, so it reads off the box
+    color::Rgba fill;                                ///< the button under the cursor: the text color at 16 %
+    color::Rgba hot_icon;                            ///< its icon (the same as icon, but Highlight's text in contrast)
+    std::wstring icon_font = L"Segoe Fluent Icons";  ///< the icons' family (Segoe MDL2 Assets on Windows 10)
+    float scale = 1;                                 ///< the screen's scaling
+};
+
+/// Draws a row of icon buttons, left to right, each with its own strength. Transparent around them. GDI+ must be
+/// started.
+/// @param glyphs The icons, in look.icon_font.
+/// @param alpha How strong each button is, 0..1 (the row's ghost is 0.35, the button under the cursor 1).
+/// @param hot How much each button shows as the one under the cursor, 0..1: its fill and hot_icon.
+/// @param look Its colors and font.
+/// @return The row; an empty Image if the bitmap can't be made.
+Image draw_buttons(const std::vector<wchar_t>& glyphs, const std::vector<float>& alpha, const std::vector<float>& hot,
+                   const ButtonsLook& look);
 
 /// The colors of the move bar: the settings window's, so it reads the same over any game and in any subtitle style.
 struct BarColors {
@@ -155,7 +165,7 @@ struct BarColors {
 
 /// What the move bar says before its buttons (greta: else nobody learns about resizing and Esc).
 inline const wchar_t* const MOVE_HINT =
-    L"Drag to move, drag the sides to resize. Hold Alt to place it freely. Esc cancels.";
+    L"Drag to move, drag the sides to resize. Hold Alt to place it freely. Enter keeps it, Esc cancels.";
 
 /// The bar under the subtitle in move mode (issue #79): a hint (MOVE_HINT), then Done, the main button, and Reset, on a
 /// rounded card. GDI+ must be started.
