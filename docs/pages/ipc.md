@@ -111,6 +111,13 @@ the proxy disconnects, results go straight to the outputs again. With nothing co
 straight to the outputs. The streams are served by `core/src/rty/app/ipc_results.cpp`, each on its connection's own
 thread, so they never block other commands.
 
+**From Python:** `tools/results/r_tp0_results.py` (standard library only) does the token and the protocol:
+`listen()` yields each result as a dict, `proxy(handler)` passes each through `handler`, which returns the result,
+changed or not, or `None` to drop it. Two examples beside it: `uppercase_proxy.py` (final results in upper case,
+"uh" and "um" dropped) and `word_transcript.py` (a listener that writes the transcript into a Word document made
+from your own .docx or .dotx template, with python-docx). Run them on Windows, next to the app: WSL's network
+can't reach the app's loopback port.
+
 ## Adding a command
 
 Commands are handled on the UI thread in `handle_command()` (`core/src/rty/app/main.cpp`); the listener thread
