@@ -14,6 +14,7 @@
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
 #include "rty/app/outputs_page.h"
+#include "rty/app/find_box.h"
 #include "rty/app/subtitles_page.h"
 #include "rty/core/logging.h"
 #include "rty/core/render.h"
@@ -55,7 +56,8 @@ public:
     bool focus_cues() const;
     /// A key press in the focused control, as if typed: it goes through translate() as the message loop does.
     /// @param vk The virtual key.
-    void press(UINT vk);
+    /// @param ctrl As if Ctrl were held (Ctrl+F).
+    void press(UINT vk, bool ctrl = false);
     /// Switches to a page, as a click on its navigation row does.
     /// @param name A row's name, any case: "home", "subtitles", "speech detection", a plugin page's title.
     /// @return False if there is no such row.
@@ -145,6 +147,12 @@ public:
     /// @param plugin The plugin's name.
     /// @return The IPC reply, `ok <row> | <row> ...` or `err ...`.
     std::string page_rows(const std::string& plugin);
+    /// IPC `find <text>`, `find clear`, `find open <n>`, `find focus`, `find`: Find a setting, as if typed into its box
+    /// (or emptied), the n-th hit (from 1) opened as Enter does, or whether the keyboard is in the box.
+    /// @param arg The text, `clear`, `open <n>`, `focus`, or "" for what's shown now.
+    /// @return `ok <n> <hit> | <hit> ... | <footer>`, each hit `<name> (<place>)`; after `open`, `ok <page> row=<n>`;
+    /// `ok focus=box|elsewhere`.
+    std::string find(const std::string& arg);
     /// IPC `keys <plugin> <key>`: a shortcut's "Change…", as if clicked: its key chips take the next keys.
     /// @param arg `<plugin> <key>`.
     /// @return The IPC reply, `ok capturing button=Cancel` or `err ...`.
@@ -277,6 +285,8 @@ private:
     Fonts fonts_;                                    ///< the shell's fonts
     Palette palette_;                                ///< the colors in use
     HWND nav_ = nullptr;                             ///< the navigation list
+    std::unique_ptr<FindBox> find_;                  ///< Find a setting, above the navigation
+    bool pressing_ctrl_ = false;                     ///< press() with Ctrl, as translate() sees it
     std::vector<NavEntry> nav_entries_;              ///< its rows, in order
     std::unique_ptr<OutputsPage> outputs_page_;      ///< "Where subtitles go", once there's a router
     outputs::Router* outputs_ = nullptr;             ///< the router the Outputs page shows, or nullptr
