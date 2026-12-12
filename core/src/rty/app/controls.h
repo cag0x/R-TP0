@@ -1,0 +1,289 @@
+#pragma once
+/// @file
+/// The settings pages' kit (issue #79, SPEC section 2): a scrolling page of groups, each a heading and a card of
+/// rows (label, description, controls on the right), with the design's toggle, slider, drop-down, number box, swatch
+/// and buttons, nested rows, an info bar and the page's "Show advanced settings". Native controls where Windows has
+/// them (screen readers know them), drawn in the palette; the toggle and the slider are custom-drawn native ones.
+/// @ingroup app
+#include <windows.h>
+#include <commctrl.h>
+#include <functional>
+#include <string>
+#include <vector>
+#include "rty/app/shell.h"
+
+namespace rty::app {
+
+/// @addtogroup app
+/// @{
+
+/// A settings page. Build it top to bottom: group(), then row() and the row's controls (add_*), then arrange().
+/// It handles its own messages: control callbacks run on the UI thread when the user changes a control (never when
+/// the code sets one).
+class Page {
+public:
+    /// The kind of message the info bar at the top shows.
+    enum class Info {
+        None,     ///< no bar
+        Message,  ///< blue: something to know
+        Warning,  ///< yellow: something to fix
+        Error,    ///< red: something broke
+    };
+    /// A row's place on the page, from row().
+    using RowId = int;
+
+    /// Makes the page (hidden) as a child of parent.
+    /// @param inst The app.
+    /// @param parent The window it sits in.
+    /// @param fonts The shell's fonts; must outlive the page.
+    /// @param palette The colors.
+    Page(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette);
+    /// Destroys the window and its controls.
+    ~Page();
+    Page(const Page&) = delete;
+    Page& operator=(const Page&) = delete;
+
+    /// The page's window.
+    /// @return It.
+    HWND hwnd() const { return wnd_; }
+    /// Follows a theme change: colors, the controls' dark or light style.
+    /// @param palette The new colors.
+    void set_palette(const Palette& palette);
+
+    /// Starts a group: its rows go into one card under the heading.
+    /// @param heading The heading; "" for none (a page's first group).
+    /// @param advanced Shown only while the page's "Show advanced settings" is on.
+    void group(const std::wstring& heading, bool advanced = false);
+    /// Adds a row to the current group.
+    /// @param label Its label; it also names the row's controls for screen readers.
+    /// @param description One line in plain words under the label (it wraps); "" for none.
+    /// @param parent A row with a toggle: this row is nested under it (indented) and shows only while it's on; -1
+    ///        for none.
+    /// @return The row.
+    RowId row(const std::wstring& label, const std::wstring& description, RowId parent = -1);
+
+    /// A toggle switch with "On"/"Off" beside it.
+    /// @param row Its row.
+    /// @param on Its state.
+    /// @param changed Called with the new state when the user flips it.
+    /// @return The control (a check box: BM_GETCHECK, BM_SETCHECK).
+    HWND add_toggle(RowId row, bool on, std::function<void(bool)> changed);
+    /// A drop-down, as wide as its longest item (at least 220 px); its open list shows whole items.
+    /// @param row Its row.
+    /// @param items The items.
+    /// @param selected The selected one's place, or -1.
+    /// @param changed Called with the picked place.
+    /// @return The control (a combo box).
+    HWND add_dropdown(RowId row, const std::vector<std::wstring>& items, int selected,
+                      std::function<void(int)> changed);
+    /// A slider with its value at the right.
+    /// @param row Its row.
+    /// @param min The smallest value.
+    /// @param max The largest value.
+    /// @param value Its value.
+    /// @param text What a value shows as ("28", "15%", "Thin").
+    /// @param changed Called with the new value while the user drags it.
+    /// @return The control (a trackbar: TBM_GETPOS, TBM_SETPOS; call slider_moved() after TBM_SETPOS).
+    HWND add_slider(RowId row, int min, int max, int value, std::function<std::wstring(int)> text,
+                    std::function<void(int)> changed);
+    /// A text box.
+    /// @param row Its row.
+    /// @param width Its width at 100 %.
+    /// @param number Digits (and a minus sign) only.
+    /// @param text Its text.
+    /// @param changed Called with the text as the user types.
+    /// @return The control (an edit box).
+    HWND add_edit(RowId row, int width, bool number, const std::wstring& text,
+                  std::function<void(const std::wstring&)> changed);
+    /// Text beside the controls: a unit after a number box, a path.
+    /// @param row Its row.
+    /// @param text The text.
+    /// @param width Its width at 100 %; 0 to fit the text.
+    /// @param path Shorten it in the middle with "…" (a path), with the whole text as its tooltip.
+    /// @return The control (a static).
+    HWND add_text(RowId row, const std::wstring& text, int width = 0, bool path = false);
+    /// A button.
+    /// @param row Its row.
+    /// @param text Its text ("Change…" for one that opens a dialog).
+    /// @param clicked Called when it's pressed.
+    /// @param accent The page's main action (the accent color).
+    /// @return The control.
+    HWND add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent = false);
+    /// A small owner-drawn area: a color swatch, key chips.
+    /// @param row Its row.
+    /// @param width Its width at 100 %.
+    /// @param name Its name for screen readers.
+    /// @param paint Paints it.
+    /// @return The control (a static: InvalidateRect it to repaint).
+    HWND add_drawn(RowId row, int width, const std::wstring& name,
+                   std::function<void(HDC, const RECT&, const Palette&)> paint);
+    /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc or the
+    /// button, now "Cancel", cancels; Backspace clears.
+    /// @param row Its row.
+    /// @param keys The shortcut as hotkey::format() writes it; "" for none.
+    /// @param changed Called with the new keys ("" for none) after the user pressed them.
+    /// @return The chips (their window text is the shortcut, for screen readers; set it with set_keys()).
+    HWND add_keys(RowId row, const std::string& keys, std::function<void(const std::string&)> changed);
+    /// Shows a shortcut in key chips, ending a capture.
+    /// @param chips The chips, from add_keys().
+    /// @param keys The shortcut; "" for none.
+    void set_keys(HWND chips, const std::string& keys);
+    /// Starts taking keys, as "Change…" does.
+    /// @param chips The chips, from add_keys().
+    /// @return The button's text now ("Cancel"), for IPC.
+    std::wstring capture_keys(HWND chips);
+
+    /// A control made elsewhere, placed and themed like the others (e.g. Windows' hotkey control).
+    /// @param row Its row.
+    /// @param control The control; the page becomes its parent.
+    /// @param width Its width at 100 %.
+    /// @param changed Called on its EN_CHANGE (a hotkey control sends one), or nullptr.
+    void add_control(RowId row, HWND control, int width, std::function<void()> changed = nullptr);
+
+    /// Updates a slider's value text after the code moved it (TBM_SETPOS).
+    /// @param slider The slider.
+    void slider_moved(HWND slider);
+    /// Refits a drop-down after its items changed.
+    /// @param dropdown The drop-down.
+    void fit_dropdown(HWND dropdown);
+
+    /// Adds the "Show advanced settings" row; the advanced groups go after it.
+    /// @param description What the advanced settings are about.
+    /// @param changed Called after the user flipped it.
+    void advanced_row(const std::wstring& description, std::function<void(bool)> changed = nullptr);
+    /// Whether the page has advanced settings.
+    /// @return True if advanced_row() was added.
+    bool has_advanced() const { return advanced_toggle_ != nullptr; }
+    /// Whether the advanced settings are shown.
+    /// @return True if they are.
+    bool advanced() const { return advanced_; }
+    /// Shows or hides the advanced settings, as the toggle does.
+    /// @param on Shown.
+    void set_advanced(bool on);
+
+    /// Shows a message at the top of the page, or hides it.
+    /// @param kind Its kind; None hides it.
+    /// @param text What happened and what to do, in plain words.
+    void info(Info kind, const std::wstring& text);
+    /// The info bar's text, for IPC and tests.
+    /// @return It, or "" when hidden.
+    const std::wstring& info_text() const { return info_text_; }
+
+    /// Lays the rows out for the page's width and scroll position; call after building, and after a row's controls
+    /// changed size. The page calls it itself on resizing and scrolling.
+    void arrange();
+    /// Scrolls to the end, as the user would.
+    void scroll_to_bottom();
+    /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  ".
+    /// @return One line per shown row.
+    std::vector<std::string> describe() const;
+
+private:
+    /// A control on a row.
+    struct Control {
+        HWND wnd = nullptr;     ///< the window
+        int width = 0;          ///< its width at the current scaling
+        std::string kind;       ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control
+        HWND value = nullptr;   ///< a slider's value text
+        HWND button = nullptr;  ///< key chips: their Change… button, Cancel while capturing
+        std::function<void(bool)> toggled;                            ///< a toggle's callback
+        std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
+        std::function<void(const std::wstring&)> typed;               ///< an edit's callback
+        std::function<void(const std::string&)> keyed;                ///< key chips' callback
+        bool capturing = false;                                       ///< key chips are taking keys
+        std::function<void()> clicked;                                ///< a button's callback
+        std::function<std::wstring(int)> text;                        ///< a slider's value text
+        std::function<void(HDC, const RECT&, const Palette&)> paint;  ///< a drawn area
+        int shown_w = 0;  ///< its width as laid out: a drop-down or a path gives way to a long label
+        RECT box{};       ///< edits: the field drawn around them, in page coordinates without scrolling
+    };
+    /// A row.
+    struct Row {
+        int group = 0;                  ///< its group's place
+        int parent = -1;                ///< the row it's nested under, or -1
+        HWND label = nullptr;           ///< its label
+        HWND description = nullptr;     ///< its description, or nullptr
+        std::vector<Control> controls;  ///< left to right
+        bool shown = true;              ///< laid out (its group and parent are shown)
+        RECT rect{};                    ///< where it is, in page coordinates without scrolling
+    };
+    /// A group.
+    struct Group {
+        std::wstring heading;   ///< its heading, or ""
+        bool advanced = false;  ///< shown only with the advanced settings
+        RECT card{};            ///< its card, in page coordinates without scrolling; empty when hidden
+        RECT heading_rect{};    ///< its heading
+    };
+
+    /// The page's procedure; forwards to handle().
+    /// @wndproc
+    static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    /// The page's messages.
+    /// @winmsg
+    LRESULT handle(UINT msg, WPARAM wp, LPARAM lp);
+    /// The key chips' procedure: paints them and, while capturing, takes the keys.
+    /// @wndproc
+    static LRESULT CALLBACK keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    /// Paints key chips.
+    /// @param c The chips.
+    /// @param dc Where.
+    void paint_keys(const Control& c, HDC dc);
+    /// Paints the info bar, the headings and the cards.
+    /// @param dc Where.
+    void paint(HDC dc);
+    /// Whether a control is a text box: drawn as a field, the borderless edit centered in it.
+    /// @param c The control.
+    /// @return True for one.
+    static bool boxed(const Control& c) { return c.kind == "edit" || c.kind == "number" || c.kind == "control"; }
+    /// Draws a toggle (custom draw).
+    /// @param draw The control's custom draw.
+    /// @return What custom draw returns.
+    LRESULT draw_toggle(NMCUSTOMDRAW& draw);
+    /// Draws a slider's channel and thumb (custom draw).
+    /// @param draw The control's custom draw.
+    /// @return What custom draw returns.
+    LRESULT draw_slider(NMCUSTOMDRAW& draw);
+    /// Finds a control.
+    /// @param wnd Its window.
+    /// @return It, or nullptr.
+    Control* find(HWND wnd);
+    /// Adds a control to a row.
+    /// @param row The row.
+    /// @param c The control.
+    /// @return Its window.
+    HWND add(RowId row, Control c);
+    /// Makes a child control in the page's font.
+    /// @param cls Its class.
+    /// @param text Its text.
+    /// @param style Its style, besides WS_CHILD.
+    /// @param ex Its extended style.
+    /// @return It.
+    HWND make(const wchar_t* cls, const std::wstring& text, DWORD style, DWORD ex = 0);
+    /// Whether a row and the rows it's nested under are shown (their toggles on, their groups shown).
+    /// @param r The row.
+    /// @return True if shown.
+    bool row_shown(const Row& r) const;
+
+    HINSTANCE inst_;                         ///< the app
+    const Fonts& fonts_;                     ///< the shell's fonts
+    Palette palette_;                        ///< the colors
+    HWND wnd_ = nullptr;                     ///< the page
+    HBRUSH bg_ = nullptr;                    ///< palette_.bg
+    HBRUSH surface_ = nullptr;               ///< palette_.surface: cards
+    HBRUSH field_ = nullptr;                 ///< palette_.field: inputs
+    HWND tooltip_ = nullptr;                 ///< tooltips of shortened paths
+    std::vector<Group> groups_;              ///< the groups, top to bottom
+    std::vector<Row> rows_;                  ///< the rows, top to bottom
+    HWND advanced_toggle_ = nullptr;         ///< "Show advanced settings", or nullptr
+    std::function<void(bool)> on_advanced_;  ///< called after it's flipped
+    bool advanced_ = false;                  ///< the advanced settings are shown
+    Info info_ = Info::None;                 ///< the info bar's kind
+    std::wstring info_text_;                 ///< its text
+    RECT info_rect_{};                       ///< where it is
+    int scroll_ = 0;                         ///< pixels scrolled down
+    int height_ = 0;                         ///< the content's height
+};
+
+/// @}
+
+}  // namespace rty::app

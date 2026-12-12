@@ -102,7 +102,14 @@ How the page describes a field, all optional (the words follow the UI spec: plai
 Members are added at the end of Field, so `{key, label, type, default, min, max, choices, advanced, description,
 group}` initializes the common ones in order; set the rest by name.
 
-`advanced = true` hides a field until the page's "Show advanced settings" is ticked. The app checks a page when it
+How each type is drawn: Bool a toggle; Int a number box with its unit after it, or a slider (`style`), or a
+drop-down of its `choices`; Choice a drop-down; Text a text box; Color a swatch with Change…; Hotkey key chips with
+Change… (the user presses the new keys); Folder the path with Open and Change…; File the path with Choose file…
+(`filter`). Fields sit in groups by `group`, in the order the groups first come; each field's `description` is
+under its label.
+
+`advanced = true` puts a field in the groups after the page's "Show advanced settings" toggle, shown only while it's
+on; an advanced Int is always a number box. The app checks a page when it
 is registered (rty::plugins::check_page()): a bad one (an empty key, a default that isn't valid for its type,
 `choice_labels` that don't match `choices`, a `depends_on` that isn't a Bool field above it) is logged and dropped. A saved value that is no longer valid is skipped and the default used.
 
@@ -185,7 +192,7 @@ background_color=#002233C0
 |---|---|---|
 | `[theme]` | `name` | the name users see (required) |
 | | `dark` | `true`: dark controls and title bar, and Dark's tokens for what the file leaves out |
-| `[window]` | `bg`, `surface`, `surface-2`, `text`, `muted`, `accent`, `accent-text`, `selected`, `focus`, `ok`, `warn`, `error` | the window's colors, `#rrggbb` (the design's tokens; `accent-text`, `ok`, `warn` and `error` are read but not drawn yet) |
+| `[window]` | `bg`, `surface`, `surface-2`, `text`, `muted`, `accent`, `accent-text`, `selected`, `focus`, `ok`, `warn`, `error`, `border` | the window's colors, `#rrggbb` (the design's tokens; `border`, the lines of cards and rows, is optional; `ok` is read but not drawn yet) |
 | | `radius` | rounded corners, 0 to 32 pixels at 100 % |
 | `[subtitle]` | `font`, `font_size`, `text_color`, `background_color`, `text_border`, `text_border_width`, `text_border_color`, `background_border`, `background_border_width`, `background_border_color` | the subtitle's look when its style is "From the theme"; the same keys and values as settings.ini's `[style]` (colors `#RRGGBBAA`) |
 
