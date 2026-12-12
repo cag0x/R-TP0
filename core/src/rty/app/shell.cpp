@@ -74,6 +74,13 @@ static int s_dpi = 0;  ///< the DPI px() scales to; 0 until first asked
 
 void set_dpi(int dpi) { s_dpi = dpi; }
 
+static bool s_win10 = false;  ///< `--compat win10`: the Windows 10 paths
+static bool s_mica = false;   ///< the last style_frame() got Mica
+
+void set_compat_win10(bool on) { s_win10 = on; }
+
+bool frame_is_mica() { return s_mica; }
+
 int px(int px) {
     if (!s_dpi) s_dpi = (int)GetDpiForSystem();
     return MulDiv(px, s_dpi, 96);
@@ -89,11 +96,14 @@ static HFONT font(const wchar_t* face, int size, int weight) {
 }
 
 Fonts::Fonts() {
-    bool variable = rty::presets::font_installed(L"Segoe UI Variable Text");  // Windows 11
-    text = font(variable ? L"Segoe UI Variable Text" : L"Segoe UI", 14, FW_NORMAL);
+    // Picked by what's installed, not by the Windows version (SPEC §5b); --compat win10 takes the fallbacks.
+    bool variable = !s_win10 && rty::presets::font_installed(L"Segoe UI Variable Text");  // Windows 11
+    text_face = variable ? L"Segoe UI Variable Text" : L"Segoe UI";
+    icon_face =
+        !s_win10 && rty::presets::font_installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
+    text = font(text_face.c_str(), 14, FW_NORMAL);
     title = font(variable ? L"Segoe UI Variable Display" : L"Segoe UI", 28, FW_SEMIBOLD);
-    icons = font(rty::presets::font_installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets", 16,
-                 FW_NORMAL);
+    icons = font(icon_face.c_str(), 16, FW_NORMAL);
 }
 
 Fonts::~Fonts() {
@@ -106,8 +116,8 @@ void style_frame(HWND wnd, const Palette& p) {
     BOOL dark = p.dark;
     DwmSetWindowAttribute(wnd, DWMWA_DARK_MODE, &dark, sizeof dark);
     // Both fail harmlessly before Windows 11: the frame stays flat.
-    DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND);
-    DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA);
+    s_mica = !s_win10 && SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND)) &&
+             SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA));
     // The title bar takes a theme change only when its frame is redrawn (otherwise at the next activation).
     SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }

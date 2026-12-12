@@ -1166,6 +1166,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return "ok";
     }
     if (name == "get" || name == "set") return style_command(hwnd, name == "set", arg);
+    if (name == "shell") {  // what the settings window was made with: fonts and frame (Windows 11 or 10 paths)
+        const auto& f = g_window->fonts();
+        return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
+               " | frame=" + (rty::app::frame_is_mica() ? "mica" : "flat");
+    }
     if (name == "settings") {  // no argument: toggle, like Ctrl+Alt+U; close: as the window's close button
         if (arg != "" && arg != "show" && arg != "hide" && arg != "close")
             return "err usage: settings [show|hide|close]";
@@ -1696,6 +1701,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // `--dpi <n>`, for developers: lay out as at that DPI (144: 150 %) on any screen, for screenshots.
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--dpi") rty::app::set_dpi(_wtoi(argv[i + 1]));
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--compat" && std::wstring(argv[i + 1]) == L"win10")
+            rty::app::set_compat_win10(true);
     migrate_place(settings);
     if (first_start)  // until the first result: a new user must learn how to reach the settings (issue #68)
         g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", SHORTCUTS[0].default_combo)) +

@@ -72,6 +72,14 @@ static void test_settings_window() {
     EXPECT("ok settings=hidden", "settings hide");
 }
 
+// The Windows 10 paths (SPEC §5b), forced on any Windows with --compat win10: Segoe UI, MDL2 Assets, a flat frame.
+static void test_compat_win10() {
+    start_app("win10", false, L"test-plugins", L"--compat win10");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok text_font=Segoe UI | icon_font=Segoe MDL2 Assets | frame=flat", "shell");
+    EXPECT("ok", "screenshot settings " + tmp("app-win10.png"));
+}
+
 // The tray icon (issue #77): always there, its menu follows the app, double-click opens the settings, and the first
 // close of the settings window says the app still runs.
 static void test_tray() {
@@ -711,12 +719,12 @@ static void test_settings_are_kept() {
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_tray);
-              RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
-              RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
-              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
-              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
-              RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept);)
+RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_compat_win10);
+              RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
+              RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
+              RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
+              RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
+              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
+              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
+              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
+              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

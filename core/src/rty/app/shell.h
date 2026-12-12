@@ -52,11 +52,18 @@ int px(int px);
 /// @param dpi The DPI; 96 is 100 %.
 void set_dpi(int dpi);
 
+/// Takes the Windows 10 paths on any Windows (the developer flag `--compat win10`): Segoe UI, Segoe MDL2 Assets, a
+/// flat square frame. Call it before anything is made.
+/// @param on True for the Windows 10 paths.
+void set_compat_win10(bool on);
+
 /// The fonts of the design: Segoe UI Variable (Segoe UI before Windows 11) and the system's icon font.
 struct Fonts {
-    HFONT text = nullptr;   ///< body text, 14 px
-    HFONT title = nullptr;  ///< page titles, 28 px
-    HFONT icons = nullptr;  ///< Segoe Fluent Icons (Segoe MDL2 Assets before Windows 11), 16 px
+    HFONT text = nullptr;    ///< body text, 14 px
+    HFONT title = nullptr;   ///< page titles, 28 px
+    HFONT icons = nullptr;   ///< Segoe Fluent Icons (Segoe MDL2 Assets before Windows 11), 16 px
+    std::wstring text_face;  ///< the family of text, for IPC `shell`
+    std::wstring icon_face;  ///< the family of icons, for IPC `shell`
     /// Makes them.
     Fonts();
     /// Frees them.
@@ -64,6 +71,10 @@ struct Fonts {
     Fonts(const Fonts&) = delete;
     Fonts& operator=(const Fonts&) = delete;
 };
+
+/// Whether the last style_frame() got Mica and rounded corners (Windows 11), for IPC `shell`.
+/// @return False on Windows 10 or with `--compat win10`: the frame is flat and square.
+bool frame_is_mica();
 
 /// The frame of a window in the design: dark title bar in dark mode, Mica and rounded corners on Windows 11.
 /// @param wnd The window.

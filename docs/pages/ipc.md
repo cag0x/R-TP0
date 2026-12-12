@@ -23,7 +23,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 
 **Developer flags.** `--debug` adds the debug window (the Log page, `debug`, `debug-log-has`; the app tests start with
 it). `--dpi <n>` lays the app out as at that DPI on any screen (`--dpi 144`: 150 %), for screenshots; Windows still
-draws its own control parts at the real scaling. `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
+draws its own control parts at the real scaling. `--compat win10` takes the Windows 10 paths on any Windows (SPEC §5b: Segoe UI, Segoe MDL2 Assets, a flat square frame), for a Windows 10 screenshot. `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
 point the app at test folders and a test server.
 
 ## Commands
@@ -61,6 +61,7 @@ point the app at test folders and a test server.
 
 | Command | Reply, what it does |
 |---|---|
+| `shell` | what the settings window was made with: `ok text_font=<family> \| icon_font=<family> \| frame=mica\|flat` (Segoe UI and Segoe MDL2 Assets and a flat frame on Windows 10 or with `--compat win10`) |
 | `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs). The reply adds `cues=hidden\|shown`: the focus ring shows only after keyboard use, and opening the window hides it again |
 | `settings-key <down\|up\|tab>` | a key press in the focused control, as if typed (it shows the focus cues) |
 | `settings-page [<name>\|next\|prev\|list]` | reports or selects a page by its navigation row's name in lowercase (`home`, `subtitles`, `where subtitles go`, a plugin page's title such as `hello world`); `next`/`prev` as Ctrl+Tab/Ctrl+Shift+Tab; `list` every row in order |
