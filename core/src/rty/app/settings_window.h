@@ -10,6 +10,7 @@
 #include "rty/app/home_page.h"
 #include "rty/app/model_page.h"
 #include "rty/app/plugin_page.h"
+#include "rty/app/plugins_page.h"
 #include "rty/app/color_picker.h"
 #include "rty/app/shell.h"
 #include "rty/core/logging.h"
@@ -116,9 +117,12 @@ public:
     /// @param arg `<plugin> <key>`.
     /// @return The IPC reply, `ok type=... | label=... | ...` or `err ...`.
     std::string plugin_field(const std::string& arg);
-    /// Sets the Plugins page's text: every plugin found.
-    /// @param text One line per plugin.
-    void set_plugins_text(const std::wstring& text);
+    /// Makes the Plugins page. Call after the plugin pages were added: its rows lead to them.
+    /// @param setup What it shows; its page_of, go and switch_output are filled in here.
+    void set_plugins(PluginsPage::Setup setup);
+    /// The Plugins page, for IPC.
+    /// @return It, or nullptr before set_plugins().
+    PluginsPage* plugins_view() { return plugins_.get(); }
     /// Makes the About and help page.
     /// @param setup What it shows and where it keeps "Start with Windows".
     void set_about(AboutPage::Setup setup);
@@ -298,8 +302,6 @@ private:
     Palette palette_;                                         ///< the colors in use
     HWND nav_ = nullptr;                                      ///< the navigation list
     std::vector<NavEntry> nav_entries_;                       ///< its rows, in order
-    HWND plugins_page_ = nullptr;                             ///< the Plugins page
-    HWND plugins_edit_ = nullptr;                             ///< the Plugins page's read-only text
     HWND settings_page_ = nullptr;                            ///< the Settings page
     HWND font_combo_ = nullptr;                               ///< the Settings page's font list
     HWND outputs_page_ = nullptr;                             ///< the Outputs page
@@ -329,6 +331,7 @@ private:
     std::unique_ptr<HomePage> home_;      ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
     std::unique_ptr<AboutPage> about_;                       ///< the About and help page, from set_about()
+    std::unique_ptr<PluginsPage> plugins_;                   ///< the Plugins page, from set_plugins()
 };
 
 /// @}

@@ -80,17 +80,6 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
         return CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-settings-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr,
                                inst, nullptr);
     };
-    auto text_box = [&](HWND parent) {
-        HWND h = CreateWindowExW(
-            0, L"EDIT", L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 0, 0, 0, 0,
-            parent, nullptr, inst, nullptr);
-        SendMessageW(h, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-        SendMessageW(h, EM_SETLIMITTEXT, 0, 0);  // 0: no 32 KB default limit
-        return h;
-    };
-    plugins_page_ = page();
-    plugins_edit_ = text_box(plugins_page_);
     settings_page_ = page();
     outputs_page_ = page();
     outputs_list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Outputs",
@@ -314,6 +303,7 @@ void SettingsWindow::refresh_outputs() {
         ListView_SetCheckState(outputs_list_, (int)i, row.running);
     }
     syncing_ = false;
+    if (plugins_) plugins_->refresh(outputs_ ? outputs_->rows() : std::vector<outputs::Router::Row>{});
 }
 
 std::string SettingsWindow::output_command(const std::string& arg) {
@@ -350,7 +340,23 @@ void SettingsWindow::set_about(AboutPage::Setup setup) {
     layout();
 }
 
-void SettingsWindow::set_plugins_text(const std::wstring& text) { SetWindowTextW(plugins_edit_, text.c_str()); }
+void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
+    setup.page_of = [this](const std::string& plugin) {
+        for (auto& p : plugin_pages_)
+            if (p->plugin() == plugin) return lower(p->title());
+        return std::string();
+    };
+    setup.go = [this](const std::string& page) { select_page(page); };
+    setup.switch_output = [this](const std::string& output, bool on) {
+        if (!outputs_) return;
+        outputs_->set_enabled(output, on);
+        refresh_outputs();
+    };
+    plugins_ = std::make_unique<PluginsPage>(inst_, wnd_, fonts_, palette_, std::move(setup));
+    refresh_outputs();
+    rebuild_nav();
+    layout();
+}
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
     if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_)) {
@@ -559,7 +565,6 @@ void SettingsWindow::apply_theme() {
     // Windows' own dark variants of the control styles; nullptr puts back the default.
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
-    SetWindowTheme(plugins_edit_, explorer, nullptr);
     SetWindowTheme(nav_, explorer, nullptr);
     SetWindowTheme(outputs_list_, explorer, nullptr);
     SetWindowTheme(ListView_GetHeader(outputs_list_), dark_ ? L"DarkMode_ItemsView" : nullptr, nullptr);
@@ -577,6 +582,7 @@ void SettingsWindow::apply_theme() {
     if (home_) home_->set_palette(palette_);
     if (model_view_) model_view_->set_palette(palette_);
     if (about_) about_->set_palette(palette_);
+    if (plugins_) plugins_->set_palette(palette_);
     if (picker_) picker_->set_theme(theme());
 
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -647,7 +653,6 @@ void SettingsWindow::layout() {
     MoveWindow(nav_, px(8), px(8), nav_width(), rc.bottom - px(16), TRUE);
     int x = px(8) + nav_width() + px(16), y = px(72), w = rc.right - x - px(8), h = rc.bottom - y;
     for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
-    MoveWindow(plugins_edit_, 0, 0, w - px(16), h - px(16), TRUE);
     MoveWindow(outputs_list_, 0, 0, w - px(16), h - px(16), TRUE);
     RECT title = {x, 0, rc.right, y};
     InvalidateRect(wnd_, &title, TRUE);
@@ -694,7 +699,7 @@ void SettingsWindow::rebuild_nav() {
     // shortcut: one engine's page is Speech model; a second engine needs the Engine choice back on it.
     add(L"Speech model", 0xE720, engine ? engine->hwnd() : model_view_ ? model_view_->hwnd() : nullptr);
     add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
-    add(L"Plugins", 0xEA86, plugins_page_);
+    add(L"Plugins", 0xEA86, plugins_ ? plugins_->hwnd() : nullptr);
     for (auto& p : plugin_pages_) {
         const std::string& n = p->plugin();
         if (n != "input" && n != "listening" && n != model_engine_ && n != "shortcuts")
@@ -716,8 +721,14 @@ void SettingsWindow::rebuild_nav() {
 }
 
 void SettingsWindow::show_page(int index) {
-    for (auto& w : {settings_page_, outputs_page_, plugins_page_}) ShowWindow(w, SW_HIDE);
+    for (auto& w : {settings_page_, outputs_page_}) ShowWindow(w, SW_HIDE);
     if (about_) ShowWindow(about_->hwnd(), SW_HIDE);
+    if (plugins_) {
+        ShowWindow(plugins_->hwnd(), SW_HIDE);
+        // Never stale when shown: the outputs may have been switched from the tray, a shortcut or IPC.
+        if (index >= 0 && index < (int)nav_entries_.size() && nav_entries_[index].page == plugins_->hwnd() && outputs_)
+            plugins_->refresh(outputs_->rows());
+    }
     for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
     if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);

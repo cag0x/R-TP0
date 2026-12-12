@@ -492,6 +492,40 @@ static std::wstring details_text(const rty::plugins::Loader& plugins, const rty:
     return widen(t);
 }
 
+/// IPC `plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]`: the Plugins page. `link` answers
+/// with where a row leads and opens nothing.
+/// @param arg The subcommand; "" lists the page's rows.
+/// @return The reply.
+static std::string plugins_page_command(const std::string& arg) {
+    rty::app::PluginsPage* page = g_window ? g_window->plugins_view() : nullptr;
+    if (!page) return "err still starting";
+    if (arg.empty()) {
+        std::string out = "ok";
+        for (auto& l : page->describe()) out += (out == "ok" ? " " : " | ") + l;
+        return out;
+    }
+    if (arg == "info") {  // the info bar, its lines joined with " | "
+        std::string text = narrow(page->info_text()), out = "ok ";
+        for (char c : text) out += c == '\n' ? std::string(" | ") : std::string(1, c);
+        return out;
+    }
+    if (arg == "advanced on" || arg == "advanced off") {
+        page->set_advanced(arg == "advanced on");
+        return "ok";
+    }
+    if (arg.rfind("toggle ", 0) == 0) {
+        size_t sp = arg.rfind(' ');
+        std::string output = arg.substr(7, sp - 7), state = arg.substr(sp + 1);
+        if (sp <= 7 || (state != "on" && state != "off")) return "err usage: plugins-page toggle <output> on|off";
+        return page->toggle(output, state == "on") ? "ok" : "err no toggle for " + output;
+    }
+    if (arg.rfind("link ", 0) == 0) {
+        std::string t = page->target(arg.substr(5));
+        return t.empty() ? "err no link for " + arg.substr(5) : "ok " + t;
+    }
+    return "err usage: plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]";
+}
+
 /// IPC `about [link <name>|autostart [on|off]|details|copy]`: the About and help page. Links answer with their
 /// target and open nothing, so tests never open a browser.
 /// @param arg The subcommand; "" lists the page's rows.
@@ -1528,6 +1562,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "page") return g_window->page_rows(arg);
     if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
     if (name == "about") return about_command(arg);
+    if (name == "plugins-page") return plugins_page_command(arg);
     if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
@@ -2113,9 +2148,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                          test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                          L"R-TP0"});
     }
-    std::wstring plugins_text;
-    for (auto& line : plugin_lines(plugins)) plugins_text += widen(line) + L"\r\n";
-    debug.set_plugins_text(plugins_text);
+    {
+        rty::app::PluginsPage::Setup setup;
+        setup.loader = &plugins;
+        for (auto& t : debug.themes()) {  // a theme file in a plugin's own folder is that plugin's
+            std::filesystem::path dir = std::filesystem::path(t.file).parent_path();
+            for (auto& p : plugins.plugins())
+                if (p.info && dir == std::filesystem::path(p.path).replace_extension() / L"themes")
+                    setup.themes.push_back({t.name, p.name});
+        }
+        setup.plugins_dir = !plugin_dir.empty() ? plugin_dir : std::wstring(local ? local : L".") + L"\\R-TP0\\plugins";
+        setup.in_use = [](const std::string& plugin) {  // the plugins' detectors aren't in the chain yet (#66)
+            return !g_engines.empty() && plugin == g_settings->get("input", "engine", g_engines[0].host->name());
+        };
+        debug.set_plugins(std::move(setup));
+    }
     debug.select_page("home");  // what a user comes for first
     rty::app::SetupTarget target;
     target.get = page_value;
