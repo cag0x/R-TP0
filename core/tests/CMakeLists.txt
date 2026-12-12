@@ -18,6 +18,10 @@ rty_unit_test(presets)
 rty_unit_test(setups rty_host)
 rty_unit_test(hotkey)
 
+# The IPC server and client on the app's port, without the app (issue #52: a refused connection's reply).
+rty_unit_test(ipc ws2_32)
+target_sources(test_ipc PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
+
 add_subdirectory(plugins)
 
 # The app driven over IPC (app_test.h): it finds r-tp0.exe and test-plugins next to build\tests.
