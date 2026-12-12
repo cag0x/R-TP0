@@ -13,6 +13,12 @@ meeting speech from the AMI corpus through a headset or a room microphone; `tts_
 (substituted + deleted + inserted words) / reference words; lower is better. **BLEU** (sacrebleu) scores the
 translation against the English reference; higher is better.
 
+**[a, b]** after a number (from issue #56 on) is its 95% confidence interval: the set's utterances resampled with
+replacement 1000 times (`stats.py`, fixed seed), the number recomputed each time, the middle 95% kept. It says how far
+the number could move on other utterances like these; with 10 files it is wide. Two runs are compared with
+`score.py --compare <A> <B>`: B minus A on the same utterances, with a paired interval (the same resamples for both)
+and how often B was lower; a change is real when its interval leaves out 0.
+
 ## Issue #51: noise reduction before the detector (2026-12-12)
 
 Model: Whisper small (`ggml-small-q5_1.bin`), English forced except on FLEURS; detector at its defaults (OS-CFAR 25%,
