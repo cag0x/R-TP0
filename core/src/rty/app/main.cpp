@@ -45,6 +45,8 @@ static const UINT_PTR QUIT_TIMER = 1;         ///< IPC `quit`: closes the window
 static const UINT_PTR EXIT_PROMPT_TIMER = 2;  ///< hides the Esc prompt after EXIT_PROMPT_MS
 static const UINT EXIT_PROMPT_MS = 3000;      ///< how long a first Esc waits for the second
 static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";  ///< the subtitle after a first Esc
+/// The subtitle after a first Esc while a model downloads: then Esc Esc cancels the download, not the app.
+static const wchar_t* const CANCEL_PROMPT = L"A model is downloading. Press Esc again to cancel the download";
 static const UINT_PTR CLOSE_HOVER_TIMER = 3;  ///< shows the close button once the mouse has been over the subtitle
 static const UINT CLOSE_HOVER_MS = 500;       ///< how long the mouse is over the subtitle before the close button shows
 /// The subtitle in edit mode, when it has no text.
@@ -55,8 +57,8 @@ static const int SNAP_REACH = 10;  ///< pixels a dragged subtitle snaps from (th
 /// Edit mode: while the debug window is up, the subtitle can be moved and resized.
 /// @return True in edit mode.
 static bool editing();
-static bool g_exit_prompt = false;                 ///< a first Esc was pressed: the subtitle asks to confirm
-static bool g_hover = false;                       ///< the mouse is over the subtitle
+static int g_exit_prompt = 0;  ///< a first Esc was pressed, the subtitle asks to confirm: 1 exit, 2 cancel the download
+static bool g_hover = false;   ///< the mouse is over the subtitle
 static bool g_close_shown = false;                 ///< the close button is up (after CLOSE_HOVER_MS of hover)
 static std::wstring g_text = L"hello world";       ///< the subtitle's text
 static const rty::logging::Logger g_log("App");    ///< the app's logger
@@ -72,7 +74,8 @@ static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, whe
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
 static const UINT_PTR LINGER_TIMER = 40;                     ///< drives the subtitle's linger time-out
 static const UINT_PTR DEVICE_TIMER = 41;                     ///< re-reads the audio device list
-static const UINT WM_PIPELINE_RESULT = WM_APP + 10;          ///< lParam: a models::Result* from the pipeline thread
+static const UINT WM_PIPELINE_RESULT =
+    WM_APP + 10;                                 ///< lParam: a models::Result*; wParam 1: a status line (show_status)
 static const UINT WM_INPUT_APPLY = WM_APP + 11;  ///< the Input page changed: start, stop or restart listening
 
 /// The Input page: what to listen to, with which engine and model, and whether to listen now.
@@ -102,14 +105,17 @@ struct CatalogModel {
     std::string name;    ///< the model's name in the engine's catalog
     std::string url;     ///< where to download it
     std::string sha256;  ///< its hash, checked after the download
-    std::wstring path;   ///< `%LOCALAPPDATA%\R-TP0\models\<file>`
+    std::wstring path;   ///< `<g_models_dir>\<file>`
 };
 static std::vector<CatalogModel> g_catalog;       ///< the models on offer, not on disk
+static std::wstring g_models_dir;                 ///< downloads go here: `%LOCALAPPDATA%\R-TP0\models`, or --models-dir
+static std::string g_catalog_url;                 ///< --catalog-url (tests): every download comes from here instead
 static const UINT WM_FETCH_DONE = WM_APP + 13;    ///< lParam: a std::string*, why the download failed (empty: it's in)
 static std::thread g_fetch;                       ///< the model download, one at a time
-static std::atomic<bool> g_fetch_stop{false};     ///< asks the download to stop (the app is closing)
+static std::atomic<bool> g_fetch_stop{false};     ///< asks the download to stop (cancelled, or the app is closing)
+static std::string g_fetching;                    ///< the catalog name of the model downloading, while g_fetch runs
 static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
-static std::string g_fetch_state = "idle";        ///< for IPC `fetch`
+static std::string g_fetch_state = "idle";        ///< for IPC `fetch`: idle, downloading ..., done ..., cancelled, err
 static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, "<engine>|<path>"
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
 /// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
@@ -187,8 +193,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
     std::vector<std::wstring> dirs = {exe_dir + L"\\models", exe_dir + L"\\..\\models"};
-    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
-    if (local) dirs.push_back(std::wstring(local) + L"\\R-TP0\\models");
+    if (!g_models_dir.empty()) dirs.push_back(g_models_dir);
     for (auto& dir : dirs) {
         std::error_code ec;
         for (auto& entry : std::filesystem::directory_iterator(dir, ec)) {
@@ -200,15 +205,15 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     }
     // The engines' catalogs: the models not found above, offered for download, with their size and license.
     for (auto& p : plugins.plugins()) {
-        if (!local || !p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
+        if (g_models_dir.empty() || !p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
         for (size_t i = 0; i < p.info->model_count; ++i) {
             const auto& m = p.info->models[i];
             std::string url = m.url, file = url.substr(url.rfind('/') + 1);
+            if (!g_catalog_url.empty()) url = g_catalog_url + "/" + file;
             if (std::any_of(g_models.begin(), g_models.end(), [&](auto& g) { return g.first == file; })) continue;
             std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
                                 m.license + " license)";
-            g_catalog.push_back(
-                {label, m.name, url, m.sha256, std::wstring(local) + L"\\R-TP0\\models\\" + widen(file)});
+            g_catalog.push_back({label, m.name, url, m.sha256, g_models_dir + L"\\" + widen(file)});
         }
     }
     F source{"source", "Listen to", F::Type::Choice, DEFAULT_SOURCE};
@@ -250,13 +255,41 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     return page;
 }
 
+/// Shows the app's own status (a download, a model loading) on the subtitle only: never sent to the other outputs (a
+/// VRChat chatbox would show it to everyone).
+/// @param r The line.
+static void show_status(const rty::models::Result& r) {
+    const auto* row = g_router ? g_router->find("on-screen") : nullptr;
+    if (row && row->running && g_on_screen) g_on_screen->on_result(r);
+}
+
+/// show_status() from any thread, after what's already queued for the subtitle (a download's progress).
+/// @param hwnd The subtitle window.
+/// @param text The line.
+/// @param flags PARTIAL: replaced by the next one; FINAL (the default): it stays a while, then fades.
+static void post_status(HWND hwnd, const std::string& text,
+                        uint32_t flags = rty::models::RESULT_FINAL | rty::models::RESULT_NEW_PARAGRAPH) {
+    PostMessageW(hwnd, WM_PIPELINE_RESULT, 1, (LPARAM) new rty::models::Result{text, flags});
+}
+
 /// Downloads a catalog model on its own thread, the progress shown as the subtitle. When it's in (WM_FETCH_DONE),
-/// the Input page is applied again, so listening starts.
+/// the Input page is applied again, so listening starts. One at a time: while one runs, this only says so.
 /// @param hwnd The subtitle window, told when it's done.
 /// @param m The model.
-static void start_fetch(HWND hwnd, const CatalogModel& m) {
-    if (g_fetch.joinable()) return;  // one at a time: when it's done the Input page is applied again
+/// @return False if a download was already running.
+static bool start_fetch(HWND hwnd, const CatalogModel& m) {
+    if (g_fetch.joinable()) {
+        LOG_INFO(g_log, "not downloading %s: %s is already downloading", m.name.c_str(), g_fetching.c_str());
+        post_status(hwnd, "The model " + g_fetching + " is already downloading.");
+        return false;
+    }
     LOG_INFO(g_log, "downloading the model %s from %s", m.name.c_str(), m.url.c_str());
+    g_fetching = m.name;
+    g_fetch_stop = false;
+    {
+        std::lock_guard<std::mutex> lock(g_fetch_mutex);
+        g_fetch_state = "downloading " + m.name + ": starting";
+    }
     g_fetch = std::thread([hwnd, m] {
         std::error_code ec;
         std::filesystem::create_directories(std::filesystem::path(m.path).parent_path(), ec);
@@ -277,15 +310,35 @@ static void start_fetch(HWND hwnd, const CatalogModel& m) {
                 std::lock_guard<std::mutex> lock(g_fetch_mutex);
                 g_fetch_state = "downloading " + state;
             }
-            PostMessageW(
-                hwnd, WM_PIPELINE_RESULT, 0,
-                (LPARAM) new rty::models::Result{"Downloading the model " + state, rty::models::RESULT_PARTIAL});
+            post_status(hwnd, "Downloading the model " + state, rty::models::RESULT_PARTIAL);
         };
         std::string why;
         rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why);
         PostMessageW(hwnd, WM_FETCH_DONE, 0,
                      (LPARAM) new std::string(why.empty() ? "" : "Couldn't download the model " + m.name + ": " + why));
     });
+    return true;
+}
+
+/// Stops the download, if one runs: waits for its thread (its .part file is removed) and says so on the subtitle.
+/// shortcut: always starts over next time; resuming the .part is issue #58.
+/// @param hwnd The subtitle window.
+/// @return False if nothing was downloading.
+static bool cancel_fetch(HWND hwnd) {
+    if (!g_fetch.joinable()) return false;
+    g_fetch_stop = true;
+    g_fetch.join();  // gives up within 200 ms (download::fetch's poll)
+    g_fetch_stop = false;
+    MSG done;  // it said it's done (stopped): that's this, already handled
+    while (PeekMessageW(&done, hwnd, WM_FETCH_DONE, WM_FETCH_DONE, PM_REMOVE)) delete (std::string*)done.lParam;
+    LOG_INFO(g_log, "cancelled the download of %s", g_fetching.c_str());
+    {
+        std::lock_guard<std::mutex> lock(g_fetch_mutex);
+        g_fetch_state = "cancelled";
+    }
+    post_status(hwnd, "Download of " + g_fetching + " cancelled.");
+    g_fetching.clear();
+    return true;
 }
 
 /// The About page: version, license, the models on offer with their licenses, and THIRD_PARTY_NOTICES.txt from next
@@ -365,7 +418,10 @@ static void apply_input(HWND hwnd) {
     if (g_input == g_input_applied) return;
     g_input_applied = g_input;
     g_pipeline->stop();
-    if (!g_input.listen) return;
+    if (!g_input.listen) {
+        cancel_fetch(hwnd);  // turning listening off cancels a download
+        return;
+    }
     std::string why;
     auto* engine = instance(g_engines, g_input.engine);
     const std::wstring* model = nullptr;
@@ -382,14 +438,14 @@ static void apply_input(HWND hwnd) {
     if (!engine)
         why = "No engine plugin is loaded.";
     else if (!model && fetchable)
-        return start_fetch(hwnd, *fetchable);  // listening starts when it's in
+        return (void)start_fetch(hwnd, *fetchable);  // listening starts when it's in
     else if (!model)
         why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
     else if (g_loaded_model != loaded) {
         // Loads on its own thread (seconds for big models); WM_MODEL_LOADED applies the Input page again.
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
         g_loaded_model.clear();
-        if (g_router) g_router->send({"Loading the model " + g_input.model, rty::models::RESULT_PARTIAL});
+        show_status({"Loading the model " + g_input.model, rty::models::RESULT_PARTIAL});
         g_load = std::thread([hwnd, engine, path = *model, loaded] {
             bool ok = engine->load(path);
             PostMessageW(hwnd, WM_MODEL_LOADED, ok, (LPARAM) new std::string(loaded));
@@ -465,7 +521,10 @@ static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
 static void relayout(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
-    const std::wstring& text = g_exit_prompt ? EXIT_PROMPT : g_text.empty() && editing() ? EDIT_HINT : g_text;
+    const std::wstring& text = g_exit_prompt == 2            ? CANCEL_PROMPT
+                               : g_exit_prompt               ? EXIT_PROMPT
+                               : g_text.empty() && editing() ? EDIT_HINT
+                                                             : g_text;
     rty::render::Style style = g_style;
     if (editing() && g_hover) {  // edit mode: the mouse over it highlights its frame, so it reads as movable
         DWORD argb = 0;
@@ -891,15 +950,24 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     return out + (" anchor_x=" + name(s.x) + " anchor_y=" + name(s.y));
 }
 
-/// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits.
+/// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits, or, if a model was downloading at
+/// the first Esc, cancels the download (the app stays).
 /// @param hwnd The subtitle window.
 static void on_escape(HWND hwnd) {
+    if (g_exit_prompt == 2) {
+        KillTimer(hwnd, EXIT_PROMPT_TIMER);
+        g_exit_prompt = 0;
+        LOG_INFO(g_log, "download cancel confirmed with Esc");
+        cancel_fetch(hwnd);  // nothing if it ended meanwhile
+        relayout(hwnd);
+        return;
+    }
     if (g_exit_prompt) {
         LOG_INFO(g_log, "exit confirmed with Esc");
         SetTimer(hwnd, QUIT_TIMER, 200, nullptr);  // same path as `quit`: an IPC reply still gets out
         return;
     }
-    g_exit_prompt = true;
+    g_exit_prompt = g_fetch.joinable() ? 2 : 1;
     SetTimer(hwnd, EXIT_PROMPT_TIMER, EXIT_PROMPT_MS, nullptr);
     relayout(hwnd);
 }
@@ -970,10 +1038,22 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         for (auto& c : g_catalog) out += " | download: " + c.label;
         return out;
     }
-    if (name == "fetch") {  // the model download: idle, downloading <model>: <download::describe()>, done, err <why>
+    if (name == "fetch" && arg.rfind("start ", 0) == 0) {  // `fetch start <model>`: a catalog model, by its name
+        for (auto& c : g_catalog)
+            if (c.name == arg.substr(6)) {
+                std::error_code ec;
+                if (std::filesystem::exists(c.path, ec)) return "err " + c.name + " is already downloaded";
+                if (!start_fetch(hwnd, c)) return "err " + g_fetching + " is already downloading";
+                return "ok downloading " + c.name;
+            }
+        return "err no model to download named " + arg.substr(6);
+    }
+    if (name == "fetch" && arg == "cancel") return cancel_fetch(hwnd) ? "ok cancelled" : "err nothing is downloading";
+    if (name == "fetch" && (arg.empty() || arg == "state")) {  // idle, downloading <model>: ..., done ..., err <why>
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
         return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
     }
+    if (name == "fetch") return "err usage: fetch [state] | fetch start <model> | fetch cancel";
     if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard` (text since the last call)
         std::string why;
         if (arg.rfind("start ", 0) == 0) {
@@ -1116,7 +1196,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         char buf[160];
         std::snprintf(buf, sizeof buf, "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld debug=%s exit_prompt=%d text=",
                       (int)IsWindowVisible(hwnd), (int)topmost, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                      g_debug->visible() ? "visible" : "hidden", (int)g_exit_prompt);
+                      g_debug->visible() ? "visible" : "hidden", g_exit_prompt);
         return buf + narrow(g_text);  // text last: it may contain spaces
     }
     if (name == "log-level") {  // no argument: report the current level
@@ -1167,7 +1247,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MODEL_LOADED: {
         std::unique_ptr<std::string> loaded((std::string*)lp);
         g_load.join();
-        if (g_router) g_router->send({"", rty::models::RESULT_CLEAR});
+        show_status({"", rty::models::RESULT_CLEAR});
         if (wp) {
             g_loaded_model = *loaded;
         } else {
@@ -1195,9 +1275,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_fetch.join();
         {
             std::lock_guard<std::mutex> lock(g_fetch_mutex);
-            g_fetch_state = why->empty() ? "done" : "err " + *why;
+            g_fetch_state = why->empty() ? "done " + g_fetching + ", verified (SHA-256)" : "err " + *why;
         }
-        if (g_router) g_router->send({"", rty::models::RESULT_CLEAR});
+        show_status({"", rty::models::RESULT_CLEAR});
+        if (why->empty()) {
+            LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
+            show_status({"Downloaded the model " + g_fetching + ", verified (SHA-256).",
+                         rty::models::RESULT_FINAL | rty::models::RESULT_NEW_PARAGRAPH});
+        }
+        g_fetching.clear();
         if (!why->empty()) {
             LOG_WARN(g_log, "%s", why->c_str());
             g_input.listen = false;
@@ -1210,7 +1296,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
-        if (g_router) g_router->send(*r);
+        if (wp)
+            show_status(*r);
+        else if (g_router)
+            g_router->send(*r);
         return 0;
     }
     case WM_HOTKEY:
@@ -1233,7 +1322,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp == EXIT_PROMPT_TIMER) {  // no second Esc in time: back to the subtitle
             KillTimer(hwnd, EXIT_PROMPT_TIMER);
-            g_exit_prompt = false;
+            g_exit_prompt = 0;
             relayout(hwnd);
         }
         return 0;
@@ -1390,8 +1479,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         PostMessageW(hwnd, WM_PLUGIN_FIELD, 0, (LPARAM) new std::string(plugin + " " + key + " " + value));
     };
     std::wstring plugin_dir;
-    for (int i = 1; i + 1 < argc; ++i)
+    // Downloaded models: %LOCALAPPDATA%\R-TP0\models. Tests: `--models-dir <dir>`, and `--catalog-url <url>` to fetch
+    // every catalog model from <url>/<its file name> (a local test server).
+    if (local) g_models_dir = std::wstring(local) + L"\\R-TP0\\models";
+    for (int i = 1; i + 1 < argc; ++i) {
         if (std::wstring(argv[i]) == L"--plugin-dir") plugin_dir = argv[i + 1];
+        if (std::wstring(argv[i]) == L"--models-dir") g_models_dir = argv[i + 1];
+        if (std::wstring(argv[i]) == L"--catalog-url") g_catalog_url = narrow(argv[i + 1]);
+    }
     if (!plugin_dir.empty()) {
         plugins.load_dir(plugin_dir);
     } else {

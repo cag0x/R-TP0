@@ -29,7 +29,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 |---|---|
 | `ping` | `ok pong` |
 | `version` | `ok 0.1.0` |
-| `state` | the subtitle window: visible, topmost, rect, whether the settings window is up, its text |
+| `state` | the subtitle window: visible, topmost, rect, whether the settings window is up, `exit_prompt` (0, 1: Esc again exits, 2: Esc again cancels the model download), its text |
 | `quit` | closes the app (after the reply) |
 | `log-level [trace\|debug\|info\|warn\|error\|off]` | reports or sets the log level; `trace` also saves each clip as a WAV |
 | `verbosity [0-3]` | reports or sets how much each line shows: 0 the message, 1 + time and level, 2 + tags, 3 + file:line |
@@ -45,7 +45,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing`, `close` (the close button is up) and `highlight` (edit mode, mouse over it: its frame is lit in the Windows accent color) |
 | `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
 | `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
-| `key esc` | as if Esc was pressed on the subtitle |
+| `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
 | `screenshot <subtitle\|debug\|picker\|anchors> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag |
 
 **The settings window**
@@ -76,7 +76,8 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | Command | Reply, what it does |
 |---|---|
 | `devices` | the Input tab's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
-| `fetch` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done`, `err <why>` |
+| `fetch [state]` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done <model>, verified (SHA-256)`, `cancelled`, `err <why>` |
+| `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (its `.part` file is removed: the next one starts over) |
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |

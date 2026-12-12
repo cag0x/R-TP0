@@ -100,6 +100,13 @@ void setup(CURL* h, const std::string& url, const std::string& proxy, char* erro
     if (!proxy.empty()) curl_easy_setopt(h, CURLOPT_PROXY, proxy.c_str());
 }
 
+/// curl's progress callback for a request that can't be stopped otherwise (the first one): gives up once stop is set.
+/// @param stop The download's stop flag.
+/// @return Nonzero to give up.
+int stop_asked(void* stop, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return static_cast<const std::atomic<bool>*>(stop)->load();
+}
+
 /// What a failed request says, from curl's error buffer or, failing that, its code.
 /// @param code The result.
 /// @param error The request's error buffer.
@@ -110,6 +117,7 @@ std::string reason(CURLcode code, const char* error) { return *error ? error : c
 
 bool fetch(const std::string& url, const std::string& sha256, const std::wstring& dest,
            const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why) {
+    why.clear();  // the loop below runs while it's empty
     struct Global {
         Global() { curl_global_init(CURL_GLOBAL_DEFAULT); }
         ~Global() { curl_global_cleanup(); }
@@ -123,7 +131,11 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
     Easy head(curl_easy_init(), cleanup);
     setup(head.get(), url, proxy, error);
     curl_easy_setopt(head.get(), CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(head.get(), CURLOPT_NOPROGRESS, 0L);  // stop works while it connects, too
+    curl_easy_setopt(head.get(), CURLOPT_XFERINFOFUNCTION, stop_asked);
+    curl_easy_setopt(head.get(), CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(&stop));
     CURLcode code = curl_easy_perform(head.get());
+    if (stop) return why = "stopped", false;
     long status = 0;
     curl_easy_getinfo(head.get(), CURLINFO_RESPONSE_CODE, &status);
     if (code == CURLE_HTTP_RETURNED_ERROR) return why = url + " answered HTTP " + std::to_string(status), false;

@@ -53,7 +53,9 @@ matches substrings, so no function name may contain another's. New tests show up
 
 `core/tests/app_test.h` starts the real app and talks to it: `start_app()`, then `send("command")` and checks on the
 reply; tearDown quits the app even after a failed check. A new feature gets an IPC command and an app test that uses
-it, as `test_app.cpp` does for the subtitle, the settings window and the plugins.
+it, as `test_app.cpp` does for the subtitle, the settings window and the plugins. `test_app_download.cpp` drives
+model downloads: `http_server.h` serves the echo engine's catalog model from inside the test (slowed down, with byte
+ranges, or with one byte changed), and the app gets it through `--catalog-url` into its own `--models-dir`.
 
 ## What CI runs
 

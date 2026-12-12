@@ -27,7 +27,9 @@ private:
 }  // namespace
 
 const rty::models::ModelInfo rty_plugin_models[] = {
-    {"echo-tiny", "https://example.invalid/echo-tiny.bin", "0", "MIT", 1, 1},
+    // The app tests serve it from core/tests/http_server.h (--catalog-url): 16 MiB of test_http::file_byte().
+    {"echo-tiny", "https://example.invalid/echo-tiny.bin",
+     "136c0a30d6325e8cdc39f61eb6fbab76666eb254877878fe7cc35d9b6ec584a7", "MIT", 16 << 20, 1},
 };
 const size_t rty_plugin_model_count = 1;
 
