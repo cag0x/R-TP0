@@ -8,7 +8,7 @@ include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's 
 
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
-    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
+    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
 target_link_libraries(rty_host PUBLIC rty_core)
 
 add_executable(r-tp0 WIN32

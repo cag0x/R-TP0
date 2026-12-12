@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/tray.h"
 #include <commctrl.h>
+#include <functional>
 #include <shellapi.h>
 #include "rty/app/app_icon.h"
 
@@ -73,17 +74,33 @@ void Tray::balloon(const std::wstring& text) {
 void Tray::open_menu() {
     if (!menu) return;
     std::vector<TrayItem> items = menu();
-    HMENU m = CreatePopupMenu();
-    for (size_t i = 0; i < items.size(); ++i) {
-        const TrayItem& it = items[i];
-        if (it.id.empty()) {
-            AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-            continue;
+    std::vector<std::string> ids;  // a picked command is its index here, plus 1
+    std::function<HMENU(const std::vector<TrayItem>&)> build = [&](const std::vector<TrayItem>& list) {
+        HMENU m = CreatePopupMenu();
+        for (auto& it : list) {
+            if (it.id.empty()) {
+                AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                continue;
+            }
+            std::wstring text = it.shortcut.empty() ? it.text : it.text + L"\t" + it.shortcut;
+            UINT flags = MF_STRING | (it.checked ? MF_CHECKED : 0) | (it.grayed ? MF_GRAYED : 0);
+            if (!it.sub.empty()) {
+                AppendMenuW(m, flags | MF_POPUP, (UINT_PTR)build(it.sub), text.c_str());  // freed with m
+                continue;
+            }
+            ids.push_back(it.id);
+            UINT cmd = (UINT)ids.size();
+            AppendMenuW(m, flags, cmd, text.c_str());
+            if (it.radio) {  // a dot, not a check mark
+                MENUITEMINFOW mi{sizeof mi, MIIM_FTYPE};
+                mi.fType = MFT_STRING | MFT_RADIOCHECK;
+                SetMenuItemInfoW(m, cmd, FALSE, &mi);
+            }
+            if (it.bold) SetMenuDefaultItem(m, cmd, FALSE);
         }
-        std::wstring text = it.shortcut.empty() ? it.text : it.text + L"\t" + it.shortcut;
-        AppendMenuW(m, MF_STRING | (it.checked ? MF_CHECKED : 0), i + 1, text.c_str());
-        if (it.bold) SetMenuDefaultItem(m, (UINT)(i + 1), FALSE);
-    }
+        return m;
+    };
+    HMENU m = build(items);
     // At the icon; the mouse may not be there when the menu comes from the keyboard or IPC.
     NOTIFYICONIDENTIFIER id{sizeof id, owner_, TRAY_ID};
     RECT at;
@@ -96,7 +113,7 @@ void Tray::open_menu() {
     UINT pick = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, owner_, nullptr);
     PostMessageW(owner_, WM_NULL, 0, 0);  // the documented fix for a menu that won't open twice
     DestroyMenu(m);
-    if (pick && pick <= items.size() && on_pick) on_pick(items[pick - 1].id);
+    if (pick && pick <= ids.size() && on_pick) on_pick(ids[pick - 1]);
 }
 
 bool Tray::handle(UINT msg, WPARAM wp, LPARAM lp) {
