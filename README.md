@@ -63,7 +63,8 @@ anywhere.
 ## Getting started
 
 1. Install it (or build it, see below), and run R-TP0 from the Start menu (or `r-tp0.exe`). The subtitle box
-   appears in the lower part of the screen.
+   appears in the lower part of the screen; the first time it says how to open the settings. Starting R-TP0 again
+   while it runs opens its settings window.
 2. Press **Ctrl+Alt+U** to open the settings window. It opens on the **Input** tab: choose what to listen to and
    the model. Models marked "download" (with their size and license) are fetched into
    `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on, checked against their SHA-256, and listening starts

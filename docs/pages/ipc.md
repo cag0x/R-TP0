@@ -11,8 +11,8 @@ build/r-tp0.exe --send "text Hello"    # quote commands with spaces
 ```
 
 `--send` connects to the running app, sends the command and prints the reply; it exits with an error if no app
-runs. A reply starts with `ok` or `err <why>`. The app is single-instance: a second copy finds the port taken and
-exits at once.
+runs. A reply starts with `ok` or `err <why>`. The app is single-instance: a second copy finds the port taken, has the
+running one show its settings window (`debug show`) and exits.
 
 **Security.** A connection first sends `token <hex>`, the token the running app wrote to
 `%LOCALAPPDATA%\R-TP0\ipc-token`, which only the same Windows user can read; a wrong token gets `err bad token` and

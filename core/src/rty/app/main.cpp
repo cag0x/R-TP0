@@ -1421,7 +1421,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         const wchar_t* appdata = _wgetenv(L"APPDATA");
         settings_dir = std::wstring(appdata ? appdata : L".") + L"\\R-TP0";
     }
+    std::error_code ec;
+    bool first_start = !std::filesystem::exists(settings_dir + L"\\settings.ini", ec);
     rty::settings::Store settings(settings_dir + L"\\settings.ini", g_log);
+    if (first_start)  // until the first result: a new user must learn how to reach the settings (issue #68)
+        g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", SHORTCUTS[0].default_combo)) +
+                 L" to open the settings.";
     load_style(settings);
     g_settings = &settings;
 
@@ -1458,12 +1463,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
     g_streams = new rty::app::ResultStreams(hwnd, WM_RESULT_DELIVER, g_log);
     auto serve_results = [](uintptr_t socket, const std::string& command) { g_streams->serve(socket, command); };
-    if (!ipc_serve(hwnd, g_log, serve_results)) return 3;  // port taken: another instance is already running
+    if (!ipc_serve(hwnd, g_log, serve_results)) {  // port taken: another instance is already running
+        // Starting it again must not look like nothing happened: the running copy shows its settings window.
+        AllowSetForegroundWindow(ASFW_ANY);  // we were just started, so we may hand the foreground on
+        std::string reply;
+        ipc_send("debug show", reply);
+        return 3;
+    }
 
     // Only now, as the single running instance: opening the run log wipes the previous run's.
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
-    std::error_code ec;
     std::filesystem::create_directory(dir, ec);
     if (!rty::logging::open_file(dir + L"\\run.log")) {
         MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"R-TP0", MB_ICONWARNING);
