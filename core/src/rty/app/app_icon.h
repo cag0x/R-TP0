@@ -4,6 +4,9 @@
 
 /// The icon's resource id in app.rc (Explorer shows the first icon of an exe, this one).
 #define RTY_IDI_APP 1
+#define RTY_IDI_TRAY_WARNING 2  ///< the tray icon with a warning's badge (cmake/Icon.cmake)
+#define RTY_IDI_TRAY_ERROR 3    ///< with an error's badge: R-TP0 can't listen
+#define RTY_IDI_TRAY_UPDATE 4   ///< with an update's badge
 
 #ifndef RC_INVOKED
 #include <windows.h>

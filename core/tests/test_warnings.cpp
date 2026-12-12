@@ -31,8 +31,10 @@ static void test_closed_stays_hidden_until_it_happens_again() {
     set_warning({"model", L"The speech model didn't load", L"", L"Try again"});  // again: shown again
     ASSERT_STR("model", current());
     clear_warning("model");
-    ASSERT_STR("none", current());  // the closed one stays closed
+    ASSERT_STR("none", current());                        // the closed one stays closed
+    ASSERT_STR("shortcut:listen", newest_warning()->id);  // the tray's badge stays until it's fixed
     clear_warning("shortcut:listen");
+    TEST_ASSERT_NULL(newest_warning());
 }
 
 static void test_red_when_it_cant_listen() {  // as the tray's badge: red for can't listen, yellow for the rest

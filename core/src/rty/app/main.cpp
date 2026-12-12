@@ -8,6 +8,8 @@
 #include "rty/app/report.h"
 #include "rty/app/report_window.h"
 #include "rty/app/tray.h"
+#include "rty/app/tray_status.h"
+#include "rty/app/app_icon.h"
 #include "rty/app/shell.h"
 #include "rty/app/ipc.h"
 #include "rty/app/ipc_results.h"
@@ -378,8 +380,8 @@ static rty::render::Image g_pill_image;   ///< what it shows, for IPC `screensho
 static const UINT_PTR PILL_TIMER = 42;    ///< ends a short message; twice a second while progress shows
 static const UINT WM_PILL = WM_APP + 17;  ///< lParam: a PillMessage* from any thread (nullptr: progress ended)
 
-/// Shows a message on the pill above the subtitle, on the UI thread. A warning also goes to the tray as a
-/// notification and to the log.
+/// Shows a message on the pill above the subtitle, on the UI thread. A warning also goes to the log (its lasting
+/// sign is the tray icon's badge, from the warning's state).
 /// @param subtitle The subtitle window.
 /// @param kind Its kind.
 /// @param text What it says.
@@ -921,7 +923,6 @@ static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, 
     if (!g_pill.show({kind, text, progress}, (int64_t)GetTickCount64(), ms)) return;
     if (kind == PillKind::Warning) {  // also where it's seen after the pill is gone
         LOG_WARN(g_log, "told the user: %s", text.c_str());
-        if (g_tray) g_tray->balloon(widen(text));
     }
     refresh_pill(subtitle);
 }
@@ -1555,9 +1556,25 @@ static void on_escape(HWND hwnd) {
          (int)EXIT_PROMPT_MS);
 }
 
-/// The tray's tooltip: whether R-TP0 listens.
-/// @return The text.
-static std::wstring tray_tip() { return g_input.listen ? L"R-TP0: listening" : L"R-TP0: off"; }
+/// The tray's state now: whether R-TP0 listens, the newest problem not fixed, an update (#115).
+/// @return It.
+static rty::app::TrayStatus tray_state() {
+    return rty::app::tray_status(g_input.listen, rty::app::newest_warning(), rty::app::update_available());
+}
+
+/// Puts the tray's state on the icon: its badge (error > warning > update, until the cause is fixed) and tooltip.
+/// @return The state.
+static rty::app::TrayStatus refresh_tray() {
+    rty::app::TrayStatus s = tray_state();
+    if (!g_tray) return s;
+    using rty::app::Badge;
+    g_tray->set_tip(s.tip);
+    g_tray->set_icon(s.badge == Badge::Error     ? RTY_IDI_TRAY_ERROR
+                     : s.badge == Badge::Warning ? RTY_IDI_TRAY_WARNING
+                     : s.badge == Badge::Update  ? RTY_IDI_TRAY_UPDATE
+                                                 : RTY_IDI_APP);
+    return s;
+}
 
 /// A settings page's value, through the settings window (as IPC `plugin-setting` reads it).
 /// @param page The page ("input", "listening", a plugin's name).
@@ -1593,17 +1610,21 @@ static void tray_setup(const std::string& id) {
 /// @return Its entries.
 static std::vector<rty::app::TrayItem> tray_menu() {
     std::vector<rty::app::TrayItem> items;
+    rty::app::TrayStatus state = refresh_tray();  // the problem first, then an update; each opens where it's fixed
+    if (!state.problem.empty()) items.push_back({"problem", state.problem});
+    if (!state.update.empty()) items.push_back({"update", state.update});
+    if (!items.empty()) items.push_back({});
     items.push_back({"listen", g_input.listen ? L"Stop listening" : L"Start listening",
                      widen(g_settings->get("shortcuts", "listen", default_keys("listen")))});
     const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
     items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
     items.push_back({"move", L"Move subtitle"});
-    rty::app::TrayItem setup{"setup", L"Setup"};
+    rty::app::TrayItem setup{"setup", L"Use R-TP0 for"};
     std::string current = rty::app::current_setup();
     for (auto& s : rty::app::setups()) {
         bool custom = s.id == rty::app::CUSTOM_SETUP;
         if (custom) setup.sub.push_back({});
-        rty::app::TrayItem it{"setup:" + s.id, widen(s.name), L"", s.id == current};
+        rty::app::TrayItem it{"setup:" + s.id, custom ? L"My own settings" : widen(s.name), L"", s.id == current};
         it.radio = true;
         it.grayed = custom;  // only where you are: picking it would change nothing
         setup.sub.push_back(it);
@@ -1629,7 +1650,10 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
         start_moving(hwnd);
     else if (id == "settings")
         g_window->set_visible(true);
-    else if (id == "debug" && g_debug_window)
+    else if (id == "problem" || id == "update") {  // Home's bar for the problem; About and help for the update
+        g_window->select_page(id == "problem" ? "home" : "about and help");
+        g_window->set_visible(true);
+    } else if (id == "debug" && g_debug_window)
         g_debug_window->set_visible(true);
     else if (id.rfind("setup:", 0) == 0 && id != std::string("setup:") + rty::app::CUSTOM_SETUP)
         tray_setup(id.substr(6));
@@ -1644,11 +1668,37 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
 
 /// IPC `tray ...`: the tray icon as the user would use it.
 /// @param hwnd The subtitle window.
-/// @param arg "" (its tooltip and last notification), `menu` (the entries), `menu <id>` (picks one), `menu open`,
-/// `menu close` (the real menu, for screenshots), `open` (a double-click).
+/// @param arg "" (its tooltip, badge and last notification), `menu` (the entries), `menu <id>` (picks one), `menu
+/// open`, `menu close` (the real menu, for screenshots), `open` (a double-click), `update <version>|none` (as #115
+/// would tell it), `icon <path.png>` (saves the icon as it shows).
 /// @return The IPC reply.
 static std::string tray_command(HWND hwnd, const std::string& arg) {
-    if (arg.empty()) return "ok tip=" + narrow(g_tray->tip()) + " balloon=" + narrow(g_tray->last_balloon());
+    if (arg.empty()) {
+        static const char* const BADGES[] = {"none", "update", "warning", "error"};
+        rty::app::TrayStatus s = refresh_tray();
+        return std::string("ok badge=") + BADGES[(int)s.badge] + " tip=" + narrow(g_tray->tip()) +
+               " balloon=" + narrow(g_tray->last_balloon());
+    }
+    if (arg.rfind("update ", 0) == 0) {
+        rty::app::set_update_available(arg == "update none" ? L"" : widen(arg.substr(7)));
+        refresh_tray();
+        return "ok";
+    }
+    if (arg.rfind("icon ", 0) == 0) {  // the icon as the taskbar shows it, at the small icon size
+        int size = GetSystemMetrics(SM_CXSMICON);
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        void* bits = nullptr;
+        HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        HDC dc = CreateCompatibleDC(nullptr);
+        HGDIOBJ old = SelectObject(dc, bmp);
+        DrawIconEx(dc, 0, 0, g_tray->icon(), size, size, 0, nullptr, DI_NORMAL);  // keeps its alpha
+        SelectObject(dc, old);
+        DeleteDC(dc);
+        bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(5)));
+        DeleteObject(bmp);
+        return saved ? "ok" : "err can't save the icon";
+    }
     if (arg == "open") {
         g_tray->on_open();
         return "ok";
@@ -2246,7 +2296,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == PILL_TIMER) refresh_pill(hwnd);
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
         // shortcut: the tooltip follows listening on this 250 ms timer; a hook where listening changes would be exact.
-        if (wp == LINGER_TIMER && g_tray) g_tray->set_tip(tray_tip());
+        if (wp == LINGER_TIMER) refresh_tray();
         if (wp == LINGER_TIMER && g_first_run) g_first_run->listening_changed();
         if (wp == DEVICE_TIMER && g_plugins) refresh_devices();
         if (wp == CLOSE_HOVER_TIMER) {
@@ -2693,7 +2743,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     // The tray icon, always there (issue #54): every start shows something, even with the subtitle off.
-    rty::app::Tray tray(hwnd, tray_tip());
+    rty::app::Tray tray(hwnd, tray_state().tip);
     tray.menu = tray_menu;
     tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
     tray.on_open = [] { g_window->set_visible(true); };

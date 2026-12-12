@@ -160,12 +160,12 @@ static void test_download_damaged_refused() {
     EXPECT("ok listen=true", "plugin-setting input listen true");
     std::string got = wait_for("fetch", [](const std::string& f) { return app_test::starts_with(f, "err"); }, 20000);
     ASSERT_STR("err Couldn't download the model echo-tiny: the file is damaged (its SHA-256 doesn't match)", got);
-    // A warning on the pill and in the tray, never a box over a game.
+    // A warning on the pill and a badge on the tray icon, never a box over a game.
     const char* warning =
         "Couldn't download the speech model: the file is damaged (its SHA-256 doesn't match). "
         "Press Start to try again.";
     EXPECT_HAS(std::string("ok kind=warning text=") + warning, "pill");
-    EXPECT_HAS(std::string("balloon=") + warning, "tray");
+    EXPECT_HAS("tip=R-TP0: Couldn't download the speech model balloon=", "tray");
     TEST_ASSERT_FALSE(model_on_disk("download-damaged"));
     EXPECT("ok running=0", "live state");
 }
