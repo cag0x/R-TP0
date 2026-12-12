@@ -117,8 +117,8 @@ public:
     /// @return The control (a static: InvalidateRect it to repaint).
     HWND add_drawn(RowId row, int width, const std::wstring& name,
                    std::function<void(HDC, const RECT&, const Palette&)> paint);
-    /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc cancels,
-    /// Backspace clears.
+    /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc or the
+    /// button, now "Cancel", cancels; Backspace clears.
     /// @param row Its row.
     /// @param keys The shortcut as hotkey::format() writes it; "" for none.
     /// @param changed Called with the new keys ("" for none) after the user pressed them.
@@ -130,7 +130,8 @@ public:
     void set_keys(HWND chips, const std::string& keys);
     /// Starts taking keys, as "Change…" does.
     /// @param chips The chips, from add_keys().
-    void capture_keys(HWND chips);
+    /// @return The button's text now ("Cancel"), for IPC.
+    std::wstring capture_keys(HWND chips);
 
     /// A control made elsewhere, placed and themed like the others (e.g. Windows' hotkey control).
     /// @param row Its row.
@@ -180,10 +181,11 @@ public:
 private:
     /// A control on a row.
     struct Control {
-        HWND wnd = nullptr;    ///< the window
-        int width = 0;         ///< its width at the current scaling
-        std::string kind;      ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control
-        HWND value = nullptr;  ///< a slider's value text
+        HWND wnd = nullptr;     ///< the window
+        int width = 0;          ///< its width at the current scaling
+        std::string kind;       ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control
+        HWND value = nullptr;   ///< a slider's value text
+        HWND button = nullptr;  ///< key chips: their Change… button, Cancel while capturing
         std::function<void(bool)> toggled;                            ///< a toggle's callback
         std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
         std::function<void(const std::wstring&)> typed;               ///< an edit's callback

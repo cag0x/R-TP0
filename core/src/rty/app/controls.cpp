@@ -250,6 +250,14 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
     return add(row, std::move(c));
 }
 
+/// What key chips show now, as keys: "" for "None".
+/// @param chips The chips.
+/// @return The keys.
+static std::string shown_keys(HWND chips) {
+    std::wstring text = text_of(chips);
+    return text == L"None" ? "" : narrow(text);
+}
+
 HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const std::string&)> changed) {
     static bool registered = false;
     if (!registered) {
@@ -269,30 +277,34 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
     c.keyed = std::move(changed);
     HWND chips = add(row, std::move(c));
     set_keys(chips, keys);
-    add_button(row, L"Change…", [this, chips] { capture_keys(chips); });
+    HWND button = add_button(row, L"Change…", [this, chips] {
+        Control* k = find(chips);
+        if (k && k->capturing)
+            set_keys(chips, shown_keys(chips));  // Cancel
+        else
+            capture_keys(chips);
+    });
+    find(chips)->button = button;
     return chips;
 }
 
 void Page::set_keys(HWND chips, const std::string& keys) {
-    if (Control* c = find(chips)) c->capturing = false;
+    if (Control* c = find(chips)) {
+        c->capturing = false;
+        if (c->button) SetWindowTextW(c->button, L"Change…");
+    }
     SetWindowTextW(chips, keys.empty() ? L"None" : widen(keys).c_str());
     InvalidateRect(chips, nullptr, TRUE);
 }
 
-void Page::capture_keys(HWND chips) {
+std::wstring Page::capture_keys(HWND chips) {
     Control* c = find(chips);
-    if (!c) return;
+    if (!c) return L"";
     c->capturing = true;
+    if (c->button) SetWindowTextW(c->button, L"Cancel");  // a way out for the mouse, as Esc is for the keyboard
     SetFocus(chips);
     InvalidateRect(chips, nullptr, TRUE);
-}
-
-/// What key chips show now, as keys: "" for "None".
-/// @param chips The chips.
-/// @return The keys.
-static std::string shown_keys(HWND chips) {
-    std::wstring text = text_of(chips);
-    return text == L"None" ? "" : narrow(text);
+    return c->button ? text_of(c->button) : L"";
 }
 
 LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -324,6 +336,7 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (keys.empty()) return 0;  // a key without a name in hotkey.h: keep waiting
         }
         c->capturing = false;
+        if (c->button) SetWindowTextW(c->button, L"Change…");
         InvalidateRect(hwnd, nullptr, TRUE);
         if (c->keyed) c->keyed(keys);  // the owner checks them and shows what it kept with set_keys()
         return 0;
@@ -336,7 +349,8 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     case WM_KILLFOCUS:
-        if (c->capturing) self->set_keys(hwnd, shown_keys(hwnd));
+        // Elsewhere cancels; not Cancel itself, whose click does that (it would start a new capture instead).
+        if (c->capturing && (HWND)wp != c->button) self->set_keys(hwnd, shown_keys(hwnd));
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     case WM_ERASEBKGND:

@@ -586,13 +586,13 @@ static void test_shortcuts_page() {
     EXPECT("ok", "screenshot settings " + tmp("app-shortcuts.png"));
     // #79: key chips with Change...: Esc keeps the shortcut, Backspace clears it
     EXPECT(
-        "ok Open this window: keys button | Start or stop subtitles: keys button | Show or hide the subtitle: keys "
-        "button | Clear the subtitle: keys button",
+        "ok Open or close Settings: keys button | Start or stop listening: keys button | Show or hide subtitles on "
+        "screen: keys button | Clear the subtitle: keys button",
         "page shortcuts");
-    EXPECT("ok capturing", "keys shortcuts debug");
+    EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
     EXPECT("ok", "settings-key esc");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug");
-    EXPECT("ok capturing", "keys shortcuts debug");
+    EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
     EXPECT("ok", "settings-key back");
     EXPECT("ok debug=", "plugin-setting shortcuts debug");
     EXPECT("err no shortcut nope", "keys shortcuts nope");

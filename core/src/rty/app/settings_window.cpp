@@ -312,9 +312,11 @@ std::string SettingsWindow::page_rows(const std::string& plugin) {
 std::string SettingsWindow::capture_keys(const std::string& arg) {
     size_t sp = arg.find(' ');
     if (sp == std::string::npos) return "err usage: keys <plugin> <key>";
+    std::string button;
     for (auto& p : plugin_pages_)
         if (p->plugin() == arg.substr(0, sp))
-            return p->capture_keys(arg.substr(sp + 1)) ? "ok capturing" : "err no shortcut " + arg.substr(sp + 1);
+            return p->capture_keys(arg.substr(sp + 1), button) ? "ok capturing button=" + button
+                                                               : "err no shortcut " + arg.substr(sp + 1);
     return "err no settings page for plugin " + arg.substr(0, sp);
 }
 

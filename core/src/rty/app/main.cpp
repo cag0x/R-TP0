@@ -638,10 +638,10 @@ struct Shortcut {
 };
 /// Every shortcut, in the page's order.
 static const Shortcut SHORTCUTS[] = {
-    {"debug", "Open this window", "Ctrl+Alt+U", "Opens or hides this window, also from inside a game"},
-    {"listen", "Start or stop subtitles", "Ctrl+Alt+L", "Works everywhere, also inside games"},
-    {"subtitle", "Show or hide the subtitle", "Ctrl+Alt+S",
-     "Hides the subtitle without stopping; press again to show it"},
+    {"debug", "Open or close Settings", "Ctrl+Alt+U", "Works everywhere, also inside games"},
+    {"listen", "Start or stop listening", "Ctrl+Alt+L", "Works everywhere, also inside games"},
+    {"subtitle", "Show or hide subtitles on screen", "Ctrl+Alt+S",
+     "Hides them without stopping listening; press again to show them"},
     {"clear", "Clear the subtitle", "Ctrl+Alt+X", "Removes the text on the subtitle right away"},
 };
 static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHORTCUTS; told after the page is up

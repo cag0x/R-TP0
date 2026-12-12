@@ -278,10 +278,10 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
     return false;
 }
 
-bool PluginPage::capture_keys(const std::string& key) {
+bool PluginPage::capture_keys(const std::string& key, std::string& button) {
     for (auto& row : rows_) {
         if (row.field->key != key || row.field->type != Field::Type::Hotkey) continue;
-        view_.capture_keys(row.control);
+        button = narrow(view_.capture_keys(row.control));
         return true;
     }
     return false;

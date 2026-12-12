@@ -89,8 +89,9 @@ public:
     void set_advanced(bool on) { view_.set_advanced(on); }
     /// A shortcut's "Change…", as if clicked.
     /// @param key The Hotkey field's key.
+    /// @param button Gets the button's text now ("Cancel").
     /// @return False if there is no such Hotkey field.
-    bool capture_keys(const std::string& key);
+    bool capture_keys(const std::string& key, std::string& button);
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom() { view_.scroll_to_bottom(); }
 
