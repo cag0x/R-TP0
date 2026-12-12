@@ -23,9 +23,11 @@ forks go there. Both are protected; nobody pushes to them directly.
 4. A maintainer checks the draft (install it, run it) and publishes it.
 5. Publishing it runs `.github/workflows/docs.yml`: it builds this documentation from the release's tag
    (`make docs-build`) and puts it on the `doc-deploy` branch at `v<version>/docs/`, which GitHub Pages serves at
-   https://cag0x.github.io/R-TP0/ (the root opens the release published last). `doc-deploy` holds only the site.
-   It is built in Debian with Doxygen 1.9.8 and doxygen-awesome-css 2.3.4, as `bootstrap.sh` installs them: the look
-   is made for those, and the Makefile warns about another Doxygen (CI refuses one).
+   https://cag0x.github.io/R-TP0/ (the root opens the newest version). Its `versions.json` lists every published
+   version, newest first: the versions menu at the bottom of the sidebar reads it, and an older version's pages say
+   which one is newest. `doc-deploy` holds only the site. It is built in Debian with Doxygen 1.9.8 and
+   doxygen-awesome-css 2.3.4, as `bootstrap.sh` installs them: the look is made for those, and the Makefile warns
+   about another Doxygen (CI refuses one).
 
 ## Issues fixed in a release
 
