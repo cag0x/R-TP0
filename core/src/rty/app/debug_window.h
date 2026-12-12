@@ -69,6 +69,11 @@ public:
     /// @param arg `<plugin> <key> [value]`.
     /// @return The IPC reply.
     std::string plugin_setting(const std::string& arg);
+    /// IPC `plugin-field <plugin> <key>`: how a field is described: type, label, description, group, unit, style,
+    /// depends_on, primary, advanced, choices and their labels.
+    /// @param arg `<plugin> <key>`.
+    /// @return The IPC reply, `ok type=... | label=... | ...` or `err ...`.
+    std::string plugin_field(const std::string& arg);
     /// Sets the About page's text.
     /// @param text Version, license, notices.
     void set_about(const std::wstring& text);

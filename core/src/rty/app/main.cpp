@@ -1025,7 +1025,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "picker") return g_debug->picker_command(arg);
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
-         name == "devices" || name == "shortcut") &&
+         name == "devices" || name == "shortcut" || name == "plugin-info") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
@@ -1100,7 +1100,15 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         return out;
     }
+    if (name == "plugin-info") {  // a loaded plugin's plain name, description and icon
+        for (auto& p : g_plugins->plugins())
+            if (p.info && p.name == arg)
+                return std::string("ok display_name=") + p.info->display_name +
+                       " | description=" + p.info->description + " | icon=" + p.info->icon;
+        return "err no loaded plugin named " + arg;
+    }
     if (name == "plugin-setting") return g_debug->plugin_setting(arg);
+    if (name == "plugin-field") return g_debug->plugin_field(arg);
     if (name == "advanced") return g_debug->advanced(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
