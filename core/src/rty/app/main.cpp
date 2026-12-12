@@ -5,6 +5,7 @@
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/settings_window.h"
+#include "rty/app/report.h"
 #include "rty/app/tray.h"
 #include "rty/app/shell.h"
 #include "rty/app/ipc.h"
@@ -514,6 +515,27 @@ static std::wstring details_text(const rty::plugins::Loader& plugins, const rty:
     for (auto& [k, v] : rty::presets::style_values(g_style)) t += "  style." + k + "=" + v + "\r\n";
     for (auto& line : window.plain_settings()) t += "  " + line + "\r\n";
     return widen(t);
+}
+
+/// What a report sends with it: Copy details' text (the latest warning goes on top once Home keeps it, #111).
+/// @return The text, UTF-8.
+static std::string report_details() {
+    rty::app::AboutPage* about = g_window ? g_window->about() : nullptr;
+    return about ? narrow(about->details()) : std::string();
+}
+
+/// IPC `report url "<what went wrong>"`: the URL Report a problem's Continue would open for that text; it opens
+/// nothing.
+/// @param arg The subcommand.
+/// @return The reply.
+static std::string report_command(const std::string& arg) {
+    if (!g_window || !g_window->about()) return "err still starting";
+    if (arg.rfind("url ", 0) == 0) {
+        std::string what = arg.substr(4);
+        if (what.size() >= 2 && what.front() == '"' && what.back() == '"') what = what.substr(1, what.size() - 2);
+        return "ok " + rty::app::report::url(RTY_VERSION, what, report_details());
+    }
+    return "err usage: report url \"<what went wrong>\"";
 }
 
 /// IPC `plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]`: the Plugins page. `link` answers
@@ -1726,6 +1748,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "page") return g_window->page_rows(arg);
     if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
     if (name == "about") return about_command(arg);
+    if (name == "report") return report_command(arg);
     if (name == "plugins-page") return plugins_page_command(arg);
     if (name == "find") return g_window->find(arg);
     if (name == "keys") return g_window->capture_keys(arg);

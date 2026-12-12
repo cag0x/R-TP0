@@ -769,6 +769,16 @@ static void test_about_page() {
     EXPECT_HAS("ok visible=1 step=1/6", "firstrun");
     EXPECT("ok visible=0", "firstrun skip");
 
+    // Report a problem's URL: the bug form filled in by field id, percent-encoded, Copy details' text as Details.
+    std::string url = send("report url \"It stopped & came back\"");
+    EXPECT_HAS(
+        "ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=It%20stopped%20%26%20came%20back"
+        "&version=" RTY_VERSION "&what=It%20stopped%20%26%20came%20back&details=R-TP0%20" RTY_VERSION,
+        "report url \"It stopped & came back\"");
+    TEST_ASSERT_TRUE_MESSAGE(url.find("%3A%5C") == std::string::npos, "no Windows path in the report");
+    TEST_ASSERT_TRUE_MESSAGE(url.find("input.source") == std::string::npos, "no device in the report");
+    TEST_ASSERT_TRUE_MESSAGE(url.size() < 6200, "under the length cap");
+
     std::string details = send("about details");
     for (std::string want : {"ok R-TP0 " RTY_VERSION " | ", "Windows", "Graphics card: ", "Plugins:",
                              "echo-output output 1.0", "bad-abi.dll REJECTED", "Settings:", "style.font_size="})
