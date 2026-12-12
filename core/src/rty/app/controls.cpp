@@ -28,7 +28,7 @@ static const int SLIDER_VALUE_W = 64;  ///< its value at the right
 static const int DROPDOWN_MIN = 220;   ///< SPEC section 2
 static const int RIGHT_GAP = 24;       ///< between the card and the page's scroll bar
 static const int CARD_MIN_W = 140;     ///< add_cards(): a card's least width
-static const int CARD_H = 112;         ///< a card's height: its sample and its name
+static const int CARD_H = 104;         ///< a card's height: 10 + its 56 px sample + 8 + its name (20) + 10
 static const int CARD_GAP = 8;         ///< between cards
 
 /// A GDI+ color from a COLORREF.
@@ -1317,9 +1317,9 @@ LRESULT Page::draw_card(NMCUSTOMDRAW& draw, const Control& c) {
             g.DrawPath(&focus, &ring);
         }
     }
-    RECT sample = {rc.left + px(10), rc.top + px(10), rc.right - px(10), rc.bottom - px(40)};
+    RECT sample = {rc.left + px(10), rc.top + px(10), rc.right - px(10), rc.top + px(66)};  // #54: 56 px, 10 px in
     if (c.paint) c.paint(draw.hdc, sample, palette_);
-    RECT name = {rc.left + px(6), rc.bottom - px(36), rc.right - px(6), rc.bottom - px(6)};
+    RECT name = {rc.left + px(6), rc.top + px(74), rc.right - px(6), rc.bottom - px(10)};
     SetBkMode(draw.hdc, TRANSPARENT);
     SetTextColor(draw.hdc, palette_.text);
     HGDIOBJ old = SelectObject(draw.hdc, fonts_.text);

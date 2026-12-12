@@ -6,6 +6,8 @@
 #include <cmath>
 #include <set>
 #include <commctrl.h>
+#include <objidl.h>  // before gdiplus.h: it needs PROPID
+#include <gdiplus.h>
 #include "rty/app/color_picker.h"
 #include "rty/app/settings_window.h"
 #include "rty/core/presets.h"
@@ -52,17 +54,35 @@ static std::wstring time_words(int ms) {
 /// @return The percentage.
 static int see_through(uint8_t alpha) { return (int)std::lround((255 - alpha) * 100 / 255.0); }
 
-/// Copies a bitmap into a rectangle of a DC and deletes it.
-/// @param dc The DC.
+/// Draws a bitmap into a rectangle with smooth rounded corners (a GDI+ path filled with it; GDI's clipping would
+/// give jagged ones), then frees it.
+/// @param dc The target.
 /// @param rc Where.
-/// @param bitmap The bitmap, as big as rc; nullptr draws nothing.
-static void blit(HDC dc, const RECT& rc, HBITMAP bitmap) {
+/// @param bitmap The picture, as big as rc; nothing is drawn if null.
+/// @param radius The corners' radius in pixels.
+static void blit(HDC dc, const RECT& rc, HBITMAP bitmap, float radius) {
     if (!bitmap) return;
-    HDC mem = CreateCompatibleDC(dc);
-    HGDIOBJ old = SelectObject(mem, bitmap);
-    BitBlt(dc, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, old);
-    DeleteDC(mem);
+    {
+        Gdiplus::Bitmap picture(bitmap, nullptr);
+        Gdiplus::TextureBrush brush(&picture);
+        brush.TranslateTransform((float)rc.left, (float)rc.top);
+        Gdiplus::Graphics g(dc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+        float x = (float)rc.left, y = (float)rc.top, w = (float)(rc.right - rc.left), h = (float)(rc.bottom - rc.top);
+        float d = std::min(2 * radius, std::min(w, h));
+        Gdiplus::GraphicsPath path;
+        if (d > 0) {
+            path.AddArc(x, y, d, d, 180, 90);
+            path.AddArc(x + w - d, y, d, d, 270, 90);
+            path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            path.AddArc(x, y + h - d, d, d, 90, 90);
+            path.CloseFigure();
+        } else {
+            path.AddRectangle(Gdiplus::RectF(x, y, w, h));
+        }
+        g.FillPath(&brush, &path);
+    }
     DeleteObject(bitmap);
 }
 
@@ -84,8 +104,9 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     });
     sync_themes();
 
-    preview_ = view_.block(150, L"Subtitle preview", [this](HDC dc, const RECT& rc, const Palette&) {
-        blit(dc, rc, window_.preview(rc.right - rc.left, rc.bottom - rc.top));
+    preview_ = view_.block(150, L"Subtitle preview", [this](HDC dc, const RECT& rc, const Palette& pal) {
+        blit(dc, rc, window_.preview(rc.right - rc.left, rc.bottom - rc.top),
+             pal.radius * GetDpiForWindow(view_.hwnd()) / 96.0f);
     });
 
     std::vector<std::wstring> names;
@@ -95,7 +116,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     names.push_back(L"Custom");
     cards_ = view_.add_cards(
         L"Style", names, -1,
-        [this](int i, HDC dc, const RECT& rc, const Palette&) {  // the style over a slice of the preview's scene
+        [this](int i, HDC dc, const RECT& rc, const Palette& pal) {  // the style over a slice of the preview's scene
             render::Style s = style_;
             const std::string& id = card_ids_[(size_t)i];
             const presets::Preset* p =
@@ -103,7 +124,8 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
             std::vector<std::string> problems;
             if (id != "custom" && p) presets::apply_style(p->ini, "subtitle", s, problems);
             s.scale = GetDpiForWindow(view_.hwnd()) / 96.0f;
-            blit(dc, rc, render::preview(s, rc.right - rc.left, rc.bottom - rc.top, 0.5f, L"Hello").bitmap);
+            blit(dc, rc, render::swatch(s, rc.right - rc.left, rc.bottom - rc.top).bitmap,
+                 pal.radius * s.scale / 2);  // #54: 4 px samples in 8 px cards
         },
         [this](int i) {
             if (!syncing_ && card_ids_[(size_t)i] != "custom") window_.set_subtitle_style(card_ids_[(size_t)i]);
