@@ -41,7 +41,11 @@ rebuilt for each such release.
 `rty_add_plugin()` (`cmake/RtyPlugin.cmake`) generates the Info from its arguments: `KIND`, `VERSION` and `LICENSE`
 (an SPDX id), and the name of the DLL; optionally `DISPLAY_NAME` (its name in plain words, "VRChat chatbox"),
 `DESCRIPTION` (one plain sentence: what it does) and `ICON` (a glyph of Segoe Fluent Icons, 4 hex digits: `E8BD`),
-which the Plugins page shows.
+which the Plugins page shows: a row per plugin with its icon, name and description. An output's row has its on/off
+(the same switch as Where subtitles go) and leads to its own settings page if it registered one; an engine's says
+"Settings are on Speech model" and a detector's or denoiser's "Settings are on Home › Speech detection", with "In use"
+on the ones the app uses now. Themes in the plugin's `themes` folder get a row each. A plugin that didn't load is
+named in plain words at the top; the loader's reason, the version and the DLL are under Show advanced settings.
 
 ## Rules for every call
 
