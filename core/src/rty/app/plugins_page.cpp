@@ -51,7 +51,7 @@ std::wstring PluginsPage::plain_error(const std::string& plugin, const std::stri
 PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, Setup setup)
     : setup_(std::move(setup)), view_(inst, parent, fonts, palette) {
     Page& p = view_;
-    p.intro(L"Plugins add what R-TP0 can do: speech models, places to send subtitles, themes.");
+    p.intro(L"Plugins add what R-TP0 can do: speech models, places to send subtitles, themes");
     // One failure: a sentence. More: a count, then a line each.
     std::vector<const plugins::Plugin*> failed;
     for (auto& pl : setup_.loader->plugins())
@@ -90,7 +90,8 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         const plugins::Info& info = *pl.info;
         std::wstring label = label_of(pl);
         std::wstring desc = widen(info.description);
-        auto add_sentence = [&](const wchar_t* s) { desc += (desc.empty() ? L"" : L" ") + std::wstring(s); };
+        if (!desc.empty() && desc.back() == L'.') desc.pop_back();  // no final period (greta, D16)
+        auto add_sentence = [&](const wchar_t* s) { desc += (desc.empty() ? L"" : L". ") + std::wstring(s); };
         std::string name = pl.name;
         switch (info.kind) {
         case plugins::Kind::Output: {
@@ -105,8 +106,8 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         case plugins::Kind::Engine:
         case plugins::Kind::Detector:
         case plugins::Kind::Denoiser: {
-            add_sentence(info.kind == plugins::Kind::Engine ? L"Settings are on Speech model."
-                                                            : L"Settings are on Home › Speech detection.");
+            add_sentence(info.kind == plugins::Kind::Engine ? L"Settings are on Speech model"
+                                                            : L"Settings are on Home › Speech detection");
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
             if (setup_.in_use && setup_.in_use(name)) p.add_text(r, L"In use");
             p.add_link(r, [this, name] { setup_.go(target(name)); });
@@ -118,7 +119,7 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         std::string from = t.plugin;
         if (const plugins::Plugin* pl = setup_.loader->find(t.plugin); pl && pl->info && *pl->info->display_name)
             from = pl->info->display_name;
-        Page::RowId r = p.row(widen(t.name), L"A theme from " + widen(from) + L". Pick it on Subtitles.", -1, 0xE790);
+        Page::RowId r = p.row(widen(t.name), L"A theme from " + widen(from) + L". Pick it on Subtitles", -1, 0xE790);
         p.add_text(r, L"Theme");
         p.add_link(r, [this] { setup_.go("subtitles"); });
     }

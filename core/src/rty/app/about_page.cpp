@@ -7,16 +7,16 @@ namespace rty::app {
 /// The Copy details row's description before a copy.
 static const wchar_t* const DETAILS_NOTE =
     L"Copies what we need to know (version, PC, plugins, settings) to paste "
-    L"into a bug report. Nothing that was said is in it.";
+    L"into a bug report. Nothing that was said is in it";
 /// It after a copy: the details go into a public issue, so the user reads them first.
-static const wchar_t* const COPIED_NOTE = L"Copied. Check it before you post it: issues on GitHub are public.";
+static const wchar_t* const COPIED_NOTE = L"Copied. Check it before you post it: issues on GitHub are public";
 
 AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, Setup setup)
     : setup_(std::move(setup)), view_(inst, parent, fonts, palette), details_note_(DETAILS_NOTE) {
     Page& p = view_;
     p.group(L"");
     Page::RowId top =
-        p.row(L"R-TP0 " + setup_.version, L"Live subtitles for what you hear. Free and open source (MIT).", -1, 0xE946);
+        p.row(L"R-TP0 " + setup_.version, L"Live subtitles for what you hear. Free and open source (MIT)", -1, 0xE946);
     const int size = MulDiv(20, GetDpiForWindow(parent), 96);
     if (SUCCEEDED(LoadIconWithScaleDown(inst, MAKEINTRESOURCEW(RTY_IDI_APP), size, size, &logo_)))
         p.set_row_image(top, logo_);
@@ -24,7 +24,7 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
 
     p.group(L"Help");
     Page::RowId again =
-        p.row(L"Set up again", L"Go through the first start's steps again: the sound, languages and speech model.");
+        p.row(L"Set up again", L"Go through the first start's steps again: the sound, languages and speech model");
     p.add_button(again, L"Start", [this] { run_setup(); });
     details_row_ = p.row(L"Something doesn't work", details_note_);
     p.add_button(details_row_, L"Copy details", [this] { copy_details(); });
@@ -39,13 +39,11 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     p.add_link(guide, [this] { open("guide"); }, true);
 
     p.group(L"Privacy");
-    p.row(L"Everything runs on this PC", L"R-TP0 goes online only to download a speech model you pick.");
+    p.row(L"Everything runs on this PC", L"R-TP0 goes online only to download a speech model you pick");
 
     p.group(L"Starting");
-    Page::RowId start = p.row(L"Start with Windows",
-                              L"R-TP0 waits in the corner of the taskbar, ready for "
-                              L"Ctrl+Alt+L. Double-click its icon to open this window.");
-    autostart_ = p.add_toggle(start, autostart(), [this](bool on) { set_autostart(on); });
+    start_row_ = p.row(L"Start with Windows", start_text());
+    autostart_ = p.add_toggle(start_row_, autostart(), [this](bool on) { set_autostart(on); });
 
     p.group(L"Licenses");
     Page::RowId notices = p.row(L"Third-party software", L"whisper.cpp, Whisper models and more, all free licenses");
@@ -68,6 +66,17 @@ std::wstring AboutPage::target(const std::string& name) const {
 void AboutPage::open(const std::string& name) const {
     std::wstring t = target(name);
     if (!t.empty()) ShellExecuteW(nullptr, L"open", t.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+std::wstring AboutPage::start_text() const {
+    std::wstring keys = setup_.listen_keys ? setup_.listen_keys() : L"";
+    return L"R-TP0 waits in the corner of the taskbar" + (keys.empty() ? L"" : L", ready for " + keys) +
+           L". Double-click its icon to open this window";
+}
+
+void AboutPage::refresh() {
+    view_.set_description(start_row_, start_text());
+    SendMessageW(autostart_, BM_SETCHECK, autostart() ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
 bool AboutPage::autostart() const {

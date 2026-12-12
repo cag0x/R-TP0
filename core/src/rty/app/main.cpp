@@ -2388,7 +2388,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         debug.set_about({widen(RTY_VERSION), [&plugins, &debug] { return details_text(plugins, debug); },
                          std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt").wstring(), dir,
                          test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                         L"R-TP0"});
+                         L"R-TP0",
+                         [] { return widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo)); }});
     }
     {
         rty::app::PluginsPage::Setup setup;

@@ -625,7 +625,8 @@ void SettingsWindow::show_page(int index) {
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
     if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);
     if (index >= 0 && index < (int)nav_entries_.size()) {
-        if (home_ && nav_entries_[index].page == home_->hwnd()) home_->refresh();  // a setup changed meanwhile
+        if (home_ && nav_entries_[index].page == home_->hwnd()) home_->refresh();     // a setup changed meanwhile
+        if (about_ && nav_entries_[index].page == about_->hwnd()) about_->refresh();  // the Start/stop key
         ShowWindow(nav_entries_[index].page, SW_SHOW);
     }
     layout();  // a page just added hasn't been placed yet; this also repaints the title

@@ -821,7 +821,8 @@ static void test_plugins_page() {
     start_app("plugins-page", true);
     std::filesystem::remove_all(plugin_themes, ec);  // read at start: the build's plugins folder stays as it was
 
-    EXPECT("ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, themes.", "plugins-page");
+    EXPECT("ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, themes | ",
+           "plugins-page");
     EXPECT_HAS("| Echo: toggle link |", "plugins-page");       // an output: its plain name, on/off, its page
     EXPECT_HAS("| echo-engine: text link |", "plugins-page");  // the engine in use
     EXPECT_HAS("| Level: link |", "plugins-page");             // a detector: not in the chain yet (#66)
