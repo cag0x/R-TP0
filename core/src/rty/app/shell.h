@@ -25,6 +25,11 @@ struct Palette {
     COLORREF selected = 0;       ///< the selected navigation row
     COLORREF focus = 0;          ///< the keyboard focus ring
     int radius = 8;              ///< rounded corners, pixels at 100 %
+    COLORREF border = 0;         ///< card and row lines
+    COLORREF accent_text = 0;    ///< text on the accent color
+    COLORREF ok = 0;             ///< status: fine
+    COLORREF warn = 0;           ///< status: a warning
+    COLORREF error = 0;          ///< status: an error
 };
 
 /// Whether Windows' high contrast mode is on.
@@ -59,11 +64,13 @@ void set_compat_win10(bool on);
 
 /// The fonts of the design: Segoe UI Variable (Segoe UI before Windows 11) and the system's icon font.
 struct Fonts {
-    HFONT text = nullptr;    ///< body text, 14 px
-    HFONT title = nullptr;   ///< page titles, 28 px
-    HFONT icons = nullptr;   ///< Segoe Fluent Icons (Segoe MDL2 Assets before Windows 11), 16 px
-    std::wstring text_face;  ///< the family of text, for IPC `shell`
-    std::wstring icon_face;  ///< the family of icons, for IPC `shell`
+    HFONT text = nullptr;     ///< body text, 14 px
+    HFONT title = nullptr;    ///< page titles, 28 px
+    HFONT icons = nullptr;    ///< Segoe Fluent Icons (Segoe MDL2 Assets before Windows 11), 16 px
+    HFONT small = nullptr;    ///< descriptions under a label, 12 px
+    HFONT heading = nullptr;  ///< group headings, 14 px semibold
+    std::wstring text_face;   ///< the family of text, for IPC `shell`
+    std::wstring icon_face;   ///< the family of icons, for IPC `shell`
     /// Makes them.
     Fonts();
     /// Frees them.

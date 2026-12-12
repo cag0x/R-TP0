@@ -109,6 +109,10 @@ public:
     /// @param arg `<plugin> [on|off|bottom]`.
     /// @return The IPC reply, `ok advanced=on|off` or `err ...`.
     std::string advanced(const std::string& arg);
+    /// IPC `page <plugin>`: the rows a plugin's page shows now, as PluginPage::describe().
+    /// @param plugin The plugin's name.
+    /// @return The IPC reply, `ok <row> | <row> ...` or `err ...`.
+    std::string page_rows(const std::string& plugin);
     /// A Choice field's list on a page, changed while it's up (see PluginPage::set_choices).
     /// @param plugin The page's plugin.
     /// @param key The field's key.

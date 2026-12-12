@@ -478,6 +478,25 @@ static void test_theme_follows_windows() {
 static void test_plugin_settings_page() {
     start_app("plugin-page");
     EXPECT("ok page=echo output", "settings-page Echo output");
+    // #79: the fields as rows of the page kit, by group; the advanced ones after "Show advanced settings"
+    EXPECT(
+        "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path button "
+        "button | Echo \u203a Repeat: slider | Show advanced settings: toggle",
+        "page echo-output");
+    EXPECT("ok advanced=on", "advanced echo-output on");
+    EXPECT("ok loud=false", "plugin-setting echo-output loud false");  // Volume is nested under Loud: hidden
+    EXPECT(
+        "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path "
+        "button button | Echo \u203a Repeat: slider | Show advanced settings: toggle",
+        "page echo-output");
+    EXPECT("ok loud=true", "plugin-setting echo-output loud true");
+    EXPECT(
+        "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path "
+        "button button | Echo \u203a Repeat: slider | Show advanced settings: toggle |   Advanced \u203a "
+        "Volume: number",
+        "page echo-output");
+    EXPECT("ok advanced=off", "advanced echo-output off");
+    EXPECT("err no settings page for plugin nope", "page nope");
     EXPECT("ok repeat=1", "plugin-setting echo-output repeat");
     EXPECT("ok repeat=3", "plugin-setting echo-output repeat 3");
     EXPECT("err repeat must be a whole number from 1 to 5", "plugin-setting echo-output repeat 9");
