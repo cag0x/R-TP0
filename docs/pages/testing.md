@@ -82,4 +82,4 @@ clips (measured against the clean copy of each file) and seconds of clips with n
 `SETS=<dir> run.sh` runs other copies of the sets, and `ENGINE_SETS=<dir>` gives the engine those while the detector
 hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
 `fetch.sh` gets them, `denoise.py <name>` writes a denoised copy of the sets, `matrix.sh <model>` runs every
-combination and `summary.py <model>` prints the tables.
+combination and `summary.py <model>` prints the tables. Results and what they mean go in `tools/baseline/RESULTS.md`.
