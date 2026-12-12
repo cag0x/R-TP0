@@ -16,6 +16,7 @@ rty_unit_test(glue)
 rty_unit_test(settings)
 rty_unit_test(presets)
 rty_unit_test(setups rty_host)
+rty_unit_test(find rty_host)
 rty_unit_test(hotkey)
 
 # The IPC server and client on the app's port, without the app (issue #52: a refused connection's reply).

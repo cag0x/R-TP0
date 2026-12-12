@@ -1,0 +1,82 @@
+// Unit test for Find a setting's matching (issue #79, SPEC section 1a).
+#include "rty/app/find.h"
+#include <windows.h>
+#include "rty/core/utf8.h"
+#include "rty_test.h"
+
+using namespace rty::app::find;
+using rty::narrow;
+
+static std::vector<Item> items() {
+    std::vector<Item> v;
+    v.push_back({L"Home", L"", L"", L"", {}, false, 0, -1});
+    v.push_back({L"Home",
+                 L"What to listen to",
+                 L"Sound",
+                 L"Where the voices come from",
+                 {L"Sound on this PC", L"Microphone (AT2020USB-XP)"},
+                 false,
+                 0,
+                 1});
+    v.push_back({L"Home", L"What to listen to", L"Show subtitles in", L"", {L"English", L"Japanese"}, false, 0, 2});
+    v.push_back({L"Home › Speech detection", L"", L"", L"", {}, false, 1, -1});
+    v.push_back({L"Home › Speech detection", L"Detection", L"Voice filter", L"Keeps music out", {}, true, 1, 4});
+    v.push_back({L"Subtitles", L"", L"", L"", {}, false, 2, -1});
+    v.push_back({L"Subtitles", L"", L"Theme", L"Colors of this window and of the subtitles", {}, false, 2, 5});
+    v.push_back({L"Subtitles", L"Text", L"Size", L"How big the letters are", {}, false, 2, 3});
+    v.push_back({L"Plugins › VRChat chatbox", L"", L"", L"", {}, false, 3, -1});
+    v.push_back({L"Langue", L"Général", L"Réglage", L"", {}, false, 4, 0});
+    return v;
+}
+
+static void test_word_starts() {
+    TEST_ASSERT_TRUE(word_starts(L"VRChat chatbox", L"vrc"));
+    TEST_ASSERT_TRUE(word_starts(L"VRChat chatbox", L"CHAT"));      // the start of the second word
+    TEST_ASSERT_FALSE(word_starts(L"VRChat chatbox", L"hat"));      // not a word's start
+    TEST_ASSERT_TRUE(word_starts(L"Réglage", L"reg"));              // accents don't matter
+    TEST_ASSERT_TRUE(word_starts(L"Microphone (AT2020)", L"at2"));  // after a bracket
+}
+
+static void test_search() {
+    auto v = items();
+    TEST_ASSERT_EQUAL(0, (int)search(v, L"m").size());  // one letter: nothing
+    TEST_ASSERT_EQUAL(0, (int)search(v, L"qwzx").size());
+
+    auto dark = search(v, L"dark");  // dark mode lives in Theme
+    TEST_ASSERT_TRUE(dark.size() >= 1);
+    TEST_ASSERT_EQUAL_STRING("Theme", narrow(dark[0].name).c_str());
+
+    auto hits = search(v, L"mic");  // an everyday word first, then the choice it starts
+    TEST_ASSERT_TRUE(hits.size() >= 2);
+    TEST_ASSERT_EQUAL_STRING("Sound", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Home › What to listen to", narrow(hits[0].place).c_str());
+    TEST_ASSERT_EQUAL_STRING("\"mic\" finds Sound", narrow(hits[0].reason).c_str());
+    TEST_ASSERT_EQUAL_STRING("Microphone (AT2020USB-XP)", narrow(hits[1].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Home › Sound › a choice", narrow(hits[1].place).c_str());
+
+    hits = search(v, L"voice");  // a name, then the description of another
+    TEST_ASSERT_EQUAL_STRING("Voice filter", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Home › Speech detection › Detection · advanced", narrow(hits[0].place).c_str());
+    TEST_ASSERT_EQUAL_STRING("Sound", narrow(hits[1].name).c_str());  // "Where the voices come from"
+
+    hits = search(v, L"vrc");  // a page, under its parent
+    TEST_ASSERT_EQUAL(1, (int)hits.size());
+    TEST_ASSERT_EQUAL_STRING("VRChat chatbox", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Plugins", narrow(hits[0].place).c_str());
+
+    hits = search(v, L"GPU");  // an everyday word for a page that isn't here: nothing
+    TEST_ASSERT_EQUAL(0, (int)hits.size());
+    hits = search(v, L"japan");
+    TEST_ASSERT_EQUAL_STRING("Japanese", narrow(hits[0].name).c_str());
+    hits = search(v, L"size");  // both the Subtitles page (everyday word) and the Size row
+    TEST_ASSERT_EQUAL_STRING("Subtitles", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Page", narrow(hits[0].place).c_str());
+    TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[1].name).c_str());
+    hits = search(v, L"huge size");  // every word must start a word
+    TEST_ASSERT_EQUAL(0, (int)hits.size());
+    hits = search(v, L"text big");
+    TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL(2, (int)search(v, L"home", 2).size());  // at most this many (of 6)
+}
+
+RTY_TESTS(RUN_TEST(test_word_starts); RUN_TEST(test_search);)
