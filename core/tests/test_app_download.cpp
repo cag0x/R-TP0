@@ -1,0 +1,155 @@
+// Model downloads in the real app (issue #55): the echo engine's catalog model echo-tiny is served by http_server.h on
+// 127.0.0.1 (--catalog-url) into build\tmp\app-<name>\models (--models-dir), so no internet and nothing in the user's
+// folders. 16 MiB over 8 connections of 256 KiB/s each: about 8 s for the whole file.
+#include <chrono>
+#include <functional>
+#include "app_test.h"
+#include "http_server.h"
+
+using app_test::send;
+
+static const uint64_t FILE_SIZE = 16 << 20;                                  // as echo-tiny says in its catalog
+static const char* const MODEL = "echo-tiny (download 16 MB, MIT license)";  // its Model choice
+
+// Starts the app with the test server as the catalog and its own models folder (fresh unless keep).
+static void start_with(test_http::Server& server, const std::string& name, bool keep = false) {
+    std::wstring models = app_test::build_dir() + L"\\tmp\\app-" + rty::widen(name) + L"-models";
+    std::error_code ec;
+    if (!keep) std::filesystem::remove_all(models, ec);
+    app_test::start_app(
+        name, keep, L"test-plugins",
+        L"--catalog-url http://127.0.0.1:" + std::to_wstring(server.port) + L" --models-dir \"" + models + L"\"");
+    EXPECT("ok engine=echo-engine", "plugin-setting input engine");
+    EXPECT("ok model=echo-tiny", (std::string("plugin-setting input model ") + MODEL).c_str());
+}
+
+// Waits up to ms for ok(the reply to command); returns the last reply.
+static std::string wait_for(const char* command, const std::function<bool(const std::string&)>& ok, int ms) {
+    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    std::string got;
+    while (!ok(got = send(command)) && std::chrono::steady_clock::now() < end) Sleep(50);
+    return got;
+}
+
+// The percent in a `fetch` reply while downloading, else -1.
+static int percent(const std::string& fetch) {
+    size_t at = fetch.find(": ");
+    return fetch.rfind("ok downloading ", 0) == 0 && at != std::string::npos ? std::atoi(fetch.c_str() + at + 2) : -1;
+}
+
+static bool done(const std::string& fetch) { return fetch == "ok done echo-tiny, verified (SHA-256)"; }
+static bool started(const std::string& f) { return percent(f) >= 0; }
+static bool at_30(const std::string& f) { return percent(f) >= 30; }
+
+// The model file, when it's in.
+static bool model_on_disk(const std::string& name) {
+    return std::filesystem::exists(app_test::build_dir() + L"\\tmp\\app-" + rty::widen(name) +
+                                   L"-models\\echo-tiny.bin");
+}
+
+// Turning Listening off at ~30% cancels the download; on again starts it from the start, and listening starts.
+static void test_download_listen_off_and_on_again() {
+    test_http::Server server(FILE_SIZE, 256 << 10);
+    start_with(server, "download-again");
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    std::string got = wait_for("fetch", at_30, 10000);
+    TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
+    EXPECT("ok listen=false", "plugin-setting input listen false");
+    got = wait_for("fetch", [](const std::string& f) { return f == "ok cancelled"; }, 2000);  // applied a moment later
+    ASSERT_STR("ok cancelled", got);
+    int gets = server.gets;
+    Sleep(500);
+    TEST_ASSERT_EQUAL_MESSAGE(gets, server.gets.load(), "still downloading");
+    TEST_ASSERT_FALSE(model_on_disk("download-again"));
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    got = wait_for("fetch", started, 5000);
+    TEST_ASSERT_TRUE_MESSAGE(percent(got) < 30, got.c_str());  // from the start
+    got = wait_for("fetch", done, 20000);
+    TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
+    got = wait_for("live state", [](const std::string& s) { return app_test::starts_with(s, "ok running=1"); }, 5000);
+    TEST_ASSERT_TRUE_MESSAGE(app_test::starts_with(got, "ok running=1"), got.c_str());
+}
+
+// Quitting partway: the app ends at once, and the next run downloads the model from the start.
+static void test_download_quit_then_again() {
+    test_http::Server server(FILE_SIZE, 256 << 10);
+    start_with(server, "download-quit");
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    std::string got = wait_for("fetch", at_30, 10000);
+    TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
+    auto quit = std::chrono::steady_clock::now();
+    send("quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "the app didn't end");
+    TEST_ASSERT_TRUE_MESSAGE(std::chrono::steady_clock::now() - quit < std::chrono::seconds(3), "slow to quit");
+    start_with(server, "download-quit", true);
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    got = wait_for("fetch", done, 20000);
+    TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
+}
+
+// IPC: fetch start, a second start while it runs, cancel (twice), start again, done; then it's on disk.
+static void test_download_ipc_cancel_twice_and_again() {
+    test_http::Server server(FILE_SIZE, 256 << 10);
+    start_with(server, "download-ipc");
+    EXPECT("ok idle", "fetch state");
+    EXPECT("err nothing is downloading", "fetch cancel");
+    EXPECT("err no model to download named nope", "fetch start nope");
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    EXPECT("err echo-tiny is already downloading", "fetch start echo-tiny");
+    std::string got = wait_for("fetch", at_30, 10000);
+    TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
+    EXPECT("ok cancelled", "fetch cancel");
+    EXPECT("err nothing is downloading", "fetch cancel");
+    EXPECT("ok cancelled", "fetch state");
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    got = wait_for("fetch", done, 20000);
+    TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
+    TEST_ASSERT_TRUE(model_on_disk("download-ipc"));
+    EXPECT_LOG(R"(downloaded the model echo-tiny, verified \(SHA-256\))");
+    EXPECT("ok listen=false", "plugin-setting input listen");  // only downloaded: listening wasn't asked for
+}
+
+// Cancelled, then quit: the app ends at once, nothing left behind.
+static void test_download_cancel_then_quit() {
+    test_http::Server server(FILE_SIZE, 256 << 10);
+    start_with(server, "download-cancel-quit");
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    wait_for("fetch", at_30, 10000);
+    EXPECT("ok cancelled", "fetch cancel");
+    send("quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(3000), "the app didn't end");
+    TEST_ASSERT_FALSE(
+        std::filesystem::exists(app_test::build_dir() + L"\\tmp\\app-download-cancel-quit-models\\echo-tiny.bin.part"));
+}
+
+// Esc during a download asks; Esc again cancels the download, and the app stays.
+static void test_download_esc_twice_cancels() {
+    test_http::Server server(FILE_SIZE, 256 << 10);
+    start_with(server, "download-esc");
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    std::string got = wait_for("fetch", at_30, 10000);
+    TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
+    EXPECT("ok", "key esc");
+    EXPECT_HAS("exit_prompt=2 text=", "state");  // asks to cancel the download, not to exit
+    EXPECT("ok", "key esc");
+    EXPECT("ok cancelled", "fetch");
+    EXPECT_HAS("exit_prompt=0 text=", "state");
+    EXPECT("ok pong", "ping");
+    EXPECT_LOG("download cancel confirmed with Esc");
+}
+
+// A file with one byte changed is refused, and no model is loaded.
+static void test_download_damaged_refused() {
+    test_http::Server server(FILE_SIZE, 4 << 20);
+    server.corrupt = true;
+    start_with(server, "download-damaged");
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    std::string got = wait_for("fetch", [](const std::string& f) { return app_test::starts_with(f, "err"); }, 20000);
+    ASSERT_STR("err Couldn't download the model echo-tiny: the file is damaged (its SHA-256 doesn't match)", got);
+    TEST_ASSERT_FALSE(model_on_disk("download-damaged"));
+    EXPECT("ok running=0", "live state");
+}
+
+RTY_APP_TESTS(RUN_TEST(test_download_listen_off_and_on_again); RUN_TEST(test_download_quit_then_again);
+              RUN_TEST(test_download_ipc_cancel_twice_and_again); RUN_TEST(test_download_cancel_then_quit);
+              RUN_TEST(test_download_esc_twice_cancels); RUN_TEST(test_download_damaged_refused);)

@@ -69,7 +69,7 @@ UI (the Listening settings, the device) is behind a mutex.
 |---|---|
 | the app's settings | `%APPDATA%\R-TP0\settings.ini` (rty::settings), or `--settings-dir <folder>` |
 | a plugin's settings | `%APPDATA%\R-TP0\plugins\<name>\settings.ini` |
-| models | `%LOCALAPPDATA%\R-TP0\models`, or `models\` next to the app |
+| models | `%LOCALAPPDATA%\R-TP0\models` (or `--models-dir <folder>`), or `models\` next to the app; tests serve the catalog's downloads from a local server with `--catalog-url <url>` |
 | the user's own plugins | `%LOCALAPPDATA%\R-TP0\plugins` (shipped ones are in `plugins\` next to the app) |
 | the log, crash dumps, saved clips | `%LOCALAPPDATA%\R-TP0`: `run.log`, `crash.dmp`, `clips\` |
 | the IPC token | `%LOCALAPPDATA%\R-TP0\ipc-token` |
