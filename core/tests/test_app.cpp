@@ -663,6 +663,11 @@ static void test_home_page() {
     EXPECT("ok R-TP0 is off: accent", "page home");
     EXPECT("ok page=speech detection", "settings-page speech detection");
     // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
+    // Home's Sound shows devices by their Windows name, not "WASAPI: Microphone: <name>" (greta)
+    std::string field = send("plugin-field input source");
+    TEST_ASSERT_TRUE_MESSAGE(field.find(" | labels=Sound on this PC (what you hear)") != std::string::npos,
+                             field.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(field.substr(field.find(" | labels=")).find("WASAPI") == std::string::npos, field.c_str());
     EXPECT("ok intro: The model turns speech into text", "page speech model");  // greta, D8
     EXPECT_HAS("| Model \u203a Test model: radio badge", "page speech model");  // Recommended after the name (D10)
     EXPECT("ok page=speech model", "settings-page speech model");
