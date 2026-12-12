@@ -2,6 +2,7 @@
 // The Model step downloads from http_server.h on 127.0.0.1 (--catalog-url) into its own --models-dir, as in
 // test_app_download.cpp: no internet, nothing in the user's folders.
 #include <chrono>
+#include <regex>
 #include "app_test.h"
 #include "http_server.h"
 
@@ -109,8 +110,13 @@ static void test_summary_names_the_languages() {
     EXPECT_HAS("| People speak: dropdown | Show subtitles in: dropdown", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-4.png"));
     EXPECT("ok visible=1 step=5/6 title=Download the speech model", "firstrun next");
-    EXPECT_HAS("| Fast: radio drawn | Balanced: radio drawn drawn | Accurate: radio drawn | Most accurate: radio drawn",
-               "firstrun");                        // the pills: a size, or Recommended and ✓ Downloaded
+    // The pills: a size or ✓ Downloaded on each, and Recommended on the model the advice picked, which follows the
+    // graphics card (Balanced on a gaming PC, Fast on CI's runner without one).
+    std::string step = send("firstrun");
+    TEST_ASSERT_TRUE_MESSAGE(
+        std::regex_search(step, std::regex(R"(We picked ([A-Za-z ]+) for you\..*\| \1: radio drawn drawn)")),
+        step.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(step, std::regex(R"(\| Balanced: radio drawn)")), step.c_str());
     EXPECT_HAS("| model=small-q5_1", "firstrun");  // on disk: picked, whatever the graphics card
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-5.png"));
     EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English · Balanced model", "firstrun next");

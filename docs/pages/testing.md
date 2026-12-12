@@ -6,9 +6,10 @@ Every feature can be checked without a person: unit tests for the code, app test
 ## Running them
 
 ```sh
-ctest --test-dir build -L unit            # headless unit tests: what CI runs
+ctest --test-dir build -L unit            # headless unit tests
 ctest --test-dir build -L app             # start the app and drive it; close your own copy first
 ctest --test-dir build -L gpu             # need a GPU and a model (models/ggml-small-q5_1.bin)
+ctest --test-dir build -L device          # app tests that need a real audio device (an output to record)
 ctest --test-dir build -L build           # build something, like the example plugin on its own
 ctest --test-dir build                    # all of them
 ctest --test-dir build -R cfar            # by name: each test case is its own ctest test, <file>.<function>
@@ -45,6 +46,7 @@ and is registered in its folder's `CMakeLists.txt`:
 ```cmake
 rty_unit_test(silence)                          # test_silence.cpp, labelled unit
 rty_unit_test(app ws2_32 LABELS app)            # with libraries, and labels other than unit
+rty_unit_test(app ws2_32 LABELS app DEVICE test_capture_loopback)  # these functions also get the label device
 ```
 
 `rty_unit_test()` (`cmake/RtyTest.cmake`) makes each `RUN_TEST` a ctest test named `<name>.<function>`; Unity's `-n`
@@ -61,9 +63,14 @@ ranges, or with one byte changed), and the app gets it through `--catalog-url` i
 ## What CI runs
 
 CI builds once on Debian, runs the `build` tests, then on Windows runs the headless tests: the core's, each plugin's
-(one job per plugin with tests) and the cross-module ones. It runs only tests labelled `unit` and nothing else:
-each test folder's build lists their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. App and
-GPU tests run on developers' machines. The Debian jobs compile through ccache, cached between runs, and a newer push
+(one job per plugin with tests) and the cross-module ones, the tests labelled `unit`; each test folder's build lists
+their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. The `app-tests` job starts the app on
+the runner's desktop and runs every app test that needs neither a GPU (`gpu`) nor a real audio device (`device`;
+the runners have none), one at a time: `ci-app-tests.txt` lists them as `<program> -n <test>`, and
+`tools/run_tests.sh <folder> ci-app-tests.txt` runs them. A plugin's app tests are built into `build/tests`, next to
+the core's, since they find `r-tp0.exe` in their folder's parent. `crash.sh` (it reads the dump with the Linux
+toolchain), the `gpu` and the `device` tests run on developers' machines. So locally, run only the tests your change
+touches (`ctest -R <name>`); CI runs the rest. The Debian jobs compile through ccache, cached between runs, and a newer push
 to a pull request cancels its older run.
 
 ## The developer setup

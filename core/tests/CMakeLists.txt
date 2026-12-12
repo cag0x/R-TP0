@@ -1,6 +1,6 @@
 # The core's tests (cross-module ones are in tests/). `ctest --test-dir build` runs them all; `-L unit` only the fast
 # unit tests, `-L app` the ones that start the app on the Windows desktop (one at a time: it's single-instance),
-# `-L gpu` the ones that need a Vulkan GPU. rty_unit_test() is in cmake/RtyTest.cmake.
+# `-L gpu` the ones that need a Vulkan GPU, `-L device` the ones that need a real audio device. rty_unit_test() is in cmake/RtyTest.cmake.
 
 rty_unit_test(render)
 rty_unit_test(color)
@@ -21,7 +21,7 @@ rty_unit_test(hotkey)
 add_subdirectory(plugins)
 
 # The app driven over IPC (app_test.h): it finds r-tp0.exe and test-plugins next to build\tests.
-rty_unit_test(app ws2_32 LABELS app)
+rty_unit_test(app ws2_32 LABELS app DEVICE test_capture_loopback test_devices_by_driver test_listening_and_lost_device)
 target_sources(test_app PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
 target_compile_definitions(test_app PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 # Model downloads in the app, from a test server inside the test (http_server.h).

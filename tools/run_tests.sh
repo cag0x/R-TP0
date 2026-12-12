@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Runs the headless test programs a test folder's build lists in ci-tests.txt (rty_unit_test writes it from the
-# tests' labels). CI's Windows test jobs use it for the core, each plugin, and the cross-module tests.
-# Usage: tools/run_tests.sh <folder with ci-tests.txt and the test programs>
+# Runs the tests a test folder's build lists (rty_unit_test writes the lists from the tests' labels): ci-tests.txt, the
+# headless test programs, or ci-app-tests.txt, the app tests without a GPU or device, one "<program> -n <test>" a line.
+# CI's Windows test jobs use it for the core, each plugin, the cross-module tests and the app tests.
+# Usage: tools/run_tests.sh <folder with the list and the test programs> [list, default ci-tests.txt]
 set -u
-dir="${1:?usage: tools/run_tests.sh <folder>}"
-[[ -f "$dir/ci-tests.txt" ]] || { echo "no ci-tests.txt in $dir"; exit 1; }
+dir="${1:?usage: tools/run_tests.sh <folder> [list]}"
+list="${2:-ci-tests.txt}"
+[[ -f "$dir/$list" ]] || { echo "no $list in $dir"; exit 1; }
 fail=0 ran=0
-while read -r t; do
+while read -r t args; do
     [[ -n "$t" ]] || continue
-    echo "== $t"
-    "$dir/$t" || fail=1
+    echo "== $t $args"
+    # shellcheck disable=SC2086  # args: the test's own options, split on purpose
+    "$dir/$t" $args </dev/null || fail=1
     ran=$((ran + 1))
-done <"$dir/ci-tests.txt"
-echo "$ran test programs, $([[ $fail == 0 ]] && echo "all passed" || echo "some FAILED")"
+done <"$dir/$list"
+echo "$ran tests, $([[ $fail == 0 ]] && echo "all passed" || echo "some FAILED")"
 exit $fail
