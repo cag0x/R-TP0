@@ -594,63 +594,68 @@ bool Page::row_shown(const Row& r) const {
 void Page::arrange() {
     RECT client;
     GetClientRect(wnd_, &client);
-    const int width = std::max((int)client.right - px(RIGHT_GAP), px(300));
-    HDC dc = GetDC(wnd_);
-    int y = 0;
-    info_rect_ = {};
-    if (info_ != Info::None) {  // text beside the icon, wrapped
-        int h = wrapped_height(dc, fonts_.text, info_text_, width - px(PAD * 2 + 32)) + px(24);
-        info_rect_ = {0, y, width, y + std::max(h, px(48))};
-        y = info_rect_.bottom + px(GROUP_GAP);
-    }
-    for (size_t g = 0; g < groups_.size(); ++g) {
-        Group& group = groups_[g];
-        group.card = group.heading_rect = {};
-        bool any = false;
-        for (auto& r : rows_) any |= r.group == (int)g && row_shown(r);
-        if (!any) continue;
-        if (y > 0) y += g == 0 || groups_[g].heading.empty() ? px(4) : px(GROUP_GAP - 4);
-        if (!group.heading.empty()) {
-            group.heading_rect = {0, y, width, y + px(HEADING)};
-            y += px(HEADING);
+    // Room for the scroll bar only when the page scrolls: laid out without it first, again with it if too tall.
+    for (int gap = 0;; gap = px(RIGHT_GAP)) {
+        const int width = std::max((int)client.right - gap, px(300));
+        HDC dc = GetDC(wnd_);
+        int y = 0;
+        info_rect_ = {};
+        if (info_ != Info::None) {  // text beside the icon, wrapped
+            int h = wrapped_height(dc, fonts_.text, info_text_, width - px(PAD * 2 + 32)) + px(24);
+            info_rect_ = {0, y, width, y + std::max(h, px(48))};
+            y = info_rect_.bottom + px(GROUP_GAP);
         }
-        group.card = {0, y, width, y};
-        for (auto& r : rows_) {
-            if (r.group != (int)g) continue;
-            r.shown = row_shown(r);
-            if (!r.shown) continue;
-            int indent = r.parent >= 0 ? px(NEST) : 0;
-            // Drop-downs give way when the controls pass 55 % of the row; a path only down to its label's width (at
-            // least 30 % of the row stays for the label and its description).
-            const int inner = width - px(PAD * 2) - indent;
-            const int path_avail = inner - std::max(text_width(r.label, text_of(r.label)) + px(PAD), inner * 30 / 100);
-            int controls = 0;
-            for (auto& c : r.controls) {
-                c.shown_w = c.width;  // a path: its width is the most, a short one takes only its text's
-                if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
-                controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
+        for (size_t g = 0; g < groups_.size(); ++g) {
+            Group& group = groups_[g];
+            group.card = group.heading_rect = {};
+            bool any = false;
+            for (auto& r : rows_) any |= r.group == (int)g && row_shown(r);
+            if (!any) continue;
+            if (y > 0) y += g == 0 || groups_[g].heading.empty() ? px(4) : px(GROUP_GAP - 4);
+            if (!group.heading.empty()) {
+                group.heading_rect = {0, y, width, y + px(HEADING)};
+                y += px(HEADING);
             }
-            if (r.icon) controls += px(36);
-            for (auto& c : r.controls) {
-                if (c.kind != "dropdown" && c.kind != "path") continue;
-                int min = c.kind == "dropdown" ? px(DROPDOWN_MIN) : px(120);
-                int avail = c.kind == "dropdown" ? inner * 55 / 100 : path_avail;
-                int give = std::min(c.shown_w - min, controls - avail);
-                if (give <= 0) continue;
-                c.shown_w -= give;
-                controls -= give;
+            group.card = {0, y, width, y};
+            for (auto& r : rows_) {
+                if (r.group != (int)g) continue;
+                r.shown = row_shown(r);
+                if (!r.shown) continue;
+                int indent = r.parent >= 0 ? px(NEST) : 0;
+                // Drop-downs give way when the controls pass 55 % of the row; a path only down to its label's width (at
+                // least 30 % of the row stays for the label and its description).
+                const int inner = width - px(PAD * 2) - indent;
+                const int path_avail =
+                    inner - std::max(text_width(r.label, text_of(r.label)) + px(PAD), inner * 30 / 100);
+                int controls = 0;
+                for (auto& c : r.controls) {
+                    c.shown_w = c.width;  // a path: its width is the most, a short one takes only its text's
+                    if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
+                    controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
+                }
+                if (r.icon) controls += px(36);
+                for (auto& c : r.controls) {
+                    if (c.kind != "dropdown" && c.kind != "path") continue;
+                    int min = c.kind == "dropdown" ? px(DROPDOWN_MIN) : px(120);
+                    int avail = c.kind == "dropdown" ? inner * 55 / 100 : path_avail;
+                    int give = std::min(c.shown_w - min, controls - avail);
+                    if (give <= 0) continue;
+                    c.shown_w -= give;
+                    controls -= give;
+                }
+                int text_w = width - px(PAD * 2) - indent - controls - px(PAD);
+                int label_h = wrapped_height(dc, fonts_.text, text_of(r.label), text_w);
+                int desc_h = r.description ? wrapped_height(dc, fonts_.small, text_of(r.description), text_w) : 0;
+                int h = std::max(px(r.description ? ROW_MIN_DESC : ROW_MIN), label_h + desc_h + px(24));
+                r.rect = {0, y, width, y + h};
+                y += h;
             }
-            int text_w = width - px(PAD * 2) - indent - controls - px(PAD);
-            int label_h = wrapped_height(dc, fonts_.text, text_of(r.label), text_w);
-            int desc_h = r.description ? wrapped_height(dc, fonts_.small, text_of(r.description), text_w) : 0;
-            int h = std::max(px(r.description ? ROW_MIN_DESC : ROW_MIN), label_h + desc_h + px(24));
-            r.rect = {0, y, width, y + h};
-            y += h;
+            group.card.bottom = y;
         }
-        group.card.bottom = y;
+        ReleaseDC(wnd_, dc);
+        height_ = y + px(GROUP_GAP);
+        if (gap || height_ <= (int)client.bottom) break;
     }
-    ReleaseDC(wnd_, dc);
-    height_ = y + px(GROUP_GAP);
 
     RECT rc;
     GetClientRect(wnd_, &rc);
