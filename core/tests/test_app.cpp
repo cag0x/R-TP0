@@ -72,6 +72,14 @@ static void test_settings_window() {
     EXPECT("ok settings=hidden", "settings hide");
 }
 
+// The Windows 10 paths (SPEC §5b), forced on any Windows with --compat win10: Segoe UI, MDL2 Assets, a flat frame.
+static void test_compat_win10() {
+    start_app("win10", false, L"test-plugins", L"--compat win10");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok text_font=Segoe UI | icon_font=Segoe MDL2 Assets | frame=flat", "shell");
+    EXPECT("ok", "screenshot settings " + tmp("app-win10.png"));
+}
+
 // The tray icon (issue #77): always there, its menu follows the app, double-click opens the settings, and the first
 // close of the settings window says the app still runs.
 static void test_tray() {
@@ -470,6 +478,25 @@ static void test_theme_follows_windows() {
 static void test_plugin_settings_page() {
     start_app("plugin-page");
     EXPECT("ok page=echo output", "settings-page Echo output");
+    // #79: the fields as rows of the page kit, by group; the advanced ones after "Show advanced settings"
+    EXPECT(
+        "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path button "
+        "button | Echo \u203a Repeat: slider | Show advanced settings: toggle",
+        "page echo-output");
+    EXPECT("ok advanced=on", "advanced echo-output on");
+    EXPECT("ok loud=false", "plugin-setting echo-output loud false");  // Volume is nested under Loud: hidden
+    EXPECT(
+        "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path "
+        "button button | Echo \u203a Repeat: slider | Show advanced settings: toggle",
+        "page echo-output");
+    EXPECT("ok loud=true", "plugin-setting echo-output loud true");
+    EXPECT(
+        "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path "
+        "button button | Echo \u203a Repeat: slider | Show advanced settings: toggle |   Advanced \u203a "
+        "Volume: number",
+        "page echo-output");
+    EXPECT("ok advanced=off", "advanced echo-output off");
+    EXPECT("err no settings page for plugin nope", "page nope");
     EXPECT("ok repeat=1", "plugin-setting echo-output repeat");
     EXPECT("ok repeat=3", "plugin-setting echo-output repeat 3");
     EXPECT("err repeat must be a whole number from 1 to 5", "plugin-setting echo-output repeat 9");
@@ -557,6 +584,18 @@ static void test_shortcuts_page() {
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=shortcuts", "settings-page shortcuts");
     EXPECT("ok", "screenshot settings " + tmp("app-shortcuts.png"));
+    // #79: key chips with Change...: Esc keeps the shortcut, Backspace clears it
+    EXPECT(
+        "ok Open or close Settings: keys button | Start or stop listening: keys button | Show or hide subtitles on "
+        "screen: keys button | Clear the subtitle: keys button",
+        "page shortcuts");
+    EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
+    EXPECT("ok", "settings-key esc");
+    EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug");
+    EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
+    EXPECT("ok", "settings-key back");
+    EXPECT("ok debug=", "plugin-setting shortcuts debug");
+    EXPECT("err no shortcut nope", "keys shortcuts nope");
     EXPECT("ok settings=hidden", "settings hide");
     EXPECT("ok subtitle", "shortcut subtitle");
     EXPECT("ok on-screen built-in off", "outputs");
@@ -711,12 +750,12 @@ static void test_settings_are_kept() {
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_tray);
-              RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
-              RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
-              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
-              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
-              RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept);)
+RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_compat_win10);
+              RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
+              RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
+              RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
+              RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
+              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
+              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
+              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
+              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

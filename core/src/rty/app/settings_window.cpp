@@ -240,7 +240,7 @@ void SettingsWindow::open_picker(const std::wstring& title, color::Rgba initial,
 
 void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page) {
     plugin_pages_.push_back(std::make_unique<PluginPage>(
-        inst_, wnd_, ui_font_, plugin, page,
+        inst_, wnd_, fonts_, palette_, plugin, page,
         [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
         log_));
@@ -299,6 +299,27 @@ void SettingsWindow::set_about(const std::wstring& text) { SetWindowTextW(about_
 
 void SettingsWindow::set_plugins_text(const std::wstring& text) { SetWindowTextW(plugins_edit_, text.c_str()); }
 
+std::string SettingsWindow::page_rows(const std::string& plugin) {
+    for (auto& p : plugin_pages_) {
+        if (p->plugin() != plugin) continue;
+        std::string out = "ok";
+        for (auto& row : p->describe()) out += (out == "ok" ? " " : " | ") + row;
+        return out;
+    }
+    return "err no settings page for plugin " + plugin;
+}
+
+std::string SettingsWindow::capture_keys(const std::string& arg) {
+    size_t sp = arg.find(' ');
+    if (sp == std::string::npos) return "err usage: keys <plugin> <key>";
+    std::string button;
+    for (auto& p : plugin_pages_)
+        if (p->plugin() == arg.substr(0, sp))
+            return p->capture_keys(arg.substr(sp + 1), button) ? "ok capturing button=" + button
+                                                               : "err no shortcut " + arg.substr(sp + 1);
+    return "err no settings page for plugin " + arg.substr(0, sp);
+}
+
 std::string SettingsWindow::advanced(const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string plugin = arg.substr(0, sp), on = sp == std::string::npos ? "" : arg.substr(sp + 1);
@@ -308,7 +329,7 @@ std::string SettingsWindow::advanced(const std::string& arg) {
         if (p->plugin() != plugin) continue;
         if (!p->has_advanced()) return "err " + plugin + " has no advanced settings";
         if (on == "bottom")
-            p->on_scroll(WM_VSCROLL, SB_BOTTOM);  // as if scrolled to the end
+            p->scroll_to_bottom();
         else if (!on.empty())
             p->set_advanced(on == "on");
         return std::string("ok advanced=") + (p->advanced() ? "on" : "off");
@@ -428,8 +449,6 @@ void SettingsWindow::on_command(WORD code, HWND control) {
         LOG_INFO(log_, "style %s = %s", c.field->key, style_.*c.field->field ? "true" : "false");
         return on_style_changed_();
     }
-    for (auto& p : plugin_pages_)
-        if (p->on_command(code, control)) return;
     if (code != EN_CHANGE) return;
     for (auto& c : ints_) {
         if (control != c.edit) continue;
@@ -496,7 +515,7 @@ void SettingsWindow::apply_theme() {
     }
     for (auto& c : colors_) SetWindowTheme(c.button, explorer, nullptr);
     for (auto& c : bools_) SetWindowTheme(c.check, explorer, nullptr);
-    for (auto& p : plugin_pages_) p->apply_theme(explorer, cfd);
+    for (auto& p : plugin_pages_) p->set_palette(palette_);
     if (picker_) picker_->set_theme(theme());
 
     SetWindowPos(wnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -752,10 +771,6 @@ LRESULT CALLBACK SettingsWindow::page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
     if (msg == WM_COMMAND || msg == WM_NOTIFY || msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLOREDIT ||
         msg == WM_CTLCOLORLISTBOX || msg == WM_DRAWITEM)
         return SendMessageW(GetParent(hwnd), msg, wp, lp);
-    if (auto* page = (PluginPage*)GetWindowLongPtrW(hwnd, GWLP_USERDATA)) {  // plugin pages scroll
-        if (msg == WM_VSCROLL || msg == WM_MOUSEWHEEL) return page->on_scroll(msg, wp), 0;
-        if (msg == WM_SIZE) return page->arrange(), 0;
-    }
     if (msg == WM_ERASEBKGND && s_instance) {
         RECT rc;
         GetClientRect(hwnd, &rc);
@@ -785,8 +800,6 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         }
         for (auto& c : colors_)
             if (d->hwndItem == c.swatch) paint_swatch(d->hDC, d->rcItem, style_.*c.field->field, theme());
-        for (auto& p : plugin_pages_)
-            if (p->draw_item(*d, theme())) break;
         return TRUE;
     }
     case WM_SIZE:

@@ -12,10 +12,10 @@ add_library(rty_host STATIC
 target_link_libraries(rty_host PUBLIC rty_core)
 
 add_executable(r-tp0 WIN32
-    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/settings_window.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/shell.cpp core/src/rty/app/tray.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/pipeline.cpp
+    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/settings_window.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/shell.cpp core/src/rty/app/tray.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/controls.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/pipeline.cpp
     core/src/rty/outputs/on_screen.cpp core/src/rty/outputs/router.cpp
     core/src/rty/app/app.rc)
-target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp)
+target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp ole32 uuid)
 target_link_options(r-tp0 PRIVATE -municode)
 target_include_directories(r-tp0 PRIVATE third_party/json/single_include)  # IPC result streams speak JSON
 
@@ -42,7 +42,10 @@ configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
 target_include_directories(r-tp0 PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_include_directories(r-tp0-bench PRIVATE ${CMAKE_BINARY_DIR}/generated)
 include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
-set_source_files_properties(core/src/rty/app/app.rc core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
+set_source_files_properties(core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
+# app.rc also embeds app.manifest (DPI awareness): a change to it must rebuild the resource.
+set_source_files_properties(core/src/rty/app/app.rc PROPERTIES OBJECT_DEPENDS
+                            "${RTY_ICON};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest")
 
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.

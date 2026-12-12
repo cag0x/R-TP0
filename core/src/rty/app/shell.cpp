@@ -45,6 +45,8 @@ Palette palette(const presets::Preset& theme, std::vector<std::string>* problems
         p.bg = p.surface = p.field = GetSysColor(COLOR_WINDOW);
         p.text = p.muted = p.focus = GetSysColor(COLOR_WINDOWTEXT);
         p.accent = p.selected = GetSysColor(COLOR_HIGHLIGHT);
+        p.border = p.ok = p.warn = p.error = GetSysColor(COLOR_WINDOWTEXT);
+        p.accent_text = GetSysColor(COLOR_HIGHLIGHTTEXT);
         p.dark = GetRValue(p.bg) + GetGValue(p.bg) + GetBValue(p.bg) < 3 * 128;
         return p;
     }
@@ -59,6 +61,15 @@ Palette palette(const presets::Preset& theme, std::vector<std::string>* problems
     p.accent = token(theme, "accent", base, problems);
     p.selected = token(theme, "selected", base, problems);
     p.focus = token(theme, "focus", base, problems);
+    p.accent_text = token(theme, "accent-text", base, problems);
+    p.ok = token(theme, "ok", base, problems);
+    p.warn = token(theme, "warn", base, problems);
+    p.error = token(theme, "error", base, problems);
+    // Card and row lines: optional, so theme files from before it still load without a problem.
+    color::Rgba line;
+    p.border = theme.ini.get("window", "border", v) && color::parse(v, line)
+                   ? RGB(line.r, line.g, line.b)
+                   : (p.dark ? RGB(0x1d, 0x1d, 0x1d) : RGB(0xe5, 0xe5, 0xe5));
     char* end = nullptr;
     long r = theme.ini.get("window", "radius", v) ? std::strtol(v.c_str(), &end, 10) : -1;
     if (end && *end == 0 && r >= 0 && r <= 32)
@@ -73,6 +84,13 @@ Palette palette(bool dark) { return palette(*presets::find(presets::builtin_them
 static int s_dpi = 0;  ///< the DPI px() scales to; 0 until first asked
 
 void set_dpi(int dpi) { s_dpi = dpi; }
+
+static bool s_win10 = false;  ///< `--compat win10`: the Windows 10 paths
+static bool s_mica = false;   ///< the last style_frame() got Mica
+
+void set_compat_win10(bool on) { s_win10 = on; }
+
+bool frame_is_mica() { return s_mica; }
 
 int px(int px) {
     if (!s_dpi) s_dpi = (int)GetDpiForSystem();
@@ -89,25 +107,32 @@ static HFONT font(const wchar_t* face, int size, int weight) {
 }
 
 Fonts::Fonts() {
-    bool variable = rty::presets::font_installed(L"Segoe UI Variable Text");  // Windows 11
-    text = font(variable ? L"Segoe UI Variable Text" : L"Segoe UI", 14, FW_NORMAL);
+    // Picked by what's installed, not by the Windows version (SPEC §5b); --compat win10 takes the fallbacks.
+    bool variable = !s_win10 && rty::presets::font_installed(L"Segoe UI Variable Text");  // Windows 11
+    text_face = variable ? L"Segoe UI Variable Text" : L"Segoe UI";
+    icon_face =
+        !s_win10 && rty::presets::font_installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
+    text = font(text_face.c_str(), 14, FW_NORMAL);
     title = font(variable ? L"Segoe UI Variable Display" : L"Segoe UI", 28, FW_SEMIBOLD);
-    icons = font(rty::presets::font_installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets", 16,
-                 FW_NORMAL);
+    icons = font(icon_face.c_str(), 16, FW_NORMAL);
+    small = font(text_face.c_str(), 12, FW_NORMAL);
+    heading = font(text_face.c_str(), 14, FW_SEMIBOLD);
 }
 
 Fonts::~Fonts() {
     DeleteObject(text);
     DeleteObject(title);
     DeleteObject(icons);
+    DeleteObject(small);
+    DeleteObject(heading);
 }
 
 void style_frame(HWND wnd, const Palette& p) {
     BOOL dark = p.dark;
     DwmSetWindowAttribute(wnd, DWMWA_DARK_MODE, &dark, sizeof dark);
     // Both fail harmlessly before Windows 11: the frame stays flat.
-    DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND);
-    DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA);
+    s_mica = !s_win10 && SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND)) &&
+             SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA));
     // The title bar takes a theme change only when its frame is redrawn (otherwise at the next activation).
     SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }

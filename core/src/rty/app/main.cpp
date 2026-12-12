@@ -638,10 +638,10 @@ struct Shortcut {
 };
 /// Every shortcut, in the page's order.
 static const Shortcut SHORTCUTS[] = {
-    {"debug", "Open this window", "Ctrl+Alt+U", "Opens or hides this window, also from inside a game"},
-    {"listen", "Start or stop subtitles", "Ctrl+Alt+L", "Works everywhere, also inside games"},
-    {"subtitle", "Show or hide the subtitle", "Ctrl+Alt+S",
-     "Hides the subtitle without stopping; press again to show it"},
+    {"debug", "Open or close Settings", "Ctrl+Alt+U", "Works everywhere, also inside games"},
+    {"listen", "Start or stop listening", "Ctrl+Alt+L", "Works everywhere, also inside games"},
+    {"subtitle", "Show or hide subtitles on screen", "Ctrl+Alt+S",
+     "Hides them without stopping listening; press again to show them"},
     {"clear", "Clear the subtitle", "Ctrl+Alt+X", "Removes the text on the subtitle right away"},
 };
 static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHORTCUTS; told after the page is up
@@ -1166,6 +1166,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return "ok";
     }
     if (name == "get" || name == "set") return style_command(hwnd, name == "set", arg);
+    if (name == "shell") {  // what the settings window was made with: fonts and frame (Windows 11 or 10 paths)
+        const auto& f = g_window->fonts();
+        return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
+               " | frame=" + (rty::app::frame_is_mica() ? "mica" : "flat");
+    }
     if (name == "settings") {  // no argument: toggle, like Ctrl+Alt+U; close: as the window's close button
         if (arg != "" && arg != "show" && arg != "hide" && arg != "close")
             return "err usage: settings [show|hide|close]";
@@ -1177,8 +1182,13 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                " cues=" + (g_window->focus_cues() ? "shown" : "hidden");
     }
     if (name == "settings-key") {  // `settings-key <down|up|tab>`: a key press in the settings window
-        UINT vk = arg == "down" ? VK_DOWN : arg == "up" ? VK_UP : arg == "tab" ? VK_TAB : 0;
-        if (!vk) return "err usage: settings-key <down|up|tab>";
+        UINT vk = arg == "down"   ? VK_DOWN
+                  : arg == "up"   ? VK_UP
+                  : arg == "tab"  ? VK_TAB
+                  : arg == "esc"  ? VK_ESCAPE
+                  : arg == "back" ? VK_BACK
+                                  : 0;
+        if (!vk) return "err usage: settings-key <down|up|tab|esc|back>";
         g_window->press(vk);
         return "ok";
     }
@@ -1353,6 +1363,8 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "plugin-setting") return g_window->plugin_setting(arg);
     if (name == "plugin-field") return g_window->plugin_field(arg);
     if (name == "advanced") return g_window->advanced(arg);
+    if (name == "page") return g_window->page_rows(arg);
+    if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
             std::vector<rty::models::Result> results;
@@ -1696,6 +1708,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // `--dpi <n>`, for developers: lay out as at that DPI (144: 150 %) on any screen, for screenshots.
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--dpi") rty::app::set_dpi(_wtoi(argv[i + 1]));
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--compat" && std::wstring(argv[i + 1]) == L"win10")
+            rty::app::set_compat_win10(true);
     migrate_place(settings);
     if (first_start)  // until the first result: a new user must learn how to reach the settings (issue #68)
         g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", SHORTCUTS[0].default_combo)) +
@@ -1707,6 +1722,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     ULONG_PTR gdiplus;
     Gdiplus::GdiplusStartupInput gdiplus_input;
     if (Gdiplus::GdiplusStartup(&gdiplus, &gdiplus_input, nullptr) != Gdiplus::Ok) return 1;
+    // Windows' folder and file dialogs (settings pages) are COM objects.
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
@@ -1940,5 +1957,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     LOG_INFO(g_log, "exiting");
     DeleteObject(g_image.bitmap);
     Gdiplus::GdiplusShutdown(gdiplus);
+    if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }
