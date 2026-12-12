@@ -32,6 +32,7 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
         num("max_ms", "Longest clip (ms)", d.max_ms, 500, 30000),
         num("min_speech_ms", "Shortest speech (ms)", d.min_speech_ms, 0, 5000),
         num("overlap_ms", "Overlap between clips (ms)", d.overlap_ms, 0, 3000),
+        num("min_clip_ms", "Shortest clip, earlier audio added (ms)", d.min_clip_ms, 0, 30000),
     };
     for (auto& f : page.fields) f.advanced = true;  // all of it is the detector's tuning
     auto config = std::make_shared<audio::CfarConfig>();
@@ -57,7 +58,8 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
                                     {"post_ms", &c.post_ms},
                                     {"max_ms", &c.max_ms},
                                     {"min_speech_ms", &c.min_speech_ms},
-                                    {"overlap_ms", &c.overlap_ms}})
+                                    {"overlap_ms", &c.overlap_ms},
+                                    {"min_clip_ms", &c.min_clip_ms}})
                 if (key == k) *field = v;
         }
         on_config(c);

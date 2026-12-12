@@ -75,6 +75,8 @@ struct SpeechDetector::Impl {
     std::vector<CellTrace>* trace = nullptr;  ///< set_trace()'s list
     bool last_alarm = false;                  ///< the last cell's decision, to mark threshold crossings
     int tail_in_backlog = 0;                  ///< cells at the front of the backlog that end the previous clip
+    std::deque<std::vector<float>> history;   ///< the last min_clip_ms of cells, to lengthen short clips
+    long long sent_end_ms = 0;                ///< where the last clip sent ends
     CfarStats stats;                          ///< what stats() returns
 
     /// A detector that has heard nothing yet.
@@ -190,10 +192,22 @@ struct SpeechDetector::Impl {
     std::deque<std::vector<float>> finish(std::vector<Clip>& out) {
         std::deque<std::vector<float>> tail;
         if (clip.speech_ms >= c.min_speech_ms) {
+            // Too short: the cells before it, from history (which ends with the clip's own cells), go in front.
+            int have = (int)(clip.samples.size() / cell_samples);
+            int add = std::min(c.min_clip_ms / c.cell_ms - have, (int)history.size() - have);
+            for (int i = 0; i < add; ++i) {
+                auto& h = history[history.size() - have - 1 - i];
+                clip.samples.insert(clip.samples.begin(), h.begin(), h.end());
+            }
+            if (add > 0) {
+                clip.start_ms -= (long long)add * c.cell_ms;
+                if (clip.start_ms < sent_end_ms) clip.overlapped = true;  // it repeats the last clip's end
+            }
             size_t keep = std::min(clip.samples.size(), (size_t)(c.overlap_ms / c.cell_ms) * cell_samples);
             for (size_t at = clip.samples.size() - keep; at < clip.samples.size(); at += cell_samples)
                 tail.emplace_back(clip.samples.begin() + at,
                                   clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
+            sent_end_ms = clip.start_ms + (long long)(clip.samples.size() / cell_samples) * c.cell_ms;
             out.push_back(std::move(clip));
         }
         clip = Clip();
@@ -206,6 +220,10 @@ struct SpeechDetector::Impl {
     /// @param alarm Whether it's speech.
     /// @param out Clips that end are appended here.
     void segment(std::vector<float> audio, bool alarm, std::vector<Clip>& out) {
+        if (c.min_clip_ms > 0) {
+            history.push_back(audio);
+            while ((int)history.size() * c.cell_ms > c.min_clip_ms) history.pop_front();
+        }
         if (!active) {
             if (!alarm) {
                 backlog.push_back(std::move(audio));

@@ -1,0 +1,5 @@
+# Issue #51's noise-reduction tryout (not shipped): a venv of its own, build/tmp/baseline/denoise/venv.
+numpy==2.5.5         # BSD-3-Clause
+onnxruntime==1.32.0  # MIT: runs GTCRN and DTLN
+scipy==1.18.1        # BSD-3-Clause: resample_poly, 16 <-> 48 kHz for RNNoise and DeepFilterNet
+soundfile==0.14.0    # BSD-3-Clause

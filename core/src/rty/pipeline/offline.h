@@ -54,8 +54,17 @@ struct OfflineRun {
 /// @param samples The audio, 16 kHz mono.
 /// @param config The speech detection settings.
 /// @param engine The engine, its model loaded.
+/// @param engine_audio If given, the engine hears this instead of samples, cut at the same times (the same length):
+///                     e.g. the detector hears denoised audio and the engine the original (issue #51).
 /// @return The clips, the detector's stats and traces, and the times.
-OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfig& config, models::Engine& engine);
+OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfig& config, models::Engine& engine,
+                       const std::vector<float>* engine_audio = nullptr);
+
+/// The whole file as one clip, without the detector: for an engine that finds the speech itself (whisper's VAD).
+/// @param samples The audio, 16 kHz mono.
+/// @param engine The engine, its model loaded.
+/// @return One clip, emitted when the engine is done; no cells or detector stats.
+OfflineRun run_whole(const std::vector<float>& samples, models::Engine& engine);
 
 /// @}
 

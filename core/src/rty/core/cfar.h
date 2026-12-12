@@ -38,6 +38,7 @@ struct CfarConfig {
     int max_ms = 5000;           ///< longest clip, backlog not counted; talk goes on in the next clip
     int min_speech_ms = 300;     ///< clips with less alarm time are dropped
     int overlap_ms = 500;        ///< a clip's end, kept to start the next one when the audio runs on (for gluing)
+    int min_clip_ms = 0;         ///< a shorter clip gets the audio before it added to its start, up to this; 0: off
 
     /// The window ahead of the CUT: lead guard cells, then lead reference cells. Behind it: guard_cells, then the rest.
     /// @return How many cells of the window lie ahead of the CUT.

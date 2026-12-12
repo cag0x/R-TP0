@@ -16,7 +16,8 @@ std::string OfflineRun::text() const {
     return out;
 }
 
-OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfig& config, models::Engine& engine) {
+OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfig& config, models::Engine& engine,
+                       const std::vector<float>* engine_audio) {
     using clock = std::chrono::steady_clock;
     const double ms_per_sample = 1000.0 / audio::SAMPLE_RATE;
     OfflineRun run;
@@ -40,6 +41,11 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
             detector.feed(audio.data() + at, n, clips);
         }
         for (auto& c : clips) {
+            if (engine_audio) {  // the same span of the other audio; past its end (the added silence), zeros
+                size_t from = (size_t)c.start_ms * audio::SAMPLE_RATE / 1000;
+                for (size_t i = 0; i < c.samples.size(); ++i)
+                    c.samples[i] = from + i < engine_audio->size() ? (*engine_audio)[from + i] : 0.0f;
+            }
             auto t0 = clock::now();
             std::vector<models::Result> results;
             {
@@ -72,6 +78,33 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
     run.stats = detector.stats();
     run.marks = marks.take();
     run.cells.resize(std::min(run.cells.size(), (size_t)(run.audio_ms / config.cell_ms)));  // not the added silence
+    return run;
+}
+
+OfflineRun run_whole(const std::vector<float>& samples, models::Engine& engine) {
+    OfflineRun run;
+    run.audio_ms = samples.size() * 1000.0 / audio::SAMPLE_RATE;
+    trace::Recorder marks;
+    std::vector<models::Result> results;
+    auto t0 = std::chrono::steady_clock::now();
+    {
+        trace::Scope scope(&marks, 0);
+        engine.process(samples.data(), samples.size(), results);
+    }
+    ClipRun r;
+    r.compute_ms = run.compute_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    r.end_ms = r.speech_end_ms = (long long)run.audio_ms;
+    r.speech_ms = (int)run.audio_ms;
+    r.emit_ms = run.audio_ms + r.compute_ms;
+    for (auto& x : results) {
+        std::string& to = x.flags & models::RESULT_PARTIAL ? r.partial : r.text;
+        to += (to.empty() ? "" : " ") + x.text;
+    }
+    r.glued = r.text;
+    if (!r.text.empty()) run.timeline.push_back({r.emit_ms, r.text});
+    run.clips.push_back(std::move(r));
+    run.marks = marks.take();
     return run;
 }
 
