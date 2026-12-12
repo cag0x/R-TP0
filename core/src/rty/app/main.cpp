@@ -157,6 +157,13 @@ static std::mutex g_listen_mutex;  ///< guards g_listen
 /// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
 static rty::audio::CfarConfig g_listen;
 
+/// A device's Listen to label, grouped by driver: "WASAPI: Output: Speakers", "MME: Microphone: Mic".
+/// @param d The device.
+/// @return The label.
+static std::string source_label(const rty::audio::Device& d) {
+    return std::string(rty::audio::driver_name(d.driver)) + (d.output ? ": Output: " : ": Microphone: ") + d.name;
+}
+
 /// The Input page: Listen to, Engine, Model (files on disk and the engines' catalog) and Listening.
 /// shortcut: model files are listed once at startup (devices are re-read every second); restart the app to see a
 /// model file copied in by hand.
@@ -168,8 +175,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
                                              const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
     std::string why;
-    for (auto& d : rty::audio::list_devices(why))
-        g_sources.push_back({(d.output ? "Output: " : "Microphone: ") + d.name, d});
+    for (auto& d : rty::audio::list_devices(why)) g_sources.push_back({source_label(d), d});
     if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
@@ -311,12 +317,18 @@ static std::wstring about_text(const rty::plugins::Loader& plugins) {
 
 /// The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
 /// @param label The Listen to choice's label.
-/// @return The device; for one not listed now, its name and kind come from the label.
+/// @return The device; for one not listed now, its name, kind and driver come from the label.
 static rty::audio::Device source_device(const std::string& label) {
     for (auto& s : g_sources)
         if (s.first == label) return s.second;
-    bool output = label.rfind("Output: ", 0) == 0;
-    return {label.substr(label.find(": ") + 2), output};
+    rty::audio::Device d;
+    for (auto driver : {rty::audio::Driver::Wasapi, rty::audio::Driver::DirectSound, rty::audio::Driver::Mme})
+        for (bool output : {true, false}) {
+            d = {"", output, driver};
+            std::string prefix = source_label(d);
+            if (label.rfind(prefix, 0) == 0) return d.name = label.substr(prefix.size()), d;
+        }
+    return {label, false, rty::audio::Driver::Wasapi};  // not a device label: listening waits for it in vain
 }
 
 /// Devices come and go: every second, the list is read again and the Input page's choices follow it.
@@ -324,7 +336,7 @@ static rty::audio::Device source_device(const std::string& label) {
 static void refresh_devices() {
     std::string why;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
-    for (auto& d : rty::audio::list_devices(why)) now.push_back({(d.output ? "Output: " : "Microphone: ") + d.name, d});
+    for (auto& d : rty::audio::list_devices(why)) now.push_back({source_label(d), d});
     auto same = [](auto& a, auto& b) { return a.first == b.first; };
     if (now.size() == g_sources.size() && std::equal(now.begin(), now.end(), g_sources.begin(), same)) return;
     for (auto& s : now)
@@ -989,12 +1001,22 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";
     }
-    if (name == "capture") {  // `capture start` (default output, loopback), `capture stop`, `capture take <engine>`
+    // `capture start` (default output, loopback), `capture start <Listen to label>`, `capture stop`, `capture take
+    // <engine>`
+    if (name == "capture") {
         static rty::audio::Capture capture;
         std::string why;
         if (arg == "start") {
             if (!capture.start_loopback(why)) return "err " + why;
             LOG_INFO(g_log, "recording %s (loopback)", capture.device_name().c_str());
+            return "ok recording " + capture.device_name();
+        }
+        if (arg.rfind("start ", 0) == 0) {
+            auto s =
+                std::find_if(g_sources.begin(), g_sources.end(), [&](auto& o) { return o.first == arg.substr(6); });
+            if (s == g_sources.end()) return "err no source " + arg.substr(6) + " (see devices)";
+            if (!capture.start(&s->second, why)) return "err " + why;
+            LOG_INFO(g_log, "recording %s", s->first.c_str());
             return "ok recording " + capture.device_name();
         }
         if (arg == "stop") {
@@ -1022,7 +1044,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             LOG_INFO(g_log, "%s", out.c_str());
             return out;
         }
-        return "err usage: capture start|stop|take <engine>|save <wav path>";
+        return "err usage: capture start [<source>]|stop|take <engine>|save <wav path>";
     }
     if (name == "model" || name == "transcribe") {  // `model <engine> <model path>`, `transcribe <engine> <audio file>`
         size_t sp2 = arg.find(' ');

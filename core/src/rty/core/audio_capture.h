@@ -10,14 +10,26 @@ namespace rty::audio {
 /// @addtogroup core_audio
 /// @{
 
+/// The Windows audio driver a device is opened through.
+enum class Driver {
+    Wasapi,       ///< WASAPI: outputs (as loopback) and inputs
+    DirectSound,  ///< DirectSound: inputs only
+    Mme,          ///< MME (WinMM): inputs only; Windows cuts their names to 31 characters
+};
+/// A driver's name, as the Input page shows it.
+/// @param driver The driver.
+/// @return "WASAPI", "DirectSound" or "MME".
+const char* driver_name(Driver driver);
+
 /// An audio device: an output, recorded as what it plays (WASAPI loopback), or an input such as a microphone.
 struct Device {
-    std::string name;    ///< its name, as Windows shows it
-    bool output = true;  ///< an output (recorded as loopback), or an input
+    std::string name;                ///< its name, as Windows shows it
+    bool output = true;              ///< an output (recorded as loopback), or an input
+    Driver driver = Driver::Wasapi;  ///< the driver it's opened through
 };
-/// Every audio device.
-/// @param why Why they can't be listed, when they can't.
-/// @return The devices, outputs first.
+/// Every audio device, grouped by driver: WASAPI outputs and inputs, then DirectSound and MME inputs.
+/// @param why Why some or all can't be listed, when they can't.
+/// @return The devices, in that order.
 std::vector<Device> list_devices(std::string& why);
 
 /// Records a device as 16 kHz mono samples (through miniaudio).

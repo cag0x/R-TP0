@@ -1,4 +1,5 @@
 // The app as a user drives it: started for real, driven over IPC, checked by its replies, run.log and files.
+#include <algorithm>
 #include <cstdlib>
 #include "app_test.h"
 
@@ -66,6 +67,30 @@ static void test_capture_loopback() {
     EXPECT("ok seconds=1", "capture save " + tmp("app-capture.wav"));
     EXPECT("ok stopped", "capture stop");
     EXPECT("err usage: capture", "capture sideways");
+}
+
+static void test_devices_by_driver() {
+    start_app("drivers");
+    std::string got = send("devices");
+    TEST_ASSERT_TRUE_MESSAGE(got.find(" | WASAPI: Output: ") != std::string::npos, got.c_str());
+    // Grouped: every WASAPI source, then DirectSound, then MME, each driver's microphone opened through it.
+    const char* drivers[] = {"WASAPI", "DirectSound", "MME"};
+    bool recorded[3] = {};
+    size_t last_group = 0;
+    std::regex source(R"( \| (\w+): (Output|Microphone): ([^|]*[^ |]))");
+    std::smatch m;
+    for (auto it = got.cbegin(); std::regex_search(it, got.cend(), m, source); it = m[0].second) {
+        size_t group = std::find(drivers, drivers + 3, m[1].str()) - drivers;
+        TEST_ASSERT_TRUE_MESSAGE(group < 3 && group >= last_group, got.c_str());
+        last_group = group;
+        if (m[2] != "Microphone" || recorded[group]) continue;
+        recorded[group] = true;  // the first microphone of each driver records through it
+        EXPECT("ok recording", "capture start " + m[1].str() + ": Microphone: " + m[3].str());
+        Sleep(1500);
+        EXPECT("ok seconds=1", "capture save " + tmp("app-capture-" + m[1].str() + ".wav"));
+    }
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("err no source MME: Microphone: nothing", "capture start MME: Microphone: nothing");
 }
 
 static void test_listening_and_lost_device() {
@@ -419,8 +444,8 @@ static void test_settings_are_kept() {
 }
 
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_ipc_token); RUN_TEST(test_capture_loopback);
-              RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
-              RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
-              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
-              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
+              RUN_TEST(test_outputs_get_results); RUN_TEST(test_subtitle_style); RUN_TEST(test_color_picker);
+              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
+              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_moving_the_subtitle);
+              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

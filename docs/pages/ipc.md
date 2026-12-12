@@ -75,13 +75,13 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 
 | Command | Reply, what it does |
 |---|---|
-| `devices` | the Input tab's sources, local models and downloadable ones |
+| `devices` | the Input tab's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
 | `fetch` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done`, `err <why>` |
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |
 | `live start <engine>\|stop\|state\|heard\|lose` | the live pipeline: `heard` returns the text since the last call, `lose` acts as if the device was unplugged |
-| `capture start\|stop\|take <engine>\|save <wav>` | records the default output, then transcribes or saves it |
+| `capture start [<source>]\|stop\|take <engine>\|save <wav>` | records the default output, or a source as `devices` lists it, then transcribes or saves it |
 | `play <audio file>\|stop` | plays a file on the default output |
 
 ## Adding a command
