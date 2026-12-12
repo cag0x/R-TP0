@@ -24,6 +24,8 @@ static void test_starts_with_plugins() {
     start_app("start");
     EXPECT("ok " RTY_VERSION, "version");
     EXPECT("ok visible=1 topmost=1", "state");
+    EXPECT_HAS("debug=hidden", "state");
+    EXPECT_HAS("text=R-TP0 is running. Press Ctrl+Alt+U to open the settings.", "state");  // first start: the hint
     EXPECT("ok tab=input", "debug-tab");  // opens on the user's settings, not the log
     std::string plugins = send("plugins");
     using rty::plugins::ABI_VERSION;  // bad-abi is built for the next one
@@ -39,8 +41,9 @@ static void test_starts_with_plugins() {
     EXPECT("err no loaded engine plugin named bad-magic", "plugin-test bad-magic");
     EXPECT_LOG(R"(rejected .*bad-magic\.dll: not an R-TP0 plugin)");
     EXPECT_LOG(R"(\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:\d+  created)");
-    // A second copy finds the first and exits 3; the first keeps the log.
+    // A second copy finds the first, has it show its settings window and exits 3; the first keeps the log.
     TEST_ASSERT_EQUAL(3, app_test::launch(L"--settings-dir \"" + app_test::g_settings + L"\"", 10000));
+    EXPECT_HAS("debug=visible", "state");
     EXPECT_LOG(R"(info  \[App\] main\.cpp:\d+  started)");
 }
 
@@ -532,6 +535,7 @@ static void test_settings_are_kept() {
     app_test::write_file(ini, std::regex_replace(text, std::regex("min_speech_ms=[^\r\n]*"), "min_speech_ms=lots"));
     start_app("kept", true);
     EXPECT("ok font_size=33", "get font_size");
+    TEST_ASSERT_TRUE_MESSAGE(send("state").find("Press") == std::string::npos, "the hint is for the first start only");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug");
     EXPECT("ok repeat=4", "plugin-setting echo-output repeat");
     EXPECT("ok post_ms=700", "plugin-setting listening post_ms");
