@@ -21,16 +21,17 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    pull request's title, start with one or more scopes: `core::plugin: Plugins can mark settings as advanced`,
    `core::plugin, app::ipc: ...`. The scopes and their owners are in `.github/scopes.toml`; a git hook and CI
    check them.
-4. Run the tests: `ctest --test-dir build -L unit`, and `-L app` if you changed the app (see the testing guide); if you
-   changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
+4. Run the tests your change touches: `ctest --test-dir build -R <name>` (see the testing guide), and the `gpu` or
+   `device` ones if you changed what they test, since CI can't run those; CI runs every other test, the app tests
+   included. If you changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
    Put a test next to the code it tests: `core/tests/` for the core, the plugin's folder for a plugin, and the
    top-level `tests/` only for tests that need the core and a plugin, or several plugins, together.
 5. Open a pull request from your fork into `dev` and fill in its template: `Closes #<issue>`, **depends on** (the pull
    requests that must merge first, or none; one that needs another's code is based on that one's branch and stays a
    draft until it merges), what and why, one line per commit, **how to test** it (the steps a reviewer runs), and the
    **test results**: what you ran with its numbers, tests done outside the suite (in VRChat, with a real device,
-   benchmarks), and what you didn't test. CI checks the format, builds, and runs the core's, each plugin's and the
-   cross-module tests on Windows; it has to pass. When it merges, the issue gets the `awaiting release` label; it closes
+   benchmarks), and what you didn't test. CI checks the format, builds, and runs the core's, each plugin's, the
+   cross-module and the app tests on Windows; it has to pass. When it merges, the issue gets the `awaiting release` label; it closes
    when `dev` is released.
 
 The developer guides (building, writing a plugin, testing, IPC, debugging, releasing) and the API reference are in

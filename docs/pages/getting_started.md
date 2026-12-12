@@ -59,7 +59,7 @@ The log is `%LOCALAPPDATA%\R-TP0\run.log`.
 ## Test
 
 ```sh
-ctest --test-dir build -L unit       # the headless tests; CI runs these
+ctest --test-dir build -L unit       # the headless tests
 ctest --test-dir build -L app        # start the app and drive it over IPC; close your own copy first
 ctest --test-dir build               # everything, the GPU tests included
 ```
