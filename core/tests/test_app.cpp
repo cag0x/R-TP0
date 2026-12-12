@@ -404,9 +404,9 @@ static void test_find_a_setting() {
     EXPECT("ok focus=elsewhere", "find focus");
     EXPECT("ok", "settings-key ctrl+f");
     EXPECT("ok focus=box", "find focus");
-    EXPECT("ok 0 ", "find m");                                                 // one letter: no list
-    EXPECT_HAS(" Subtitles (Page) | Size (Subtitles › Text) |", "find size");  // an everyday word first, then a name
-    EXPECT_HAS(" Shortcuts (Page) |", "find hotkey");
+    EXPECT("ok 0 ", "find m");                                          // one letter: no list
+    EXPECT_HAS(" Subtitles | Size (Subtitles › Text) |", "find size");  // an everyday word first, then a name
+    EXPECT("ok 1 Shortcuts | 1 setting · ↑↓ choose · Enter opens · Esc clears", "find hotkey");  // not Home's link too
     EXPECT("ok 0 No settings match \"qwzx\". Try a shorter word, like \"sound\" or \"size\".", "find qwzx");
     EXPECT_HAS("Line spacing (Subtitles › Spacing · advanced) |", "find line spa");
     EXPECT("ok advanced=off", "advanced subtitles");

@@ -273,7 +273,7 @@ std::string SettingsWindow::find(const std::string& arg) {
         find_->set_text(widen(arg));
     std::string out = "ok " + std::to_string(find_->hits().size());
     for (auto& h : find_->hits())  // as the list shows them
-        out += " " + narrow(h.name) + " (" + narrow(h.place) + ") |";
+        out += " " + narrow(h.name) + (h.place.empty() ? "" : " (" + narrow(h.place) + ")") + " |";
     return out + " " + narrow(find_->footer());
 }
 

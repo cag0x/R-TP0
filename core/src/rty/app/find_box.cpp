@@ -139,7 +139,7 @@ std::wstring FindBox::footer() const { return dropped() ? line() : L""; }
 std::wstring FindBox::line() const {
     if (hits_.empty()) return L"No settings match \"" + typed_ + L"\". Try a shorter word, like \"sound\" or \"size\".";
     return std::to_wstring(hits_.size()) + (hits_.size() == 1 ? L" setting" : L" settings") +
-           L" · ↑↓ to choose, Enter to open, Esc to clear";
+           L" · ↑↓ choose · Enter opens · Esc clears";
 }
 
 int FindBox::chosen() const {
