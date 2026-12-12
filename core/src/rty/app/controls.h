@@ -120,6 +120,11 @@ public:
                    std::function<void(HDC, const RECT&, const Palette&)> paint);
     /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc or the
     /// button, now "Cancel", cancels; Backspace clears.
+    /// Changes a row's description after the page is built ("Now: Speakers"), making one if it had none; the row
+    /// grows or shrinks to fit. "" removes it.
+    /// @param row The row.
+    /// @param text The new description.
+    void set_description(RowId row, const std::wstring& text);
     /// A radio button at the left of the row, before its label: the rows of a group with one make a set (radio
     /// cards), and a click anywhere on the row picks it.
     /// @param row Its row.

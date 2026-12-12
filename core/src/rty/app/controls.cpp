@@ -147,6 +147,23 @@ Page::RowId Page::row(const std::wstring& label, const std::wstring& description
     return (RowId)rows_.size() - 1;
 }
 
+void Page::set_description(RowId row, const std::wstring& text) {
+    Row& r = rows_[row];
+    if (!r.description && text.empty()) return;
+    if (!r.description) {
+        r.description = make(L"STATIC", text, SS_LEFT | SS_NOPREFIX);
+        SendMessageW(r.description, WM_SETFONT, (WPARAM)fonts_.small, FALSE);
+    } else if (text_of(r.description) == text) {
+        return;  // unchanged: no layout (a live description may be set often)
+    } else if (text.empty()) {
+        DestroyWindow(r.description);
+        r.description = nullptr;
+    } else {
+        SetWindowTextW(r.description, text.c_str());
+    }
+    arrange();  // it may wrap to more or fewer lines
+}
+
 HWND Page::add(RowId row, Control c) {
     HWND h = c.wnd;
     rows_[row].controls.push_back(std::move(c));
