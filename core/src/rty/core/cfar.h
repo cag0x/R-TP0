@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#include "rty/core/clips.h"
+#include "rty/core/speech.h"
 
 namespace rty::audio {
 
@@ -15,7 +17,7 @@ namespace rty::audio {
 /// speech when its power exceeds alpha times that estimate, alpha set by the false-alarm rate. Cells after the CUT
 /// delay every decision, so at most lookahead_ms of the window lies ahead of it (its guard cells first, then reference
 /// cells); the rest of the 2 x reference_cells reference cells lie behind it, where they cost no delay.
-struct CfarConfig {
+struct CfarConfig : ClipConfig {
     /// CA: cell averaging (mean of both sides). GO / SO: greatest-of / smallest-of the two sides' means.
     /// OS: ordered statistic, the k-th smallest reference cell.
     enum class Method {
@@ -25,7 +27,6 @@ struct CfarConfig {
         OS,  ///< ordered statistic
     };
     Method method = Method::OS;  ///< the only one that held on syllable-like test audio (test_cfar)
-    int cell_ms = 20;            ///< cell width
     int guard_cells = 3;         ///< per side of the cell under test
     int reference_cells = 25;    ///< N = 2 x this, split between the two sides by lookahead_ms
     int lookahead_ms = 200;      ///< most of the window ahead of the CUT: the detector's delay (user: 200 at most)
@@ -33,12 +34,6 @@ struct CfarConfig {
     int os_rank_percent = 25;    ///< OS: the k-th smallest reference cell, k = this % of N; low = from the pauses
     int min_level_db = -50;      ///< dBFS a cell must also exceed
     bool band_filter = true;     ///< 300-3400 Hz before measuring power
-    int backlog_ms = 1000;       ///< audio before the first alarm, put at the start of a clip
-    int post_ms = 500;           ///< audio after the last alarm; an alarm within it continues the clip (user: 500)
-    int max_ms = 5000;           ///< longest clip, backlog not counted; talk goes on in the next clip
-    int min_speech_ms = 300;     ///< clips with less alarm time are dropped
-    int overlap_ms = 500;        ///< a clip's end, kept to start the next one when the audio runs on (for gluing)
-    int min_clip_ms = 0;         ///< a shorter clip gets the audio before it added to its start, up to this; 0: off
 
     /// The window ahead of the CUT: lead guard cells, then lead reference cells. Behind it: guard_cells, then the rest.
     /// @return How many cells of the window lie ahead of the CUT.
@@ -65,16 +60,6 @@ struct CfarConfig {
 /// @return alpha.
 double cfar_alpha(CfarConfig::Method method, int n, int k, double pfa);
 
-/// A stretch of speech, cut out for the engine.
-struct Clip {
-    std::vector<float> samples;   ///< 16 kHz mono
-    int speech_ms = 0;            ///< time in alarm
-    long long start_ms = 0;       ///< where it starts in the audio fed so far
-    long long speech_end_ms = 0;  ///< where its last alarm cell ends: the talk's end, for latency
-    bool talk_continues = false;  ///< cut at max_ms: the next clip carries on the same talk
-    bool overlapped = false;      ///< starts with the end of the previous clip: its text may repeat words
-};
-
 /// What the detector is doing now, for the debug window.
 struct CfarStats {
     double cut_db = -120;        ///< the last cell decided (dBFS)
@@ -92,23 +77,27 @@ struct CellTrace {
     bool alarm;          ///< whether it was speech
 };
 
-/// The speech detector: audio in, clips of speech out (see CfarConfig).
-class SpeechDetector {
+/// The CFAR as a Detector: one decision per cell, cell_ms wide (CfarConfig::cell_ms until reset() says otherwise),
+/// delay_ms() after the cell's audio.
+class CfarDetector : public Detector {
 public:
     /// A detector that has heard nothing yet.
-    /// @param config Its settings.
-    explicit SpeechDetector(const CfarConfig& config);
-    ~SpeechDetector();
-    SpeechDetector(const SpeechDetector&) = delete;             ///< detectors don't copy
-    SpeechDetector& operator=(const SpeechDetector&) = delete;  ///< detectors don't copy
+    /// @param config Its settings; the clip rules in it aren't used.
+    explicit CfarDetector(const CfarConfig& config);
+    ~CfarDetector() override;
+    CfarDetector(const CfarDetector&) = delete;             ///< detectors don't copy
+    CfarDetector& operator=(const CfarDetector&) = delete;  ///< detectors don't copy
 
-    /// Feeds the next audio.
+    /// Starts over with cells cell_ms wide.
+    /// @param cell_ms The cell width.
+    void reset(int cell_ms) override;
+    /// Hears the next audio.
     /// @param samples 16 kHz mono samples.
     /// @param count How many.
-    /// @param out Clips finished by this audio are appended here.
-    void feed(const float* samples, size_t count, std::vector<Clip>& out);
+    /// @param speech 1 (speech) or 0 per cell decided is appended here.
+    void feed(const float* samples, size_t count, std::vector<float>& speech) override;
     /// What the detector is doing now.
-    /// @return Its state after the last feed().
+    /// @return Its state after the last feed(); in_clip is always false (the clip rules aren't here).
     CfarStats stats() const;
     /// Records every decided cell, for plotting.
     /// @param cells The cells are appended here, in order; nullptr stops.
@@ -117,6 +106,34 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;  ///< the detector's state
+};
+
+/// The speech detector: audio in, clips of speech out (see CfarConfig). A Chain of one CfarDetector.
+class SpeechDetector {
+public:
+    /// A detector that has heard nothing yet.
+    /// @param config Its settings.
+    explicit SpeechDetector(const CfarConfig& config) : cfar_(config), chain_(config, {&cfar_}) {}
+
+    /// Feeds the next audio.
+    /// @param samples 16 kHz mono samples.
+    /// @param count How many.
+    /// @param out Clips finished by this audio are appended here.
+    void feed(const float* samples, size_t count, std::vector<Clip>& out) { chain_.feed(samples, count, out); }
+    /// What the detector is doing now.
+    /// @return Its state after the last feed().
+    CfarStats stats() const {
+        CfarStats s = cfar_.stats();
+        s.in_clip = chain_.in_clip();
+        return s;
+    }
+    /// Records every decided cell, for plotting.
+    /// @param cells The cells are appended here, in order; nullptr stops.
+    void set_trace(std::vector<CellTrace>* cells) { cfar_.set_trace(cells); }
+
+private:
+    CfarDetector cfar_;  ///< the decisions
+    Chain chain_;        ///< the clip rules, fed by cfar_
 };
 
 /// @}

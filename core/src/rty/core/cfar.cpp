@@ -51,32 +51,23 @@ double cfar_alpha(CfarConfig::Method method, int n, int k, double pfa) {
 /// @return It in dBFS.
 static double db(double power) { return 10 * std::log10(power + 1e-12); }
 
-/// The detector's state: the window of cells, the clip being made, and its stats.
-struct SpeechDetector::Impl {
-    CfarConfig c;                                 ///< the settings
-    size_t cell_samples;                          ///< samples per cell
-    int n;                                        ///< N, the reference cells of a full window
-    int k;                                        ///< OS: the rank used, of N
-    double alpha;                                 ///< the threshold factor for a full window
-    ma_hpf hpf;                                   ///< the band filter's high pass, 300 Hz
-    ma_lpf lpf;                                   ///< the band filter's low pass, 3400 Hz
-    std::vector<float> cell_audio;                ///< the cell being filled
-    std::vector<float> filtered;                  ///< cell_audio after the band filter
-    std::deque<double> powers;                    ///< the window: reference, guard, CUT, guard, reference
-    std::deque<std::vector<float>> window_audio;  ///< the same cells' audio, so clips line up with decisions
-    std::deque<std::vector<float>> backlog;       ///< cells before a clip starts, at most backlog_ms
-    bool active = false;                          ///< a clip is being made
-    Clip clip;                                    ///< the clip being made
-    int clip_cells = 0;                           ///< cells in it, backlog not counted
-    int quiet_cells = 0;                          ///< cells since its last alarm
-    long long decided = 0;                        ///< the CUT's index in the stream
+/// The detector's state: the window of cells, and its stats.
+struct CfarDetector::Impl {
+    CfarConfig c;                             ///< the settings
+    size_t cell_samples;                      ///< samples per cell
+    int n;                                    ///< N, the reference cells of a full window
+    int k;                                    ///< OS: the rank used, of N
+    double alpha;                             ///< the threshold factor for a full window
+    ma_hpf hpf;                               ///< the band filter's high pass, 300 Hz
+    ma_lpf lpf;                               ///< the band filter's low pass, 3400 Hz
+    std::vector<float> cell_audio;            ///< the cell being filled
+    std::vector<float> filtered;              ///< cell_audio after the band filter
+    std::deque<double> powers;                ///< the window: reference, guard, CUT, guard, reference
+    long long decided = 0;                    ///< the CUT's index in the stream
     size_t cut = 0;                           ///< the CUT's place in powers: grows until the window behind it is full
     std::map<int, double> partial_alpha;      ///< alpha for the smaller N at the start of a stream, by N
     std::vector<CellTrace>* trace = nullptr;  ///< set_trace()'s list
     bool last_alarm = false;                  ///< the last cell's decision, to mark threshold crossings
-    int tail_in_backlog = 0;                  ///< cells at the front of the backlog that end the previous clip
-    std::deque<std::vector<float>> history;   ///< the last min_clip_ms of cells, to lengthen short clips
-    long long sent_end_ms = 0;                ///< where the last clip sent ends
     CfarStats stats;                          ///< what stats() returns
 
     /// A detector that has heard nothing yet.
@@ -97,8 +88,8 @@ struct SpeechDetector::Impl {
     }
 
     /// A cell is full: measures its power, then decides the CUT if the cells ahead of it are in.
-    /// @param out Clips that end are appended here.
-    void cell_done(std::vector<Clip>& out) {
+    /// @param out The decision (1: speech, 0) is appended here.
+    void cell_done(std::vector<float>& out) {
         filtered.resize(cell_audio.size());
         const float* measured = cell_audio.data();
         if (c.band_filter) {
@@ -109,7 +100,6 @@ struct SpeechDetector::Impl {
         double power = 0;
         for (size_t i = 0; i < cell_audio.size(); ++i) power += (double)measured[i] * measured[i];
         powers.push_back(power / cell_audio.size());
-        window_audio.push_back(std::move(cell_audio));
         cell_audio.clear();
 
         // The CUT is decided as soon as the cells ahead of it are in. At the start of a stream the window behind it
@@ -124,7 +114,7 @@ struct SpeechDetector::Impl {
         int n_now = (int)ref.size();
         if (n_now == 0) {  // nothing to compare with yet (no look-ahead, first cell)
             if (trace) trace->push_back({(float)db(powers[cut]), -120.0f, false});
-            segment(std::move(window_audio[cut]), false, out);
+            out.push_back(0);
             advance();
             return;
         }
@@ -157,9 +147,8 @@ struct SpeechDetector::Impl {
         last_alarm = alarm;
         ++stats.cells;
         stats.alarms += alarm;
-        segment(std::move(window_audio[cut]), alarm, out);
+        out.push_back(alarm ? 1 : 0);
         advance();
-        stats.in_clip = active;
     }
 
     /// The next cell becomes the CUT; once the window behind it is full, the oldest cell leaves.
@@ -169,7 +158,6 @@ struct SpeechDetector::Impl {
             ++cut;
         } else {
             powers.pop_front();
-            window_audio.pop_front();
         }
     }
 
@@ -185,96 +173,28 @@ struct SpeechDetector::Impl {
         }
         return a;
     }
-
-    /// Sends the clip, unless it's too little speech, and starts a new one.
-    /// @param out The clip is appended here.
-    /// @return Its last overlap_ms, as cells, for the next clip; empty if it wasn't sent.
-    std::deque<std::vector<float>> finish(std::vector<Clip>& out) {
-        std::deque<std::vector<float>> tail;
-        if (clip.speech_ms >= c.min_speech_ms) {
-            // Too short: the cells before it, from history (which ends with the clip's own cells), go in front.
-            int have = (int)(clip.samples.size() / cell_samples);
-            int add = std::min(c.min_clip_ms / c.cell_ms - have, (int)history.size() - have);
-            for (int i = 0; i < add; ++i) {
-                auto& h = history[history.size() - have - 1 - i];
-                clip.samples.insert(clip.samples.begin(), h.begin(), h.end());
-            }
-            if (add > 0) {
-                clip.start_ms -= (long long)add * c.cell_ms;
-                if (clip.start_ms < sent_end_ms) clip.overlapped = true;  // it repeats the last clip's end
-            }
-            size_t keep = std::min(clip.samples.size(), (size_t)(c.overlap_ms / c.cell_ms) * cell_samples);
-            for (size_t at = clip.samples.size() - keep; at < clip.samples.size(); at += cell_samples)
-                tail.emplace_back(clip.samples.begin() + at,
-                                  clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
-            sent_end_ms = clip.start_ms + (long long)(clip.samples.size() / cell_samples) * c.cell_ms;
-            out.push_back(std::move(clip));
-        }
-        clip = Clip();
-        clip_cells = quiet_cells = 0;
-        return tail;
-    }
-
-    /// One decided cell: the clip rules (backlog, post, max, min speech).
-    /// @param audio The cell's audio.
-    /// @param alarm Whether it's speech.
-    /// @param out Clips that end are appended here.
-    void segment(std::vector<float> audio, bool alarm, std::vector<Clip>& out) {
-        if (c.min_clip_ms > 0) {
-            history.push_back(audio);
-            while ((int)history.size() * c.cell_ms > c.min_clip_ms) history.pop_front();
-        }
-        if (!active) {
-            if (!alarm) {
-                backlog.push_back(std::move(audio));
-                while ((int)backlog.size() * c.cell_ms > c.backlog_ms) {
-                    backlog.pop_front();
-                    if (tail_in_backlog > 0) --tail_in_backlog;  // a long gap: the old clip's end falls out
-                }
-                return;
-            }
-            active = true;
-            clip.start_ms = (decided - (long long)backlog.size()) * c.cell_ms;
-            clip.overlapped = tail_in_backlog > 0;
-            for (auto& b : backlog) clip.samples.insert(clip.samples.end(), b.begin(), b.end());
-            backlog.clear();
-            tail_in_backlog = 0;
-        }
-        clip.samples.insert(clip.samples.end(), audio.begin(), audio.end());
-        ++clip_cells;
-        if (alarm) {
-            clip.speech_ms += c.cell_ms;
-            clip.speech_end_ms = (decided + 1) * c.cell_ms;
-            quiet_cells = 0;
-        } else {
-            ++quiet_cells;
-        }
-        if (quiet_cells * c.cell_ms >= c.post_ms) {
-            active = false;
-            backlog = finish(out);  // the end of this clip starts the next, if it comes before the backlog moves on
-            tail_in_backlog = (int)backlog.size();
-        } else if (clip_cells * c.cell_ms >= c.max_ms) {
-            clip.talk_continues = true;
-            auto tail = finish(out);  // still active: the talk goes on in a new clip, starting with this one's end
-            clip.start_ms = (decided + 1 - (long long)tail.size()) * c.cell_ms;
-            clip.overlapped = !tail.empty();
-            for (auto& t : tail) clip.samples.insert(clip.samples.end(), t.begin(), t.end());
-        }
-    }
 };
 
-SpeechDetector::SpeechDetector(const CfarConfig& config) : impl_(std::make_unique<Impl>(config)) {}
-SpeechDetector::~SpeechDetector() = default;
+CfarDetector::CfarDetector(const CfarConfig& config) : impl_(std::make_unique<Impl>(config)) {}
+CfarDetector::~CfarDetector() = default;
 
-void SpeechDetector::feed(const float* samples, size_t count, std::vector<Clip>& out) {
+void CfarDetector::reset(int cell_ms) {
+    CfarConfig c = impl_->c;
+    c.cell_ms = cell_ms;
+    auto* trace = impl_->trace;
+    impl_ = std::make_unique<Impl>(c);
+    impl_->trace = trace;
+}
+
+void CfarDetector::feed(const float* samples, size_t count, std::vector<float>& speech) {
     Impl& d = *impl_;
     for (size_t i = 0; i < count; ++i) {
         d.cell_audio.push_back(samples[i]);
-        if (d.cell_audio.size() == d.cell_samples) d.cell_done(out);
+        if (d.cell_audio.size() == d.cell_samples) d.cell_done(speech);
     }
 }
 
-CfarStats SpeechDetector::stats() const { return impl_->stats; }
-void SpeechDetector::set_trace(std::vector<CellTrace>* cells) { impl_->trace = cells; }
+CfarStats CfarDetector::stats() const { return impl_->stats; }
+void CfarDetector::set_trace(std::vector<CellTrace>* cells) { impl_->trace = cells; }
 
 }  // namespace rty::audio
