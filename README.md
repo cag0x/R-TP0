@@ -168,9 +168,9 @@ never committed; please keep binary files out of pull requests.
 `cmake --build build --target installer` makes `build/r-tp0-<version>-setup.exe` (NSIS, `installer/r-tp0.nsi`);
 `cmake --build build --target package` makes `build/r-tp0-<version>-win64.zip`: the app, `r-tp0-bench`, the
 plugins, `LICENSE`, this README and `THIRD_PARTY_NOTICES.txt` (the licenses of the libraries built in). Models are
-downloaded separately. The app icon is made from the logo in `assets/logo/` when building (`cmake/Icon.cmake`, with
-`rsvg-convert` from librsvg, a build tool only); the binaries and the installer carry their version from
-`CMakeLists.txt` (Properties › Details).
+downloaded separately. The app icon and the installer's images are made from `assets/logo/` when building
+(`cmake/Icon.cmake`, `cmake/Package.cmake`) with `rsvg-convert` (librsvg) and Pillow (HPND), build tools only that
+nothing ships; the binaries and the installer carry their version from `CMakeLists.txt` (Properties › Details).
 
 A release is a merge of `dev` into `main`; bump the version in `CMakeLists.txt` on `dev` first (a version already
 released stops the release). GitHub Actions then builds, runs the tests on Windows and drafts a GitHub release,
