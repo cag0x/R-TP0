@@ -113,6 +113,10 @@ public:
     /// @param plugin The plugin's name.
     /// @return The IPC reply, `ok <row> | <row> ...` or `err ...`.
     std::string page_rows(const std::string& plugin);
+    /// IPC `keys <plugin> <key>`: a shortcut's "Change…", as if clicked: its key chips take the next keys.
+    /// @param arg `<plugin> <key>`.
+    /// @return The IPC reply, `ok capturing` or `err ...`.
+    std::string capture_keys(const std::string& arg);
     /// A Choice field's list on a page, changed while it's up (see PluginPage::set_choices).
     /// @param plugin The page's plugin.
     /// @param key The field's key.

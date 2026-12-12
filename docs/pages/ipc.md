@@ -63,7 +63,7 @@ point the app at test folders and a test server.
 |---|---|
 | `shell` | what the settings window was made with: `ok text_font=<family> \| icon_font=<family> \| frame=mica\|flat` (Segoe UI and Segoe MDL2 Assets and a flat frame on Windows 10 or with `--compat win10`) |
 | `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs). The reply adds `cues=hidden\|shown`: the focus ring shows only after keyboard use, and opening the window hides it again |
-| `settings-key <down\|up\|tab>` | a key press in the focused control, as if typed (it shows the focus cues) |
+| `settings-key <down\|up\|tab\|esc\|back>` | a key press in the focused control, as if typed (it shows the focus cues) |
 | `settings-page [<name>\|next\|prev\|list]` | reports or selects a page by its navigation row's name in lowercase (`home`, `subtitles`, `where subtitles go`, a plugin page's title such as `hello world`); `next`/`prev` as Ctrl+Tab/Ctrl+Shift+Tab; `list` every row in order |
 | `settings-control <key> [<value>]` | reads a control on the Subtitles page, or types into it |
 | `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |
@@ -84,6 +84,7 @@ point the app at test folders and a test server.
 | `plugin-field <plugin> <key>` | how a field is described: `ok type=.. \| label=.. \| description=.. \| group=.. \| unit=.. \| style=number\|slider \| depends_on=.. \| primary=0\|1 \| advanced=0\|1 \| choices=a;b \| labels=A;B \| filter=..` |
 | `plugin-info <plugin>` | a loaded plugin's plain name, description and icon: `ok display_name=.. \| description=.. \| icon=E8BD` |
 | `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings" |
+| `keys <plugin> <key>` | a shortcut's "Change…", as if clicked: its key chips take the next keys (`settings-key esc` cancels, `back` clears) |
 | `page <plugin>` | the rows the plugin's page shows now, top to bottom: `ok <group> › <label>: <controls> \| ...`; a nested row starts with two spaces; controls are toggle, dropdown, slider, edit, number, text, path, button, drawn, control |
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |

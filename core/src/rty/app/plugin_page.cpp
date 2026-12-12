@@ -8,7 +8,6 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include "rty/app/shell.h"
-#include "rty/core/hotkey.h"
 #include "rty/core/utf8.h"
 #include "rty/plugins/fields.h"
 
@@ -32,32 +31,6 @@ static std::wstring with_unit(const Field& f, int v) {
     std::wstring n = std::to_wstring(v);
     if (f.unit.empty()) return n;
     return n + (f.unit == "%" ? L"" : L" ") + widen(f.unit);
-}
-
-/// The hotkey control's flags for a combo.
-/// @param c The combo.
-/// @return MAKEWORD(vk, HOTKEYF_*).
-static WORD hotkey_word(const hotkey::Combo& c) {
-    UINT ext = c.vk == VK_INSERT || c.vk == VK_DELETE || c.vk == VK_HOME || c.vk == VK_END || c.vk == VK_PRIOR ||
-                       c.vk == VK_NEXT || (c.vk >= VK_LEFT && c.vk <= VK_DOWN)
-                   ? HOTKEYF_EXT
-                   : 0;
-    UINT f = ext | (c.mods & MOD_CONTROL ? HOTKEYF_CONTROL : 0) | (c.mods & MOD_ALT ? HOTKEYF_ALT : 0) |
-             (c.mods & MOD_SHIFT ? HOTKEYF_SHIFT : 0);  // the control has no Win key
-    return MAKEWORD(c.vk, f);
-}
-
-/// What a hotkey control holds.
-/// @param control The control.
-/// @return The combo as text, "" for none.
-static std::string hotkey_text(HWND control) {
-    WORD k = (WORD)SendMessageW(control, HKM_GETHOTKEY, 0, 0);
-    BYTE f = HIBYTE(k);
-    hotkey::Combo c{(f & HOTKEYF_CONTROL ? (UINT)MOD_CONTROL : 0) | (f & HOTKEYF_ALT ? (UINT)MOD_ALT : 0) |
-                        (f & HOTKEYF_SHIFT ? (UINT)MOD_SHIFT : 0),
-                    LOBYTE(k)};
-    // shortcut: a key without a name in hotkey.h (e.g. ';') reads as "unnamed" and is refused, keeping the old value.
-    return c.vk && hotkey::format(c).empty() ? "unnamed" : hotkey::format(c);
 }
 
 /// Whether an Int field is a slider: its style says so, and it isn't advanced (advanced ones are number boxes).
@@ -168,26 +141,21 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
                 });
         });
         break;
-    case Field::Type::Hotkey: {  // the Windows hotkey control: click it and press the keys; Backspace clears
-        HWND hk = CreateWindowExW(0, HOTKEY_CLASSW, widen(f.label).c_str(), WS_CHILD | WS_TABSTOP, 0, 0, 0, 0,
-                                  view_.hwnd(), nullptr, GetModuleHandleW(nullptr), nullptr);
-        // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
-        SendMessageW(hk, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S, MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
-        view_.add_control(id, hk, 180, [this, r] {
-            if (!syncing_) entered(*r, hotkey_text(r->control));
+    case Field::Type::Hotkey:
+        row.control = view_.add_keys(id, "", [this, r](const std::string& keys) {
+            entered(*r, keys);
+            view_.set_keys(r->control, r->value);  // what was kept: an invalid shortcut keeps the old one
         });
-        row.control = hk;
         break;
-    }
     case Field::Type::Folder:  // the path, shortened in the middle when long; Open shows it in Explorer
-        row.control = view_.add_text(id, L"", 260, true);
+        row.control = view_.add_text(id, L"", 420, true);
         view_.add_button(id, L"Open", [r] {
             ShellExecuteW(nullptr, L"open", widen(r->value).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         });
         view_.add_button(id, L"Change…", [this, r] { browse(*r); });
         break;
     case Field::Type::File:
-        row.control = view_.add_text(id, L"", 260, true);
+        row.control = view_.add_text(id, L"", 420, true);
         view_.add_button(id, L"Choose file…", [this, r] { browse(*r); });
         break;
     }
@@ -269,13 +237,9 @@ void PluginPage::show(Row& row) {
     case Field::Type::Color:
         InvalidateRect(row.control, nullptr, TRUE);
         break;
-    case Field::Type::Hotkey: {
-        hotkey::Combo c;
-        std::string why;
-        hotkey::parse(row.value, c, why);  // already checked
-        SendMessageW(row.control, HKM_SETHOTKEY, hotkey_word(c), 0);
+    case Field::Type::Hotkey:
+        view_.set_keys(row.control, row.value);
         break;
-    }
     }
     syncing_ = false;
 }
@@ -309,6 +273,15 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
         view_.fit_dropdown(row.control);
         show(row);
         view_.arrange();  // the drop-down fits its new items
+        return true;
+    }
+    return false;
+}
+
+bool PluginPage::capture_keys(const std::string& key) {
+    for (auto& row : rows_) {
+        if (row.field->key != key || row.field->type != Field::Type::Hotkey) continue;
+        view_.capture_keys(row.control);
         return true;
     }
     return false;

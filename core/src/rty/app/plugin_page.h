@@ -87,6 +87,10 @@ public:
     /// Shows or hides the advanced settings, as the toggle does.
     /// @param on True to show them.
     void set_advanced(bool on) { view_.set_advanced(on); }
+    /// A shortcut's "Change…", as if clicked.
+    /// @param key The Hotkey field's key.
+    /// @return False if there is no such Hotkey field.
+    bool capture_keys(const std::string& key);
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom() { view_.scroll_to_bottom(); }
 

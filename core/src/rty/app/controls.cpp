@@ -7,6 +7,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <uxtheme.h>
+#include "rty/core/hotkey.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -249,6 +250,164 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
     return add(row, std::move(c));
 }
 
+HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const std::string&)> changed) {
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = keys_proc;
+        wc.hInstance = inst_;
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"rty-keys";
+        RegisterClassW(&wc);
+        registered = true;
+    }
+    Control c;
+    c.wnd = CreateWindowExW(0, L"rty-keys", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr, inst_, nullptr);
+    SetWindowLongPtrW(c.wnd, GWLP_USERDATA, (LONG_PTR)this);
+    c.width = px(180);
+    c.kind = "keys";
+    c.keyed = std::move(changed);
+    HWND chips = add(row, std::move(c));
+    set_keys(chips, keys);
+    add_button(row, L"Change…", [this, chips] { capture_keys(chips); });
+    return chips;
+}
+
+void Page::set_keys(HWND chips, const std::string& keys) {
+    if (Control* c = find(chips)) c->capturing = false;
+    SetWindowTextW(chips, keys.empty() ? L"None" : widen(keys).c_str());
+    InvalidateRect(chips, nullptr, TRUE);
+}
+
+void Page::capture_keys(HWND chips) {
+    Control* c = find(chips);
+    if (!c) return;
+    c->capturing = true;
+    SetFocus(chips);
+    InvalidateRect(chips, nullptr, TRUE);
+}
+
+/// What key chips show now, as keys: "" for "None".
+/// @param chips The chips.
+/// @return The keys.
+static std::string shown_keys(HWND chips) {
+    std::wstring text = text_of(chips);
+    return text == L"None" ? "" : narrow(text);
+}
+
+LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* self = (Page*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    Control* c = self ? self->find(hwnd) : nullptr;
+    if (!c) return DefWindowProcW(hwnd, msg, wp, lp);
+    switch (msg) {
+    case WM_GETDLGCODE:  // while capturing, every key is ours: Tab and Esc too
+        return c->capturing ? DLGC_WANTALLKEYS : 0;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN: {
+        if (!c->capturing) break;
+        UINT vk = (UINT)wp;
+        if (vk == VK_CONTROL || vk == VK_MENU || vk == VK_SHIFT || vk == VK_LWIN || vk == VK_RWIN) return 0;
+        if (vk == VK_ESCAPE) {
+            self->set_keys(hwnd, shown_keys(hwnd));
+            return 0;
+        }
+        std::string keys;  // Backspace: none
+        if (vk != VK_BACK) {
+            hotkey::Combo combo{(GetKeyState(VK_CONTROL) < 0 ? (UINT)MOD_CONTROL : 0) |
+                                    (GetKeyState(VK_MENU) < 0 ? (UINT)MOD_ALT : 0) |
+                                    (GetKeyState(VK_SHIFT) < 0 ? (UINT)MOD_SHIFT : 0) |
+                                    (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 ? (UINT)MOD_WIN : 0),
+                                vk};
+            keys = hotkey::format(combo);
+            // shortcut: a shortcut already registered (ours or another app's) never reaches us here: Windows hands it
+            // to its owner. Unregister ours while capturing if users trip over it.
+            if (keys.empty()) return 0;  // a key without a name in hotkey.h: keep waiting
+        }
+        c->capturing = false;
+        InvalidateRect(hwnd, nullptr, TRUE);
+        if (c->keyed) c->keyed(keys);  // the owner checks them and shows what it kept with set_keys()
+        return 0;
+    }
+    case WM_CHAR:
+    case WM_SYSCHAR:
+        if (c->capturing) return 0;  // no beep, no menu
+        break;
+    case WM_SETFOCUS:
+        InvalidateRect(hwnd, nullptr, TRUE);
+        return 0;
+    case WM_KILLFOCUS:
+        if (c->capturing) self->set_keys(hwnd, shown_keys(hwnd));
+        InvalidateRect(hwnd, nullptr, TRUE);
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        self->paint_keys(*c, dc);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void Page::paint_keys(const Control& c, HDC dc) {
+    RECT rc;
+    GetClientRect(c.wnd, &rc);
+    FillRect(dc, &rc, surface_);
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ old = SelectObject(dc, fonts_.text);
+    Gdiplus::Graphics g(dc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    if (c.capturing) {  // a field with an accent edge and the prompt
+        Gdiplus::RectF r(1, 1, (float)rc.right - 3, (float)rc.bottom - 3);
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(4), path);
+        Gdiplus::SolidBrush fill(gp(palette_.field));
+        g.FillPath(&fill, &path);
+        Gdiplus::Pen edge(gp(palette_.accent), (float)px(2));
+        g.DrawPath(&edge, &path);
+        SetTextColor(dc, palette_.muted);
+        DrawTextW(dc, L"Press the new keys", -1, &rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        SelectObject(dc, old);
+        return;
+    }
+    std::wstring keys = text_of(c.wnd);
+    std::vector<std::wstring> parts;
+    for (size_t at = 0;;) {
+        size_t plus = keys.find(L'+', at + 1);  // "+" itself may be a key: never split right at a key's start
+        parts.push_back(keys.substr(at, plus == std::wstring::npos ? std::wstring::npos : plus - at));
+        if (plus == std::wstring::npos) break;
+        at = plus + 1;
+    }
+    // Right-aligned chips: each key in a rounded box, 4 px apart; "None" muted.
+    std::vector<int> widths;
+    int total = 0;
+    for (auto& p : parts) {
+        SIZE s{};
+        GetTextExtentPoint32W(dc, p.c_str(), (int)p.size(), &s);
+        widths.push_back(std::max((int)s.cx + px(16), px(28)));
+        total += widths.back() + px(4);
+    }
+    int x = rc.right - total + px(4), h = px(28), y = (rc.bottom - h) / 2;
+    bool ring = GetFocus() == c.wnd && focus_cues(c.wnd);
+    for (size_t i = 0; i < parts.size(); ++i) {
+        Gdiplus::RectF r((float)x, (float)y, (float)widths[i] - 1, (float)h - 1);
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(4), path);
+        Gdiplus::SolidBrush fill(gp(palette_.field));
+        g.FillPath(&fill, &path);
+        Gdiplus::Pen edge(gp(ring ? palette_.focus : palette_.border), (float)px(ring ? 2 : 1));
+        g.DrawPath(&edge, &path);
+        RECT tr = {x, y, x + widths[i], y + h};
+        SetTextColor(dc, keys == L"None" ? palette_.muted : palette_.text);
+        DrawTextW(dc, parts[i].c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        x += widths[i] + px(4);
+    }
+    SelectObject(dc, old);
+}
+
 void Page::add_control(RowId row, HWND control, int width, std::function<void()> changed) {
     SetParent(control, wnd_);
     SendMessageW(control, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
@@ -331,15 +490,20 @@ void Page::arrange() {
             r.shown = row_shown(r);
             if (!r.shown) continue;
             int indent = r.parent >= 0 ? px(NEST) : 0;
-            // The controls take at most 55 % of the row: past that, drop-downs and paths give way to the label.
-            int controls = 0, avail = (width - px(PAD * 2) - indent) * 55 / 100;
+            // Drop-downs give way when the controls pass 55 % of the row; a path only down to its label's width (at
+            // least 30 % of the row stays for the label and its description).
+            const int inner = width - px(PAD * 2) - indent;
+            const int path_avail = inner - std::max(text_width(r.label, text_of(r.label)) + px(PAD), inner * 30 / 100);
+            int controls = 0;
             for (auto& c : r.controls) {
                 c.shown_w = c.width;  // a path: its width is the most, a short one takes only its text's
                 if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
-                controls += c.width + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
+                controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
             }
             for (auto& c : r.controls) {
-                int min = c.kind == "dropdown" ? px(DROPDOWN_MIN) : c.kind == "path" ? px(120) : c.width;
+                if (c.kind != "dropdown" && c.kind != "path") continue;
+                int min = c.kind == "dropdown" ? px(DROPDOWN_MIN) : px(120);
+                int avail = c.kind == "dropdown" ? inner * 55 / 100 : path_avail;
                 int give = std::min(c.shown_w - min, controls - avail);
                 if (give <= 0) continue;
                 c.shown_w -= give;

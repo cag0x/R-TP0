@@ -1182,8 +1182,13 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                " cues=" + (g_window->focus_cues() ? "shown" : "hidden");
     }
     if (name == "settings-key") {  // `settings-key <down|up|tab>`: a key press in the settings window
-        UINT vk = arg == "down" ? VK_DOWN : arg == "up" ? VK_UP : arg == "tab" ? VK_TAB : 0;
-        if (!vk) return "err usage: settings-key <down|up|tab>";
+        UINT vk = arg == "down"   ? VK_DOWN
+                  : arg == "up"   ? VK_UP
+                  : arg == "tab"  ? VK_TAB
+                  : arg == "esc"  ? VK_ESCAPE
+                  : arg == "back" ? VK_BACK
+                                  : 0;
+        if (!vk) return "err usage: settings-key <down|up|tab|esc|back>";
         g_window->press(vk);
         return "ok";
     }
@@ -1359,6 +1364,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "plugin-field") return g_window->plugin_field(arg);
     if (name == "advanced") return g_window->advanced(arg);
     if (name == "page") return g_window->page_rows(arg);
+    if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
             std::vector<rty::models::Result> results;

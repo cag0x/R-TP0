@@ -117,6 +117,21 @@ public:
     /// @return The control (a static: InvalidateRect it to repaint).
     HWND add_drawn(RowId row, int width, const std::wstring& name,
                    std::function<void(HDC, const RECT&, const Palette&)> paint);
+    /// A shortcut as key chips ("Ctrl" "Alt" "U") with "Change…": it then takes the next keys pressed; Esc cancels,
+    /// Backspace clears.
+    /// @param row Its row.
+    /// @param keys The shortcut as hotkey::format() writes it; "" for none.
+    /// @param changed Called with the new keys ("" for none) after the user pressed them.
+    /// @return The chips (their window text is the shortcut, for screen readers; set it with set_keys()).
+    HWND add_keys(RowId row, const std::string& keys, std::function<void(const std::string&)> changed);
+    /// Shows a shortcut in key chips, ending a capture.
+    /// @param chips The chips, from add_keys().
+    /// @param keys The shortcut; "" for none.
+    void set_keys(HWND chips, const std::string& keys);
+    /// Starts taking keys, as "Change…" does.
+    /// @param chips The chips, from add_keys().
+    void capture_keys(HWND chips);
+
     /// A control made elsewhere, placed and themed like the others (e.g. Windows' hotkey control).
     /// @param row Its row.
     /// @param control The control; the page becomes its parent.
@@ -172,6 +187,8 @@ private:
         std::function<void(bool)> toggled;                            ///< a toggle's callback
         std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
         std::function<void(const std::wstring&)> typed;               ///< an edit's callback
+        std::function<void(const std::string&)> keyed;                ///< key chips' callback
+        bool capturing = false;                                       ///< key chips are taking keys
         std::function<void()> clicked;                                ///< a button's callback
         std::function<std::wstring(int)> text;                        ///< a slider's value text
         std::function<void(HDC, const RECT&, const Palette&)> paint;  ///< a drawn area
@@ -202,6 +219,13 @@ private:
     /// The page's messages.
     /// @winmsg
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp);
+    /// The key chips' procedure: paints them and, while capturing, takes the keys.
+    /// @wndproc
+    static LRESULT CALLBACK keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    /// Paints key chips.
+    /// @param c The chips.
+    /// @param dc Where.
+    void paint_keys(const Control& c, HDC dc);
     /// Paints the info bar, the headings and the cards.
     /// @param dc Where.
     void paint(HDC dc);
