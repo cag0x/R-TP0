@@ -218,6 +218,29 @@ public:
     /// here").
     /// @param text The line; "" for none.
     void footnote(const std::wstring& text);
+    /// A row as Find a setting searches it (SPEC section 1a).
+    struct Entry {
+        int row = 0;                        ///< its place, for reveal()
+        std::wstring group;                 ///< its group's heading, or ""
+        std::wstring label;                 ///< its name (cards: their heading)
+        std::wstring description;           ///< its description, or ""
+        std::vector<std::wstring> choices;  ///< its drop-down's choices, or the cards' names
+        bool advanced = false;              ///< shown only with "Show advanced settings"
+    };
+    /// Every row a user can find, shown or not (a block, the preview, isn't one).
+    /// @return The rows.
+    std::vector<Entry> entries() const;
+    /// Brings a row into view as Find a setting opens it: the advanced settings on if it's one of them, scrolled to,
+    /// its outline flashed once. A nested row whose parent is off shows its parent.
+    /// @param row The row's place (Entry::row).
+    void reveal(int row);
+    /// The row whose outline flashes now, for tests.
+    /// @return Its place, or -1.
+    int flashing() const { return flash_; }
+    /// The page a window is, if it's one.
+    /// @param wnd The window.
+    /// @return The page, or nullptr.
+    static Page* of(HWND wnd);
     /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
     /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
@@ -386,6 +409,7 @@ private:
     std::wstring footnote_;                  ///< footnote(), or ""
     RECT footnote_rect_{};                   ///< where it is
     int scroll_ = 0;                         ///< pixels scrolled down
+    int flash_ = -1;                         ///< the row reveal() outlines for a moment, or -1
     int height_ = 0;                         ///< the content's height
 };
 
