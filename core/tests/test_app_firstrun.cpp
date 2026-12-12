@@ -166,5 +166,29 @@ static void test_model_download() {
     EXPECT_HAS("| start=on", "firstrun next");
 }
 
+// Every step in the light theme, for the PR's screenshots and to see the theme reach every step; then the Model step
+// as Windows 10 draws it (--compat win10: Segoe UI, Segoe MDL2 Assets, a flat frame).
+static void test_light_and_windows_10() {
+    for (bool win10 : {false, true}) {
+        std::string name = win10 ? "firstrun-win10" : "firstrun-light";
+        if (win10) app_test::stop_app();  // one copy runs at a time: the next start would hand over to it
+        // Windows 10 with Whisper's cards (Balanced on disk); the light walk with the test engine, which has no
+        // language settings: no step 4.
+        start_app(name, false, win10 ? L"plugins" : L"test-plugins",
+                  std::wstring(L"--debug ") + (win10 ? L"--compat win10 " : L"") + L"--models-dir \"" +
+                      models_dir(name, {win10 ? "ggml-small-q5_1.bin" : "echo-tiny.bin"}) + L"\"");
+        EXPECT_HAS("ok theme=light", "theme light");
+        EXPECT("ok visible=1 step=1/6", "firstrun show");
+        if (win10) EXPECT_HAS("frame=flat", "shell");
+        for (int step : win10 ? std::vector<int>{1, 2, 3, 4, 5} : std::vector<int>{1, 2, 3, 5, 6}) {
+            if (step > 1) EXPECT_HAS("step=" + std::to_string(step) + "/6", "firstrun next");
+            if (win10 && step != 5) continue;
+            EXPECT("ok", "screenshot firstrun " + tmp("firstrun-" + std::to_string(step) + "-" +
+                                                      (win10 ? "light-win10" : "light") + ".png"));
+        }
+    }
+}
+
 RTY_APP_TESTS(RUN_TEST(test_walk_and_skip); RUN_TEST(test_first_start_shows_it);
-              RUN_TEST(test_summary_names_the_languages); RUN_TEST(test_model_download);)
+              RUN_TEST(test_summary_names_the_languages); RUN_TEST(test_model_download);
+              RUN_TEST(test_light_and_windows_10);)
