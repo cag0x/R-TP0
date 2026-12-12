@@ -43,7 +43,8 @@
 #include <thread>
 #include <shellapi.h>
 #include <dwmapi.h>
-#include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
+#include <windowsx.h>  // GET_X_LPARAM
+#include <objidl.h>    // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cstdio>
 #include <cstdlib>
@@ -70,10 +71,21 @@ static const UINT CLOSE_HOVER_MS = 500;  ///< how long the mouse is over the sub
 static const wchar_t* const EDIT_HINT = L"Drag to move the subtitle, drag its sides to change its width";
 static const int MIN_WIDTH = 200;      ///< the subtitle's narrowest, in pixels at 100 % (scaled with px())
 static const int DEFAULT_HEIGHT = 80;  ///< the subtitle's height before its first text, at 100 % (px())
-static const int SNAP_REACH = 10;      ///< pixels a dragged subtitle snaps from, at 100 % (scaled with px())
-/// Edit mode: while the settings window is up, the subtitle can be moved and resized.
-/// @return True in edit mode.
+static const int SNAP_REACH = 8;       ///< pixels a dragged subtitle snaps from, at 100 % (its monitor's scaling)
+static POINT g_grab{};                 ///< a move's grab: the cursor minus the window's top left (WM_ENTERSIZEMOVE)
+/// Move mode (the Subtitles page's Move, the tray's "Move subtitle"): the subtitle can be moved and resized, with a
+/// dashed frame and Done and Reset under it, until Done, Enter or Esc.
+/// @return True in move mode.
 static bool editing();
+static bool g_moving = false;           ///< in move mode
+static RECT g_move_from{};              ///< where the subtitle was when move mode began: Esc puts it back
+static HWND g_move_bar = nullptr;       ///< Done and Reset under the subtitle in move mode
+static rty::render::Image g_bar_image;  ///< what the bar shows
+static RECT g_bar_done{};               ///< the bar's Done, in its pixels
+static RECT g_bar_reset{};              ///< its Reset
+/// Draws the move bar and puts it under the subtitle; hides it out of move mode.
+/// @param hwnd The subtitle window.
+static void place_move_bar(HWND hwnd);
 static int g_exit_prompt = 0;  ///< a first Esc was pressed, the subtitle asks to confirm: 1 exit, 2 cancel the download
 static bool g_hover = false;   ///< the mouse is over the subtitle
 static bool g_close_shown = false;                       ///< the close button is up (after CLOSE_HOVER_MS of hover)
@@ -715,7 +727,9 @@ static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
 /// @param width The subtitle's width in pixels.
 /// @return The area, in the subtitle's pixels.
 static RECT close_area(int width) {
-    RECT b = rty::render::close_button(width, g_style.scale);
+    // At the box's corner: it hugs the text (the last drawn image says where); the window's width before the first.
+    RECT b = rty::render::close_button(g_image.box_right && g_image.width == width ? g_image.box_right : width,
+                                       g_style.scale);
     return {b.right - rty::app::px(32), 0, b.right, rty::app::px(32)};
 }
 
@@ -747,11 +761,16 @@ static void relayout(HWND hwnd) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
     }
+    if (editing() && !g_hover) {  // move mode: a dashed frame; the hover's solid one says it can be grabbed
+        COLORREF a = g_window->colors().accent;
+        rty::render::draw_move_frame(image, {GetRValue(a), GetGValue(a), GetBValue(a), 255}, g_style.scale);
+    }
     if (g_close_shown) rty::render::draw_close_button(image, g_style, g_shake ? rty::app::px(SHAKE[g_shake - 1]) : 0);
     DeleteObject(g_image.bitmap);
     g_image = image;
 
     show_image(hwnd, {r.left, r.top}, image);  // the top stays put: new lines go below, so read lines never move (user)
+    place_move_bar(hwnd);
 }
 
 /// The Shortcuts page: global hotkeys (they work while a game has focus). The hotkey id is the index + 1.
@@ -890,7 +909,7 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     return "ok " + key + "=" + value;
 }
 
-static bool editing() { return g_window && g_window->visible(); }
+static bool editing() { return g_moving; }
 
 static HWND g_anchor_window = nullptr;     ///< shows the anchor lines while the subtitle is dragged
 static rty::render::Image g_anchor_image;  ///< what it shows
@@ -984,10 +1003,30 @@ static void drag(HWND hwnd, RECT& r, bool free) {
     MONITORINFOEXW mi = monitor_of(r);
     Snap s{};
     if (!free) {
-        s = anchors_of(r, mi.rcMonitor, rty::app::px(SNAP_REACH));
+        s = anchors_of(r, mi.rcMonitor, MulDiv(SNAP_REACH, (int)GetDpiForWindow(hwnd), 96));
         OffsetRect(&r, s.x.set ? s.x.delta : 0, s.y.set ? s.y.delta : 0);
     }
     show_anchors(hwnd, mi, s);
+}
+
+/// One step of a move, from where the mouse really is (greta, after 0.1.0's report that a snapped subtitle wouldn't
+/// come off a line): Windows proposes the last, snapped place plus the mouse's small step, which lands within the
+/// reach again; the place is taken from the cursor and the grab instead, then snapped, so pulling past the reach
+/// always lets go, and the subtitle never drifts from the mouse.
+/// @param hwnd The subtitle window.
+/// @param r Windows' proposed place (only its size is used); gets the place.
+/// @param cursor The cursor, in screen pixels.
+/// @param free True to not snap (Alt held).
+static void move_step(HWND hwnd, RECT& r, POINT cursor, bool free) {
+    OffsetRect(&r, cursor.x - g_grab.x - r.left, cursor.y - g_grab.y - r.top);
+    drag(hwnd, r, free);
+}
+
+/// The subtitle's first place: centered on the main screen, 60 % of its width, its top at 3/4 of its height.
+/// @return The window's rectangle; its height is rty::app::px(DEFAULT_HEIGHT) until the text sets it.
+static RECT default_place() {
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = sw * 6 / 10;
+    return {(sw - w) / 2, sh * 3 / 4, (sw - w) / 2 + w, sh * 3 / 4 + rty::app::px(DEFAULT_HEIGHT)};
 }
 
 /// The subtitle's place: [subtitle] x, y (its top left) and width, saved when a move ends. An axis on an anchor line
@@ -997,8 +1036,7 @@ static void drag(HWND hwnd, RECT& r, bool free) {
 /// @param settings The settings file.
 /// @return The window's rectangle; its height is rty::app::px(DEFAULT_HEIGHT) until the text sets it.
 static RECT subtitle_place(const rty::settings::Store& settings) {
-    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = sw * 6 / 10;
-    RECT place{(sw - w) / 2, sh * 3 / 4, (sw - w) / 2 + w, sh * 3 / 4 + rty::app::px(DEFAULT_HEIGHT)};
+    RECT place = default_place();
     long v[3];
     const char* keys[] = {"x", "y", "width"};
     for (int i = 0; i < 3; ++i) {
@@ -1064,6 +1102,90 @@ static void save_place(HWND hwnd) {
     g_settings->set("subtitle", "units", "screen");  // real pixels: see migrate_place
     LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld, anchors x '%s' y '%s'", r.left, r.top, r.right - r.left,
              g_settings->get("subtitle", "anchor_x", "").c_str(), g_settings->get("subtitle", "anchor_y", "").c_str());
+}
+
+// Centered under the subtitle, or above it when there's no room below on its screen.
+static void place_move_bar(HWND hwnd) {
+    if (!g_moving || !IsWindowVisible(hwnd)) {
+        if (g_move_bar) ShowWindow(g_move_bar, SW_HIDE);
+        return;
+    }
+    if (!g_move_bar)  // never activated: the subtitle keeps the keys (Enter, Esc)
+        g_move_bar =
+            CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"rty-move-bar",
+                            L"Move subtitle", WS_POPUP, 0, 0, 0, 0, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    const auto& p = g_window->colors();  // the window's colors, not the subtitle's: readable over any game
+    auto rgba = [](COLORREF c) { return rty::color::Rgba{GetRValue(c), GetGValue(c), GetBValue(c), 255}; };
+    rty::render::Image image = rty::render::draw_move_bar(
+        {rgba(p.surface), rgba(p.border), rgba(p.text), rgba(p.muted), rgba(p.accent), rgba(p.accent_text)},
+        g_style.scale, g_bar_done, g_bar_reset);
+    if (!g_move_bar || !image.bitmap) return;
+    DeleteObject(g_bar_image.bitmap);
+    g_bar_image = image;
+    RECT r;
+    GetWindowRect(hwnd, &r);
+    RECT work = monitor_of(r).rcWork;
+    int gap = rty::app::px(8), x = (r.left + r.right - image.width) / 2, y = r.bottom + gap;
+    if (y + image.height > work.bottom) y = r.top - gap - image.height;
+    show_image(g_move_bar, {x, y}, image);
+    SetWindowPos(g_move_bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+/// Starts move mode: the subtitle takes drags and Enter or Esc; the bar shows Done and Reset.
+/// @param hwnd The subtitle window.
+/// @return False if the subtitle is hidden.
+static bool start_moving(HWND hwnd) {
+    if (!IsWindowVisible(hwnd)) return false;
+    if (!g_moving) {
+        GetWindowRect(hwnd, &g_move_from);
+        g_moving = true;
+        LOG_INFO(g_log, "move mode");
+    }
+    relayout(hwnd);             // the frame, the hint, the bar
+    SetForegroundWindow(hwnd);  // Enter and Esc come here
+    return true;
+}
+
+/// Ends move mode.
+/// @param hwnd The subtitle window.
+/// @param keep True (Done, Enter) to keep the new place; false (Esc) to put it back where move mode began.
+static void stop_moving(HWND hwnd, bool keep) {
+    if (!g_moving) return;
+    RECT r;
+    GetWindowRect(hwnd, &r);
+    if (!keep)
+        SetWindowPos(hwnd, nullptr, g_move_from.left, g_move_from.top, g_move_from.right - g_move_from.left,
+                     r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    g_moving = false;
+    hide_anchors();
+    save_place(hwnd);
+    relayout(hwnd);
+    LOG_INFO(g_log, "move mode ended: %s", keep ? "done" : "cancelled");
+}
+
+/// Puts the subtitle back at its first place (default_place()). In move mode Done keeps it and Esc undoes it;
+/// otherwise (the Subtitles page's Reset) it's saved at once.
+/// @param hwnd The subtitle window.
+static void reset_place(HWND hwnd) {
+    RECT d = default_place(), r;
+    GetWindowRect(hwnd, &r);
+    SetWindowPos(hwnd, nullptr, d.left, d.top, d.right - d.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!g_moving) save_place(hwnd);
+    LOG_INFO(g_log, "subtitle back at its first place");
+}
+
+/// The move bar's procedure: a click on Done or Reset.
+/// @wndproc
+static LRESULT CALLBACK move_bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_LBUTTONUP) {
+        POINT pt{(short)LOWORD(lp), (short)HIWORD(lp)};
+        HWND subtitle = GetWindow(hwnd, GW_OWNER);
+        if (PtInRect(&g_bar_done, pt)) stop_moving(subtitle, true);
+        if (PtInRect(&g_bar_reset, pt)) reset_place(subtitle);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 /// Whether a screen point is on the close button, while it's up.
@@ -1135,10 +1257,11 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt.x, pt.y));
         SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
     } else if (std::sscanf(arg.c_str(), "drag %ld %ld", &x, &y) == 2) {
+        // As the mouse would: held at its top left; Windows' proposal is where it is now (snapped or not).
         RECT r;
         GetWindowRect(hwnd, &r);
-        OffsetRect(&r, x - r.left, y - r.top);
-        drag(hwnd, r, arg.size() > 5 && arg.substr(arg.size() - 5) == " free");
+        g_grab = {0, 0};
+        move_step(hwnd, r, {x, y}, arg.size() > 5 && arg.substr(arg.size() - 5) == " free");
         SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     } else if (arg == "drop") {
         hide_anchors();
@@ -1163,16 +1286,25 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         tool.lpszText = text;
         SendMessageW(g_close_tip, TTM_GETTEXTW, std::size(text), (LPARAM)&tool);
         return "ok " + narrow(text);
+    } else if (arg == "move") {
+        if (!start_moving(hwnd)) return "err the subtitle is hidden";
+    } else if (arg == "done" || arg == "cancel") {
+        stop_moving(hwnd, arg == "done");
+    } else if (arg == "reset") {
+        reset_place(hwnd);
+    } else if (arg == "key enter" || arg == "key esc") {  // as if pressed while the subtitle has the keys
+        SendMessageW(hwnd, WM_KEYDOWN, arg == "key enter" ? VK_RETURN : VK_ESCAPE, 0);
     } else if (!arg.empty()) {
         return "err usage: subtitle [place <x> <y> <width> | hit <x> <y> | hover | leave | click <x> <y> | "
-               "drag <x> <y> [free] | drop | tip [show]]";
+               "drag <x> <y> [free] | drop | tip [show] | move | done | cancel | reset | key enter|esc]";
     }
     RECT r;
     GetWindowRect(hwnd, &r);
-    char out[128];
-    std::snprintf(out, sizeof out, "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d shake=%d",
-                  r.left, r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
-                  editing() && g_hover ? 1 : 0, g_shake ? 1 : 0);
+    char out[160];
+    std::snprintf(out, sizeof out,
+                  "ok x=%ld y=%ld width=%ld height=%ld editing=%d close=%d highlight=%d shake=%d box=%d-%d", r.left,
+                  r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, g_close_shown ? 1 : 0,
+                  editing() && g_hover ? 1 : 0, g_shake ? 1 : 0, g_image.box_left, g_image.box_right);
     Snap s = anchors_of(r, monitor_of(r).rcMonitor, 0);
     auto name = [](const rty::anchors::Anchor& a) {
         return a.set ? std::to_string(a.line).substr(0, 6) + ":" + PART_NAMES[(int)a.part] : std::string("free");
@@ -1244,6 +1376,7 @@ static std::vector<rty::app::TrayItem> tray_menu() {
                      widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo))});
     const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
     items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
+    items.push_back({"move", L"Move subtitle"});
     rty::app::TrayItem setup{"setup", L"Setup"};
     std::string current = rty::app::current_setup();
     for (auto& s : rty::app::setups()) {
@@ -1270,6 +1403,8 @@ static std::vector<rty::app::TrayItem> tray_menu() {
 static bool tray_pick(HWND hwnd, const std::string& id) {
     if (id == "listen" || id == "subtitle")
         run_shortcut(id);
+    else if (id == "move")
+        start_moving(hwnd);
     else if (id == "settings")
         g_window->set_visible(true);
     else if (id == "debug" && g_debug_window)
@@ -1409,15 +1544,17 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
                       : which == "tip"      ? g_close_tip
                       : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
+                      : which == "movebar"  ? g_move_bar
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview|firstrun> "
+            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview|firstrun|movebar> "
                    "<path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
         // The subtitle is saved from its own image, so the PNG keeps its transparency.
         bool saved = target == hwnd              ? rty::save_dib_png(g_image.bitmap, path)
                      : target == g_anchor_window ? rty::save_dib_png(g_anchor_image.bitmap, path)
+                     : target == g_move_bar      ? rty::save_dib_png(g_bar_image.bitmap, path)
                                                  : rty::save_screenshot(target, path);
         return saved ? "ok" : "err can't save the screenshot";
     }
@@ -1811,7 +1948,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) on_escape(hwnd);
+        if (g_moving && (wp == VK_RETURN || wp == VK_ESCAPE))
+            stop_moving(hwnd, wp == VK_RETURN);
+        else if (wp == VK_ESCAPE)
+            on_escape(hwnd);
         return 0;
     case WM_MOUSEMOVE:
         pointer_over(hwnd, TME_LEAVE);
@@ -1847,12 +1987,25 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GETMINMAXINFO:
         ((MINMAXINFO*)lp)->ptMinTrackSize.x = rty::app::px(MIN_WIDTH);
         return 0;
-    case WM_WINDOWPOSCHANGED:  // a new width: redraw at it (the height follows the text)
-        if (!(((WINDOWPOS*)lp)->flags & SWP_NOSIZE) && ((WINDOWPOS*)lp)->cx != g_image.width) relayout(hwnd);
+    case WM_WINDOWPOSCHANGED:  // a new width: redraw at it (the height follows the text); the bar follows a move
+        if (!(((WINDOWPOS*)lp)->flags & SWP_NOSIZE) && ((WINDOWPOS*)lp)->cx != g_image.width)
+            relayout(hwnd);
+        else if (!(((WINDOWPOS*)lp)->flags & SWP_NOMOVE))
+            place_move_bar(hwnd);
         break;
-    case WM_MOVING:  // Alt held: no snapping
-        drag(hwnd, *(RECT*)lp, GetKeyState(VK_MENU) < 0);
+    case WM_ENTERSIZEMOVE: {  // where the mouse holds it, for move_step()
+        POINT c;
+        RECT w;
+        GetCursorPos(&c);
+        GetWindowRect(hwnd, &w);
+        g_grab = {c.x - w.left, c.y - w.top};
+        break;
+    }
+    case WM_MOVING: {  // Alt held: no snapping
+        DWORD at = GetMessagePos();
+        move_step(hwnd, *(RECT*)lp, {GET_X_LPARAM(at), GET_Y_LPARAM(at)}, GetKeyState(VK_MENU) < 0);
         return TRUE;
+    }
     case WM_EXITSIZEMOVE:
         hide_anchors();
         save_place(hwnd);
@@ -1932,6 +2085,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = L"rty-subtitle";
     RegisterClassW(&wc);
+    WNDCLASSW bar{};
+    bar.lpfnWndProc = move_bar_proc;
+    bar.hInstance = inst;
+    bar.hCursor = LoadCursor(nullptr, IDC_HAND);
+    bar.lpszClassName = L"rty-move-bar";
+    RegisterClassW(&bar);
 
     // Subtitle box: where the user left it; it grows downward.
     RECT place = subtitle_place(settings);
@@ -1977,7 +2136,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             if (f.name == name) return f.value;
         return "";
     };
-    debug.on_visible = [hwnd](bool) { relayout(hwnd); };  // the edit hint comes and goes
+    debug.subtitles_page().on_move = [hwnd] { start_moving(hwnd); };
+    debug.subtitles_page().on_reset = [hwnd] { reset_place(hwnd); };
     // The debug window, only for developers (`--debug`): made now, so it shows the log from here on.
     std::unique_ptr<rty::app::DebugWindow> debug_window;
     for (int i = 1; i < argc; ++i)
@@ -2118,7 +2278,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_router = &router;
     router.proxy = [](const rty::models::Result& r) { return g_streams->proxy(r); };
     router.observe = [](const rty::models::Result& r) { g_streams->observe(r); };
-    debug.set_outputs(&router);
+    std::map<std::string, rty::app::OutputLabel> output_labels;  // plain names (Info, #78), not file names
+    for (auto& o : g_outputs) {
+        const auto* info = plugins.find(o.host->name())->info;
+        output_labels[o.host->name()] = {widen(info->display_name ? info->display_name : ""),
+                                         widen(info->description ? info->description : "")};
+    }
+    debug.set_outputs(&router, output_labels);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
     g_pipeline = &pipeline;
     {

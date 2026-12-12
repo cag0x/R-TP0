@@ -4,6 +4,7 @@
 #include "rty/app/controls.h"
 #include <cwctype>
 #include <algorithm>
+#include <memory>
 #include <commctrl.h>
 #include <windowsx.h>
 #include <objidl.h>
@@ -26,6 +27,9 @@ static const int SLIDER_W = 180;       ///< a slider's track
 static const int SLIDER_VALUE_W = 64;  ///< its value at the right
 static const int DROPDOWN_MIN = 220;   ///< SPEC section 2
 static const int RIGHT_GAP = 24;       ///< between the card and the page's scroll bar
+static const int CARD_MIN_W = 140;     ///< add_cards(): a card's least width
+static const int CARD_H = 104;         ///< a card's height: 10 + its 56 px sample + 8 + its name (20) + 10
+static const int CARD_GAP = 8;         ///< between cards
 
 /// A GDI+ color from a COLORREF.
 /// @param c The color.
@@ -352,7 +356,7 @@ void Page::set_radio(HWND radio) {
             if (c.wnd == radio) group = r.group;
     for (auto& r : rows_)
         for (auto& c : r.controls)
-            if (c.kind == "radio" && r.group == group) {
+            if ((c.kind == "radio" || c.kind == "card") && r.group == group) {
                 SendMessageW(c.wnd, BM_SETCHECK, c.wnd == radio ? BST_CHECKED : BST_UNCHECKED, 0);
                 InvalidateRect(c.wnd, nullptr, TRUE);
             }
@@ -711,6 +715,11 @@ void Page::arrange() {
                 if (r.group != (int)g) continue;
                 r.shown = row_shown(r);
                 if (!r.shown) continue;
+                if (int h = special_height(r, width)) {
+                    r.rect = {0, y, width, y + h};
+                    y += h;
+                    continue;
+                }
                 int indent = r.parent >= 0 ? px(NEST) : 0;
                 // Drop-downs give way when the controls pass 55 % of the row; a path only down to its label's width (at
                 // least 30 % of the row stays for the label and its description).
@@ -754,6 +763,12 @@ void Page::arrange() {
                         if (c.kind == "dropdown") c.shown_w = common;
             group.card.bottom = y;
         }
+        footnote_rect_ = {};
+        if (!footnote_.empty()) {
+            y += px(12);
+            footnote_rect_ = {px(4), y, width, y + wrapped_height(dc, fonts_.small, footnote_, width - px(4))};
+            y = footnote_rect_.bottom;
+        }
         ReleaseDC(wnd_, dc);
         height_ = y + px(GROUP_GAP);
         if (gap || height_ <= (int)client.bottom) break;
@@ -780,6 +795,24 @@ void Page::arrange() {
     if (intro_) place(intro_, 0, 0, intro_w, intro_h_, true);
     for (auto& r : rows_) {
         bool show = r.shown && !IsRectEmpty(&groups_[r.group].card);
+        if (!r.controls.empty() && (r.controls[0].kind == "block" || r.controls[0].kind == "card")) {
+            place(r.label, 0, r.rect.top, 0, 0, false);  // no label column
+            if (r.controls[0].kind == "block") {
+                place(r.controls[0].wnd, r.rect.left, r.rect.top, r.rect.right - r.rect.left,
+                      r.rect.bottom - r.rect.top, show);
+                continue;
+            }
+            int n = 0, w = r.rect.right - r.rect.left;
+            for (auto& c : r.controls) n += !c.hidden;
+            int per = std::clamp(w / px(CARD_MIN_W + CARD_GAP), 1, std::max(n, 1));
+            int cw = (w - (per - 1) * px(CARD_GAP)) / per, i = 0;
+            for (auto& c : r.controls) {
+                place(c.wnd, (i % per) * (cw + px(CARD_GAP)), r.rect.top + (i / per) * px(CARD_H + CARD_GAP), cw,
+                      px(CARD_H), show && !c.hidden);
+                i += !c.hidden;
+            }
+            continue;
+        }
         int indent = r.parent >= 0 ? px(NEST) : 0;
         int right = r.rect.right - px(PAD);
         int mid = (r.rect.top + r.rect.bottom) / 2;
@@ -822,6 +855,11 @@ void Page::arrange() {
     InvalidateRect(wnd_, nullptr, TRUE);
 }
 
+void Page::footnote(const std::wstring& text) {
+    footnote_ = text;
+    arrange();
+}
+
 void Page::scroll_to_bottom() { SendMessageW(wnd_, WM_VSCROLL, SB_BOTTOM, 0); }
 
 std::vector<std::string> Page::describe() const {
@@ -829,6 +867,23 @@ std::vector<std::string> Page::describe() const {
     if (intro_) out.push_back("intro: " + narrow(text_of(intro_)));
     for (auto& r : rows_) {
         if (!r.shown || IsRectEmpty(&groups_[r.group].card)) continue;
+        if (!r.controls.empty() && r.controls[0].kind == "block") {
+            out.push_back("block: " + narrow(text_of(r.controls[0].wnd)));
+            continue;
+        }
+        if (!r.controls.empty() && r.controls[0].kind == "card") {  // "cards: A* | B", * the picked one
+            std::string line = groups_[r.group].heading.empty() ? "" : narrow(groups_[r.group].heading) + " › ";
+            line += "cards:";
+            const char* sep = " ";
+            for (auto& c : r.controls) {
+                if (c.hidden) continue;
+                line +=
+                    sep + narrow(text_of(c.wnd)) + (SendMessageW(c.wnd, BM_GETCHECK, 0, 0) == BST_CHECKED ? "*" : "");
+                sep = " | ";
+            }
+            out.push_back(line);
+            continue;
+        }
         std::string line = r.parent >= 0 ? "  " : "";
         if (!groups_[r.group].heading.empty()) line += narrow(groups_[r.group].heading) + " › ";
         line += narrow(text_of(r.label)) + ":";
@@ -866,7 +921,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             c->typed(text_of(c->wnd));
         } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
             c->clicked();
-        } else if (c->kind == "radio" && code == BN_CLICKED) {
+        } else if ((c->kind == "radio" || c->kind == "card") && code == BN_CLICKED) {
             bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             set_radio(c->wnd);
             if (!was && c->clicked) c->clicked();
@@ -898,6 +953,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "toggle") return draw_toggle(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
+        if (c && c->kind == "card") return draw_card(*(NMCUSTOMDRAW*)lp, *c);
         if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link"))
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
@@ -1056,6 +1112,7 @@ void Page::paint(HDC dc) {
             DrawTextW(dc, group.heading.c_str(), -1, &hr, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
             SelectObject(dc, old);
         }
+        if (group.bare) continue;
         Gdiplus::RectF r((float)group.card.left, (float)(group.card.top - scroll_),
                          (float)(group.card.right - group.card.left - 1),
                          (float)(group.card.bottom - group.card.top - 1));
@@ -1085,9 +1142,17 @@ void Page::paint(HDC dc) {
     for (size_t i = 0; i + 1 < rows_.size(); ++i) {  // a line between rows of a card
         const Row& r = rows_[i];
         if (!r.shown || IsRectEmpty(&groups_[r.group].card)) continue;
-        if (r.rect.bottom >= groups_[r.group].card.bottom) continue;
+        if (r.rect.bottom >= groups_[r.group].card.bottom || groups_[r.group].bare) continue;
         float y = (float)(r.rect.bottom - scroll_);
         g.DrawLine(&border, (float)r.rect.left + 1, y, (float)r.rect.right - 2, y);
+    }
+    if (!footnote_.empty()) {
+        RECT f = footnote_rect_;
+        OffsetRect(&f, 0, -scroll_);
+        SetTextColor(dc, palette_.muted);
+        HGDIOBJ old = SelectObject(dc, fonts_.small);
+        DrawTextW(dc, footnote_.c_str(), -1, &f, DT_WORDBREAK | DT_NOPREFIX);
+        SelectObject(dc, old);
     }
 }
 
@@ -1187,6 +1252,101 @@ void Page::intro(const std::wstring& text) {
     else
         SetWindowTextW(intro_, text.c_str());
     arrange();
+}
+
+HWND Page::block(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint) {
+    group(L"");
+    groups_.back().bare = true;
+    RowId r = row(L"", L"");
+    Control c;
+    c.wnd = make(L"STATIC", name, SS_OWNERDRAW);  // its window text names it for screen readers
+    c.kind = "block";
+    c.height = px(height);
+    c.paint = std::move(paint);
+    return add(r, std::move(c));
+}
+
+std::vector<HWND> Page::add_cards(const std::wstring& heading, const std::vector<std::wstring>& names, int selected,
+                                  std::function<void(int, HDC, const RECT&, const Palette&)> paint,
+                                  std::function<void(int)> chosen) {
+    group(heading);
+    groups_.back().bare = true;
+    RowId r = row(L"", L"");
+    auto shared = std::make_shared<std::function<void(int, HDC, const RECT&, const Palette&)>>(std::move(paint));
+    std::vector<HWND> out;
+    for (size_t i = 0; i < names.size(); ++i) {
+        Control c;
+        // Radio buttons, custom-drawn as cards: the first starts the set, so arrow keys move inside it.
+        c.wnd = make(L"BUTTON", names[i], WS_TABSTOP | BS_RADIOBUTTON | (i == 0 ? WS_GROUP : 0));
+        SendMessageW(c.wnd, BM_SETCHECK, (int)i == selected ? BST_CHECKED : BST_UNCHECKED, 0);
+        c.kind = "card";
+        int at = (int)i;
+        c.paint = [shared, at](HDC dc, const RECT& rc, const Palette& p) { (*shared)(at, dc, rc, p); };
+        c.clicked = [chosen, at] {
+            if (chosen) chosen(at);
+        };
+        out.push_back(add(r, std::move(c)));
+    }
+    return out;
+}
+
+void Page::show_card(HWND card, bool shown) {
+    Control* c = find(card);
+    if (!shown && c && SendMessageW(card, BM_GETCHECK, 0, 0) == BST_CHECKED) return;  // none would be picked
+    if (c && c->hidden == shown) {
+        c->hidden = !shown;
+        arrange();
+    }
+}
+
+int Page::special_height(const Row& r, int width) const {
+    if (r.controls.empty()) return 0;
+    if (r.controls[0].kind == "block") return r.controls[0].height;
+    if (r.controls[0].kind != "card") return 0;
+    int n = 0;
+    for (auto& c : r.controls) n += !c.hidden;
+    int per = std::clamp(width / px(CARD_MIN_W + CARD_GAP), 1, std::max(n, 1));
+    int lines = std::max((n + per - 1) / per, 1);
+    return lines * px(CARD_H) + (lines - 1) * px(CARD_GAP);
+}
+
+LRESULT Page::draw_card(NMCUSTOMDRAW& draw, const Control& c) {
+    if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    RECT rc = draw.rc;
+    FillRect(draw.hdc, &rc, bg_);
+    bool picked = SendMessageW(c.wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    {
+        Gdiplus::Graphics g(draw.hdc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        float edge = (float)px(picked ? 2 : 1);
+        Gdiplus::RectF r((float)rc.left + edge / 2, (float)rc.top + edge / 2, (float)(rc.right - rc.left) - edge - 1,
+                         (float)(rc.bottom - rc.top) - edge - 1);
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(palette_.radius), path);
+        Gdiplus::SolidBrush fill(gp(palette_.surface));
+        g.FillPath(&fill, &path);
+        Gdiplus::Pen pen(gp(picked ? palette_.accent : palette_.border), edge);
+        g.DrawPath(&pen, &path);
+        if (draw.uItemState & CDIS_FOCUS && !(SendMessageW(c.wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+            float out = (float)px(3);  // the focus ring, outside the card
+            Gdiplus::RectF f(r.X - out, r.Y - out, r.Width + 2 * out, r.Height + 2 * out);
+            Gdiplus::GraphicsPath ring;
+            rounded(f, (float)px(palette_.radius) + out, ring);
+            Gdiplus::Pen focus(gp(palette_.focus), (float)px(2));
+            g.DrawPath(&focus, &ring);
+        }
+    }
+    RECT sample = {rc.left + px(10), rc.top + px(10), rc.right - px(10), rc.top + px(66)};  // #54: 56 px, 10 px in
+    if (c.paint) c.paint(draw.hdc, sample, palette_);
+    RECT name = {rc.left + px(6), rc.top + px(74), rc.right - px(6), rc.bottom - px(10)};
+    SetBkMode(draw.hdc, TRANSPARENT);
+    SetTextColor(draw.hdc, palette_.text);
+    HGDIOBJ old = SelectObject(draw.hdc, fonts_.text);
+    std::wstring text = text_of(c.wnd);
+    DrawTextW(draw.hdc, text.c_str(), -1, &name,
+              DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(draw.hdc, old);
+    return CDRF_SKIPDEFAULT;
 }
 
 }  // namespace rty::app

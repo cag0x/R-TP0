@@ -14,16 +14,8 @@ namespace rty::app {
 
 static const UINT WM_PICKER_DONE = WM_APP + 3;      ///< wParam: OK pressed, lParam: picker id
 static const UINT WM_OUTPUTS_REFRESH = WM_APP + 4;  ///< the router changed: refill the Outputs list
-static const int FONT_COMBO_ID = 100;               ///< the font list's control id
-static const int INT_EDIT_ID = 200;                 ///< + index into INT_FIELDS
-static const int COLOR_BUTTON_ID = 300;             ///< + index into COLOR_FIELDS
-static const int BOOL_CHECK_ID = 350;               ///< + index into BOOL_FIELDS
-/// The Settings page's names for render::COLOR_FIELDS, also the picker's title.
-static const wchar_t* const COLOR_LABELS[] = {L"Text color", L"Background color", L"Text border color",
-                                              L"Background border color"};
-static_assert(std::size(COLOR_LABELS) == std::size(rty::render::COLOR_FIELDS));
-static SettingsWindow* s_instance = nullptr;  ///< the one window, for its pages' background
-static const wchar_t ARROW[] = L" \u203a ";   ///< between a page's title and its sub-page's: "Plugins › VRChat"
+static SettingsWindow* s_instance = nullptr;        ///< the one window, for its pages' background
+static const wchar_t ARROW[] = L" \u203a ";         ///< between a page's title and its sub-page's: "Plugins › VRChat"
 
 /// The Windows "Choose your app mode" setting: dark when AppsUseLightTheme is 0.
 /// @return True if apps should be dark.
@@ -32,17 +24,6 @@ static bool system_prefers_dark() {
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
     return light == 0;
-}
-
-/// EnumFontFamiliesExW's callback: collects the font names, without the vertical ('@') variants.
-/// @param lf The font.
-/// @param tm Its metrics, unused.
-/// @param type Its type, unused.
-/// @param fonts The std::set<std::wstring> to add to.
-/// @return 1, to go on.
-static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW* tm, DWORD type, LPARAM fonts) {
-    if (lf->lfFaceName[0] != L'@') ((std::set<std::wstring>*)fonts)->insert(lf->lfFaceName);  // '@': vertical variants
-    return 1;
 }
 
 /// ASCII lower case.
@@ -80,27 +61,12 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
         return CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-settings-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr,
                                inst, nullptr);
     };
-    settings_page_ = page();
-    outputs_page_ = page();
-    outputs_list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Outputs",
-                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
-                                    0, 0, 0, 0, outputs_page_, nullptr, inst, nullptr);
-    SendMessageW(outputs_list_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-    ListView_SetExtendedListViewStyle(outputs_list_, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-    const wchar_t* const columns[] = {L"Output", L"Version", L"Status"};
-    const int widths[] = {220, 120, 300};
-    for (int i = 0; i < 3; ++i) {
-        LVCOLUMNW col{};
-        col.mask = LVCF_TEXT | LVCF_WIDTH;
-        col.pszText = (LPWSTR)columns[i];
-        col.cx = px(widths[i]);
-        ListView_InsertColumn(outputs_list_, i, &col);
-    }
-
-    SetWindowSubclass(outputs_list_, list_proc, 0, (DWORD_PTR)this);
-    build_settings_page(inst);
     apply_theme();
-    sync_settings();
+    subtitles_page_ = std::make_unique<SubtitlesPage>(
+        inst, *this, fonts_, palette_, style_, [this] { on_style_changed_(); },
+        [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
+               std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
+        log_);
     rebuild_nav();
     layout();
 }
@@ -114,97 +80,8 @@ SettingsWindow::~SettingsWindow() {
     DeleteObject(field_brush_);
 }
 
-void SettingsWindow::build_settings_page(HINSTANCE inst) {
-    const int label_w = px(170), control_w = px(260), row_h = px(36), x0 = px(16), y0 = px(16);
-    auto label = [&](const wchar_t* text, int row) {
-        HWND h = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, x0, y0 + row * row_h,
-                                 label_w, px(24), settings_page_, nullptr, inst, nullptr);
-        SendMessageW(h, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-    };
-
-    label(L"Font", 0);
-    font_combo_ = CreateWindowExW(0, WC_COMBOBOXW, L"",
-                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, x0 + label_w, y0,
-                                  control_w, px(400), settings_page_, (HMENU)(INT_PTR)FONT_COMBO_ID, inst, nullptr);
-    SendMessageW(font_combo_, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-    std::set<std::wstring> fonts;
-    LOGFONTW query{};
-    query.lfCharSet = DEFAULT_CHARSET;
-    HDC dc = GetDC(nullptr);
-    EnumFontFamiliesExW(dc, &query, add_font, (LPARAM)&fonts, 0);
-    ReleaseDC(nullptr, dc);
-    for (auto& f : fonts) SendMessageW(font_combo_, CB_ADDSTRING, 0, (LPARAM)f.c_str());
-
-    const wchar_t* const labels[] = {L"Font size (pt)",        L"Line spacing (%)",       L"Paragraph spacing (px)",
-                                     L"Sentences kept",        L"Linger (ms, 0 = never)", L"Text border width (px)",
-                                     L"Background border (px)"};
-    static_assert(std::size(labels) == std::size(render::INT_FIELDS));
-    for (size_t i = 0; i < std::size(render::INT_FIELDS); ++i) {
-        int row = (int)i + 1;
-        label(labels[i], row);
-        IntControl& c = ints_[i];
-        c.field = &render::INT_FIELDS[i];
-        c.edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER,
-                                 x0 + label_w, y0 + row * row_h, px(90), px(24), settings_page_,
-                                 (HMENU)(INT_PTR)(INT_EDIT_ID + i), inst, nullptr);
-        SendMessageW(c.edit, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-        c.spin =
-            CreateWindowExW(0, UPDOWN_CLASSW, nullptr,
-                            WS_CHILD | WS_VISIBLE | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,
-                            0, 0, 0, 0, settings_page_, nullptr, inst, nullptr);
-        SendMessageW(c.spin, UDM_SETBUDDY, (WPARAM)c.edit, 0);
-        SendMessageW(c.spin, UDM_SETRANGE32, c.field->min, c.field->max);
-    }
-
-    for (size_t i = 0; i < std::size(render::COLOR_FIELDS); ++i) {
-        int row = (int)(std::size(render::INT_FIELDS) + i) + 1;
-        label(COLOR_LABELS[i], row);
-        ColorControl& c = colors_[i];
-        c.field = &render::COLOR_FIELDS[i];
-        c.swatch = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, x0 + label_w,
-                                   y0 + row * row_h, px(48), px(24), settings_page_, nullptr, inst, nullptr);
-        c.button = CreateWindowExW(0, L"BUTTON", L"Change\u2026", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                   x0 + label_w + px(56), y0 + row * row_h, px(90), px(24), settings_page_,
-                                   (HMENU)(INT_PTR)(COLOR_BUTTON_ID + i), inst, nullptr);
-        SendMessageW(c.button, WM_SETFONT, (WPARAM)ui_font_, FALSE);
-    }
-
-    const wchar_t* const bool_labels[] = {L"Text border", L"Background border"};
-    static_assert(std::size(bool_labels) == std::size(render::BOOL_FIELDS));
-    for (size_t i = 0; i < std::size(render::BOOL_FIELDS); ++i) {
-        int row = (int)(std::size(render::INT_FIELDS) + std::size(render::COLOR_FIELDS) + i) + 1;
-        label(bool_labels[i], row);
-        bools_[i].field = &render::BOOL_FIELDS[i];
-        // Its text is its name for screen readers, cut off by the box's width: themed checkboxes ignore the dark
-        // text color, the label beside it shows the name.
-        bools_[i].check =
-            CreateWindowExW(0, L"BUTTON", bool_labels[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-                            x0 + label_w, y0 + row * row_h, check_width(), px(24), settings_page_,
-                            (HMENU)(INT_PTR)(BOOL_CHECK_ID + i), inst, nullptr);
-    }
-}
-
 void SettingsWindow::sync_settings() {
-    syncing_ = true;
-    SendMessageW(font_combo_, CB_SETCURSEL,
-                 SendMessageW(font_combo_, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)style_.font.c_str()), 0);
-    for (auto& c : ints_) SetWindowTextW(c.edit, std::to_wstring(style_.*c.field->field).c_str());
-    for (auto& c : colors_) InvalidateRect(c.swatch, nullptr, TRUE);
-    for (auto& c : bools_) SendMessageW(c.check, BM_SETCHECK, style_.*c.field->field ? BST_CHECKED : BST_UNCHECKED, 0);
-    syncing_ = false;
-}
-
-/// Opens our picker for c; one picker at a time, so an open one is cancelled first.
-/// @param c The color control.
-void SettingsWindow::pick_color(ColorControl& c) {
-    open_picker(
-        COLOR_LABELS[&c - colors_], style_.*c.field->field,
-        [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
-        [this, &c](bool ok) {
-            std::string value = color::format(style_.*c.field->field);
-            if (ok) LOG_INFO(log_, "style %s = %s", c.field->key, value.c_str());
-            return std::string(c.field->key) + "=" + value;
-        });
+    if (subtitles_page_) subtitles_page_->sync();
 }
 
 /// Opens the color picker. One picker at a time: an open one is cancelled first.
@@ -282,27 +159,31 @@ void SettingsWindow::clear_plugin_pages() {
     rebuild_nav();  // a plugin's page was shown: the first row is
 }
 
-void SettingsWindow::set_outputs(outputs::Router* router) {
+void SettingsWindow::set_outputs(outputs::Router* router, std::map<std::string, OutputLabel> labels) {
     outputs_ = router;
-    refresh_outputs();
+    outputs_page_.reset();
+    if (router) {
+        for (auto& p : plugin_pages_) labels[p->plugin()].page = true;  // a › to it
+        outputs_page_ = std::make_unique<OutputsPage>(
+            inst_, wnd_, fonts_, palette_, *router, std::move(labels),
+            [this](const std::string& name) {
+                if (name == "on-screen") return (void)select_page("subtitles");
+                for (size_t i = 0; i < nav_entries_.size(); ++i)
+                    for (auto& p : plugin_pages_)
+                        if (p->plugin() == name && nav_entries_[i].page == p->hwnd()) {
+                            SendMessageW(nav_, LB_SETCURSEL, i, 0);
+                            show_page((int)i);
+                        }
+            },
+            log_);
+        outputs_page_->on_switched = [this] { refresh_outputs(); };
+    }
+    rebuild_nav();
+    layout();
 }
 
 void SettingsWindow::refresh_outputs() {
-    syncing_ = true;  // checkbox changes made here aren't the user's
-    ListView_DeleteAllItems(outputs_list_);
-    for (size_t i = 0; outputs_ && i < outputs_->rows().size(); ++i) {
-        const auto& row = outputs_->rows()[i];
-        std::wstring name = widen(row.name), version = widen(row.version), status = widen(row.status);
-        LVITEMW item{};
-        item.mask = LVIF_TEXT;
-        item.iItem = (int)i;
-        item.pszText = name.data();
-        ListView_InsertItem(outputs_list_, &item);
-        ListView_SetItemText(outputs_list_, (int)i, 1, version.data());
-        ListView_SetItemText(outputs_list_, (int)i, 2, status.data());
-        ListView_SetCheckState(outputs_list_, (int)i, row.running);
-    }
-    syncing_ = false;
+    if (outputs_page_) outputs_page_->refresh();
     if (plugins_) plugins_->refresh(outputs_ ? outputs_->rows() : std::vector<outputs::Router::Row>{});
 }
 
@@ -310,13 +191,9 @@ std::string SettingsWindow::output_command(const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string name = arg.substr(0, sp), state = sp == std::string::npos ? "" : arg.substr(sp + 1);
     if (!outputs_ || (state != "on" && state != "off")) return "err usage: output <name> on|off";
-    for (size_t i = 0; i < outputs_->rows().size(); ++i) {
-        if (outputs_->rows()[i].name != name) continue;
-        ListView_SetCheckState(outputs_list_, (int)i, state == "on");  // notifies, as the user's click does
-        const auto& row = outputs_->rows()[i];
-        return std::string(row.running == (state == "on") ? "ok " : "err ") + name + " " + row.status;
-    }
-    return "err no output named " + name;
+    if (!outputs_page_->set(name, state == "on")) return "err no output named " + name;  // as the user's click
+    const auto* row = outputs_->find(name);
+    return std::string(row->running == (state == "on") ? "ok " : "err ") + name + " " + row->status;
 }
 
 std::vector<std::string> SettingsWindow::plain_settings() const {
@@ -359,9 +236,13 @@ void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
 }
 
 std::string SettingsWindow::page_rows(const std::string& plugin) {
-    if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_)) {
+    if ((plugin == "home" && home_) || (plugin == "speech model" && model_view_) || plugin == "subtitles" ||
+        (plugin == "outputs" && outputs_page_)) {
         std::string out = "ok";
-        for (auto& row : plugin == "home" ? home_->describe() : model_view_->describe())
+        for (auto& row : plugin == "home"           ? home_->describe()
+                         : plugin == "speech model" ? model_view_->describe()
+                         : plugin == "outputs"      ? outputs_page_->describe()
+                                                    : subtitles_page_->describe())
             out += (out == "ok" ? " " : " | ") + row;
         return out;
     }
@@ -390,6 +271,13 @@ std::string SettingsWindow::advanced(const std::string& arg) {
     std::string plugin = arg.substr(0, sp), on = sp == std::string::npos ? "" : arg.substr(sp + 1);
     if (!on.empty() && on != "on" && on != "off" && on != "bottom")
         return "err usage: advanced <plugin> [on|off|bottom]";
+    if (plugin == "subtitles") {
+        if (on == "bottom")
+            subtitles_page_->scroll_to_bottom();
+        else if (!on.empty())
+            subtitles_page_->set_advanced(on == "on");
+        return std::string("ok advanced=") + (subtitles_page_->advanced() ? "on" : "off");
+    }
     for (auto& p : plugin_pages_) {
         if (p->plugin() != plugin) continue;
         if (!p->has_advanced()) return "err " + plugin + " has no advanced settings";
@@ -448,22 +336,11 @@ std::string SettingsWindow::plugin_field(const std::string& arg) {
     return "err no settings page for plugin " + plugin;
 }
 
-void SettingsWindow::apply_color(ColorControl& c, color::Rgba color, bool announce) {
-    style_.*c.field->field = color;
-    InvalidateRect(c.swatch, nullptr, TRUE);
-    if (announce) LOG_INFO(log_, "style %s = %s", c.field->key, color::format(color).c_str());
-    on_style_changed_();
-}
-
 std::string SettingsWindow::picker_command(const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string verb = arg.substr(0, sp), rest = sp == std::string::npos ? "" : arg.substr(sp + 1);
     if (verb == "open") {
-        for (auto& c : colors_) {
-            if (rest != c.field->key) continue;
-            pick_color(c);
-            return "ok picker=" + rest;
-        }
+        if (subtitles_page_->pick(rest)) return "ok picker=" + rest;
         std::string keys;
         for (auto& f : render::COLOR_FIELDS) keys += (keys.empty() ? "" : "|") + std::string(f.key);
         return "err usage: picker open <" + keys + ">";
@@ -492,42 +369,6 @@ std::string SettingsWindow::picker_command(const std::string& arg) {
         return "ok " + picker_done_(verb == "ok");
     }
     return "err usage: picker open|mode|type|click|state|ok|cancel";
-}
-
-void SettingsWindow::on_command(WORD code, HWND control) {
-    if (syncing_) return;
-    if (control == font_combo_ && code == CBN_SELCHANGE) {
-        wchar_t name[LF_FACESIZE] = L"";
-        int sel = (int)SendMessageW(font_combo_, CB_GETCURSEL, 0, 0);
-        if (sel < 0 || SendMessageW(font_combo_, CB_GETLBTEXTLEN, sel, 0) >= LF_FACESIZE) return;
-        SendMessageW(font_combo_, CB_GETLBTEXT, sel, (LPARAM)name);
-        style_.font = name;
-        LOG_INFO(log_, "style font = %s", narrow(style_.font).c_str());
-        on_style_changed_();
-        return;
-    }
-    for (auto& c : colors_)
-        if (control == c.button && code == BN_CLICKED) return pick_color(c);
-    for (auto& c : bools_) {
-        if (control != c.check || code != BN_CLICKED) continue;
-        style_.*c.field->field = SendMessageW(c.check, BM_GETCHECK, 0, 0) == BST_CHECKED;
-        LOG_INFO(log_, "style %s = %s", c.field->key, style_.*c.field->field ? "true" : "false");
-        return on_style_changed_();
-    }
-    if (code != EN_CHANGE) return;
-    for (auto& c : ints_) {
-        if (control != c.edit) continue;
-        wchar_t text[16] = L"";
-        GetWindowTextW(c.edit, text, 16);
-        wchar_t* end;
-        long v = wcstol(text, &end, 10);
-        // Out of range or half-typed: wait for a valid number, keep the current style.
-        if (*end || end == text || v < c.field->min || v > c.field->max) return;
-        if (style_.*c.field->field == v) return;
-        style_.*c.field->field = (int)v;
-        LOG_INFO(log_, "style %s = %ld", c.field->key, v);
-        on_style_changed_();
-    }
 }
 
 bool SettingsWindow::set_theme(const std::string& id) {
@@ -566,18 +407,8 @@ void SettingsWindow::apply_theme() {
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
     const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(nav_, explorer, nullptr);
-    SetWindowTheme(outputs_list_, explorer, nullptr);
-    SetWindowTheme(ListView_GetHeader(outputs_list_), dark_ ? L"DarkMode_ItemsView" : nullptr, nullptr);
-    ListView_SetBkColor(outputs_list_, bg_rgb_);
-    ListView_SetTextBkColor(outputs_list_, bg_rgb_);
-    ListView_SetTextColor(outputs_list_, text_rgb_);
-    SetWindowTheme(font_combo_, cfd, nullptr);
-    for (auto& c : ints_) {
-        SetWindowTheme(c.edit, cfd, nullptr);
-        SetWindowTheme(c.spin, explorer, nullptr);
-    }
-    for (auto& c : colors_) SetWindowTheme(c.button, explorer, nullptr);
-    for (auto& c : bools_) SetWindowTheme(c.check, explorer, nullptr);
+    if (outputs_page_) outputs_page_->set_palette(palette_);
+    if (subtitles_page_) subtitles_page_->set_palette(palette_);
     for (auto& p : plugin_pages_) p->set_palette(palette_);
     if (home_) home_->set_palette(palette_);
     if (model_view_) model_view_->set_palette(palette_);
@@ -632,28 +463,12 @@ LRESULT SettingsWindow::color_control(HDC dc, bool field) {
     return (LRESULT)(field ? field_brush_ : bg_brush_);
 }
 
-/// The list's header reports its drawing to the list, not to us: its dark style keeps dark text unless set here.
-/// @subclassproc
-LRESULT CALLBACK SettingsWindow::list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
-    auto* self = (SettingsWindow*)ref;
-    if (msg == WM_NOTIFY && ((NMHDR*)lp)->code == NM_CUSTOMDRAW && self->dark_) {
-        auto* draw = (NMCUSTOMDRAW*)lp;
-        if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-        if (draw->dwDrawStage == CDDS_ITEMPREPAINT) {
-            SetTextColor(draw->hdc, self->text_rgb_);
-            return CDRF_DODEFAULT;
-        }
-    }
-    return DefSubclassProc(hwnd, msg, wp, lp);
-}
-
 void SettingsWindow::layout() {
     RECT rc;
     GetClientRect(wnd_, &rc);
     MoveWindow(nav_, px(8), px(8), nav_width(), rc.bottom - px(16), TRUE);
     int x = px(8) + nav_width() + px(16), y = px(72), w = rc.right - x - px(8), h = rc.bottom - y;
     for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
-    MoveWindow(outputs_list_, 0, 0, w - px(16), h - px(16), TRUE);
     RECT title = {x, 0, rc.right, y};
     InvalidateRect(wnd_, &title, TRUE);
 }
@@ -694,8 +509,8 @@ void SettingsWindow::rebuild_nav() {
     // Issue #54's order. Until its pages are built (#79), today's pages stand under the new names.
     add(L"Home", 0xE80F, home_ ? home_->hwnd() : nullptr);
     add(L"Speech detection", 0, plugin_page("listening"), L"Home");
-    add(L"Subtitles", 0xE8F2, settings_page_);
-    add(L"Where subtitles go", 0xE72A, outputs_page_);
+    add(L"Subtitles", 0xE8F2, subtitles_page_->hwnd());
+    if (outputs_page_) add(L"Where subtitles go", 0xE72A, outputs_page_->hwnd());
     // shortcut: one engine's page is Speech model; a second engine needs the Engine choice back on it.
     add(L"Speech model", 0xE720, engine ? engine->hwnd() : model_view_ ? model_view_->hwnd() : nullptr);
     add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
@@ -721,7 +536,8 @@ void SettingsWindow::rebuild_nav() {
 }
 
 void SettingsWindow::show_page(int index) {
-    for (auto& w : {settings_page_, outputs_page_}) ShowWindow(w, SW_HIDE);
+    ShowWindow(subtitles_page_->hwnd(), SW_HIDE);
+    if (outputs_page_) ShowWindow(outputs_page_->hwnd(), SW_HIDE);
     if (about_) ShowWindow(about_->hwnd(), SW_HIDE);
     if (plugins_) {
         ShowWindow(plugins_->hwnd(), SW_HIDE);
@@ -804,54 +620,11 @@ bool SettingsWindow::translate(MSG& msg) {
 }
 
 bool SettingsWindow::control_text(const std::string& key, std::string& out) const {
-    HWND h = key == "font" ? font_combo_ : nullptr;
-    for (auto& c : ints_)
-        if (key == c.field->key) h = c.edit;
-    for (auto& c : colors_) {
-        if (key != c.field->key) continue;
-        out = color::format(style_.*c.field->field);
-        return true;
-    }
-    for (auto& c : bools_) {
-        if (key != c.field->key) continue;
-        out = SendMessageW(c.check, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false";
-        return true;
-    }
-    if (!h) return false;
-    std::wstring text(GetWindowTextLengthW(h), L'\0');
-    GetWindowTextW(h, text.data(), (int)text.size() + 1);
-    out = narrow(text);
-    return true;
+    return subtitles_page_->get(key, out);
 }
 
 bool SettingsWindow::set_control_text(const std::string& key, const std::string& text) {
-    if (key == "font") {
-        int sel = (int)SendMessageW(font_combo_, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)widen(text).c_str());
-        if (sel < 0) return false;
-        SendMessageW(font_combo_, CB_SETCURSEL, sel, 0);
-        on_command(CBN_SELCHANGE, font_combo_);  // CB_SETCURSEL doesn't notify, a user's pick does
-        return true;
-    }
-    for (auto& c : ints_) {
-        if (key != c.field->key) continue;
-        SetWindowTextW(c.edit, widen(text).c_str());  // sends EN_CHANGE, as typing would
-        return true;
-    }
-    for (auto& c : colors_) {
-        color::Rgba color;
-        if (key != c.field->key) continue;
-        if (!color::parse(text, color)) return false;
-        apply_color(c, color, true);  // what the picker does when the user clicks OK
-        return true;
-    }
-    for (auto& c : bools_) {
-        if (key != c.field->key) continue;
-        if (text != "true" && text != "false") return false;
-        SendMessageW(c.check, BM_SETCHECK, text == "true" ? BST_CHECKED : BST_UNCHECKED, 0);
-        on_command(BN_CLICKED, c.check);  // BM_SETCHECK doesn't notify, a user's click does
-        return true;
-    }
-    return false;
+    return subtitles_page_->set(key, text);
 }
 
 LRESULT CALLBACK SettingsWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -897,33 +670,18 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                           known && !nav_entries_[d->itemID].icon);
             return TRUE;
         }
-        for (auto& c : colors_)
-            if (d->hwndItem == c.swatch) paint_swatch(d->hDC, d->rcItem, style_.*c.field->field, theme());
         return TRUE;
     }
     case WM_SIZE:
         if (nav_) layout();
         return 0;
     case WM_NOTIFY:
-        if (((NMHDR*)lp)->hwndFrom == outputs_list_ && ((NMHDR*)lp)->code == LVN_ITEMCHANGED) {
-            auto* change = (NMLISTVIEW*)lp;
-            bool check_changed =
-                (change->uChanged & LVIF_STATE) && ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK);
-            if (syncing_ || !outputs_ || !check_changed || change->iItem < 0 ||
-                change->iItem >= (int)outputs_->rows().size())
-                return 0;
-            bool on = ListView_GetCheckState(outputs_list_, change->iItem);
-            outputs_->set_enabled(outputs_->rows()[change->iItem].name, on);
-            PostMessageW(wnd_, WM_OUTPUTS_REFRESH, 0, 0);  // not now: we're inside the list's notification
-            return 0;
-        }
         return 0;
     case WM_COMMAND:
         if ((HWND)lp == nav_ && HIWORD(wp) == LBN_SELCHANGE) {
             show_page((int)SendMessageW(nav_, LB_GETCURSEL, 0, 0));
             return 0;
         }
-        on_command(HIWORD(wp), (HWND)lp);
         return 0;
     case WM_CTLCOLORSTATIC:  // labels and the read-only log: page background
         return color_control((HDC)wp, false);

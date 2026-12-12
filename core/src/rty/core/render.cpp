@@ -46,6 +46,23 @@ namespace {
 /// @return The same color.
 Gdiplus::Color gdip(color::Rgba c) { return Gdiplus::Color(c.a, c.r, c.g, c.b); }
 
+/// A rounded rectangle as a path, for smooth corners (GDI's RoundRect gives jagged ones).
+/// @param path Gets the figure.
+/// @param r The rectangle.
+/// @param radius The corners' radius; 0 for square ones.
+void rounded(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& r, float radius) {
+    float d = std::min(radius * 2, std::min(r.Width, r.Height));
+    if (d <= 0) {
+        path.AddRectangle(r);
+        return;
+    }
+    path.AddArc(r.X, r.Y, d, d, 180, 90);
+    path.AddArc(r.X + r.Width - d, r.Y, d, d, 270, 90);
+    path.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0, 90);
+    path.AddArc(r.X, r.Y + r.Height - d, d, d, 90, 90);
+    path.CloseFigure();
+}
+
 /// A DIB section the caller owns, and its pixels.
 /// @param width Its width in pixels.
 /// @param height Its height in pixels.
@@ -91,8 +108,13 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     for (auto& p : paragraphs) lines += (int)p.size();
     int height = 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
 
+    // The box hugs the text (#54 S5): its longest line and the padding, centered; the width is the most a line takes.
+    int longest = 0;
+    for (auto& p : paragraphs)
+        for (auto& line : p) longest = std::max(longest, measure(line));
+    const int box_w = std::min(width, longest + 2 * padding);
     void* bits = nullptr;
-    Image image{make_dib(width, height, &bits), width, height};
+    Image image{make_dib(width, height, &bits), width, height, (width - box_w) / 2, (width - box_w) / 2 + box_w};
     if (!image.bitmap) return {};
     {
         // Draws straight into the DIB's pixels, which use the premultiplied format UpdateLayeredWindow wants.
@@ -101,7 +123,17 @@ Image draw(const std::wstring& text, int width, const Style& style) {
         Gdiplus::Graphics g(&canvas);
         // shortcut: plain anti-aliasing, as ClearType can't blend onto a transparent background.
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-        g.Clear(gdip(style.background_color));
+        g.Clear(Gdiplus::Color(0, 0, 0, 0));
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);  // pixel edges at whole numbers: a 1 px line stays sharp
+        const float radius = BOX_RADIUS * style.scale;
+        const float bx = (float)image.box_left, bw = (float)box_w;
+        {
+            Gdiplus::GraphicsPath box;
+            rounded(box, Gdiplus::RectF(bx, 0, bw, (float)height), radius);
+            Gdiplus::SolidBrush fill(gdip(style.background_color));
+            g.FillPath(&fill, &box);
+        }
         Gdiplus::SolidBrush brush(gdip(style.text_color));
         // The outline is a stroke along the letters' path; the letters are filled over it, so it only shows outside.
         Gdiplus::GraphicsPath outline;
@@ -122,8 +154,9 @@ Image draw(const std::wstring& text, int width, const Style& style) {
             y += paragraph_spacing;
         }
         if (style.text_border) {
-            g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            Gdiplus::Pen pen(gdip(style.text_border_color), 2.0f * scaled(style.text_border_width));  // half inside
+            // Half of it is inside the letters; its width is at size 28 and grows with the text (#54 S6).
+            Gdiplus::Pen pen(gdip(style.text_border_color),
+                             2.0f * (float)style.text_border_width * style.scale * (float)style.font_size / 28.0f);
             pen.SetLineJoin(Gdiplus::LineJoinRound);
             g.DrawPath(&pen, &outline);
             g.FillPath(&brush, &outline);
@@ -131,9 +164,9 @@ Image draw(const std::wstring& text, int width, const Style& style) {
         if (style.background_border) {
             float w = (float)scaled(style.background_border_width);
             Gdiplus::Pen pen(gdip(style.background_border_color), w);
-            g.SetPixelOffsetMode(
-                Gdiplus::PixelOffsetModeHalf);  // pixel edges at whole numbers: the frame fills its pixels
-            g.DrawRectangle(&pen, w / 2, w / 2, width - w, height - w);
+            Gdiplus::GraphicsPath frame;  // along the box's edge, inside it
+            rounded(frame, Gdiplus::RectF(bx + w / 2, w / 2, bw - w, height - w), std::max(0.0f, radius - w / 2));
+            g.DrawPath(&pen, &frame);
         }
     }
     return image;
@@ -151,7 +184,7 @@ void draw_close_button(Image& image, const Style& style, int dx) {
     Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
     Gdiplus::Graphics g(&canvas);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    RECT r = close_button(image.width, style.scale);
+    RECT r = close_button(image.box_right ? image.box_right : image.width, style.scale);
     OffsetRect(&r, dx, 0);
     float x = (float)r.left, y = (float)r.top, size = (float)(r.right - r.left), m = size * 0.3f;
     Gdiplus::SolidBrush disc(gdip(style.text_color));
@@ -161,6 +194,132 @@ void draw_close_button(Image& image, const Style& style, int dx) {
     Gdiplus::Pen pen(gdip(cross), 2.5f * style.scale);
     g.DrawLine(&pen, x + m, y + m, x + size - m, y + size - m);
     g.DrawLine(&pen, x + size - m, y + m, x + m, y + size - m);
+}
+
+Image swatch(const Style& style, int width, int height) {
+    Image out;
+    void* bits = nullptr;
+    if (width <= 0 || height <= 0 || !(out.bitmap = make_dib(width, height, &bits))) return {};
+    auto* px = (uint32_t*)bits;
+    out.width = width;
+    out.height = height;
+    const float s = style.scale;
+    Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)px);
+    Gdiplus::Graphics g(&canvas);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
+    {  // the scene: CSS linear-gradient(160deg, #3b5d7a, #6f8f6a)
+        const double a = 160 * 3.14159265358979 / 180, dx = std::sin(a), dy = -std::cos(a);
+        const double half = (std::abs(width * dx) + std::abs(height * dy)) / 2;
+        const float cx = width / 2.0f, cy = height / 2.0f;
+        Gdiplus::LinearGradientBrush scene(Gdiplus::PointF(cx - (float)(dx * half), cy - (float)(dy * half)),
+                                           Gdiplus::PointF(cx + (float)(dx * half), cy + (float)(dy * half)),
+                                           Gdiplus::Color(255, 0x3b, 0x5d, 0x7a),
+                                           Gdiplus::Color(255, 0x6f, 0x8f, 0x6a));
+        scene.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        g.FillRectangle(&scene, 0, 0, width, height);
+    }
+    Gdiplus::FontFamily picked(style.font.c_str()), fallback(L"Segoe UI");
+    Gdiplus::FontFamily& family = picked.GetLastStatus() == Gdiplus::Ok ? picked : fallback;
+    const float em = 14 * s;
+    Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
+    Gdiplus::GraphicsPath text;
+    text.AddString(L"Hello", -1, &family, Gdiplus::FontStyleRegular, em, Gdiplus::PointF(0, 0), &format);
+    Gdiplus::RectF bounds;
+    Gdiplus::Font font(&family, em, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    g.MeasureString(L"Hello", -1, &font, Gdiplus::PointF(0, 0), &format, &bounds);
+    const float bw = bounds.Width + 16 * s, bh = font.GetHeight(&g) + 4 * s;  // padding 2 px by 8 px
+    const float bx = (width - bw) / 2, by = (height - bh) / 2;
+    Gdiplus::GraphicsPath box;
+    rounded(box, Gdiplus::RectF(bx, by, bw, bh), 4 * s);
+    Gdiplus::SolidBrush fill(gdip(style.background_color));
+    g.FillPath(&fill, &box);
+    if (style.background_border) {
+        Gdiplus::Pen frame(gdip(style.background_border_color), 1 * s);
+        g.DrawPath(&frame, &box);
+    }
+    Gdiplus::Matrix to_box;
+    to_box.Translate(bx + 8 * s, by + 2 * s);
+    text.Transform(&to_box);
+    if (style.text_border) {  // a stroke along the letters, round joins; the letters filled over it
+        Gdiplus::Pen pen(gdip(style.text_border_color), 1.5f * s * 2);  // half of it shows outside the letters
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        g.DrawPath(&pen, &text);
+    }
+    Gdiplus::SolidBrush letters(gdip(style.text_color));
+    g.FillPath(&letters, &text);
+    return out;
+}
+
+Image draw_move_bar(const BarColors& colors, float scale, RECT& done, RECT& reset) {
+    auto scaled = [&](int v) { return (int)std::lround(v * scale); };
+    const int pad = scaled(8), bw = scaled(96), bh = scaled(32), gap = scaled(8);
+    Gdiplus::FontFamily family(L"Segoe UI");
+    Gdiplus::Font font(&family, 14.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::Font small(&family, 12.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    int hint_w = 0;
+    {
+        HDC screen = GetDC(nullptr);
+        Gdiplus::Graphics measure(screen);
+        Gdiplus::RectF box;
+        measure.MeasureString(MOVE_HINT, -1, &small, Gdiplus::PointF(0, 0), &box);
+        hint_w = (int)std::ceil(box.Width);
+        ReleaseDC(nullptr, screen);
+    }
+    const int left = pad + scaled(4) + hint_w + scaled(12);  // the hint, then the buttons
+    const int width = left + bw * 2 + gap + pad, height = pad * 2 + bh;
+    void* bits = nullptr;
+    Image image{make_dib(width, height, &bits), width, height};
+    if (!image.bitmap) return {};
+    done = {left, pad, left + bw, pad + bh};
+    reset = {left + bw + gap, pad, left + bw * 2 + gap, pad + bh};
+    Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+    Gdiplus::Graphics g(&canvas);
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);  // no ClearType on a transparent window
+    auto round_rect = [&](const RECT& r, float radius, Gdiplus::Brush& fill, const Gdiplus::Pen* edge) {
+        Gdiplus::GraphicsPath path;
+        rounded(path,
+                Gdiplus::RectF((float)r.left + 0.5f, (float)r.top + 0.5f, (float)(r.right - r.left) - 1,
+                               (float)(r.bottom - r.top) - 1),
+                radius);
+        g.FillPath(&fill, &path);
+        if (edge) g.DrawPath(edge, &path);
+    };
+    Gdiplus::SolidBrush surface(gdip(colors.surface)), accent(gdip(colors.accent));
+    Gdiplus::Pen border(gdip(colors.border), 1);
+    round_rect({0, 0, width, height}, (float)scaled(8), surface, &border);
+    round_rect(done, (float)scaled(4), accent, nullptr);
+    round_rect(reset, (float)scaled(4), surface, &border);
+    Gdiplus::StringFormat center;
+    center.SetAlignment(Gdiplus::StringAlignmentCenter);
+    center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    auto label = [&](const RECT& r, const wchar_t* text, color::Rgba c) {
+        Gdiplus::SolidBrush brush(gdip(c));
+        Gdiplus::RectF box((float)r.left, (float)r.top, (float)(r.right - r.left), (float)(r.bottom - r.top));
+        g.DrawString(text, -1, &font, box, &center, &brush);
+    };
+    Gdiplus::StringFormat middle;
+    middle.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    Gdiplus::SolidBrush muted(gdip(colors.muted));
+    g.DrawString(MOVE_HINT, -1, &small, Gdiplus::RectF((float)(pad + scaled(4)), 0, (float)hint_w + 2, (float)height),
+                 &middle, &muted);
+    label(done, L"Done", colors.accent_text);
+    label(reset, L"Reset", colors.text);
+    return image;
+}
+
+void draw_move_frame(Image& image, color::Rgba color, float scale) {
+    DIBSECTION dib;
+    if (!image.bitmap || !GetObject(image.bitmap, sizeof dib, &dib)) return;
+    Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
+    Gdiplus::Graphics g(&canvas);
+    float w = 2 * scale;
+    Gdiplus::Pen pen(gdip(color), w);
+    pen.SetDashStyle(Gdiplus::DashStyleDash);
+    g.DrawRectangle(&pen, w / 2, w / 2, (float)image.width - w, (float)image.height - w);
 }
 
 Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y) {
@@ -202,24 +361,31 @@ static HBITMAP dib(int width, int height, uint32_t*& pixels) {
     return bmp;
 }
 
-Image preview(const Style& style, int width, int height, float scale, const wchar_t* text) {
+Image preview(const Style& style, int width, int height, float scale, const std::wstring& text) {
     Image out;
-    uint32_t* px = nullptr;
-    if (width <= 0 || height <= 0 || !(out.bitmap = dib(width, height, px))) return {};
+    void* bits = nullptr;
+    if (width <= 0 || height <= 0 || !(out.bitmap = make_dib(width, height, &bits))) return {};
+    auto* px = (uint32_t*)bits;
     out.width = width;
     out.height = height;
-    // The scene: sky #4a6e8c -> #87a7b9 down to the horizon at 60 %, then ground #5d7a4a -> #33452a.
-    auto mix = [](uint32_t a, uint32_t b, double t) {
-        uint32_t c = 0xff000000;
-        for (int sh = 0; sh < 24; sh += 8)
-            c |= (uint32_t)(((a >> sh) & 0xff) + (((int)((b >> sh) & 0xff) - (int)((a >> sh) & 0xff)) * t)) << sh;
-        return c;
-    };
-    int horizon = height * 6 / 10;
-    for (int y = 0; y < height; ++y) {
-        uint32_t c = y < horizon ? mix(0x4a6e8c, 0x87a7b9, (double)y / horizon)
-                                 : mix(0x5d7a4a, 0x33452a, (double)(y - horizon) / std::max(1, height - horizon));
-        std::fill(px + (size_t)y * width, px + (size_t)(y + 1) * width, c);
+    {
+        // The scene: CSS linear-gradient(160deg, #3b5d7a 0%, #6f8f6a 55%, #2f3d2a 100%), its line through the center,
+        // as long as CSS makes it so the corners get the end colors.
+        const double a = 160 * 3.14159265358979 / 180, dx = std::sin(a), dy = -std::cos(a);
+        const double half = (std::abs(width * dx) + std::abs(height * dy)) / 2;
+        const float cx = width / 2.0f, cy = height / 2.0f;
+        Gdiplus::Bitmap canvas(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)px);
+        Gdiplus::Graphics g(&canvas);
+        Gdiplus::LinearGradientBrush brush(Gdiplus::PointF(cx - (float)(dx * half), cy - (float)(dy * half)),
+                                           Gdiplus::PointF(cx + (float)(dx * half), cy + (float)(dy * half)),
+                                           Gdiplus::Color(255, 0x3b, 0x5d, 0x7a),
+                                           Gdiplus::Color(255, 0x2f, 0x3d, 0x2a));
+        Gdiplus::Color colors[] = {Gdiplus::Color(255, 0x3b, 0x5d, 0x7a), Gdiplus::Color(255, 0x6f, 0x8f, 0x6a),
+                                   Gdiplus::Color(255, 0x2f, 0x3d, 0x2a)};
+        Gdiplus::REAL stops[] = {0.0f, 0.55f, 1.0f};
+        brush.SetInterpolationColors(colors, stops, 3);
+        brush.SetWrapMode(Gdiplus::WrapModeTileFlipXY);  // rounding past the ends: the end colors, not a seam
+        g.FillRectangle(&brush, 0, 0, width, height);
     }
     // The subtitle, drawn by the real code, centered near the bottom as on screen.
     Style small = style;
@@ -229,7 +395,7 @@ Image preview(const Style& style, int width, int height, float scale, const wcha
         DIBSECTION ds{};
         GetObject(sub.bitmap, sizeof ds, &ds);
         auto* src = (const uint32_t*)ds.dsBm.bmBits;
-        int x0 = (width - sub.width) / 2, y0 = std::max(0, height - sub.height - height / 10);
+        int x0 = (width - sub.width) / 2, y0 = std::max(0, height - sub.height - (int)std::lround(18 * style.scale));
         for (int y = 0; y < sub.height && y0 + y < height; ++y)
             for (int x = 0; x < sub.width && x0 + x < width; ++x) {
                 uint32_t s = src[(size_t)y * sub.width + x], &d = px[(size_t)(y0 + y) * width + x0 + x];

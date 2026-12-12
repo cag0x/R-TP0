@@ -214,6 +214,10 @@ public:
     void arrange();
     /// Scrolls to the end, as the user would.
     void scroll_to_bottom();
+    /// A muted line under the last card, about the page as a whole ("Plugins that send subtitles somewhere else appear
+    /// here").
+    /// @param text The line; "" for none.
+    void footnote(const std::wstring& text);
     /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
     /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
@@ -226,6 +230,29 @@ public:
     /// A paragraph above everything else on the page, in muted text on the page's background: what the page is for.
     /// @param text It, in plain words; it wraps.
     void intro(const std::wstring& text);
+    /// A full-width drawn area without a card, as a group of its own (the Subtitles page's preview).
+    /// @param height Its height at 100 %.
+    /// @param name Its name, for screen readers and describe().
+    /// @param paint Paints it.
+    /// @return The control (a static: InvalidateRect it to repaint).
+    HWND block(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint);
+    /// Cards side by side, one picked (the Subtitles page's styles): each a drawn sample above its name. A group of
+    /// its own, with no card drawn around them. They're radio buttons, so arrow keys move between them and screen
+    /// readers read them as a set. Equal widths, wrapping to more lines when the page is narrow.
+    /// @param heading The group's heading, or "".
+    /// @param names The cards' names.
+    /// @param selected The picked one's place, or -1.
+    /// @param paint Paints card i's sample.
+    /// @param chosen Called with the card the user picked.
+    /// @return The cards, in order (pick one from code with set_radio()).
+    std::vector<HWND> add_cards(const std::wstring& heading, const std::vector<std::wstring>& names, int selected,
+                                std::function<void(int, HDC, const RECT&, const Palette&)> paint,
+                                std::function<void(int)> chosen);
+    /// Shows or hides one of add_cards()' cards (a choice offered only sometimes); the others close up. The picked
+    /// card isn't hidden: pick another first (set_radio()).
+    /// @param card The card.
+    /// @param shown True to show it.
+    void show_card(HWND card, bool shown);
 
 private:
     /// A control on a row.
@@ -244,8 +271,10 @@ private:
         std::function<void()> clicked;                                ///< a button's callback
         std::function<std::wstring(int)> text;                        ///< a slider's value text
         std::function<void(HDC, const RECT&, const Palette&)> paint;  ///< a drawn area
-        int shown_w = 0;  ///< its width as laid out: a drop-down or a path gives way to a long label
-        RECT box{};       ///< edits: the field drawn around them, in page coordinates without scrolling
+        int shown_w = 0;      ///< its width as laid out: a drop-down or a path gives way to a long label
+        RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
+        int height = 0;       ///< a block's height at the current scaling
+        bool hidden = false;  ///< a card left out (show_card())
     };
     /// A row.
     struct Row {
@@ -262,6 +291,7 @@ private:
     struct Group {
         std::wstring heading;   ///< its heading, or ""
         bool advanced = false;  ///< shown only with the advanced settings
+        bool bare = false;      ///< no card drawn: a block, cards
         RECT card{};            ///< its card, in page coordinates without scrolling; empty when hidden
         RECT heading_rect{};    ///< its heading
     };
@@ -298,6 +328,16 @@ private:
     /// @param draw The control's custom draw.
     /// @return What custom draw returns.
     LRESULT draw_radio(NMCUSTOMDRAW& draw);
+    /// Draws one of add_cards()' cards (custom draw): its sample, its name, an accent border when picked.
+    /// @param draw The control's custom draw.
+    /// @param c The card.
+    /// @return What custom draw returns.
+    LRESULT draw_card(NMCUSTOMDRAW& draw, const Control& c);
+    /// Lays out a block's or cards' row, which have no label column.
+    /// @param r The row.
+    /// @param width The page's width for rows.
+    /// @return Its height.
+    int special_height(const Row& r, int width) const;
     /// Draws a button (accent or plain) or a link's chevron (custom draw).
     /// @param draw The control's custom draw.
     /// @param c The control.
@@ -343,6 +383,8 @@ private:
     std::wstring info_text_;                 ///< its text
     std::wstring info_title_;                ///< its bold first line, or ""
     RECT info_rect_{};                       ///< where it is
+    std::wstring footnote_;                  ///< footnote(), or ""
+    RECT footnote_rect_{};                   ///< where it is
     int scroll_ = 0;                         ///< pixels scrolled down
     int height_ = 0;                         ///< the content's height
 };

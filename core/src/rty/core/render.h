@@ -91,6 +91,8 @@ struct Image {
     HBITMAP bitmap = nullptr;  ///< the DIB section; nullptr: no image
     int width = 0;             ///< in pixels
     int height = 0;            ///< in pixels
+    int box_left = 0;          ///< draw(): the box's left edge; it hugs the text, centered in the width (#54 S5)
+    int box_right = 0;         ///< draw(): the box's right edge; the close button sits at its corner
 };
 
 /// Draws the subtitle box at this width; its height fits the text. GDI+ must be started.
@@ -100,19 +102,32 @@ struct Image {
 /// @return The box; an empty Image if the bitmap can't be made.
 Image draw(const std::wstring& text, int width, const Style& style);
 
+/// The subtitle box's corners, in pixels at 100 % (#54 SPEC: 6 px on the subtitle and in the preview).
+constexpr int BOX_RADIUS = 6;
+
 /// The sample sentence the preview draws.
-inline const wchar_t* const PREVIEW_TEXT = L"This is how your subtitles will look.";
+inline const wchar_t* const PREVIEW_TEXT = L"This is how your subtitles look.";
 
 /// A preview of the subtitle for the Subtitles page (issue #80): the real subtitle, drawn by draw() at a smaller
-/// scale, over a plain sky-to-ground scene (greta: not a checkerboard), so its box, outline and see-through show as
-/// they will over a game. GDI+ must be started.
+/// scale, over a soft, out-of-focus scene (#54's mock: a 160° gradient #3b5d7a, #6f8f6a at 55 %, #2f3d2a; not a
+/// checkerboard), so its box, outline and see-through show as they will over a game. GDI+ must be started.
 /// @param style How the subtitle looks; its scale is multiplied by scale.
 /// @param width The preview's width in pixels.
 /// @param height Its height in pixels.
 /// @param scale How much smaller than on screen (0.6: 60 %).
-/// @param text The line it shows (the first run's Welcome: something said, not a settings sample).
-/// @return An opaque image (alpha 255); an empty Image if it can't be made.
-Image preview(const Style& style, int width, int height, float scale, const wchar_t* text = PREVIEW_TEXT);
+/// @param text What it says (the first run's Welcome: something said, not a settings sample).
+/// @return An opaque image (alpha 255); an empty Image if it can't be made. The box is 80 % of the width, as wide as
+/// the real subtitle's box is in its window (greta: the preview must not lie), 18 px above the bottom at 100 %.
+Image preview(const Style& style, int width, int height, float scale, const std::wstring& text = PREVIEW_TEXT);
+
+/// A style card's sample (#54's mock): "Hello" in the style's font, colors, outline and frame, at 14 px with a box
+/// fitted to it (padding 2 px by 8 px, 4 px corners), centered over a soft 160° gradient (#3b5d7a to #6f8f6a). The
+/// outline is a 1.5 px stroke along the letters, drawn straight onto the scene. GDI+ must be started.
+/// @param style The style; its size, spacing and widths don't matter, a swatch shows its colors.
+/// @param width The sample's width in pixels.
+/// @param height Its height in pixels.
+/// @return An opaque image; an empty Image if it can't be made.
+Image swatch(const Style& style, int width, int height);
 
 /// Where the close button sits in a box this wide: its top-right corner, clear of the 8 px edge that resizes the box
 /// in edit mode.
@@ -127,6 +142,35 @@ RECT close_button(int width, float scale = 1);
 /// @param style The colors it was drawn with.
 /// @param dx Moves it this many pixels sideways (the shake that makes it noticed when it appears).
 void draw_close_button(Image& image, const Style& style, int dx = 0);
+
+/// The colors of the move bar: the settings window's, so it reads the same over any game and in any subtitle style.
+struct BarColors {
+    color::Rgba surface;      ///< the bar
+    color::Rgba border;       ///< its edge and the plain button's
+    color::Rgba text;         ///< the plain button's text
+    color::Rgba muted;        ///< the hint
+    color::Rgba accent;       ///< the main button
+    color::Rgba accent_text;  ///< its text
+};
+
+/// What the move bar says before its buttons (greta: else nobody learns about resizing and Esc).
+inline const wchar_t* const MOVE_HINT =
+    L"Drag to move, drag the sides to resize. Hold Alt to place it freely. Esc cancels.";
+
+/// The bar under the subtitle in move mode (issue #79): a hint (MOVE_HINT), then Done, the main button, and Reset, on a
+/// rounded card. GDI+ must be started.
+/// @param colors Its colors.
+/// @param scale The screen's scaling (1.5 at 150 %).
+/// @param done Gets the Done button's rectangle, in the image's pixels.
+/// @param reset Gets the Reset button's.
+/// @return The bar; an empty Image if the bitmap can't be made.
+Image draw_move_bar(const BarColors& colors, float scale, RECT& done, RECT& reset);
+
+/// Draws a dashed frame around the subtitle in move mode, so it reads as movable. GDI+ must be started.
+/// @param image The subtitle, as draw() made it.
+/// @param color The frame's color.
+/// @param scale The screen's scaling.
+void draw_move_frame(Image& image, color::Rgba color, float scale);
 
 /// Draws a monitor's anchor lines for a drag: faint white lines with a dark edge, so they show on any picture, and the
 /// lines the subtitle is on in a strong color. GDI+ must be started.

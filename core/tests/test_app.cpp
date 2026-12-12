@@ -87,8 +87,8 @@ static void test_tray() {
     start_app("tray");
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
     EXPECT(
-        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Setup > [(o) Games and videos, VRChat, Meetings "
-        "and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
+        "VRChat, Meetings and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
         "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
@@ -279,6 +279,7 @@ static void test_outputs_get_results() {
     EXPECT("err no output named nope", "output nope on");
     EXPECT("err usage: output <name> on|off", "output on-screen maybe");
     EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
+    EXPECT_HAS("ok On my screen: toggle link | ", "page outputs");  // plain names, not "on-screen"
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok", "theme dark");
     EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));
@@ -379,8 +380,8 @@ static void test_subtitle_style() {
     EXPECT("ok font_size=32", "get font_size");                  // ...changes the style
     EXPECT("ok font=Arial", "settings-control font Arial");
     EXPECT("ok font=Arial", "get font");
-    EXPECT("ok font_size=999", "settings-control font_size 999");  // out of range: the control shows it...
-    EXPECT("ok font_size=32", "get font_size");                    // ...the style keeps the last valid value
+    EXPECT("err can't set control font_size to 999", "settings-control font_size 999");  // past the slider's end
+    EXPECT("ok font_size=32", "get font_size");                                          // ...the style keeps it
     EXPECT("err unknown control: colour", "settings-control colour");
     EXPECT("ok text_color=#FFFFFFFF", "get text_color");
     EXPECT("ok background_color=#000000C8", "get background_color");
@@ -393,8 +394,39 @@ static void test_subtitle_style() {
     EXPECT("ok", "debug-log-has background_color = #10203080");
 }
 
+// The Subtitles page (#79): the style cards follow the style ("Custom" only after a hand change), the time and count
+// drop-downs take their steps (and a value set by hand besides), sliders stop at their ends.
+static void test_subtitles_page() {
+    start_app("subtitles-page");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT_HAS("| Style › cards: From the theme* | Classic box | Outline, no box | High contrast | Text ›",
+               "page subtitles");
+    EXPECT_HAS("block: Subtitle preview", "page subtitles");
+    EXPECT("ok font_size=40", "set font_size 40");  // not part of a style: still From the theme
+    EXPECT_HAS("| Style › cards: From the theme* |", "page subtitles");
+    EXPECT("ok text_color=#FF0000FF", "set text_color #ff0000");  // a hand change: Custom shows, picked
+    EXPECT_HAS("| High contrast | Custom* |", "page subtitles");
+    EXPECT("ok subtitle-style=classic", "subtitle-style classic");  // a style again: Custom goes
+    EXPECT_HAS("| Classic box* | Outline, no box | High contrast | Text ›", "page subtitles");
+    EXPECT("ok linger_ms=5000", "settings-control linger_ms 5000");  // "5 seconds"
+    EXPECT("ok linger_ms=5000", "get linger_ms");
+    EXPECT("err can't set control linger_ms to 4000", "settings-control linger_ms 4000");  // not a step...
+    EXPECT("ok linger_ms=4000", "set linger_ms 4000");                                     // ...but set by hand,
+    EXPECT("ok linger_ms=4000", "settings-control linger_ms");                             // it's offered too
+    EXPECT("ok sentences=3", "settings-control sentences 3");
+    EXPECT("err can't set control sentences to 7", "settings-control sentences 7");  // 1-5 on the page
+    EXPECT("ok text_border=true", "settings-control text_border true");
+    EXPECT_HAS("  Text › Outline color: drawn button", "page subtitles");  // nested under the toggle
+    EXPECT("ok background_color=#000000C8", "get background_color");
+    EXPECT("ok advanced=off", "advanced subtitles");
+    EXPECT("ok advanced=on", "advanced subtitles on");
+    EXPECT_HAS("Spacing › Outline thickness: slider", "page subtitles");
+    EXPECT("ok", "screenshot settings " + tmp("app-subtitles-page.png"));
+}
+
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
-// page; in edit mode the mouse over the subtitle highlights its frame, even with the borders off.
+// page; in move mode the mouse over the subtitle highlights its frame, even with the borders off.
 static void test_subtitle_borders() {
     start_app("borders");
     EXPECT("ok", "text Borders");
@@ -418,11 +450,12 @@ static void test_subtitle_borders() {
     EXPECT("ok background_border_color=#FFD700FF", "settings-control background_border_color");
     EXPECT("ok", "screenshot settings " + tmp("app-borders-settings.png"));
     EXPECT_HAS("highlight=0", "subtitle");
-    EXPECT_HAS("highlight=1", "subtitle hover");  // edit mode: the frame lights up at once, borders on or off
+    EXPECT_HAS("editing=1", "subtitle move");
+    EXPECT_HAS("highlight=1", "subtitle hover");  // move mode: the frame lights up at once, borders on or off
     EXPECT("ok", "screenshot subtitle " + tmp("app-borders-hover.png"));
     EXPECT_HAS("highlight=0", "subtitle leave");
-    EXPECT("ok settings=hidden", "settings hide");
-    EXPECT_HAS("highlight=0", "subtitle hover");  // not out of edit mode
+    EXPECT_HAS("editing=0", "subtitle done");
+    EXPECT_HAS("highlight=0", "subtitle hover");  // not out of move mode
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
     start_app("borders", true);
@@ -765,42 +798,60 @@ static void test_moving_the_subtitle() {
                              place.c_str());
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
     auto hit = [](int hx, int hy) { return "subtitle hit " + std::to_string(hx) + " " + std::to_string(hy); };
-    EXPECT("ok none", hit(x + w / 2, y + 10));       // locked
-    EXPECT("ok settings=visible", "settings show");  // edit mode
+    EXPECT("ok none", hit(x + w / 2, y + 10));  // locked
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok none", hit(x + w / 2, y + 10));  // the settings window alone doesn't unlock it
+    EXPECT_HAS("editing=1", "subtitle move");   // the Subtitles page's Move, the tray's "Move subtitle"
     EXPECT("ok move", hit(x + w / 2, y + 10));
     EXPECT("ok left", hit(x + 2, y + 10));
     EXPECT("ok right", hit(x + w - 2, y + 10));
+    EXPECT("ok", "screenshot subtitle " + tmp("app-move-mode.png"));
+    EXPECT("ok", "screenshot movebar " + tmp("app-move-bar.png"));
     EXPECT("err width under 200", "subtitle place 100 100 50");
-    EXPECT("ok x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT_HAS("x=" + std::to_string(x) + " y=" + std::to_string(y) + " ", "subtitle key esc");  // Esc: back...
+    EXPECT_HAS("editing=0", "subtitle");  // ...where move mode began, and out of it
+    EXPECT("err the movebar window is hidden", "screenshot movebar " + tmp("app-move-bar.png"));
+    EXPECT("ok", "tray menu move");
+    EXPECT_HAS("editing=1", "subtitle");
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle place 120 140 640");
+    EXPECT_HAS("editing=0", "subtitle key enter");  // Enter: Done, the new place kept
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle");
+    EXPECT_HAS("editing=1", "subtitle move");
+    EXPECT_HAS("x=" + std::to_string(x) + " y=" + std::to_string(y) + " ", "subtitle reset");  // the first place...
+    EXPECT_HAS("x=120 y=140 width=640", "subtitle cancel");  // ...undone by Esc, like any move
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL(0, app_test::wait_exit(10000));
     start_app("place", true);
     EXPECT("ok x=120 y=140 width=640", "subtitle");  // kept
 }
 
-// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of edit mode; clicking it exits.
+// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of move mode; clicking it exits.
 static void test_close_button() {
     start_app("close");
-    EXPECT("ok settings=visible", "settings show");  // edit mode: the button takes the click, not the move
+    EXPECT_HAS("editing=1", "subtitle move");  // move mode: the button takes the click, not the move
     std::smatch m;
     std::string place = send("subtitle");
-    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+))")),
-                             place.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(
+        std::regex_search(place, m, std::regex(R"(x=(-?\d+) y=(-?\d+) width=(\d+).* box=(\d+)-(\d+))")), place.c_str());
+    // The button sits at the box's corner (the box hugs the text, #54 S5); the window's edge stays the resize edge.
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
-    std::string button = std::to_string(x + w - 21) + " " + std::to_string(y + 15);  // render::close_button's middle
+    int box_right = std::atoi(m[5].str().c_str());
+    TEST_ASSERT_TRUE_MESSAGE(box_right > 0 && box_right <= w, place.c_str());
+    std::string button = std::to_string(x + box_right - 21) + " " + std::to_string(y + 15);  // close_button's middle
     EXPECT_HAS("close=0", "subtitle hover");
     EXPECT("ok move", "subtitle hit " + button);  // not before 500 ms
     Sleep(700);
     EXPECT_HAS("close=1", "subtitle");
     EXPECT("ok close", "subtitle hit " + button);
-    EXPECT("ok close", "subtitle hit " + std::to_string(x + w - 40) + " " + std::to_string(y + 30));  // 32 px area
+    EXPECT("ok close", "subtitle hit " + std::to_string(x + box_right - 40) + " " + std::to_string(y + 30));  // 32 px
     EXPECT("ok Quit R-TP0. To hide only the subtitle, right-click the R-TP0 icon in the taskbar corner.",
            "subtitle tip");
     EXPECT("ok right", "subtitle hit " + std::to_string(x + w - 2) + " " + std::to_string(y + 15));  // resize kept
     EXPECT("ok", "screenshot subtitle " + tmp("app-close-button.png"));
     EXPECT_HAS("close=0", "subtitle leave");
     EXPECT("ok move", "subtitle hit " + button);
-    EXPECT("ok settings=hidden", "settings hide");  // out of edit mode too
+    EXPECT_HAS("editing=0", "subtitle done");  // out of move mode too
     EXPECT("ok", "subtitle hover");
     Sleep(700);
     EXPECT_HAS("close=1", "subtitle click " + std::to_string(x + w / 2) + " " + std::to_string(y + 15));  // elsewhere
@@ -826,7 +877,13 @@ static void test_sticky_anchors() {
     EXPECT(at(cx, top), drag(cx + 4, top - 3));  // pulled onto the center and the 2/5 line
     EXPECT_HAS("anchor_x=0.5000:center anchor_y=0.4000:start", "subtitle");
     EXPECT("ok", "screenshot anchors " + tmp("app-anchors.png"));
-    EXPECT(at(cx, top), drag(cx + 9, top));        // sticky: a small pull stays
+    EXPECT(at(cx, top), drag(cx + 6, top));  // sticky: a small pull stays (8 px reach at 100 %)
+    // A slow pull, 1 px at a time, as the mouse sends it: it stays, then lets go past the reach (0.1.0 trapped it:
+    // each step started from the snapped place, so it never got further than one step from the line).
+    std::string last;
+    for (int dx = 1; dx <= 30; ++dx) last = send(drag(cx + dx, top));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(at(cx + 30, top).c_str(), last.substr(0, at(cx + 30, top).size()).c_str(),
+                                     last.c_str());
     EXPECT(at(cx + 40, top), drag(cx + 40, top));  // a deliberate one leaves
     EXPECT_HAS("anchor_x=free", "subtitle");
     EXPECT(at(cx + 4, top), drag(cx + 4, top, " free"));  // Alt: no snapping
@@ -890,8 +947,9 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
               RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
-              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_subtitles_page);
+              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
+              RUN_TEST(test_log_levels); RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

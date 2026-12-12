@@ -31,7 +31,7 @@ static void test_setups() {
     EXPECT("ok *games Games and videos: ", "setups");
     EXPECT_HAS("| custom My own setup: ", "setups");
     EXPECT_HAS(
-        "| [x] Subtitles on screen | Setup > [(o) Games and videos, VRChat, Meetings and calls, -, "
+        "| [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, VRChat, Meetings and calls, -, "
         "~My own setup~] | - |",
         "tray menu");
     EXPECT("ok vrchat", "setup vrchat");
