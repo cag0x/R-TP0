@@ -97,14 +97,37 @@ Image draw(const std::wstring& text, int width, const Style& style) {
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
         g.Clear(gdip(style.background_color));
         Gdiplus::SolidBrush brush(gdip(style.text_color));
+        // The outline is a stroke along the letters' path; the letters are filled over it, so it only shows outside.
+        Gdiplus::GraphicsPath outline;
+        Gdiplus::FontFamily family;
+        f.GetFamily(&family);
+        float em = f.GetSize() * 96 / 72;  // points to pixels at the surface's 96 DPI
         float y = (float)PADDING;
         for (auto& para : paragraphs) {
             for (auto& line : para) {
                 float x = (width - measure(line)) / 2.0f;
-                g.DrawString(line.c_str(), (INT)line.size(), &f, Gdiplus::PointF(x, y), &format, &brush);
+                if (style.text_border)
+                    outline.AddString(line.c_str(), (INT)line.size(), &family, f.GetStyle(), em, Gdiplus::PointF(x, y),
+                                      &format);
+                else
+                    g.DrawString(line.c_str(), (INT)line.size(), &f, Gdiplus::PointF(x, y), &format, &brush);
                 y += line_step;
             }
             y += style.paragraph_spacing;
+        }
+        if (style.text_border) {
+            g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            Gdiplus::Pen pen(gdip(style.text_border_color), 2.0f * style.text_border_width);  // half is inside
+            pen.SetLineJoin(Gdiplus::LineJoinRound);
+            g.DrawPath(&pen, &outline);
+            g.FillPath(&brush, &outline);
+        }
+        if (style.background_border) {
+            float w = (float)style.background_border_width;
+            Gdiplus::Pen pen(gdip(style.background_border_color), w);
+            g.SetPixelOffsetMode(
+                Gdiplus::PixelOffsetModeHalf);  // pixel edges at whole numbers: the frame fills its pixels
+            g.DrawRectangle(&pen, w / 2, w / 2, width - w, height - w);
         }
     }
     return image;

@@ -18,7 +18,12 @@ static const UINT WM_OUTPUTS_REFRESH = WM_APP + 4;  ///< the router changed: ref
 static const int FONT_COMBO_ID = 100;               ///< the font list's control id
 static const int INT_EDIT_ID = 200;                 ///< + index into INT_FIELDS
 static const int COLOR_BUTTON_ID = 300;             ///< + index into COLOR_FIELDS
-static const int LOG_TRIM_CHARS = 1'000'000;        ///< the Log page drops its oldest half past this size
+static const int BOOL_CHECK_ID = 350;               ///< + index into BOOL_FIELDS
+/// The Settings page's names for render::COLOR_FIELDS, also the picker's title.
+static const wchar_t* const COLOR_LABELS[] = {L"Text color", L"Background color", L"Text border color",
+                                              L"Background border color"};
+static_assert(std::size(COLOR_LABELS) == std::size(rty::render::COLOR_FIELDS));
+static const int LOG_TRIM_CHARS = 1'000'000;  ///< the Log page drops its oldest half past this size
 /// The user's settings come first: Settings, Outputs, one tab per plugin page, then the technical Log, and About.
 static const wchar_t* const TAB_NAMES[] = {L"Settings", L"Outputs", L"Log", L"About"};
 static const int HEAD_TABS = 2;            ///< plugin pages go after these
@@ -93,7 +98,7 @@ DebugWindow::DebugWindow(HINSTANCE inst, render::Style& style, std::function<voi
     mono_font_ =
         CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Consolas");
 
-    wnd_ = CreateWindowExW(0, L"rty-debug", L"R-TP0 debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 820, 540,
+    wnd_ = CreateWindowExW(0, L"rty-debug", L"R-TP0 debug", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 820, 620,
                            nullptr, nullptr, inst, this);
     tabs_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, wnd_, nullptr,
                             inst, nullptr);
@@ -180,8 +185,9 @@ void DebugWindow::build_settings_page(HINSTANCE inst) {
     ReleaseDC(nullptr, dc);
     for (auto& f : fonts) SendMessageW(font_combo_, CB_ADDSTRING, 0, (LPARAM)f.c_str());
 
-    const wchar_t* const labels[] = {L"Font size (pt)", L"Line spacing (%)", L"Paragraph spacing (px)",
-                                     L"Sentences kept", L"Linger (ms, 0 = never)"};
+    const wchar_t* const labels[] = {L"Font size (pt)",        L"Line spacing (%)",       L"Paragraph spacing (px)",
+                                     L"Sentences kept",        L"Linger (ms, 0 = never)", L"Text border width (px)",
+                                     L"Background border (px)"};
     static_assert(std::size(labels) == std::size(render::INT_FIELDS));
     for (size_t i = 0; i < std::size(render::INT_FIELDS); ++i) {
         int row = (int)i + 1;
@@ -200,11 +206,9 @@ void DebugWindow::build_settings_page(HINSTANCE inst) {
         SendMessageW(c.spin, UDM_SETRANGE32, c.field->min, c.field->max);
     }
 
-    const wchar_t* const color_labels[] = {L"Text color", L"Background color"};
-    static_assert(std::size(color_labels) == std::size(render::COLOR_FIELDS));
     for (size_t i = 0; i < std::size(render::COLOR_FIELDS); ++i) {
         int row = (int)(std::size(render::INT_FIELDS) + i) + 1;
-        label(color_labels[i], row);
+        label(COLOR_LABELS[i], row);
         ColorControl& c = colors_[i];
         c.field = &render::COLOR_FIELDS[i];
         c.swatch = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, x0 + label_w,
@@ -214,6 +218,18 @@ void DebugWindow::build_settings_page(HINSTANCE inst) {
                                    (HMENU)(INT_PTR)(COLOR_BUTTON_ID + i), inst, nullptr);
         SendMessageW(c.button, WM_SETFONT, (WPARAM)ui_font_, FALSE);
     }
+
+    const wchar_t* const bool_labels[] = {L"Text border", L"Background border"};
+    static_assert(std::size(bool_labels) == std::size(render::BOOL_FIELDS));
+    for (size_t i = 0; i < std::size(render::BOOL_FIELDS); ++i) {
+        int row = (int)(std::size(render::INT_FIELDS) + std::size(render::COLOR_FIELDS) + i) + 1;
+        label(bool_labels[i], row);
+        bools_[i].field = &render::BOOL_FIELDS[i];
+        // No text on the box itself: themed checkboxes ignore the dark text color.
+        bools_[i].check =
+            CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x0 + label_w, y0 + row * row_h,
+                            24, 24, settings_page_, (HMENU)(INT_PTR)(BOOL_CHECK_ID + i), inst, nullptr);
+    }
 }
 
 void DebugWindow::sync_settings() {
@@ -222,6 +238,7 @@ void DebugWindow::sync_settings() {
                  SendMessageW(font_combo_, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)style_.font.c_str()), 0);
     for (auto& c : ints_) SetWindowTextW(c.edit, std::to_wstring(style_.*c.field->field).c_str());
     for (auto& c : colors_) InvalidateRect(c.swatch, nullptr, TRUE);
+    for (auto& c : bools_) SendMessageW(c.check, BM_SETCHECK, style_.*c.field->field ? BST_CHECKED : BST_UNCHECKED, 0);
     syncing_ = false;
 }
 
@@ -229,7 +246,7 @@ void DebugWindow::sync_settings() {
 /// @param c The color control.
 void DebugWindow::pick_color(ColorControl& c) {
     open_picker(
-        c.field == &render::COLOR_FIELDS[0] ? L"Text color" : L"Background color", style_.*c.field->field,
+        COLOR_LABELS[&c - colors_], style_.*c.field->field,
         [this, &c](color::Rgba color) { apply_color(c, color, false); },  // live, while dragging
         [this, &c](bool ok) {
             std::string value = color::format(style_.*c.field->field);
@@ -379,7 +396,9 @@ std::string DebugWindow::picker_command(const std::string& arg) {
             pick_color(c);
             return "ok picker=" + rest;
         }
-        return "err usage: picker open <text_color|background_color>";
+        std::string keys;
+        for (auto& f : render::COLOR_FIELDS) keys += (keys.empty() ? "" : "|") + std::string(f.key);
+        return "err usage: picker open <" + keys + ">";
     }
     if (!picker_) return "err no picker open";
     if (verb == "state") return "ok " + picker_->state();
@@ -421,6 +440,12 @@ void DebugWindow::on_command(WORD code, HWND control) {
     }
     for (auto& c : colors_)
         if (control == c.button && code == BN_CLICKED) return pick_color(c);
+    for (auto& c : bools_) {
+        if (control != c.check || code != BN_CLICKED) continue;
+        style_.*c.field->field = SendMessageW(c.check, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        LOG_INFO(log_, "style %s = %s", c.field->key, style_.*c.field->field ? "true" : "false");
+        return on_style_changed_();
+    }
     for (auto& p : plugin_pages_)
         if (p->on_command(code, control)) return;
     if (code != EN_CHANGE) return;
@@ -475,6 +500,7 @@ void DebugWindow::apply_theme() {
         SetWindowTheme(c.spin, explorer, nullptr);
     }
     for (auto& c : colors_) SetWindowTheme(c.button, explorer, nullptr);
+    for (auto& c : bools_) SetWindowTheme(c.check, explorer, nullptr);
     for (auto& p : plugin_pages_) p->apply_theme(explorer, cfd);
     if (picker_) picker_->set_theme(theme());
 
@@ -631,6 +657,11 @@ bool DebugWindow::control_text(const std::string& key, std::string& out) const {
         out = color::format(style_.*c.field->field);
         return true;
     }
+    for (auto& c : bools_) {
+        if (key != c.field->key) continue;
+        out = SendMessageW(c.check, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false";
+        return true;
+    }
     if (!h) return false;
     std::wstring text(GetWindowTextLengthW(h), L'\0');
     GetWindowTextW(h, text.data(), (int)text.size() + 1);
@@ -656,6 +687,13 @@ bool DebugWindow::set_control_text(const std::string& key, const std::string& te
         if (key != c.field->key) continue;
         if (!color::parse(text, color)) return false;
         apply_color(c, color, true);  // what the picker does when the user clicks OK
+        return true;
+    }
+    for (auto& c : bools_) {
+        if (key != c.field->key) continue;
+        if (text != "true" && text != "false") return false;
+        SendMessageW(c.check, BM_SETCHECK, text == "true" ? BST_CHECKED : BST_UNCHECKED, 0);
+        on_command(BN_CLICKED, c.check);  // BM_SETCHECK doesn't notify, a user's click does
         return true;
     }
     return false;
