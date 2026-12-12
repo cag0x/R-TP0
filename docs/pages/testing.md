@@ -85,6 +85,10 @@ Every score comes with a 95% confidence interval from resampling the set's utter
 median, p90). To say whether a change helps, compare the two runs on the same utterances:
 `build/venv/bin/python -I tools/baseline/score.py --compare <results A> <results B>` prints B minus A with a paired
 interval; put that table in the pull request.
+Every set is split once into a tuning part and a held-out test part (`split.py`: 30% test, by a hash of each file's
+id, so a file and its noise copies are always in the same part; `ctest -R baseline_split`). Tune on
+`PART=tune run.sh <model>` (with `SAMPLE=<n> SEED=<s>`, a fresh random n files of each set per run, so no setting fits
+the same few), and accept a change on `PART=test`, whose numbers go in the pull request.
 `SETS=<dir> run.sh` runs other copies of the sets, and `ENGINE_SETS=<dir>` gives the engine those while the detector
 hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
 `fetch.sh` gets them, `denoise.py <name>` writes a denoised copy of the sets, `matrix.sh <model>` runs every

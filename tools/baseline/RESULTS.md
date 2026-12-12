@@ -18,6 +18,8 @@ replacement 1000 times (`stats.py`, fixed seed), the number recomputed each time
 the number could move on other utterances like these; with 10 files it is wide. Two runs are compared with
 `score.py --compare <A> <B>`: B minus A on the same utterances, with a paired interval (the same resamples for both)
 and how often B was lower; a change is real when its interval leaves out 0.
+Tables marked **test part** ran only the held-out 30% of each set (`PART=test run.sh`, `split.py`); tuning never
+looks at those files.
 
 ## Issue #51: noise reduction before the detector (2026-12-12)
 
