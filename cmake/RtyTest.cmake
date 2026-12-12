@@ -6,13 +6,15 @@ add_library(unity STATIC ${CMAKE_SOURCE_DIR}/third_party/unity/src/unity.c)
 target_include_directories(unity PUBLIC ${CMAKE_SOURCE_DIR}/third_party/unity/src ${CMAKE_SOURCE_DIR}/core/tests)  # rty_test.h, app_test.h
 target_compile_definitions(unity PUBLIC UNITY_USE_COMMAND_LINE_ARGS UNITY_INCLUDE_DOUBLE)
 
-# rty_unit_test(<name> [libraries...] [LABELS <labels...>]): builds test_<name>.cpp and registers each of its
-# RUN_TEST(...) as the ctest test <name>.<function>, labelled unit unless LABELS says otherwise (tests labelled app
-# run one at a time). Unity's -n matches substrings, so no function name may contain another's.
-# Tests labelled only unit are headless; their programs are listed in ci-tests.txt in the folder's build directory,
-# which is what CI's Windows test jobs run (tools/run_tests.sh).
+# rty_unit_test(<name> [libraries...] [LABELS <labels...>] [DEVICE <functions...>]): builds test_<name>.cpp and
+# registers each of its RUN_TEST(...) as the ctest test <name>.<function>, labelled unit unless LABELS says otherwise
+# (tests labelled app run one at a time); the DEVICE functions also get the label device (they need a real audio
+# device). Unity's -n matches substrings, so no function name may contain another's.
+# Tests labelled only unit are headless; their programs are listed in ci-tests.txt in the folder's build directory.
+# App tests that need neither a GPU nor a device are listed in ci-app-tests.txt, one "<program> -n <function>" a line.
+# CI's Windows test jobs run those lists (tools/run_tests.sh).
 function(rty_unit_test name)
-    cmake_parse_arguments(T "" "" "LABELS" ${ARGN})
+    cmake_parse_arguments(T "" "" "LABELS;DEVICE" ${ARGN})
     if(NOT T_LABELS)
         set(T_LABELS unit)
     endif()
@@ -35,6 +37,22 @@ function(rty_unit_test name)
     if(T_LABELS STREQUAL "unit")
         file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/ci-tests.txt "test_${name}.exe\n")
     endif()
+    # App tests find r-tp0.exe in their folder's parent (app_test.h): a plugin's go to build\tests, and the
+    # ci-app-tests.txt there lists them too.
+    set(app_dir ${CMAKE_CURRENT_BINARY_DIR})
+    if("app" IN_LIST T_LABELS)
+        cmake_path(GET app_dir PARENT_PATH up)
+        if(NOT up STREQUAL CMAKE_BINARY_DIR)
+            set(app_dir ${CMAKE_BINARY_DIR}/tests)
+            set_target_properties(test_${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${app_dir})
+        endif()
+        string(MAKE_C_IDENTIFIER "RTY_CI_APP_${app_dir}" started)
+        get_property(done GLOBAL PROPERTY ${started})
+        if(NOT done)  # first app test listed there: start the list afresh
+            file(WRITE ${app_dir}/ci-app-tests.txt "")
+            set_property(GLOBAL PROPERTY ${started} ON)
+        endif()
+    endif()
     if(NOT names)
         message(FATAL_ERROR "test_${name}.cpp has no RUN_TEST")
     endif()
@@ -45,10 +63,17 @@ function(rty_unit_test name)
                 message(FATAL_ERROR "test_${name}.cpp: ${b} contains ${a}, so -n ${a} would run both")
             endif()
         endforeach()
+        set(labels ${T_LABELS})
+        if(a IN_LIST T_DEVICE)  # needs a real audio device: CI's runners have none
+            list(APPEND labels device)
+        endif()
         add_test(NAME ${name}.${a} COMMAND test_${name} -n ${a})
-        set_tests_properties(${name}.${a} PROPERTIES LABELS "${T_LABELS}")
-        if("app" IN_LIST T_LABELS)
+        set_tests_properties(${name}.${a} PROPERTIES LABELS "${labels}")
+        if("app" IN_LIST labels)
             set_tests_properties(${name}.${a} PROPERTIES RUN_SERIAL ON)
+            if(NOT "gpu" IN_LIST labels AND NOT "device" IN_LIST labels)  # CI's app-tests job runs these, one by one
+                file(APPEND ${app_dir}/ci-app-tests.txt "test_${name}.exe -n ${a}\n")
+            endif()
         endif()
     endforeach()
 endfunction()
