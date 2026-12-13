@@ -31,7 +31,7 @@ struct SetupTarget {
     std::function<bool(const std::string& output, bool on)> set_output;
 };
 
-/// The id of "My own setup": the settings match no setup, or the user set things up by hand.
+/// The id of "My own settings": the settings match no setup, or the user set things up by hand.
 inline const char* const CUSTOM_SETUP = "custom";
 
 /// Sets where setups apply and reads the user's own setup files (`<dir>\*.ini`, [setup] name and description, then
@@ -42,7 +42,7 @@ inline const char* const CUSTOM_SETUP = "custom";
 /// @param log Where skipped files and keys are reported.
 void init_setups(SetupTarget target, const std::vector<std::wstring>& dirs, const logging::Logger& log);
 
-/// Every setup: the built-in ones, the user's files, then "My own setup" (CUSTOM_SETUP).
+/// Every setup: the built-in ones, the user's files, then "My own settings" (CUSTOM_SETUP).
 /// @return The setups, in the order to show them.
 std::vector<Setup> setups();
 

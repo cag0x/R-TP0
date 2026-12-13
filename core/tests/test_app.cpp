@@ -88,7 +88,7 @@ static void test_tray() {
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
     EXPECT(
         "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
-        "VRChat, Meetings and calls, -, ~My own setup~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | Quit R-TP0",
         "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
@@ -652,7 +652,8 @@ static void test_log_levels() {
 static void test_home_page() {
     start_app("home");
     EXPECT(
-        "ok R-TP0 is off: accent | Setup \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: dropdown | "
+        "ok R-TP0 is off: accent | What it's for \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: "
+        "dropdown | "
         "More \u203a Speech detection: link | "
         "More \u203a Speech model: link | More \u203a Shortcuts: link",
         "page home");
@@ -662,7 +663,16 @@ static void test_home_page() {
     EXPECT("ok R-TP0 is off: accent", "page home");
     EXPECT("ok page=speech detection", "settings-page speech detection");
     // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
-    EXPECT("ok Model \u203a Test model: radio drawn", "page speech model");
+    // Home's Sound shows devices by their Windows name, not "WASAPI: Microphone: <name>" (greta)
+    std::string field = send("plugin-field input source");
+    TEST_ASSERT_TRUE_MESSAGE(field.find(" | labels=Sound on this PC (what you hear)") != std::string::npos,
+                             field.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(field.substr(field.find(" | labels=")).find("WASAPI") == std::string::npos, field.c_str());
+    EXPECT("ok intro: The model turns speech into text", "page speech model");  // greta, D8
+    EXPECT_HAS("| Model \u203a Test model: radio badge", "page speech model");  // Recommended after the name (D10)
+    EXPECT("ok page=speech model", "settings-page speech model");
+    EXPECT("ok scrolled=model", "scroll model");  // IPC scroll: a group's heading
+    EXPECT("err no row", "scroll nothing like it");
 }
 
 static void test_shortcuts_page() {
@@ -674,11 +684,15 @@ static void test_shortcuts_page() {
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=shortcuts", "settings-page shortcuts");
     EXPECT("ok", "screenshot settings " + tmp("app-shortcuts.png"));
-    // #79: key chips with Change...: Esc keeps the shortcut, Backspace clears it
+    // #79: key chips with Change: Esc keeps the shortcut, Backspace clears it. One page line, listening first (D14,
+    // D15)
     EXPECT(
-        "ok Open or close Settings: keys button | Start or stop listening: keys button | Show or hide subtitles on "
-        "screen: keys button | Clear the subtitle: keys button",
+        "ok intro: These keys work everywhere, also inside games | Start or stop listening: keys button | Open or "
+        "close Settings: keys button | Show or hide subtitles on screen: keys button | Clear the subtitles: keys "
+        "button",
         "page shortcuts");
+    if (send("plugin-setting transcriber shortcut").rfind("ok", 0) == 0)  // a plugin's shortcut is listed too (N6)
+        EXPECT_HAS("| Save to a file \u203a Start or stop saving: keys button", "page shortcuts");
     EXPECT("ok capturing button=Cancel", "keys shortcuts debug");
     EXPECT("ok", "settings-key esc");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug");

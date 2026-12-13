@@ -135,7 +135,7 @@ const rty::models::ModelInfo rty_plugin_models[] = {
      "Good for most games and videos", true},
     {"medium-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
      "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 940 * MiB, "Accurate",
-     "More accurate, needs a good graphics card"},
+     "Fewer mistakes, needs a good graphics card"},
     {"large-v2-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v2-q5_0.bin",
      "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 1620 * MiB},
     {"large-v3-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",

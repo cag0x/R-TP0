@@ -56,7 +56,7 @@ static void test_walk_and_skip() {
     EXPECT("ok visible=1 step=3/6 title=Where do the voices come from? | buttons=Skip setup,Back,Next | ",
            "firstrun next");
     EXPECT_HAS("| picked=1 | meters=", "firstrun");  // Sound on this PC; the outputs are metered
-    EXPECT_HAS("| Sound on this PC: radio drawn drawn", "firstrun");
+    EXPECT_HAS("| Sound on this PC: radio badge drawn", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-3.png"));
     EXPECT("err no card 99 on this step", "firstrun pick 99");
     EXPECT_HAS("| picked=1", "firstrun pick 1");
@@ -64,7 +64,7 @@ static void test_walk_and_skip() {
     // A card per model the catalog names: echo's one.
     EXPECT("ok visible=1 step=5/6 title=Download the speech model | buttons=Skip setup,Back,Next | ", "firstrun next");
     EXPECT_HAS("| model=echo-tiny | info=", "firstrun");
-    EXPECT_HAS("| Test model: radio drawn drawn", "firstrun");
+    EXPECT_HAS("| Test model: radio badge drawn", "firstrun");
     EXPECT("ok model=echo-tiny.bin", "plugin-setting input model");  // the file on disk, picked
     EXPECT("ok visible=1 step=6/6 title=Try it | buttons=Back,Finish | ", "firstrun next");
     EXPECT_HAS("| start=on", "firstrun");
@@ -110,13 +110,13 @@ static void test_summary_names_the_languages() {
     EXPECT_HAS("| People speak: dropdown | Show subtitles in: dropdown", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-4.png"));
     EXPECT("ok visible=1 step=5/6 title=Download the speech model", "firstrun next");
-    // The pills: a size or ✓ Downloaded on each, and Recommended on the model the advice picked, which follows the
-    // graphics card (Balanced on a gaming PC, Fast on CI's runner without one).
+    // The pills: a size or ✓ Downloaded on each, and Recommended (a badge after the name) on the model the advice
+    // picked, which follows the graphics card (Balanced on a gaming PC, Fast on CI's runner without one).
     std::string step = send("firstrun");
     TEST_ASSERT_TRUE_MESSAGE(
-        std::regex_search(step, std::regex(R"(We picked ([A-Za-z ]+) for you\..*\| \1: radio drawn drawn)")),
+        std::regex_search(step, std::regex(R"(We picked ([A-Za-z ]+) for you\..*\| \1: radio badge drawn)")),
         step.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(step, std::regex(R"(\| Balanced: radio drawn)")), step.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(step, std::regex(R"(\| Balanced: radio (badge )?drawn)")), step.c_str());
     EXPECT_HAS("| model=small-q5_1", "firstrun");  // on disk: picked, whatever the graphics card
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-5.png"));
     EXPECT_HAS(" | summary=Sound on this PC · Find out by itself → English · Balanced model", "firstrun next");
