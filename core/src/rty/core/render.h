@@ -182,6 +182,15 @@ void draw_move_frame(Image& image, color::Rgba color, float scale);
 /// @return The picture, transparent between the lines; an empty Image if the bitmap can't be made.
 Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y);
 
+/// The message pill's lines: word-wrapped at spaces only (never at a hyphen, so "R-TP0" stays whole), at most
+/// max_lines; past that, the rest joins the last line, which the pill cuts with "…".
+/// @param text The message.
+/// @param max_width The widest a line may be, in pixels.
+/// @param max_lines The most lines.
+/// @param measure Measures a line.
+/// @return The lines, at least one.
+std::vector<std::wstring> pill_lines(const std::wstring& text, int max_width, int max_lines, const Measure& measure);
+
 /// How the message pill looks: the app window's colors (Light, Dark, or Windows' high contrast) and fonts.
 struct PillLook {
     color::Rgba surface;                             ///< its ground
@@ -197,15 +206,19 @@ struct PillLook {
 
 /// Draws the message pill (SPEC §5): a fully rounded pill with an icon at the left and one line of look.text_px
 /// text, cut with "…" to fit, and for progress a 3 px bar along its bottom, inside the round ends. Icon, gaps and
-/// height follow the text (at 16 px: a 16 px icon, 8 px to the text, 14 px at the sides, 36 px tall). Transparent
-/// around it. GDI+ must be started.
+/// height follow the text (at 16 px: a 16 px icon, 8 px to the text, 14 px at the sides, 36 px tall). Text too long
+/// for one line wraps to at most max_lines lines (22 px each, 7 px above and below), only the last one cut with "…";
+/// the pill is as wide as its widest line, the corners keep one line's radius, and the icon sits on the first line.
+/// Transparent around it. GDI+ must be started.
 /// @param text The message.
 /// @param icon The icon's glyph in look.icon_font; 0 for none.
 /// @param progress How far, 0..1, for the bar; negative: no bar.
-/// @param max_width The widest it may be, in pixels (the subtitle's width).
+/// @param max_width The widest it may be, in pixels (the subtitle's width, at most 640 px at 100 %).
 /// @param look Its colors and fonts.
+/// @param max_lines The most lines the text may take: 2 for a warning, whose fix comes last; 1 for the rest.
 /// @return The pill; an empty Image if the bitmap can't be made.
-Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look);
+Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look,
+                int max_lines = 1);
 
 /// @}
 

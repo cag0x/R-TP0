@@ -347,7 +347,19 @@ Image draw_anchors(int width, int height, const anchors::Lines& lines, double on
     return image;
 }
 
-Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look) {
+std::vector<std::wstring> pill_lines(const std::wstring& text, int max_width, int max_lines, const Measure& measure) {
+    std::vector<std::wstring> lines;
+    for (auto& paragraph : wrap(text, max_width, measure))
+        for (auto& line : paragraph) lines.push_back(line);
+    if (lines.empty()) lines.push_back(L"");
+    size_t keep = (size_t)std::max(1, max_lines);
+    for (size_t i = keep; i < lines.size(); ++i) lines[keep - 1] += L" " + lines[i];  // cut with "…" when drawn
+    if (lines.size() > keep) lines.resize(keep);
+    return lines;
+}
+
+Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look,
+                int max_lines) {
     auto px = [&](float v) { return v * look.scale; };
     auto family = [](const std::wstring& name) {
         Gdiplus::FontFamily f(name.c_str());
@@ -362,12 +374,33 @@ Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_
     // Measured on a 1x1 bitmap: the text's natural width decides the pill's, up to max_width.
     Gdiplus::Bitmap probe(1, 1, PixelFormat32bppPARGB);
     Gdiplus::Graphics measure(&probe);
-    Gdiplus::RectF need;
-    measure.MeasureString(text.c_str(), -1, &font, Gdiplus::PointF(0, 0), &one_line, &need);
+    auto width_of = [&](const std::wstring& s) {
+        Gdiplus::RectF r;
+        measure.MeasureString(s.c_str(), -1, &font, Gdiplus::PointF(0, 0), &one_line, &r);
+        return r.Width;
+    };
+    float need = width_of(text);
     float pad = px(t * 14 / 16), icon_w = icon ? px(t) + px(t / 2) : 0;
-    int height = (int)std::lround(px(t * 36 / 16));
-    int width = std::min(max_width, (int)std::ceil(pad + icon_w + need.Width + pad));
-    if (width < height) width = std::min(max_width, height);
+    int line_height = (int)std::lround(px(t * 36 / 16));  // one line's pill; its round ends' radius is half of it
+    int width = std::min(max_width, (int)std::ceil(pad + icon_w + need + pad));
+    if (width < line_height) width = std::min(max_width, line_height);
+    float text_w = std::max(0.0f, width - pad - icon_w - pad);
+    // Two lines (Ada's messages spec): 22 px lines, 7 px above and below; only the last line is cut with "…".
+    // Wrapped by render::wrap, at spaces only: GDI+ would also break "R-TP0" at its hyphen (Ben).
+    std::vector<std::wstring> lines{text};
+    float row = (float)line_height, top = 0;
+    int height = line_height;
+    if (max_lines > 1 && need > text_w) {
+        lines = pill_lines(text, (int)text_w, max_lines,
+                           [&](const std::wstring& s) { return (int)std::ceil(width_of(s)); });
+        row = px(t * 22 / 16);
+        top = px(t * 7 / 16);
+        height = std::max(line_height, (int)std::ceil(top + row * (float)lines.size() + top));
+        float widest = 0;  // as wide as its widest line (Ada): a short last line leaves no empty band
+        for (auto& l : lines) widest = std::max(widest, width_of(l));
+        text_w = std::min(text_w, std::ceil(widest) + 1);
+        width = std::min(width, (int)std::ceil(pad + icon_w + text_w + pad));
+    }
     void* bits = nullptr;
     Image image{make_dib(width, height, &bits), width, height};
     if (!image.bitmap) return {};
@@ -376,31 +409,35 @@ Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_
     g.Clear(Gdiplus::Color(0, 0, 0, 0));
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);  // ClearType needs an opaque ground
-    float d = (float)height - 1;
+    // The corners keep one line's radius, so two lines make a rounded box, not a bigger pill.
+    float d = (float)line_height - 1, w = width - 1.0f, h = height - 1.0f;
     Gdiplus::GraphicsPath shape;
-    shape.AddArc(0.5f, 0.5f, d, d, 90, 180);
-    shape.AddArc(width - d - 0.5f, 0.5f, d, d, 270, 180);
+    shape.AddArc(0.5f, 0.5f, d, d, 180, 90);
+    shape.AddArc(w - d + 0.5f, 0.5f, d, d, 270, 90);
+    shape.AddArc(w - d + 0.5f, h - d + 0.5f, d, d, 0, 90);
+    shape.AddArc(0.5f, h - d + 0.5f, d, d, 90, 90);
     shape.CloseFigure();
     Gdiplus::SolidBrush ground(gdip(look.surface));
     g.FillPath(&ground, &shape);
     if (progress >= 0) {  // along the bottom, between the round ends so it never pokes out of them
         g.SetClip(&shape);
         Gdiplus::SolidBrush bar(gdip(look.bar));
-        float r = height / 2.0f, run = std::max(0.0f, width - 2 * r);
+        float r = line_height / 2.0f, run = std::max(0.0f, width - 2 * r);
         g.FillRectangle(&bar, r, height - px(3), run * std::clamp(progress, 0.0f, 1.0f), px(3));
         g.ResetClip();
     }
     Gdiplus::Pen edge(gdip(look.border), 1);
     g.DrawPath(&edge, &shape);
-    if (icon) {
+    if (icon) {  // on the first line
         Gdiplus::SolidBrush brush(gdip(look.icon));
         wchar_t s[2] = {icon, 0};
-        g.DrawString(s, 1, &glyph, Gdiplus::RectF(pad, 0, px(t), (float)height), &one_line, &brush);
+        g.DrawString(s, 1, &glyph, Gdiplus::RectF(pad, top, px(t), row), &one_line, &brush);
     }
     Gdiplus::SolidBrush ink(gdip(look.text));
     float x = pad + icon_w;
-    g.DrawString(text.c_str(), -1, &font, Gdiplus::RectF(x, 0, std::max(0.0f, width - x - pad), (float)height),
-                 &one_line, &ink);
+    for (size_t i = 0; i < lines.size(); ++i)  // a line each; the last one cut with "…" when the rest joined it
+        g.DrawString(lines[i].c_str(), -1, &font, Gdiplus::RectF(x, top + row * (float)i, text_w, row), &one_line,
+                     &ink);
     return image;
 }
 

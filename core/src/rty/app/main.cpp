@@ -806,7 +806,10 @@ static void refresh_pill(HWND subtitle) {
     wchar_t icon = m->kind == PillKind::Warning ? 0xE7BA : m->progress >= 0 ? 0xE896 : 0xE946;
     RECT r;
     GetWindowRect(subtitle, &r);
-    rty::render::Image image = rty::render::draw_pill(widen(m->text), icon, m->progress, r.right - r.left, look);
+    // The subtitle's width, but no wider than 640 px at 100 % (Ben, Ada): a whole line over a game is long to read.
+    int width = std::min<int>(r.right - r.left, rty::app::px(640));
+    int lines = m->kind == PillKind::Warning ? 2 : 1;  // a warning's fix comes last: it wraps rather than being cut
+    rty::render::Image image = rty::render::draw_pill(widen(m->text), icon, m->progress, width, look, lines);
     if (!g_pill_window || !image.bitmap) return;
     DeleteObject(g_pill_image.bitmap);
     g_pill_image = image;

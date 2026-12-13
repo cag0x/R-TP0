@@ -41,6 +41,61 @@ static void test_empty_text_one_empty_line() { wraps(L"", 200, {{L""}}); }
 static void test_empty_paragraph_kept() { wraps(L"a\n\nb", 200, {{L"a"}, {L""}, {L"b"}}); }
 
 // The move bar: Done (accent) left of Reset, both inside the bar and apart; at 150 % everything is 1.5 times bigger.
+// The message pill: one line 36 px tall at 16 px text; a warning's long text wraps to two lines (7 + 2 × 22 + 7 px)
+// and no further, with the round corners of one line (the top-left corner pixel stays transparent).
+static void test_pill_wraps() {
+    start_gdiplus();
+    rty::render::PillLook look{
+        {251, 251, 251, 255}, {200, 200, 200, 255}, {26, 26, 26, 255}, {157, 93, 0, 255}, {0, 95, 184, 255}};
+    std::wstring longer =
+        L"Can't reach the download site. Check the internet connection. A work or school network "
+        L"may block it. Then try again.";
+    auto pill = [&](const std::wstring& text, int lines) {
+        rty::render::Image image = rty::render::draw_pill(text, 0xE7BA, -1, 400, look, lines);
+        TEST_ASSERT_NOT_NULL(image.bitmap);
+        DeleteObject(image.bitmap);
+        return image;
+    };
+    rty::render::Image one = pill(L"Speech model ready", 2);
+    TEST_ASSERT_EQUAL_INT(36, one.height);  // short: one line, even when two may be used
+    TEST_ASSERT_TRUE(one.width < 400);
+    rty::render::Image cut = pill(longer, 1);
+    TEST_ASSERT_EQUAL_INT(36, cut.height);  // one line: cut with "…"
+    TEST_ASSERT_EQUAL_INT(400, cut.width);
+    rty::render::Image two = pill(longer, 2);
+    TEST_ASSERT_EQUAL_INT(58, two.height);
+    TEST_ASSERT_TRUE(two.width > 300 && two.width <= 400);                              // as wide as its widest line
+    TEST_ASSERT_EQUAL_INT(58, pill(longer + L" " + longer + L" " + longer, 2).height);  // never a third line
+    rty::render::Image taken = rty::render::draw_pill(
+        L"Ctrl+Alt+L is taken by another app. Pick other keys for Start or stop listening.", 0xE7BA, -1, 600, look, 2);
+    TEST_ASSERT_EQUAL_INT(58, taken.height);  // "listening." alone on line 2: the pill is as wide as line 1
+    TEST_ASSERT_TRUE(taken.width < 600);
+    DeleteObject(taken.bitmap);
+    rty::render::Image image = rty::render::draw_pill(longer, 0xE7BA, -1, 400, look, 2);
+    DIBSECTION dib;
+    GetObject(image.bitmap, sizeof dib, &dib);
+    auto alpha = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x] >> 24; };
+    TEST_ASSERT_EQUAL_UINT32(0, alpha(1, 1));                                 // a round corner
+    TEST_ASSERT_EQUAL_UINT32(255, alpha(image.width / 2, image.height / 2));  // the ground, opaque
+    TEST_ASSERT_EQUAL_UINT32(255, alpha(3, 12));  // inside the 18 px corner; a 29 px one (a stadium) leaves it clear
+    DeleteObject(image.bitmap);
+}
+
+// The pill's lines (10 px a character): at spaces only, so "R-TP0" never breaks at its hyphen; past max_lines the
+// rest joins the last line, which the pill cuts with "…".
+static void pill_lines(const wchar_t* text, int width, int lines, const std::vector<std::wstring>& want) {
+    auto measure = [](const std::wstring& s) { return (int)s.size() * 10; };
+    ASSERT_STR(show({want}), show({rty::render::pill_lines(text, width, lines, measure)}));
+}
+static void test_pill_lines() {
+    pill_lines(L"Install R-TP0 again", 100, 2, {L"Install", L"R-TP0 again"});  // "Install R-" would fit
+    pill_lines(L"one two three four", 90, 2, {L"one two", L"three four"});
+    pill_lines(L"aa bb cc dd ee ff", 50, 2, {L"aa bb", L"cc dd ee ff"});  // the rest joins line 2
+    pill_lines(L"aa bb cc", 50, 1, {L"aa bb cc"});
+    pill_lines(L"short", 200, 2, {L"short"});
+    pill_lines(L"", 200, 2, {L""});
+}
+
 static void test_move_bar() {
     start_gdiplus();
     rty::render::BarColors c{{251, 251, 251, 255}, {200, 200, 200, 255}, {26, 26, 26, 255},
@@ -191,8 +246,8 @@ static void test_borders() {
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
 }
 
-RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_swatch); RUN_TEST(test_borders); RUN_TEST(test_close_button);
-          RUN_TEST(test_move_bar); RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line);
-          RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line);
-          RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
+RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_swatch);
+          RUN_TEST(test_borders); RUN_TEST(test_close_button); RUN_TEST(test_move_bar); RUN_TEST(test_scales);
+          RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
+          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
           RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)
