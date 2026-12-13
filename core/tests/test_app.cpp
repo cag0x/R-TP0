@@ -55,21 +55,49 @@ static void test_settings_window() {
     EXPECT("ok settings=visible cues=hidden", "settings show");  // no focus ring for mouse users
     EXPECT("ok page=home", "settings-page");
     EXPECT("ok", "settings-key down");  // the keyboard moves in the navigation and shows the focus ring
-    EXPECT("ok page=speech detection", "settings-page");
+    EXPECT("ok page=subtitles", "settings-page");
     EXPECT("ok settings=hidden cues=shown", "settings hide");
     EXPECT("ok settings=visible cues=hidden", "settings show");  // reopening hides it again
     EXPECT("ok page=home", "settings-page home");
+    // nav v4: six entries, each followed by the pages under it (plugin pages by their job)
     EXPECT(
-        "ok home | speech detection | subtitles | where subtitles go | speech model | shortcuts | plugins | echo "
-        "output | "
-        "level detector | about and help",
-        "settings-page list");                                 // no Speech model: the echo engine has no page
-    EXPECT("ok page=speech detection", "settings-page next");  // Ctrl+Tab
+        "ok home | subtitles | where subtitles go | echo output | listening | level detector | shortcuts | plugins | "
+        "about and help",
+        "settings-page list");                          // no Speech model: the echo engine has no page
+    EXPECT("ok page=subtitles", "settings-page next");  // Ctrl+Tab: the navigation's entries only
+    EXPECT("ok page=listening", "settings-page next");
+    EXPECT("ok page=subtitles", "settings-page prev");
     EXPECT("ok page=home", "settings-page prev");
     EXPECT("ok page=about and help", "settings-page prev");  // round the end
     EXPECT("ok page=plugins", "settings-page plugins");
     EXPECT_HAS("| *Settings* | - | Quit R-TP0", "tray menu");  // no Debug window
     EXPECT("ok", "screenshot settings " + tmp("app-window-plugins.png"));
+    EXPECT("ok settings=hidden", "settings hide");
+}
+
+// nav v4 (B2): a page under another shows its path with the parent as a link, ← Back goes back the way it came, and
+// a plugin's page says which plugin it's from.
+static void test_navigation() {
+    start_app("nav");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=home", "settings-page");
+    EXPECT("ok path=Home | back=off | from=-", "settings-page path");
+    EXPECT("err no page to go back to", "settings-page back");
+    EXPECT("err this page has no parent", "settings-page up");
+    EXPECT_HAS("Where subtitles go: link", "page subtitles");  // Subtitles leads to its pages
+    EXPECT_HAS("Speech model: link", "page listening");        // Listening to the speech model
+    EXPECT("ok page=echo output", "settings-page echo output");
+    EXPECT("ok path=Subtitles \u203a Echo output | back=on | from=Echo ", "settings-page path");  // output: Subtitles
+    EXPECT("ok", "screenshot settings " + tmp("app-nav-plugin-page.png"));
+    EXPECT("ok page=subtitles", "settings-page up");  // the path's link
+    EXPECT("ok page=echo output", "settings-page back");
+    EXPECT("ok page=home", "settings-page back");
+    EXPECT("err no page to go back to", "settings-page back");
+    EXPECT("ok page=level detector", "settings-page listening \u203a level detector");                // by its path
+    EXPECT("ok path=Listening \u203a Level detector | back=on | from=Level ", "settings-page path");  // a detector
+    EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
+    EXPECT("ok path=Subtitles \u203a Where subtitles go | back=on | from=-", "settings-page path");
+    EXPECT("ok page=listening", "settings-page speech detection");  // the old name still works (#120, #121)
     EXPECT("ok settings=hidden", "settings hide");
 }
 
@@ -689,14 +717,14 @@ static void test_home_page() {
     EXPECT(
         "ok R-TP0 is off: accent | What it's for \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: "
         "dropdown | "
-        "More \u203a Speech detection: link | "
+        "More \u203a Listening: link | "
         "More \u203a Speech model: link | More \u203a Shortcuts: link",
         "page home");
     EXPECT("ok listen=true", "plugin-setting input listen true");  // as the shortcut or the tray would
     EXPECT("ok Listening: accent", "page home");
     EXPECT("ok listen=false", "plugin-setting input listen false");
     EXPECT("ok R-TP0 is off: accent", "page home");
-    EXPECT("ok page=speech detection", "settings-page speech detection");
+    EXPECT("ok page=listening", "settings-page speech detection");  // its old name still opens it
     // Speech model: a card per model, with what it costs; picking one sets the "input" page's model.
     // Home's Sound shows devices by their Windows name, not "WASAPI: Microphone: <name>" (greta)
     std::string field = send("plugin-field input source");
@@ -753,7 +781,7 @@ static void test_advanced_and_about() {
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=about and help", "settings-page about and help");
     EXPECT("ok", "screenshot settings " + tmp("app-about.png"));
-    EXPECT("ok page=speech detection", "settings-page speech detection");
+    EXPECT("ok page=listening", "settings-page listening");
     EXPECT("ok", "screenshot settings " + tmp("app-listening-basic.png"));
     EXPECT("ok advanced=on", "advanced listening on");
     EXPECT("ok advanced=on", "advanced listening bottom");  // scrolled to the end
@@ -831,10 +859,13 @@ static void test_plugins_page() {
     start_app("plugins-page", true);
     std::filesystem::remove_all(plugin_themes, ec);  // read at start: the build's plugins folder stays as it was
 
-    EXPECT("ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, themes.", "plugins-page");
+    EXPECT(
+        "ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, speech detectors, noise "
+        "filters, and themes.",
+        "plugins-page");
     EXPECT_HAS("| Echo: toggle link |", "plugins-page");       // an output: its plain name, on/off, its page
     EXPECT_HAS("| echo-engine: text link |", "plugins-page");  // the engine in use
-    EXPECT_HAS("| Level: link |", "plugins-page");             // a detector: not in the chain yet (#66)
+    EXPECT_HAS("| Level: text link |", "plugins-page");        // a detector: "Not in use" until #66
     EXPECT_HAS("| Sunset: text link |", "plugins-page");       // a plugin's theme
     std::string rows = send("plugins-page");
     TEST_ASSERT_TRUE_MESSAGE(rows.find("Ocean") == std::string::npos, "the user's own themes aren't plugins");
@@ -849,7 +880,7 @@ static void test_plugins_page() {
 
     EXPECT("ok echo output", "plugins-page link echo-output");
     EXPECT("ok speech model", "plugins-page link echo-engine");
-    EXPECT("ok speech detection", "plugins-page link level-detector");
+    EXPECT("ok level detector", "plugins-page link level-detector");
     EXPECT("ok subtitles", "plugins-page link theme:Sunset");
     EXPECT_HAS("test-plugins", "plugins-page link folder");
     EXPECT("err no link for nope", "plugins-page link nope");
@@ -1021,8 +1052,8 @@ static void test_settings_are_kept() {
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_compat_win10);
-              RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
+RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_navigation);
+              RUN_TEST(test_compat_win10); RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
               RUN_TEST(test_second_copy_on_its_own_port); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
               RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
