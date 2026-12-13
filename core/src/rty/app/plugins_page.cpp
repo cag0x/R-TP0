@@ -95,7 +95,10 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
             std::string page = target(name);
             if (!page.empty()) add_sentence((L"Settings: Listening \u203a " + widen(page) + L".").c_str());
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
-            p.add_text(r, setup_.in_use && setup_.in_use(name) ? L"In use" : L"Not in use");
+            // shortcut: detectors and noise filters can't be put in the live chain until #66; then In use / Not in use.
+            p.add_text(r, info.kind != plugins::Kind::Engine     ? L"Can't be used yet"
+                          : setup_.in_use && setup_.in_use(name) ? L"In use"
+                                                                 : L"Not in use");
             if (!page.empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
             break;
         }

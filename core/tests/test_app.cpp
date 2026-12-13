@@ -867,7 +867,7 @@ static void test_plugins_page() {
         "plugins-page");
     EXPECT_HAS("| Echo: toggle link |", "plugins-page");       // an output: its plain name, on/off, its page
     EXPECT_HAS("| echo-engine: text link |", "plugins-page");  // the engine in use
-    EXPECT_HAS("| Level: text link |", "plugins-page");        // a detector: "Not in use" until #66
+    EXPECT_HAS("| Level: text link |", "plugins-page");        // a detector: "Can't be used yet" until #66
     EXPECT_HAS("| Sunset: text link |", "plugins-page");       // a plugin's theme
     std::string rows = send("plugins-page");
     TEST_ASSERT_TRUE_MESSAGE(rows.find("Ocean") == std::string::npos, "the user's own themes aren't plugins");
