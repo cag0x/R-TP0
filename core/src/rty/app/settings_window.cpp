@@ -726,6 +726,7 @@ void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
     HGDIOBJ old = SelectObject(d.hDC, back ? fonts_.icons : d.hwndItem == up_ ? fonts_.title : fonts_.text);
     const wchar_t* shown = back ? L"\uE72B" : text;  // Back's glyph; its name stays "Back" for screen readers
     RECT t = r;
+    if (!back) t.left += px(4);  // the focus ring's room: the text lines up with what's beside it
     if (d.itemState & ODS_SELECTED) OffsetRect(&t, 0, 1);
     DrawTextW(d.hDC, shown, -1, &t,
               (back ? DT_CENTER : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
