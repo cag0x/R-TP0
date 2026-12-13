@@ -1179,7 +1179,7 @@ static void test_subtitle_buttons() {
     EXPECT("ok", "screenshot buttons " + tmp("buttons-ghost.png"));
     EXPECT("ok ignored", "subtitle click move");  // a ghost: nothing
     EXPECT_HAS("editing=0", "subtitle");
-    EXPECT("ok Move or resize the subtitle", "subtitle tip move");
+    EXPECT("ok Move or resize the subtitles", "subtitle tip move");
     EXPECT("ok Open settings", "subtitle tip settings");
     EXPECT("ok Hide subtitles", "subtitle tip eye");
     EXPECT_HAS("hot=move", "subtitle hover move");

@@ -1556,7 +1556,7 @@ static void draw_row(HWND hwnd) {
     show_image(g_row, {row.left, row.top}, image);
     SetWindowPos(g_row, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     // The tooltips follow the buttons: one per button, in the row's pixels.
-    static const wchar_t* const TIPS[] = {L"Move or resize the subtitle", L"Open settings", L"Hide subtitles"};
+    static const wchar_t* const TIPS[] = {L"Move or resize the subtitles", L"Open settings", L"Hide subtitles"};
     int size = rty::app::px(rty::render::BUTTON_SIZE), step = size + rty::app::px(rty::render::BUTTON_GAP);
     for (int i = 0; i < BUTTON_COUNT; ++i) {
         int slot = hidden ? (i == BUTTON_EYE ? 0 : -1) : i;
