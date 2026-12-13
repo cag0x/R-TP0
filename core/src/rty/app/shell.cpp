@@ -3,7 +3,9 @@
 /// @ingroup app
 #include "rty/app/shell.h"
 #include <dwmapi.h>
+#include <oleacc.h>
 #include <cstdlib>
+#include <cstring>
 #include "rty/core/presets.h"
 
 namespace rty::app {
@@ -212,6 +214,38 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
         SelectObject(dc, old_b);
         DeleteObject(pen);
     }
+}
+
+bool copy_to_clipboard(HWND owner, const std::wstring& text) {
+    if (!OpenClipboard(owner)) return false;
+    EmptyClipboard();
+    bool ok = false;
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
+        memcpy(GlobalLock(mem), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(mem);
+        ok = SetClipboardData(CF_UNICODETEXT, mem) != nullptr;
+        if (!ok) GlobalFree(mem);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+void announce(HWND control) {
+    // The GUIDs from oleacc.h and uiautomationcoreapi.h, here so no TU has to define them with initguid.h.
+    static const GUID clsid_props = {0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
+    static const GUID iid_props = {0x6e26e776, 0x04f0, 0x495d, {0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69}};
+    static const GUID live_setting = {0xc12bcd8e, 0x2a8e, 0x4950, {0x8a, 0xe7, 0x36, 0x25, 0x11, 0x1d, 0x58, 0xeb}};
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    IAccPropServices* props = nullptr;
+    if (SUCCEEDED(CoCreateInstance(clsid_props, nullptr, CLSCTX_INPROC_SERVER, iid_props, (void**)&props))) {
+        VARIANT polite{};  // zeroed: VariantInit() would need oleaut32
+        polite.vt = VT_I4;
+        polite.lVal = 1;  // LiveSetting Polite: read when the reader is free, the focus stays
+        props->SetHwndProp(control, (DWORD)OBJID_CLIENT, CHILDID_SELF, live_setting, polite);
+        props->Release();
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, control, OBJID_CLIENT, CHILDID_SELF);
 }
 
 }  // namespace rty::app

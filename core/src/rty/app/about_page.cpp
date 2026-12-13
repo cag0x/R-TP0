@@ -109,17 +109,7 @@ bool AboutPage::run_setup() const {
 }
 
 bool AboutPage::copy_details() {
-    std::wstring text = setup_.details();
-    if (!OpenClipboard(view_.hwnd())) return false;
-    EmptyClipboard();
-    bool ok = false;
-    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
-        memcpy(GlobalLock(mem), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
-        GlobalUnlock(mem);
-        ok = SetClipboardData(CF_UNICODETEXT, mem) != nullptr;
-        if (!ok) GlobalFree(mem);
-    }
-    CloseClipboard();
+    bool ok = copy_to_clipboard(view_.hwnd(), setup_.details());
     if (ok) {
         details_note_ = COPIED_NOTE;
         view_.set_description(details_row_, details_note_);
