@@ -552,9 +552,15 @@ void SettingsWindow::layout() {
     int nav_top = px(8) + FindBox::height() + px(8);
     MoveWindow(nav_, px(8), nav_top, nav_width(), rc.bottom - nav_top - px(8), TRUE);
     int x = px(8) + nav_width() + px(16), y = px(72) + (from_.empty() ? 0 : px(24)), w = rc.right - x - px(8);
-    for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, rc.bottom - y, SWP_NOACTIVATE);
+    // The tab order is the z-order: Back, Find, the navigation, the path's links, the page (nav v4).
     // Back always where it is, greyed when there's nothing to go back to, so the title never moves (ada).
-    SetWindowPos(back_, HWND_TOP, x, px(18), px(40), px(40), SWP_NOACTIVATE);  // first in the tab order
+    SetWindowPos(back_, HWND_TOP, x, px(18), px(40), px(40), SWP_NOACTIVATE);
+    HWND after = back_;
+    for (HWND w : {GetParent(find_->edit()), nav_, up_, all_plugins_}) {
+        SetWindowPos(w, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        after = w;
+    }
+    for (auto& e : nav_entries_) SetWindowPos(e.page, after, x, y, w, rc.bottom - y, SWP_NOACTIVATE);
     int left = title_left(), link = 0;
     HDC dc = GetDC(wnd_);
     auto width = [&](HWND b, HFONT font) {
