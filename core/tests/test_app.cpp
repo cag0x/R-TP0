@@ -1170,7 +1170,7 @@ static void test_subtitle_buttons() {
     std::string middle = at(x + w / 2, y + 16), move = at(x + box_right + 8 + 16, y + 16);
     EXPECT_HAS("through=1 noactivate=1", "subtitle");  // a click neither activates it nor stops at it
     EXPECT("ok through", "subtitle hit " + middle);
-    TEST_ASSERT_TRUE_MESSAGE(send("subtitle under " + middle).find("rty-") == std::string::npos,
+    TEST_ASSERT_TRUE_MESSAGE(send("subtitle under " + middle).rfind("ok rty-", 0) != 0,
                              "a click over the subtitle reaches the window below");
     EXPECT_HAS("buttons=hidden hot=- side=right", "subtitle hover");
     EXPECT("ok through", "subtitle hit " + move);  // not before 500 ms: a click there still goes to the game

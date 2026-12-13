@@ -1713,11 +1713,12 @@ static int button_named(const std::string& name) {
 
 /// `subtitle`: its place, whether it's in edit mode, its buttons. `subtitle place <x> <y> <width>`: moves it as a drag
 /// does (and saves). `subtitle hit <x> <y>`: what a mouse press at that screen point would grab (`through`: the game
-/// below). `subtitle under <x> <y>`: the class of the window a click there reaches. `subtitle hover [<button>]` and
-/// `subtitle leave`: as if the mouse came over the subtitle (on a button) or left it. `subtitle click|press|release
-/// <button>`: a click on a button, or its two halves. `subtitle tip <button>`: its tooltip.
-/// `subtitle drag <x> <y> [free]`: a drag's step that would put its top left there (snapping unless free, as with Alt
-/// held); `subtitle drop`: the drag ends (saves). The reply reports the anchors it's on: `<line>:<part>` or `free`.
+/// below). `subtitle under <x> <y>`: the class of the window a click there reaches (`other:<class>` for another
+/// program's). `subtitle hover [<button>]` and `subtitle leave`: as if the mouse came over the subtitle (on a button)
+/// or left it. `subtitle click|press|release <button>`: a click on a button, or its two halves. `subtitle tip
+/// <button>`: its tooltip. `subtitle drag <x> <y> [free]`: a drag's step that would put its top left there (snapping
+/// unless free, as with Alt held); `subtitle drop`: the drag ends (saves). The reply reports the anchors it's on:
+/// `<line>:<part>` or `free`.
 /// @param hwnd The subtitle window.
 /// @param arg Empty, `place <x> <y> <width>`, `hit <x> <y>`, `under <x> <y>`, `hover [<button>]`, `leave`,
 /// `click|press|release <button>`, `tip <button>`, `idle`,
@@ -1745,9 +1746,12 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     } else if (std::sscanf(arg.c_str(), "under %ld %ld", &x, &y) == 2) {
         follow_pointer(hwnd);  // the styles as the cursor has them now
         wchar_t name[64] = L"";
-        HWND w = WindowFromPoint({x, y});
-        GetClassNameW(w ? GetAncestor(w, GA_ROOT) : nullptr, name, (int)std::size(name));
-        return "ok " + narrow(name);
+        HWND w = WindowFromPoint({x, y}), root = w ? GetAncestor(w, GA_ROOT) : nullptr;
+        GetClassNameW(root, name, (int)std::size(name));
+        DWORD pid = 0;
+        GetWindowThreadProcessId(root, &pid);
+        // another program's window, e.g. another copy of R-TP0 under it (parallel test runs)
+        return std::string("ok ") + (root && pid != GetCurrentProcessId() ? "other:" : "") + narrow(name);
     } else if (arg.rfind("click ", 0) == 0 || arg.rfind("press ", 0) == 0 || arg.rfind("release ", 0) == 0) {
         std::string what = arg.substr(0, arg.find(' '));
         int b = button_named(arg.substr(arg.find(' ') + 1));
