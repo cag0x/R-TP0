@@ -791,9 +791,9 @@ int SettingsWindow::page_index(const std::string& name) const {
     return -1;
 }
 
-bool SettingsWindow::select_page(const std::string& name) {
+bool SettingsWindow::select_page(const std::string& name, bool remember) {
     int i = page_index(name);
-    if (i >= 0) show_page(i, true);
+    if (i >= 0) show_page(i, remember);
     return i >= 0;
 }
 

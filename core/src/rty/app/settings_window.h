@@ -63,8 +63,9 @@ public:
     /// Opens a page, as a click on its navigation row or a link to it does: Back returns to the page shown before.
     /// @param name A page's name, any case: "home", "subtitles", "where subtitles go", a plugin page's title, its path
     ///        ("subtitles › echo output"), or an old name that still works ("speech detection": Listening).
+    /// @param remember False for the page the window opens on: Back has nothing to go back to.
     /// @return False if there is no such page.
-    bool select_page(const std::string& name);
+    bool select_page(const std::string& name, bool remember = true);
     /// ← Back (Alt+←, the mouse's back button): the page shown before.
     /// @return False if there's none.
     bool back();

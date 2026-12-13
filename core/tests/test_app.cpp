@@ -61,9 +61,10 @@ static void test_settings_window() {
     EXPECT("ok page=home", "settings-page home");
     // nav v4: six entries, each followed by the pages under it (plugin pages by their job)
     EXPECT(
-        "ok home | subtitles | where subtitles go | echo output | listening | level detector | shortcuts | plugins | "
-        "about and help",
-        "settings-page list");                          // no Speech model: the echo engine has no page
+        "ok home | subtitles | where subtitles go | echo output | listening | speech model | level detector | "
+        "shortcuts "
+        "| plugins | about and help",
+        "settings-page list");
     EXPECT("ok page=subtitles", "settings-page next");  // Ctrl+Tab: the navigation's entries only
     EXPECT("ok page=listening", "settings-page next");
     EXPECT("ok page=subtitles", "settings-page prev");

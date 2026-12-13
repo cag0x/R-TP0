@@ -2380,7 +2380,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         };
         debug.set_plugins(std::move(setup));
     }
-    debug.select_page("home");  // what a user comes for first
+    debug.select_page("home", false);  // what a user comes for first; nothing to go back to
     rty::app::SetupTarget target;
     target.get = page_value;
     target.set = [](const std::string& page, const std::string& key, const std::string& value, std::string& why) {
