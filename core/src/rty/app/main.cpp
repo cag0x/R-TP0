@@ -2401,7 +2401,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     tray.menu = tray_menu;
     tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
     tray.on_open = [] { g_window->set_visible(true); };
-    tray.quiet = ipc_port() != IPC_PORT;  // a test copy makes no sound
+    tray.quiet = ipc_port() != IPC_PORT;    // a test copy makes no sound
     debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");
