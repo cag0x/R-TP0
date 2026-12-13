@@ -26,12 +26,6 @@ const wchar_t TOO_LONG[] =
     L"The report is too long for GitHub's link: only the start arrives. Use Copy the report too, and paste the rest "
     L"there.";
 
-/// Pixels at the window's scaling.
-/// @param wnd The window.
-/// @param v Pixels at 100 %.
-/// @return Them scaled.
-int scaled(HWND wnd, int v) { return MulDiv(v, GetDpiForWindow(wnd), 96); }
-
 /// Copy details' head (the app, Windows, the graphics card) as one line: "R-TP0 0.1.0, Windows 11 24H2, RTX 5070".
 /// @param details Copy details' text.
 /// @return The line.
@@ -122,8 +116,8 @@ void ReportWindow::build() {
 }
 
 void ReportWindow::fit(int content) {
-    const int m = scaled(wnd_, MARGIN);
-    RECT r{0, 0, scaled(wnd_, CLIENT_W), content + 2 * m};
+    const int m = px(MARGIN);
+    RECT r{0, 0, px(CLIENT_W), content + 2 * m};
     AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongW(wnd_, GWL_STYLE), FALSE, WS_EX_CONTROLPARENT,
                              GetDpiForWindow(wnd_));
     SetWindowPos(wnd_, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -134,8 +128,8 @@ void ReportWindow::show(HWND owner) {
     build();
     RECT c;
     GetClientRect(wnd_, &c);
-    const int m = scaled(wnd_, MARGIN);
-    SetWindowPos(page_->hwnd(), nullptr, m, m, scaled(wnd_, CLIENT_W) - 2 * m, 4000, SWP_NOZORDER);
+    const int m = px(MARGIN);
+    SetWindowPos(page_->hwnd(), nullptr, m, m, px(CLIENT_W) - 2 * m, 4000, SWP_NOZORDER);
     ShowWindow(page_->hwnd(), SW_SHOW);  // the kit makes pages hidden
     page_->arrange();
     fit(page_->content_height());
@@ -248,7 +242,7 @@ LRESULT ReportWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_SIZE:
         if (page_) {
-            const int m = scaled(wnd_, MARGIN);
+            const int m = px(MARGIN);
             SetWindowPos(page_->hwnd(), nullptr, m, m, LOWORD(lp) - 2 * m, HIWORD(lp) - 2 * m, SWP_NOZORDER);
         }
         return 0;
