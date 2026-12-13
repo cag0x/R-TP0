@@ -188,7 +188,7 @@ Image draw_buttons(const std::vector<wchar_t>& glyphs, const std::vector<float>&
     g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
     g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);  // ClearType needs an opaque ground
     Gdiplus::FontFamily wanted(look.icon_font.c_str());
-    Gdiplus::Font font(wanted.IsAvailable() ? look.icon_font.c_str() : L"Segoe MDL2 Assets", px(16),
+    Gdiplus::Font font(wanted.IsAvailable() ? look.icon_font.c_str() : L"Segoe MDL2 Assets", px(18),
                        Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
     Gdiplus::StringFormat center;
     center.SetAlignment(Gdiplus::StringAlignmentCenter);

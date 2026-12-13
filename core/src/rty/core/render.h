@@ -129,8 +129,9 @@ Image preview(const Style& style, int width, int height, float scale, const std:
 /// @return An opaque image; an empty Image if it can't be made.
 Image swatch(const Style& style, int width, int height);
 
-/// The buttons on the subtitle (#54, "Buttons on the subtitle"): 24 px squares with 4 px corners, 4 px apart.
-constexpr int BUTTON_SIZE = 24;
+/// The buttons on the subtitle (#54, "Buttons on the subtitle"): 32 px squares with 4 px corners, 4 px apart (#77: a
+/// hit area of at least 32 px).
+constexpr int BUTTON_SIZE = 32;
 constexpr int BUTTON_GAP = 4;  ///< between two buttons, and from the box's corner
 
 /// How the buttons on the subtitle look.

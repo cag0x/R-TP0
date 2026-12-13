@@ -118,25 +118,25 @@ static void test_move_bar() {
     DeleteObject(image.bitmap);
 }
 
-// The buttons on the subtitle: 24 px squares 4 px apart, each at its own strength; the hot one gets its fill.
+// The buttons on the subtitle: 32 px squares 4 px apart, each at its own strength; the hot one gets its fill.
 static void test_buttons() {
     start_gdiplus();
     rty::render::ButtonsLook look{{255, 255, 255, 255}, {0, 0, 0, 200}, {255, 255, 255, 41}, {255, 255, 255, 255}};
     rty::render::Image image = rty::render::draw_buttons({0xE7C2, 0xE713, 0xE890}, {0.35f, 1, 0}, {0, 1, 0}, look);
     TEST_ASSERT_NOT_NULL(image.bitmap);
-    TEST_ASSERT_EQUAL(3 * 24 + 2 * 4, image.width);
-    TEST_ASSERT_EQUAL(24, image.height);
+    TEST_ASSERT_EQUAL(3 * 32 + 2 * 4, image.width);
+    TEST_ASSERT_EQUAL(32, image.height);
     DIBSECTION dib;
     GetObject(image.bitmap, sizeof dib, &dib);
     auto alpha = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x] >> 24; };
-    TEST_ASSERT_INT_WITHIN(2, 200 * 35 / 100, alpha(2, 12));  // the ghost: the plate at 35 %, beside its icon
-    TEST_ASSERT_TRUE(alpha(28 + 2, 12) > 200);                // the hot one: the plate with the fill over it
-    TEST_ASSERT_EQUAL(0, alpha(56 + 12, 12));                 // strength 0: not drawn
-    TEST_ASSERT_EQUAL(0, alpha(25, 12));                      // the gap
+    TEST_ASSERT_INT_WITHIN(2, 200 * 35 / 100, alpha(2, 16));  // the ghost: the plate at 35 %, beside its icon
+    TEST_ASSERT_TRUE(alpha(36 + 2, 16) > 200);                // the hot one: the plate with the fill over it
+    TEST_ASSERT_EQUAL(0, alpha(72 + 16, 16));                 // strength 0: not drawn
+    TEST_ASSERT_EQUAL(0, alpha(33, 16));                      // the gap
     DeleteObject(image.bitmap);
     look.scale = 1.5f;
     image = rty::render::draw_buttons({0xE7C2}, {1}, {0}, look);
-    TEST_ASSERT_EQUAL(36, image.width);  // scaled
+    TEST_ASSERT_EQUAL(48, image.width);  // scaled
     DeleteObject(image.bitmap);
 }
 

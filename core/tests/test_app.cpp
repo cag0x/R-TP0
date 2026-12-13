@@ -1167,7 +1167,7 @@ static void test_subtitle_buttons() {
     TEST_ASSERT_TRUE_MESSAGE(box_right > 0 && box_right <= w, place.c_str());
     auto at = [](int px, int py) { return std::to_string(px) + " " + std::to_string(py); };
     // The row sits right of the box, top-aligned, 8 px away (greta): Move's middle.
-    std::string middle = at(x + w / 2, y + 12), move = at(x + box_right + 8 + 12, y + 12);
+    std::string middle = at(x + w / 2, y + 16), move = at(x + box_right + 8 + 16, y + 16);
     EXPECT_HAS("through=1 noactivate=1", "subtitle");  // a click neither activates it nor stops at it
     EXPECT("ok through", "subtitle hit " + middle);
     TEST_ASSERT_TRUE_MESSAGE(send("subtitle under " + middle).find("rty-") == std::string::npos,
