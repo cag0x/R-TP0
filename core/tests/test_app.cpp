@@ -85,7 +85,9 @@ static void test_navigation() {
     EXPECT("err no page to go back to", "settings-page back");
     EXPECT("err this page has no parent", "settings-page up");
     EXPECT_HAS("Where subtitles go: link", "page subtitles");  // Subtitles leads to its pages
-    EXPECT_HAS("Speech model: link", "page listening");        // Listening to the speech model
+    EXPECT_HAS("ok Speech model: link | ", "page listening");  // Listening to the speech model, at the top
+    std::string rows = send("page listening");
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("Speech model", 4) == std::string::npos, rows.c_str());  // once (ada)
     EXPECT("ok page=echo output", "settings-page echo output");
     EXPECT("ok path=Subtitles \u203a Echo output | back=on | from=Echo ", "settings-page path");  // output: Subtitles
     EXPECT("ok", "screenshot settings " + tmp("app-nav-plugin-page.png"));

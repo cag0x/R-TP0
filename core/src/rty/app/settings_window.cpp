@@ -153,7 +153,8 @@ void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::S
         model_engine_ = plugin;
         extra = [this](Page& view, bool advanced) { models_->add(view, advanced); };
     } else if (plugin == "listening") {  // Listening leads to the speech model, the step after finding speech
-        extra = [this](Page& view, bool) {
+        extra = [this](Page& view, bool advanced) {
+            if (advanced) return;  // at the top only; it's called again for the advanced part
             view.group(L"");
             view.add_link(view.row(L"Speech model",
                                    L"The model that turns speech into text, and the graphics card "
