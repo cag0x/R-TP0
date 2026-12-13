@@ -82,16 +82,17 @@ static void test_pill_wraps() {
 }
 
 // The pill's lines (10 px a character): at spaces only, so "R-TP0" never breaks at its hyphen; past max_lines the
-// rest joins the last line, which the pill cuts with "…".
+// last line keeps what fits with "…".
 static void pill_lines(const wchar_t* text, int width, int lines, const std::vector<std::wstring>& want) {
     auto measure = [](const std::wstring& s) { return (int)s.size() * 10; };
     ASSERT_STR(show({want}), show({rty::render::pill_lines(text, width, lines, measure)}));
 }
 static void test_pill_lines() {
-    pill_lines(L"Install R-TP0 again", 100, 2, {L"Install", L"R-TP0 again"});  // "Install R-" would fit
-    pill_lines(L"one two three four", 90, 2, {L"one two", L"three four"});
-    pill_lines(L"aa bb cc dd ee ff", 50, 2, {L"aa bb", L"cc dd ee ff"});  // the rest joins line 2
-    pill_lines(L"aa bb cc", 50, 1, {L"aa bb cc"});
+    pill_lines(L"Install R-TP0 again", 110, 2, {L"Install", L"R-TP0 again"});  // "Install R-" would fit
+    pill_lines(L"one two three four", 100, 2, {L"one two", L"three four"});
+    pill_lines(L"aa bb cc dd ee ff", 50, 2, {L"aa bb", L"cc\u2026"});     // line 2: what fits with "…"
+    pill_lines(L"aa bb. cc dd. ee", 70, 2, {L"aa bb.", L"cc dd\u2026"});  // not "cc dd.…"
+    pill_lines(L"aa bb cc", 50, 1, {L"aa\u2026"});
     pill_lines(L"short", 200, 2, {L"short"});
     pill_lines(L"", 200, 2, {L""});
 }

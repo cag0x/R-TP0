@@ -183,7 +183,7 @@ void draw_move_frame(Image& image, color::Rgba color, float scale);
 Image draw_anchors(int width, int height, const anchors::Lines& lines, double on_x, double on_y);
 
 /// The message pill's lines: word-wrapped at spaces only (never at a hyphen, so "R-TP0" stays whole), at most
-/// max_lines; past that, the rest joins the last line, which the pill cuts with "…".
+/// max_lines; past that, the last line ends with the words that still fit and "…" (no stop or comma before it).
 /// @param text The message.
 /// @param max_width The widest a line may be, in pixels.
 /// @param max_lines The most lines.

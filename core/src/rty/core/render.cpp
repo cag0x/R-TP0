@@ -7,6 +7,7 @@
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cmath>
+#include <sstream>
 
 namespace rty::render {
 
@@ -353,8 +354,21 @@ std::vector<std::wstring> pill_lines(const std::wstring& text, int max_width, in
         for (auto& line : paragraph) lines.push_back(line);
     if (lines.empty()) lines.push_back(L"");
     size_t keep = (size_t)std::max(1, max_lines);
-    for (size_t i = keep; i < lines.size(); ++i) lines[keep - 1] += L" " + lines[i];  // cut with "…" when drawn
-    if (lines.size() > keep) lines.resize(keep);
+    if (lines.size() <= keep) return lines;
+    // Too many: the last line takes the words that fit with "…", cut here rather than by GDI+'s trimming, which
+    // spreads the words (Ben). Its trailing stop or comma goes, so it never ends "yet.…".
+    std::wstring rest = lines[keep - 1];
+    for (size_t i = keep; i < lines.size(); ++i) rest += L" " + lines[i];
+    lines.resize(keep);
+    std::wstring cut, word;
+    std::wistringstream words(rest);
+    while (words >> word) {
+        std::wstring longer = cut.empty() ? word : cut + L" " + word;
+        if (!cut.empty() && measure(longer + L"\u2026") > max_width) break;
+        cut = longer;  // a first word too wide stays whole; the drawing trims it
+    }
+    while (!cut.empty() && std::wstring(L" .,;:").find(cut.back()) != std::wstring::npos) cut.pop_back();
+    lines.back() = cut + L"\u2026";
     return lines;
 }
 
