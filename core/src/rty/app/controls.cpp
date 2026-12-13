@@ -4,6 +4,7 @@
 #include "rty/app/controls.h"
 #include <cwctype>
 #include <algorithm>
+#include <tuple>
 #include <memory>
 #include <commctrl.h>
 #include <windowsx.h>
@@ -102,6 +103,7 @@ Page::~Page() {
     DeleteObject(bg_);
     DeleteObject(surface_);
     DeleteObject(field_);
+    if (info_brush_) DeleteObject(info_brush_);
 }
 
 void Page::set_palette(const Palette& palette) {
@@ -691,6 +693,11 @@ void Page::info(Info kind, const std::wstring& text, const std::wstring& title, 
     if (folded != info_details_) info_open_ = false;  // another reason: folded again
     info_details_ = folded;
     if (!info_action_.wnd) {  // made once, shown while the bar has them
+        info_title_wnd_ = make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX);
+        SendMessageW(info_title_wnd_, WM_SETFONT, (WPARAM)fonts_.heading, FALSE);
+        info_line_wnd_ = make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX);
+        info_details_wnd_ = make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL);  // paths break anywhere
+        SendMessageW(info_details_wnd_, WM_SETFONT, (WPARAM)fonts_.small, FALSE);
         info_action_.wnd = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON);
         info_action_.kind = "button";
         info_close_.wnd = make(L"BUTTON", L"Close", WS_TABSTOP | BS_PUSHBUTTON);  // its name for screen readers
@@ -704,7 +711,15 @@ void Page::info(Info kind, const std::wstring& text, const std::wstring& title, 
             arrange();
             InvalidateRect(wnd_, nullptr, TRUE);
         };
+        // First on the page, before the rows made earlier: read and tabbed to in this order (Ben).
+        for (HWND h :
+             {info_close_.wnd, info_details_wnd_, info_fold_.wnd, info_action_.wnd, info_line_wnd_, info_title_wnd_})
+            SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
+    SetWindowTextW(info_title_wnd_, info_title_.c_str());
+    SetWindowTextW(info_line_wnd_, info_text_.c_str());
+    SetWindowTextW(info_details_wnd_, info_details_.c_str());
+    SetWindowTextW(info_close_.wnd, (L"Close: " + (info_title_.empty() ? info_text_ : info_title_)).c_str());
     std::wstring button = info_ == Info::None ? L"" : action;
     SetWindowTextW(info_action_.wnd, button.c_str());
     info_action_.width = button.empty() ? 0 : std::max(px(96), text_width(info_action_.wnd, button) + px(32));
@@ -759,11 +774,15 @@ void Page::arrange() {
             intro_h_ = wrapped_height(dc, fonts_.text, text_of(intro_), width);
             y = intro_h_ + px(GROUP_GAP - 4);
         }
-        info_rect_ = info_details_rect_ = {};
+        info_rect_ = info_details_rect_ = info_title_rect_ = info_line_rect_ = {};
         if (info_ != Info::None) {  // text beside the icon, wrapped, left of the bar's buttons
-            int text_w = width - px(PAD * 2 + 32) - info_buttons_w();
-            int h = wrapped_height(dc, fonts_.text, info_text_, text_w) + px(24) +
-                    (info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w) + px(4));
+            int text_w = width - px(PAD * 2 + 32) - info_buttons_w(), left = px(PAD + 32);
+            int title_h = info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w);
+            info_title_rect_ = {left, y + px(12), left + text_w, y + px(12) + title_h};
+            int line_top = info_title_rect_.bottom + (title_h ? px(4) : 0);
+            info_line_rect_ = {left, line_top, left + text_w,
+                               line_top + wrapped_height(dc, fonts_.text, info_text_, text_w)};
+            int h = info_line_rect_.bottom - y + px(12);
             if (!info_details_.empty()) {  // "Details" under the text; open, the reason under it
                 int top = y + h - px(12) + px(4), bottom = top + px(24);
                 if (info_open_) {
@@ -890,9 +909,15 @@ void Page::arrange() {
             place(c->wnd, right - c->width, mid - px(CONTROL_H) / 2, c->width, px(CONTROL_H), show);
             if (show) right -= c->width + px(8);
         }
-        if (info_fold_.wnd)  // under the text, at its left
+        if (info_fold_.wnd) {  // under the text, at its left; the texts as static texts, for screen readers
+            bool on = info_ != Info::None;
             place(info_fold_.wnd, info_rect_.left + px(PAD + 32) - px(6), fold_top, info_fold_.width, px(24),
-                  info_ != Info::None && !info_details_.empty());
+                  on && !info_details_.empty());
+            for (auto [h, r, show] : {std::tuple{info_title_wnd_, info_title_rect_, on && !info_title_.empty()},
+                                      std::tuple{info_line_wnd_, info_line_rect_, on && !info_text_.empty()},
+                                      std::tuple{info_details_wnd_, info_details_rect_, on && info_open_}})
+                place(h, r.left, r.top, r.right - r.left, r.bottom - r.top, show);
+        }
     }
     for (auto& r : rows_) {
         bool show = r.shown && !IsRectEmpty(&groups_[r.group].card);
@@ -1068,8 +1093,10 @@ bool Page::scroll_to(const std::string& label) {
 std::vector<std::string> Page::describe() const {
     std::vector<std::string> out;
     if (intro_) out.push_back("intro: " + narrow(text_of(intro_)));
-    if (info_ != Info::None) {  // "info: <title>: <button> close": what the bar says and can do
-        std::string line = "info: " + narrow(info_title_.empty() ? info_text_ : info_title_) + ":";
+    if (info_ != Info::None) {  // "info: <title> · <text>: <button> close": what the bar says and can do
+        std::wstring said = info_title_.empty() ? info_text_ : info_title_ + L" \u00b7 " + info_text_;
+        std::replace(said.begin(), said.end(), L'\n', L' ');  // one line
+        std::string line = "info: " + narrow(said) + ":";
         if (info_action_.clicked) line += " " + narrow(text_of(info_action_.wnd));
         if (info_close_.clicked) line += " close";
         if (!info_details_.empty()) line += info_open_ ? " details: " + narrow(info_details_) : " details";
@@ -1185,6 +1212,17 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         HWND h = (HWND)lp;
         bool muted = false;
         for (auto& r : rows_) muted |= h == r.description;
+        if (h && (h == info_title_wnd_ || h == info_line_wnd_ || h == info_details_wnd_)) {  // on the bar's ground
+            COLORREF fill = info_fill();
+            if (!info_brush_ || info_brush_color_ != fill) {
+                if (info_brush_) DeleteObject(info_brush_);
+                info_brush_ = CreateSolidBrush(fill);
+                info_brush_color_ = fill;
+            }
+            SetTextColor(dc, h == info_details_wnd_ ? palette_.muted : palette_.text);
+            SetBkColor(dc, fill);
+            return (LRESULT)info_brush_;
+        }
         if (h == intro_) {  // on the page, not on a card
             SetTextColor(dc, palette_.muted);
             SetBkColor(dc, palette_.bg);
@@ -1308,26 +1346,6 @@ void Page::paint(HDC dc) {
         SelectObject(dc, fonts_.icons);
         DrawTextW(dc, &icon, 1, &ir, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         SelectObject(dc, fonts_.text);
-        RECT tr = {info_rect_.left + px(PAD + 32), info_rect_.top - scroll_ + px(12),
-                   info_rect_.right - px(PAD) - info_buttons_w(),  // as arrange() wrapped it
-                   info_rect_.bottom - scroll_ - px(12)};
-        SetTextColor(dc, palette_.text);
-        if (!info_title_.empty()) {  // the bold first line, then the text under it
-            SelectObject(dc, fonts_.heading);
-            RECT measure = tr;
-            DrawTextW(dc, info_title_.c_str(), -1, &measure, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-            DrawTextW(dc, info_title_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
-            tr.top = measure.bottom + px(4);
-            SelectObject(dc, fonts_.text);
-        }
-        DrawTextW(dc, info_text_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
-        if (info_open_ && !info_details_.empty()) {  // the technical reason, small and muted
-            RECT dr = info_details_rect_;
-            OffsetRect(&dr, 0, -scroll_);
-            SelectObject(dc, fonts_.small);
-            SetTextColor(dc, palette_.muted);
-            DrawTextW(dc, info_details_.c_str(), -1, &dr, DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
-        }
         SelectObject(dc, old);
     }
     for (auto& group : groups_) {

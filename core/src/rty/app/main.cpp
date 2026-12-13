@@ -1716,6 +1716,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         g_window->press(vk, arg.rfind("ctrl+", 0) == 0);
         return "ok";
     }
+    if (name == "settings-focus") {  // the control the keyboard is in: its text, the name screen readers say
+        wchar_t text[256] = L"";
+        GetWindowTextW(GetFocus(), text, 256);
+        return "ok focus=" + narrow(text);
+    }
     if (name == "debug") {  // the debug window; no argument: toggle
         if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";
         if (arg != "" && arg != "show" && arg != "hide") return "err usage: debug [show|hide]";
@@ -2107,11 +2112,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             pill(hwnd, PillKind::Info, "Speech model ready", rty::app::Pill::SHORT_MS);
             rty::app::clear_warning("model");
         } else {
-            rty::app::set_warning(
-                {"model", L"The speech model didn't start",
-                 L"Pick a smaller one, or turn off \"Use the graphics card\".", L"Open Speech model",
-                 widen("The engine couldn't load " + loaded->substr(loaded->find('|') + 1) + ". The log says why."),
-                 [] { g_window->select_page("speech model"); }});
+            rty::app::set_warning({"model", L"The speech model didn't start",
+                                   L"Pick a smaller one, or turn off \"Use the graphics card\".", L"Open Speech model",
+                                   widen("The engine couldn't load " + loaded->substr(loaded->find('|') + 1) + "."),
+                                   [] { g_window->select_page("speech model"); }});
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
             LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", loaded->c_str());

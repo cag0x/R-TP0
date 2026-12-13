@@ -3,6 +3,8 @@
 /// @ingroup app
 #include "rty/app/warnings.h"
 #include <algorithm>
+#include <cstdlib>
+#include <cwctype>
 
 namespace rty::app {
 
@@ -29,7 +31,28 @@ static bool remove(const std::string& id) {
     return any;
 }
 
+std::wstring without_profile(std::wstring text) {
+    for (const wchar_t* name : {L"LOCALAPPDATA", L"USERPROFILE"}) {  // the longer one first: it's inside the other
+        const wchar_t* value = _wgetenv(name);
+        std::wstring dir = value ? value : L"";
+        while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
+        if (dir.size() < 3) continue;  // unset, or a drive's root
+        std::wstring lower = text, key = dir;
+        for (auto* s : {&lower, &key})
+            std::transform(s->begin(), s->end(), s->begin(), [](wchar_t c) { return (wchar_t)towlower(c); });
+        for (size_t at = lower.find(key); at != std::wstring::npos; at = lower.find(key, at + 1)) {
+            size_t end = at + key.size();
+            if (end < lower.size() && lower[end] != L'\\' && lower[end] != L'/') continue;  // C:\Users\Ann2: not Ann's
+            std::wstring with = L"%" + std::wstring(name) + L"%";
+            text.replace(at, key.size(), with);
+            lower.replace(at, key.size(), with);
+        }
+    }
+    return text;
+}
+
 void set_warning(Warning w) {
+    w.details = without_profile(w.details);  // Details, and #117's report, never name the account
     remove(w.id);
     s_warnings.push_back({std::move(w)});
     changed();

@@ -780,7 +780,7 @@ static void test_home_warning() {
     EXPECT("ok R-TP0 is off", "page home");
     EXPECT("ok model |", "warning set model|The speech model didn't load|Pick another model.|Try again");
     EXPECT("ok shortcut:listen |", "warning set shortcut:listen|Ctrl+Alt+L is taken|Another program.|Change shortcut");
-    EXPECT("ok info: Ctrl+Alt+L is taken: Change shortcut close | R-TP0 is off", "page home");
+    EXPECT("ok info: Ctrl+Alt+L is taken \u00b7 Another program.: Change shortcut close | R-TP0 is off", "page home");
     EXPECT("ok model |", "warning close");  // closed: the older one is back
     EXPECT("ok none", "warning clear model");
     EXPECT("ok R-TP0 is off", "page home");
@@ -792,10 +792,22 @@ static void test_home_warning() {
     EXPECT("ok listen |",
            "warning set listen|There's no speech model yet|R-TP0 needs one.|Open Speech model|"
            "No model file was found.");
-    EXPECT_HAS("ok info: There's no speech model yet: Open Speech model close details |", "page home");
-    EXPECT("ok listen |", "warning details");
-    EXPECT_HAS("ok info: There's no speech model yet: Open Speech model close details: No model file was found. |",
+    EXPECT_HAS("ok info: There's no speech model yet \u00b7 R-TP0 needs one.: Open Speech model close details |",
                "page home");
+    // Ben: the bar comes first on the keyboard, before Start: its button, Details, its ✕
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=home", "settings-page home");
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=Open Speech model", "settings-focus");
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=Details", "settings-focus");
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=Close: There's no speech model yet", "settings-focus");
+    EXPECT("ok listen |", "warning details");
+    EXPECT_HAS(
+        "ok info: There's no speech model yet \u00b7 R-TP0 needs one.: Open Speech model close details: No model "
+        "file was found. |",
+        "page home");
     EXPECT("ok none", "warning clear listen");
     EXPECT("ok model |", "warning set model|The speech model didn't start|Pick a smaller one.|Open Speech model");
     EXPECT("err no such button on Home's warning bar", "warning details");  // no details: no fold

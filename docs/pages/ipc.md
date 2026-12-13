@@ -75,6 +75,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 |---|---|
 | `shell` | what the settings window was made with: `ok text_font=<family> \| icon_font=<family> \| frame=mica\|flat` (Segoe UI and Segoe MDL2 Assets and a flat frame on Windows 10 or with `--compat win10`) |
 | `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs). The reply adds `cues=hidden\|shown`: the focus ring shows only after keyboard use, and opening the window hides it again |
+| `settings-focus` | the control the keyboard is in, by its text (the name a screen reader says): `ok focus=<text>` |
 | `settings-key <down\|up\|tab\|esc\|back\|enter\|ctrl+f\|ctrl+e>` | a key press in the focused control, as if typed (it shows the focus cues); `ctrl+f` and `ctrl+e` put the keyboard in Find a setting |
 | `find <text>`, `find`, `find clear` | Find a setting, as if typed into its box (`clear` empties it): `ok <n> <name> (<place>) \| ... <footer>`, the hits as the list shows them (`Sound (Home › What to listen to · "mic" finds Sound)`), then its last line; `ok 0 No settings match ...` when nothing does |
 | `find open <n>` | opens the n-th hit (from 1), as Enter or a click: its page, the advanced settings on if it's one, its row scrolled to and flashed: `ok <page> row=<n>` |

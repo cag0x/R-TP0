@@ -427,21 +427,28 @@ private:
         return (info_action_.clicked ? info_action_.width + px(8) : 0) +
                (info_close_.clicked ? info_close_.width + px(8) : 0);
     }
-    Info info_ = Info::None;     ///< the info bar's kind
-    std::wstring info_text_;     ///< its text
-    std::wstring info_title_;    ///< its bold first line, or ""
-    RECT info_rect_{};           ///< where it is
-    std::wstring footnote_;      ///< footnote(), or ""
-    RECT footnote_rect_{};       ///< where it is
-    Control info_action_;        ///< its button (wnd nullptr until there's one)
-    Control info_close_;         ///< its ✕ (kind "close")
-    Control info_fold_;          ///< its "Details" under the text (kind "fold"), shown while there are details
-    std::wstring info_details_;  ///< the technical reason the fold shows, or ""
-    bool info_open_ = false;     ///< the fold is open
-    RECT info_details_rect_{};   ///< where the details are, while open
-    int scroll_ = 0;             ///< pixels scrolled down
-    int flash_ = -1;             ///< the row reveal() outlines for a moment, or -1
-    int height_ = 0;             ///< the content's height
+    Info info_ = Info::None;           ///< the info bar's kind
+    std::wstring info_text_;           ///< its text
+    std::wstring info_title_;          ///< its bold first line, or ""
+    RECT info_rect_{};                 ///< where it is
+    std::wstring footnote_;            ///< footnote(), or ""
+    RECT footnote_rect_{};             ///< where it is
+    Control info_action_;              ///< its button (wnd nullptr until there's one)
+    Control info_close_;               ///< its ✕ (kind "close")
+    Control info_fold_;                ///< its "Details" under the text (kind "fold"), shown while there are details
+    std::wstring info_details_;        ///< the technical reason the fold shows, or ""
+    HWND info_title_wnd_ = nullptr;    ///< the bar's title, a static text: screen readers read it (Ben)
+    HWND info_line_wnd_ = nullptr;     ///< its text
+    HWND info_details_wnd_ = nullptr;  ///< its details, while the fold is open
+    HBRUSH info_brush_ = nullptr;      ///< the bar's ground, behind those texts
+    COLORREF info_brush_color_ = 0;    ///< its color
+    bool info_open_ = false;           ///< the fold is open
+    RECT info_details_rect_{};         ///< where the details are, while open
+    RECT info_title_rect_{};           ///< where its title is
+    RECT info_line_rect_{};            ///< where its text is
+    int scroll_ = 0;                   ///< pixels scrolled down
+    int flash_ = -1;                   ///< the row reveal() outlines for a moment, or -1
+    int height_ = 0;                   ///< the content's height
 };
 
 /// @}

@@ -35,6 +35,11 @@ void dismiss_warning(const std::string& id);
 /// The newest warning neither fixed nor closed.
 /// @return It, or nullptr; valid until the warnings change.
 const Warning* current_warning();
+/// A text without the user's profile folder, for Details and a problem report (Ben): the account's name is often the
+/// person's. `%LOCALAPPDATA%` and then `%USERPROFILE%` at the start of a path become those names, any case.
+/// @param text The text, e.g. "Couldn't load C:\\Users\\Ann\\AppData\\Local\\R-TP0\\models\\x.bin".
+/// @return It, e.g. "Couldn't load %LOCALAPPDATA%\\R-TP0\\models\\x.bin".
+std::wstring without_profile(std::wstring text);
 /// Whether a warning means R-TP0 can't listen: red on Home's bar and the tray's badge, yellow otherwise (greta).
 /// @param id The warning's id.
 /// @return True for "listen" and "model".
