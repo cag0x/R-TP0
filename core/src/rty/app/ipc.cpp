@@ -8,14 +8,19 @@
 #include <filesystem>
 #include <thread>
 
+static unsigned short g_port = IPC_PORT;  ///< ipc_set_port()
+
+void ipc_set_port(unsigned short port) { g_port = port; }
+unsigned short ipc_port() { return g_port; }
+
 /// Where the token is kept, the folder made if needed.
-/// @return `%LOCALAPPDATA%\R-TP0\ipc-token`.
+/// @return `%LOCALAPPDATA%\R-TP0\ipc-token`, or `ipc-token-<port>` off the default port.
 static std::wstring token_path() {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
     std::error_code ec;
     std::filesystem::create_directory(dir, ec);
-    return dir + L"\\ipc-token";
+    return dir + L"\\ipc-token" + (g_port == IPC_PORT ? L"" : L"-" + std::to_wstring(g_port));
 }
 
 /// The running app's token, for the client.
@@ -46,11 +51,11 @@ static std::string new_token() {
 }
 
 /// The IPC address.
-/// @return 127.0.0.1, port IPC_PORT.
+/// @return 127.0.0.1, port ipc_port().
 static sockaddr_in loopback() {
     sockaddr_in a{};
     a.sin_family = AF_INET;
-    a.sin_port = htons(IPC_PORT);
+    a.sin_port = htons(g_port);
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     return a;
 }

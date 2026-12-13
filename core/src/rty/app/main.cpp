@@ -826,6 +826,7 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
             UnregisterHotKey(hwnd, (int)i + 1);
             rty::hotkey::Combo c;
             std::string why;
+            if (ipc_port() != IPC_PORT) return;  // a test copy (--ipc-port): no global keys, so copies never clash
             if (!rty::hotkey::parse(value, c, why) || !c.vk) return;  // none
             if (RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) return;
             LOG_WARN(g_log, "%s (%s) is already taken by another app", value.c_str(), SHORTCUTS[i].label);
@@ -2047,11 +2048,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 /// `r-tp0.exe --send <command...>`: send one command to the running instance, print the reply.
 /// @param argc The argument count.
-/// @param argv The arguments; the command starts after `--send`.
+/// @param argv The arguments.
+/// @param first Where the command starts: after `--send`.
 /// @return The exit code: 0 reply "ok...", 1 reply "err...", 2 no running instance.
-static int send_mode(int argc, wchar_t** argv) {
+static int send_mode(int argc, wchar_t** argv, int first) {
     std::wstring line;
-    for (int i = 2; i < argc; ++i) line += (i > 2 ? L" " : L"") + std::wstring(argv[i]);
+    for (int i = first; i < argc; ++i) line += (i > first ? L" " : L"") + std::wstring(argv[i]);
     std::string reply;
     if (!ipc_send(narrow(line), reply)) reply = "err no running instance";
     reply += "\n";
@@ -2060,7 +2062,7 @@ static int send_mode(int argc, wchar_t** argv) {
     return reply.rfind("ok", 0) == 0 ? 0 : reply.find("no running instance") != std::string::npos ? 2 : 1;
 }
 
-/// The entry point: `--send` mode, or the app (single instance; `--settings-dir <dir>` for tests).
+/// The entry point: `--send` mode, or the app (single instance per IPC port; `--settings-dir <dir>` for tests).
 /// @param inst The app's instance.
 /// @param prev Unused.
 /// @param cmd Unused; the arguments are read with CommandLineToArgvW.
@@ -2069,7 +2071,20 @@ static int send_mode(int argc, wchar_t** argv) {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     int argc;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argc >= 3 && std::wstring(argv[1]) == L"--send") return send_mode(argc, argv);
+    // `--ipc-port <n>`: another IPC port, so several copies can run at once (tests); `--ipc-port <n> --send ...` too.
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::wstring(argv[i]) != L"--ipc-port") continue;
+        int port = _wtoi(argv[i + 1]);
+        if (port < 1 || port > 65535) {
+            DWORD n;
+            const char err[] = "err --ipc-port needs a port from 1 to 65535\n";
+            WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), err, sizeof err - 1, &n, nullptr);
+            return 1;
+        }
+        ipc_set_port((unsigned short)port);
+    }
+    int send = argc >= 3 && std::wstring(argv[1]) == L"--ipc-port" ? 3 : 1;
+    if (argc >= send + 2 && std::wstring(argv[send]) == L"--send") return send_mode(argc, argv, send + 1);
     if (argc >= 2 && std::wstring(argv[1]) == L"--version") {
         DWORD n;
         const char version[] = "R-TP0 " RTY_VERSION "\n";
@@ -2191,11 +2206,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
     std::filesystem::create_directory(dir, ec);
-    if (!rty::logging::open_file(dir + L"\\run.log")) {
+    // A copy on its own port (--ipc-port) keeps its own log and dump: run-<port>.log, crash-<port>.dmp.
+    std::wstring copy = ipc_port() == IPC_PORT ? L"" : L"-" + std::to_wstring(ipc_port());
+    if (!rty::logging::open_file(dir + L"\\run" + copy + L".log")) {
         MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"R-TP0", MB_ICONWARNING);
     }
-    LOG_INFO(g_log, "started, IPC on 127.0.0.1:%d", IPC_PORT);
-    rty::app::install_crash_handler(dir + L"\\crash.dmp", g_log);
+    LOG_INFO(g_log, "started, IPC on 127.0.0.1:%d", ipc_port());
+    rty::app::install_crash_handler(dir + L"\\crash" + copy + L".dmp", g_log);
 
     // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
     // replaces both.
@@ -2384,6 +2401,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     tray.menu = tray_menu;
     tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
     tray.on_open = [] { g_window->set_visible(true); };
+    tray.quiet = ipc_port() != IPC_PORT;    // a test copy makes no sound
     debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");

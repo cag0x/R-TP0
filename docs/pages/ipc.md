@@ -14,6 +14,12 @@ build/r-tp0.exe --send "text Hello"    # quote commands with spaces
 runs. A reply starts with `ok` or `err <why>`. The app is single-instance: a second copy finds the port taken, has the
 running one show its settings window (`settings show`) and exits.
 
+**Several copies.** `--ipc-port <n>` runs a copy on another port, beside the one on 47800, and
+`--ipc-port <n> --send <command>` talks to it: one copy per port. Off the default port the app registers no global
+shortcuts and shows no tray notifications, so test copies never clash or make a sound (the `shortcut` and `tray`
+commands still work), and it keeps its own `ipc-token-<n>`, `run-<n>.log` and `crash-<n>.dmp` in
+`%LOCALAPPDATA%\R-TP0`. Give each copy its own `--settings-dir` (and `--models-dir` if it downloads).
+
 **Security.** A connection first sends `token <hex>`, the token the running app wrote to
 `%LOCALAPPDATA%\R-TP0\ipc-token`, which only the same Windows user can read; a wrong token gets `err bad token` and
 the connection is closed (cleanly, so that reply always arrives). `--send` and the tests (`core/tests/app_test.h`,

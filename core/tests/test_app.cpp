@@ -141,6 +141,41 @@ static void test_ipc_token() {
     EXPECT_LOG("a connection without the right token was refused");
 }
 
+// Issue #124: a second copy on its own IPC port runs beside the first; both answer, --send reaches each, and the second
+// keeps its own token and log. Everything about the second copy is read before any check, so a failed check (which
+// leaves the test) never leaves it running.
+static void test_second_copy_on_its_own_port() {
+    start_app("port-a");
+    PROCESS_INFORMATION first = app_test::g_proc;
+    std::wstring dir = app_test::build_dir() + L"\\tmp\\app-port-b";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    DWORD started = app_test::launch(L"--ipc-port 47801 --plugin-dir \"" + app_test::build_dir() +
+                                         L"\\test-plugins\" --settings-dir \"" + dir + L"\"",
+                                     0);
+    PROCESS_INFORMATION second = app_test::g_proc;
+    app_test::g_proc = first;
+    ipc_set_port(47801);
+    for (int i = 0; i < 100 && send("ping") != "ok pong"; ++i) Sleep(100);
+    std::string pong = send("ping");
+    DWORD sent = app_test::launch(L"--ipc-port 47801 --send ping", 10000);
+    std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-47801");
+    std::string log = app_test::read_file(app_test::local_dir() + L"\\run-47801.log");
+    send("quit");
+    ipc_set_port(IPC_PORT);
+    if (second.hProcess) {
+        if (WaitForSingleObject(second.hProcess, 10000) != WAIT_OBJECT_0) TerminateProcess(second.hProcess, 1);
+        CloseHandle(second.hProcess);
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(STILL_ACTIVE, started, "the second copy didn't start");
+    ASSERT_STR("ok pong", pong.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, sent, "--ipc-port 47801 --send ping");
+    TEST_ASSERT_EQUAL(64, token.size());
+    TEST_ASSERT_TRUE_MESSAGE(log.find("IPC on 127.0.0.1:47801") != std::string::npos, "run-47801.log");
+    EXPECT("ok pong", "ping");  // the first copy, on the default port
+    TEST_ASSERT_TRUE(app_test::log_has("IPC on 127.0.0.1:47800"));
+}
+
 static void test_capture_loopback() {
     start_app("capture");
     EXPECT("ok recording", "capture start");  // the default output, silent or not
@@ -988,12 +1023,12 @@ static void test_settings_are_kept() {
 
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_compat_win10);
               RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
-              RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
-              RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_outputs_get_results);
-              RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style); RUN_TEST(test_themes);
-              RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders); RUN_TEST(test_subtitles_page);
-              RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows);
-              RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_home_page);
-              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
-              RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button);
-              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_second_copy_on_its_own_port); RUN_TEST(test_capture_loopback);
+              RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
+              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
+              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
+              RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker);
+              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
+              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
+              RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
+              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
