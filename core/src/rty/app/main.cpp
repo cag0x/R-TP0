@@ -547,11 +547,11 @@ static std::string report_command(const std::string& arg) {
         w.set_what(widen(unquote(arg.substr(5))));
     else if (arg == "expand on" || arg == "expand off")
         w.expand(arg == "expand on");
-    else if (arg == "copy" && !w.visible())
-        return "err the report window is hidden";
-    else if (arg == "copy" && !w.copy())
-        return w.can_continue() ? "err clipboard busy" : "err nothing to copy yet";
-    else if (arg == "url")
+    else if (arg == "copy") {  // copied: the rows follow, the line under the buttons with them
+        if (!w.visible()) return "err the report window is hidden";
+        if (!w.can_continue()) return "err nothing to copy yet";
+        if (!w.copy()) return "err clipboard busy";
+    } else if (arg == "url")
         return w.visible() ? "ok " + w.url() : "err the report window is hidden";
     else if (!arg.empty())
         return "err usage: report [show|close|type \"<text>\"|expand on|off|copy|url [\"<text>\"]]";
