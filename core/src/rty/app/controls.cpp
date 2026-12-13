@@ -10,6 +10,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <uxtheme.h>
+#include <dwmapi.h>
 #include "rty/core/hotkey.h"
 #include "rty/core/utf8.h"
 
@@ -30,11 +31,24 @@ static const int RIGHT_GAP = 24;       ///< between the card and the page's scro
 static const int CARD_MIN_W = 140;     ///< add_cards(): a card's least width
 static const int CARD_H = 104;         ///< a card's height: 10 + its 56 px sample + 8 + its name (20) + 10
 static const int CARD_GAP = 8;         ///< between cards
+static const int ITEM_H = 36;          ///< a drop-down list's item
+static const int LIST_ROWS = 10;       ///< a drop-down list's items shown before it scrolls
 
 /// A GDI+ color from a COLORREF.
 /// @param c The color.
 /// @return It, opaque.
 static Gdiplus::Color gp(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
+
+/// Two colors mixed.
+/// @param a The first.
+/// @param b The second.
+/// @param pct How much of a, in percent.
+/// @return The mix.
+static COLORREF mix(COLORREF a, COLORREF b, int pct) {
+    return RGB((GetRValue(a) * pct + GetRValue(b) * (100 - pct)) / 100,
+               (GetGValue(a) * pct + GetGValue(b) * (100 - pct)) / 100,
+               (GetBValue(a) * pct + GetBValue(b) * (100 - pct)) / 100);
+}
 
 /// A rounded rectangle's path.
 /// @param r The rectangle.
@@ -93,6 +107,8 @@ Page::Page(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palet
     tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
                                0, 0, wnd_, nullptr, inst, nullptr);
     SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, 600);
+    chevron_ = CreateFontW(-px(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                           fonts.icon_face.c_str());
     set_palette(palette);
 }
 
@@ -102,6 +118,7 @@ Page::~Page() {
     DeleteObject(bg_);
     DeleteObject(surface_);
     DeleteObject(field_);
+    DeleteObject(chevron_);
 }
 
 void Page::set_palette(const Palette& palette) {
@@ -117,11 +134,12 @@ void Page::set_palette(const Palette& palette) {
     const wchar_t* cfd = palette.dark ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(wnd_, explorer, nullptr);  // the scroll bar
     for (auto& r : rows_)
-        for (auto& c : r.controls)
-            SetWindowTheme(
-                c.wnd,
-                c.kind == "dropdown" || c.kind == "edit" || c.kind == "number" || c.kind == "control" ? cfd : explorer,
-                nullptr);
+        for (auto& c : r.controls) {
+            SetWindowTheme(c.wnd, c.kind == "edit" || c.kind == "number" || c.kind == "control" ? cfd : explorer,
+                           nullptr);
+            COMBOBOXINFO info{sizeof info};  // drop-downs are drawn in the palette; their list's scroll bar isn't
+            if (c.kind == "dropdown" && GetComboBoxInfo(c.wnd, &info)) SetWindowTheme(info.hwndList, explorer, nullptr);
+        }
     RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -195,9 +213,26 @@ HWND Page::add_toggle(RowId row, bool on, std::function<void(bool)> changed) {
 HWND Page::add_dropdown(RowId row, const std::vector<std::wstring>& items, int selected,
                         std::function<void(int)> changed) {
     Control c;
-    c.wnd = make(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST);
+    // Still Windows' combo box (its keys, its name for screen readers), drawn by us: the box in dropdown_proc, the
+    // list's items in WM_DRAWITEM. CBS_HASSTRINGS keeps the items readable (screen readers, CB_GETLBTEXT).
+    c.wnd = make(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS);
     for (auto& item : items) SendMessageW(c.wnd, CB_ADDSTRING, 0, (LPARAM)item.c_str());
     SendMessageW(c.wnd, CB_SETCURSEL, (WPARAM)selected, 0);
+    SendMessageW(c.wnd, CB_SETMINVISIBLE, LIST_ROWS, 0);
+    // The box is its field's item height plus its frame: make the whole of it CONTROL_H.
+    RECT wr;
+    GetWindowRect(c.wnd, &wr);
+    int field = (int)SendMessageW(c.wnd, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+    SendMessageW(c.wnd, CB_SETITEMHEIGHT, (WPARAM)-1, field + px(CONTROL_H) - (wr.bottom - wr.top));
+    COMBOBOXINFO info{sizeof info};
+    if (GetComboBoxInfo(c.wnd, &info)) {
+        if (palette_.dark) SetWindowTheme(info.hwndList, L"DarkMode_Explorer", nullptr);  // a dark scroll bar
+        DWORD round_small = 3;  // DWMWCP_ROUNDSMALL: Windows 11's small corners; Windows 10 stays square
+        if (frame_is_mica())    // DWMWA_WINDOW_CORNER_PREFERENCE
+            DwmSetWindowAttribute(info.hwndList, 33, &round_small, sizeof round_small);
+    }
+    if (palette_.dark) SetWindowTheme(c.wnd, L"DarkMode_Explorer", nullptr);
+    SetWindowSubclass(c.wnd, dropdown_proc, 0, (DWORD_PTR)this);
     c.kind = "dropdown";
     c.picked = std::move(changed);
     HWND h = add(row, std::move(c));
@@ -214,7 +249,7 @@ void Page::fit_dropdown(HWND dropdown) {
         SendMessageW(dropdown, CB_GETLBTEXT, i, (LPARAM)item.data());
         widest = std::max(widest, text_width(dropdown, item));
     }
-    widest += px(40);  // the padding and the arrow
+    widest += px(48);  // the padding and the arrow
     c->width = std::max(px(DROPDOWN_MIN), widest);
     SendMessageW(dropdown, CB_SETDROPPEDWIDTH, widest + GetSystemMetrics(SM_CXVSCROLL), 0);
 }
@@ -301,11 +336,6 @@ std::wstring advanced_text(const std::vector<std::wstring>& names) {
 HWND Page::add_pill(RowId row, const std::wstring& text, bool badge) {
     HWND wnd = add_drawn(row, 0, text, [this, text, badge](HDC dc, const RECT& r, const Palette& p) {
         int h = px(22), y = (r.top + r.bottom - h) / 2;
-        auto mix = [](COLORREF a, COLORREF b, int pct) {  // pct of a over b
-            return RGB((GetRValue(a) * pct + GetRValue(b) * (100 - pct)) / 100,
-                       (GetGValue(a) * pct + GetGValue(b) * (100 - pct)) / 100,
-                       (GetBValue(a) * pct + GetBValue(b) * (100 - pct)) / 100);
-        };
         HBRUSH fill = CreateSolidBrush(badge ? mix(p.accent, p.surface, 15) : p.field);  // a badge: the accent, tinted
         HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
         RoundRect(dc, r.left, y, r.right, y + h, h, h);
@@ -1023,8 +1053,13 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             bool on = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (c->toggled) c->toggled(on);
             if (c->wnd != advanced_toggle_) arrange();  // rows nested under it show or hide
-        } else if (c->kind == "dropdown" && code == CBN_SELCHANGE && c->picked) {
-            c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
+        } else if (c->kind == "dropdown" && (code == CBN_DROPDOWN || code == CBN_CLOSEUP)) {
+            // While open, ODS_SELECTED is the item under the mouse or arrow keys: the bar stays on the pick.
+            if (code == CBN_DROPDOWN) c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+            InvalidateRect(c->wnd, nullptr, FALSE);  // pressed or not
+        } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {
+            InvalidateRect(c->wnd, nullptr, FALSE);
+            if (c->picked) c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
         } else if ((c->kind == "edit" || c->kind == "number") && code == EN_CHANGE && c->typed) {
             c->typed(text_of(c->wnd));
         } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
@@ -1066,8 +1101,22 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
+    case WM_MEASUREITEM: {  // sent while a drop-down is made, before find() knows it: by the DPI alone
+        auto* m = (MEASUREITEMSTRUCT*)lp;
+        if (m->CtlType != ODT_COMBOBOX) break;
+        // The box (-1): a guess here, add_dropdown() makes it exact.
+        m->itemHeight = m->itemID == (UINT)-1 ? px(CONTROL_H) - 6 : px(ITEM_H);
+        return TRUE;
+    }
     case WM_DRAWITEM: {
         auto* d = (DRAWITEMSTRUCT*)lp;
+        if (d->CtlType == ODT_COMBOBOX) {
+            if (d->itemState & ODS_COMBOBOXEDIT)
+                InvalidateRect(d->hwndItem, nullptr, FALSE);  // the box: dropdown_proc paints all of it
+            else
+                draw_dropdown_item(*d);
+            return TRUE;
+        }
         Control* c = find(d->hwndItem);
         if (c && c->paint) {
             FillRect(d->hDC, &d->rcItem, surface_);
@@ -1089,8 +1138,10 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         SetBkColor(dc, palette_.surface);
         return (LRESULT)surface_;
     }
+    case WM_CTLCOLORLISTBOX:  // a drop-down's open list
+        SetBkColor((HDC)wp, palette_.surface);
+        return (LRESULT)surface_;
     case WM_CTLCOLOREDIT:
-    case WM_CTLCOLORLISTBOX:
         SetTextColor((HDC)wp, palette_.text);
         SetBkColor((HDC)wp, palette_.field);
         return (LRESULT)field_;
@@ -1276,6 +1327,190 @@ void Page::paint(HDC dc) {
         Gdiplus::Pen pen(gp(palette_.accent), w);
         g.DrawPath(&pen, &path);
     }
+}
+
+/// A drop-down's item.
+/// @param combo The drop-down.
+/// @param i The item's place.
+/// @return Its text, or "" if there's none.
+static std::wstring item_text(HWND combo, int i) {
+    int n = (int)SendMessageW(combo, CB_GETLBTEXTLEN, (WPARAM)i, 0);
+    if (n < 0) return L"";
+    std::wstring s((size_t)n, L'\0');
+    SendMessageW(combo, CB_GETLBTEXT, (WPARAM)i, (LPARAM)s.data());
+    return s.c_str();
+}
+
+LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    auto* self = (Page*)ref;
+    Control* c = self->find(hwnd);  // nullptr until add_dropdown() added it
+    switch (msg) {
+    case WM_PAINT:
+        if (c) {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            self->paint_dropdown(*c, dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        break;
+    case WM_PRINTCLIENT:  // PrintWindow
+        if (c) {
+            self->paint_dropdown(*c, (HDC)wp);
+            return 0;
+        }
+        break;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE:  // a combo box doesn't say when the mouse is over it
+        if (c && !c->hot) {
+            c->hot = true;
+            TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&track);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    case WM_MOUSELEAVE:
+        if (c) {
+            c->hot = false;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, dropdown_proc, id);
+        break;
+    }
+    LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+    switch (msg) {  // the combo box may draw its own frame for these, outside WM_PAINT: draw ours over it
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE:
+    case WM_UPDATEUISTATE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case CB_SETCURSEL:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    }
+    return result;
+}
+
+void Page::paint_dropdown(const Control& c, HDC dc) {
+    RECT rc;
+    GetClientRect(c.wnd, &rc);
+    FillRect(dc, &rc, surface_);  // the card, around the corners
+    const Palette& p = palette_;
+    const bool hc = p.high_contrast, enabled = IsWindowEnabled(c.wnd);
+    const bool pressed = SendMessageW(c.wnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
+    // Windows 11's field: faint sides, a darker bottom edge. Mixed from the theme's colors, so any theme gets them;
+    // in high contrast, the system's colors only.
+    COLORREF fill = p.field, side = p.border, bottom = p.border, ink = p.text, arrow = p.text;
+    if (!hc) {
+        if (!enabled || pressed)
+            fill = mix(p.field, p.bg, 50);
+        else if (c.hot)
+            fill = mix(p.text, p.field, 4);
+        side = mix(p.text, p.field, 10);
+        bottom = enabled ? mix(p.text, p.field, 50) : side;
+        ink = !enabled ? mix(p.text, p.field, 65) : pressed ? p.muted : p.text;  // disabled: still 4.5:1
+        arrow = enabled ? p.muted : ink;
+    } else if (!enabled) {
+        ink = arrow = GetSysColor(COLOR_GRAYTEXT);
+    }
+    {
+        Gdiplus::Graphics g(dc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        float w = (float)rc.right, h = (float)rc.bottom, radius = (float)px(4);
+        Gdiplus::GraphicsPath path;
+        rounded(Gdiplus::RectF(0.5f, 0.5f, w - 1, h - 1), radius, path);
+        Gdiplus::SolidBrush brush(gp(fill));
+        g.FillPath(&brush, &path);
+        Gdiplus::Pen edge(gp(side), 1.0f);
+        g.DrawPath(&edge, &path);
+        Gdiplus::Pen line(gp(bottom), 1.0f);
+        g.DrawLine(&line, radius, h - 0.5f, w - radius, h - 0.5f);
+        if (GetFocus() == c.wnd && focus_cues(c.wnd)) {  // the kit's ring, as buttons: only after keyboard use
+            Gdiplus::GraphicsPath ring;
+            rounded(Gdiplus::RectF(1, 1, w - 2, h - 2), radius, ring);
+            Gdiplus::Pen pen(gp(p.focus), (float)px(2));
+            g.DrawPath(&pen, &ring);
+        }
+    }
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, ink);
+    HGDIOBJ old = SelectObject(dc, fonts_.text);
+    std::wstring text = item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0));
+    RECT tr = {px(11), 0, rc.right - px(34), rc.bottom};
+    DrawTextW(dc, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, chevron_);
+    SetTextColor(dc, arrow);
+    const wchar_t chevron = 0xE70D;  // ChevronDown, in both icon fonts; nudged down while pressed
+    RECT ar = {rc.right - px(23), pressed ? px(2) : 0, rc.right - px(11), rc.bottom + (pressed ? px(2) : 0)};
+    DrawTextW(dc, &chevron, 1, &ar, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    SelectObject(dc, old);
+}
+
+void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
+    RECT rc = d.rcItem;
+    FillRect(d.hDC, &rc, surface_);
+    if ((int)d.itemID < 0) return;  // an empty list
+    const Palette& p = palette_;
+    Control* c = find(d.hwndItem);  // the combo box, not its list
+    const bool picked = c && (int)d.itemID == c->picked_at, under = (d.itemState & ODS_SELECTED) != 0;
+    {
+        Gdiplus::Graphics g(d.hDC);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        // A list box has no padding: each item's fill is inset instead.
+        Gdiplus::RectF r((float)rc.left + px(4), (float)rc.top + px(2), (float)(rc.right - rc.left - px(8)),
+                         (float)(rc.bottom - rc.top - px(4)));
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(4), path);
+        if (p.high_contrast) {  // the pick in Highlight; the item under the mouse outlined
+            Gdiplus::SolidBrush fill(gp(p.accent));
+            Gdiplus::Pen edge(gp(p.text), 1.0f);
+            if (picked)
+                g.FillPath(&fill, &path);
+            else if (under)
+                g.DrawPath(&edge, &path);
+        } else if (picked || under) {  // the item under the mouse lighter than the pick, so only one looks picked
+            Gdiplus::SolidBrush fill(gp(mix(p.text, p.surface, picked ? 10 : 5)));
+            g.FillPath(&fill, &path);
+        }
+        if (picked) {  // the accent bar, 3 x 16 px
+            Gdiplus::GraphicsPath bar;
+            rounded(Gdiplus::RectF(r.X, (r.Y * 2 + r.Height) / 2 - px(8), (float)px(3), (float)px(16)), px(3) / 2.f,
+                    bar);
+            Gdiplus::SolidBrush brush(gp(p.high_contrast ? p.accent_text : p.accent));
+            g.FillPath(&brush, &bar);
+        }
+    }
+    SetBkMode(d.hDC, TRANSPARENT);
+    SetTextColor(d.hDC, p.high_contrast && picked ? p.accent_text : p.text);
+    HGDIOBJ old = SelectObject(d.hDC, fonts_.text);
+    std::wstring text = item_text(d.hwndItem, (int)d.itemID);
+    RECT tr = {rc.left + px(18), rc.top, rc.right - px(15), rc.bottom};
+    DrawTextW(d.hDC, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(d.hDC, old);
+}
+
+std::string Page::dropdown_state(const std::string& label) {
+    for (auto& r : rows_) {
+        if (!r.shown || _stricmp(narrow(text_of(r.label)).c_str(), label.c_str()) != 0) continue;
+        for (auto& c : r.controls) {
+            if (c.kind != "dropdown") continue;
+            RECT wr;
+            GetWindowRect(c.wnd, &wr);
+            auto at100 = [](int v) { return std::to_string((v * 100 + px(100) / 2) / px(100)); };
+            LONG style = GetWindowLongW(c.wnd, GWL_STYLE);
+            bool drawn = (style & CBS_OWNERDRAWFIXED) && (style & CBS_HASSTRINGS);
+            return "box=" + at100(wr.bottom - wr.top) +
+                   " item=" + at100((int)SendMessageW(c.wnd, CB_GETITEMHEIGHT, 0, 0)) +
+                   " visible=" + std::to_string(SendMessageW(c.wnd, CB_GETMINVISIBLE, 0, 0)) +
+                   (drawn ? " owner-drawn" : " native") +
+                   " picked=" + narrow(item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0)));
+        }
+    }
+    return "";
 }
 
 LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {

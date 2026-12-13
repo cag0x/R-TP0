@@ -147,6 +147,10 @@ public:
     /// @param arg A row's label (any case), top or bottom.
     /// @return The IPC reply.
     std::string scroll(const std::string& arg);
+    /// IPC `dropdown <row>`: how the drop-down of a row on the page shown is drawn (Page::dropdown_state()).
+    /// @param label The row's label.
+    /// @return "ok box=32 item=36 ...", or an error.
+    std::string dropdown(const std::string& label);
     /// IPC `home-setup`: what Home's "Use R-TP0 for" shows now, without refreshing it first.
     /// @return `ok <name>` or `err no Home page`.
     std::string home_setup() const;

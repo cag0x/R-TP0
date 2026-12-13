@@ -187,6 +187,11 @@ public:
     /// Refits a drop-down after its items changed.
     /// @param dropdown The drop-down.
     void fit_dropdown(HWND dropdown);
+    /// How a row's drop-down is drawn, for IPC and tests: "box=32 item=36 visible=10 owner-drawn picked=<text>",
+    /// the heights at 100 %.
+    /// @param label The row's label, any case.
+    /// @return It, or "" if no shown row with that label has a drop-down.
+    std::string dropdown_state(const std::string& label);
 
     /// Adds the "Show advanced settings" row; the advanced groups go after it.
     /// @param description What the advanced settings are about.
@@ -304,6 +309,8 @@ private:
         RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
         int height = 0;       ///< a block's height at the current scaling
         bool hidden = false;  ///< a card left out (show_card())
+        bool hot = false;     ///< a drop-down: the mouse is over it
+        int picked_at = -1;   ///< a drop-down: its pick when the list opened (the accent bar's item)
     };
     /// A row.
     struct Row {
@@ -334,6 +341,22 @@ private:
     /// The key chips' procedure: paints them and, while capturing, takes the keys.
     /// @wndproc
     static LRESULT CALLBACK keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    /// The drop-downs' subclass: paints the box itself and tracks the mouse over it.
+    /// @param hwnd The combo box.
+    /// @param msg The message.
+    /// @param wp Its wParam.
+    /// @param lp Its lParam.
+    /// @param id The subclass's id.
+    /// @param self The page.
+    /// @return The message's result.
+    static LRESULT CALLBACK dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR self);
+    /// Paints a drop-down's box: field, edges, the pick's text, the chevron, the focus ring.
+    /// @param c The drop-down.
+    /// @param dc Where.
+    void paint_dropdown(const Control& c, HDC dc);
+    /// Draws one item of a drop-down's open list (WM_DRAWITEM).
+    /// @param d The item.
+    void draw_dropdown_item(const DRAWITEMSTRUCT& d);
     /// Paints key chips.
     /// @param c The chips.
     /// @param dc Where.
@@ -402,6 +425,7 @@ private:
     int intro_h_ = 0;                        ///< its height as laid out
     HBRUSH surface_ = nullptr;               ///< palette_.surface: cards
     HBRUSH field_ = nullptr;                 ///< palette_.field: inputs
+    HFONT chevron_ = nullptr;                ///< the drop-downs' arrow: the icon font at 12 px
     HWND tooltip_ = nullptr;                 ///< tooltips of shortened paths
     std::vector<Group> groups_;              ///< the groups, top to bottom
     std::vector<Row> rows_;                  ///< the rows, top to bottom

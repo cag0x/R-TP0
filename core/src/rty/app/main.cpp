@@ -1613,6 +1613,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if (name == "picker") return g_window->picker_command(arg);
     if (name == "scroll") return g_window->scroll(arg);
+    if (name == "dropdown") return g_window->dropdown(arg);
     if (name == "home-setup")
         return g_window->home_setup();  // as shown, not recomputed  // the settings page shown, to a row or an end
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
