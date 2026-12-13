@@ -62,6 +62,7 @@ void Tray::set_tip(const std::wstring& tip) {
 
 void Tray::balloon(const std::wstring& text) {
     balloon_ = text;
+    if (quiet) return;
     NOTIFYICONDATAW d = data();
     d.uFlags = NIF_INFO;
     d.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;

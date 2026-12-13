@@ -42,6 +42,8 @@ public:
     std::function<void(const std::string& id)> on_pick;
     /// The icon was double-clicked.
     std::function<void()> on_open;
+    /// True: balloon() only records the text and shows nothing (a test copy on its own IPC port makes no sound).
+    bool quiet = false;
 
     /// Sets the tooltip, if it changed.
     /// @param tip The text.

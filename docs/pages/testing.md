@@ -19,6 +19,10 @@ The `app` tests run one at a time: the app is single-instance, so they fail if y
 own app with a settings folder in `build/tmp`, never your real settings, and with `--debug` (the debug window's Log
 page). `--dpi 144` checks the layout at 150 % on a 100 % screen and `--compat win10` the Windows 10 fonts and frame (see @ref ipc "IPC", developer flags).
 
+To run the app beside another copy (your own, or a screenshot run), start it with `--ipc-port <n>` and its own
+`--settings-dir`: it then has no global shortcuts, makes no sound and keeps its own token and log (see @ref ipc "IPC",
+several copies). The app tests themselves still use the default port.
+
 ## Where tests go
 
 | Folder | What | Built into |
