@@ -160,6 +160,16 @@ void Page::set_label(RowId row, const std::wstring& text) {
     arrange();
 }
 
+void Page::show_row(RowId row, bool shown) {
+    if (rows_[row].hidden == !shown) return;
+    rows_[row].hidden = !shown;
+    arrange();
+}
+
+void Page::to_left(HWND control) {
+    if (Control* c = find(control)) c->left = true;
+}
+
 void Page::set_description(RowId row, const std::wstring& text) {
     Row& r = rows_[row];
     if (!r.description && text.empty()) return;
@@ -750,6 +760,7 @@ Page::Control* Page::find(HWND wnd) {
 }
 
 bool Page::row_shown(const Row& r) const {
+    if (r.hidden) return false;
     if (groups_[r.group].advanced && !advanced_) return false;
     if (r.parent < 0) return true;
     const Row& p = rows_[r.parent];
@@ -925,6 +936,11 @@ void Page::arrange() {
                 continue;
             }
             if (it->kind == "area") continue;  // placed under the label, below
+            if (it->left) {                    // at the left, before the label
+                place(it->wnd, text_x, mid - px(CONTROL_H) / 2, it->shown_w, px(CONTROL_H), show);
+                text_x += it->shown_w + px(8);
+                continue;
+            }
             if (it->kind == "radio" || it->kind == "expander") {
                 place(it->wnd, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
                 text_x += px(32);

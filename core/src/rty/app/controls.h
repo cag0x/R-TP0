@@ -166,6 +166,18 @@ public:
     /// @param row The row.
     /// @param text The new description.
     void set_description(RowId row, const std::wstring& text);
+    /// Shows or hides a row after the page is built (Report a problem's line under its buttons); the page closes up.
+    /// @param row The row.
+    /// @param shown False to hide it.
+    void show_row(RowId row, bool shown);
+    /// A row's label, to make it a live region (announce()).
+    /// @param row The row.
+    /// @return Its label's window.
+    HWND label_of(RowId row) const { return rows_[row].label; }
+    /// Puts a control at its row's left instead of its right: a dialog's button that stands apart from the others
+    /// (Copy the report, left of Cancel and Continue on GitHub).
+    /// @param control It, as add_button() returned it.
+    void to_left(HWND control);
     /// A radio button at the left of the row, before its label: the rows of a group with one make a set (radio
     /// cards), and a click anywhere on the row picks it.
     /// @param row Its row.
@@ -331,6 +343,7 @@ private:
         RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
         int height = 0;       ///< a block's height at the current scaling
         bool hidden = false;  ///< a card left out (show_card())
+        bool left = false;    ///< at the row's left (to_left())
     };
     /// A row.
     struct Row {
@@ -341,6 +354,7 @@ private:
         HWND icon = nullptr;            ///< its icon before the label, or nullptr
         std::vector<Control> controls;  ///< left to right
         bool shown = true;              ///< laid out (its group and parent are shown)
+        bool hidden = false;            ///< left out by show_row()
         RECT rect{};                    ///< where it is, in page coordinates without scrolling
     };
     /// A group.
