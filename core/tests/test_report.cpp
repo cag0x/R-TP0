@@ -94,7 +94,7 @@ static void test_cut_says_when_the_form_gets_only_the_start() {
 static void test_copied_text_is_whole_under_headings() {
     std::string d = long_details(400);  // too long for the link, but the copy keeps it all
     std::string t = text("It stopped\nafter a while\n\n", d);
-    TEST_ASSERT_EQUAL_STRING("It stopped\r\n\r\nWhat went wrong:\r\nIt stopped\r\nafter a while\r\n\r\nDetails:\r\n",
+    TEST_ASSERT_EQUAL_STRING("What went wrong:\r\nIt stopped\r\nafter a while\r\n\r\nDetails:\r\n",  // no title line
                              t.substr(0, t.find("Details:\r\n") + 10).c_str());
     TEST_ASSERT_TRUE_MESSAGE(t.find("setting_399") != std::string::npos, "nothing cut");
     TEST_ASSERT_TRUE_MESSAGE(t.find("\n\n") == std::string::npos && t.find("\r\r") == std::string::npos, "CR LF only");

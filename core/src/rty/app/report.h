@@ -41,8 +41,8 @@ std::string url(const std::string& version, const std::string& what, const std::
 /// @param max The longest URL to make.
 /// @return True if something is cut.
 bool cut(const std::string& version, const std::string& what, const std::string& details, size_t max = MAX_URL);
-/// What Copy the report copies, for an email or a forum post: the title, then what went wrong and the details under
-/// their headings, whole (nothing cut), lines ending in CR LF for the clipboard.
+/// What Copy the report copies, for someone with a GitHub account to post: what went wrong and the details under
+/// their headings, whole (nothing cut), lines ending in CR LF for the clipboard. No title line (Ben).
 /// @param what What went wrong, UTF-8.
 /// @param details What's sent with it, UTF-8.
 /// @return The text, UTF-8.

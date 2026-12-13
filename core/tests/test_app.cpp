@@ -794,19 +794,20 @@ static void test_about_page() {
                "report url");
     // Copy the report, for those without a GitHub account (Ada): a line under the buttons says so, until the text
     // changes. What it copies is test_report's.
-    const std::string copied =
-        "| Copied. Paste it into an email or a forum post. Read it first: it's what you see above.:";
+    const std::string copied = "| Copied. Anyone with a GitHub account can post it for you, a friend for example.";
     EXPECT_HAS(copied, "report copy");
     TEST_ASSERT_TRUE_MESSAGE(send("report type \"The subtitle froze twice\"").find(copied) == std::string::npos,
                              "a change takes the line away");
-    // Too long for the link: the line says to copy it too.
+    // Too long for the link: the line says to copy it and paste it on GitHub; copied, it says that's done.
     std::string lots;
     for (int i = 0; i < 1100; ++i) lots += "\xC3\xBC ";  // ü: 9 bytes in the URL with its space
     EXPECT_HAS(
-        "| The report is too long for GitHub's link: only the start arrives. Use Copy the report too, and paste "
-        "the rest there.:",
+        "| Your report is too long for GitHub to receive all at once: only the beginning arrives. Press Copy the "
+        "report, then on GitHub replace the text under \"What happened\" with it.:",
         "report type \"" + lots + "\"");
-    EXPECT_HAS(copied, "report copy");  // copied, the other line gives way
+    EXPECT_HAS(
+        "| Copied, all of it. Now press Continue on GitHub and replace the text under \"What happened\" with it.:",
+        "report copy");
     EXPECT("ok", "screenshot report " + tmp("app-report-copied.png"));
     EXPECT("ok", "screenshot report " + tmp("app-report.png"));
     EXPECT("ok visible=0", "report close");

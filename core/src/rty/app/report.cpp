@@ -117,8 +117,8 @@ std::string text(const std::string& what, const std::string& details) {
         while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
         return out;
     };
-    std::string out =
-        title(what) + "\n\nWhat went wrong:\n" + trimmed(what) + "\n\nDetails:\n" + trimmed(details) + "\n";
+    // No title line: pasted into an email it repeats the first sentence, and GitHub's title comes from the link.
+    std::string out = "What went wrong:\n" + trimmed(what) + "\n\nDetails:\n" + trimmed(details) + "\n";
     std::string crlf;
     for (char c : out) crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
     return crlf;

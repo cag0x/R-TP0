@@ -105,8 +105,8 @@ subtitles as a help, not as an exact record of what was said.
   corner) asks what went wrong and shows what's sent with it: version, Windows, graphics card, plugins, settings.
   Never what was said, your files or your devices' names, and never the log. GitHub then opens with the
   [bug report](https://github.com/cag0x/R-TP0/issues/new/choose) filled in, and you can still change it there. Issues
-  are public, and you need a free GitHub account. No account? **Copy the report** copies all of it, to paste into an
-  email or a forum post. **Copy details** in About and help copies the details alone, for a forum or a chat.
+  are public, and you need a free GitHub account. No account? **Copy the report** copies all of it, for someone with an
+  account to post for you. **Copy details** in About and help copies the details alone, for a forum or a chat.
 - **Uninstall:** Windows **Settings > Apps > Installed apps**, find R-TP0, **Uninstall**. To delete your settings and
   speech models too, tick **Settings and speech models**. Transcripts you saved in Documents always stay.
 - Where things are: settings in `%APPDATA%\R-TP0`, speech models and logs in `%LOCALAPPDATA%\R-TP0`.

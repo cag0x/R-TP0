@@ -15,16 +15,23 @@ constexpr int CLIENT_W = 560;
 /// The space around the page at 100 %.
 constexpr int MARGIN = 20;
 
-/// The note on top (greta, then Ada): where the report goes, what it never holds, and the way without an account.
+/// The note on top (greta, then Ada and Ben): where the report goes and what it never holds; then, as its own
+/// paragraph so it isn't lost at the end, the way without an account.
 const wchar_t NOTE[] =
-    L"Your report goes to GitHub, where anyone can read it (a free GitHub account is needed). It never includes what "
-    L"was said, your files or your devices' names. No account? Use Copy the report and paste it anywhere.";
-/// The line under the buttons after Copy the report (Ada).
-const wchar_t COPIED[] = L"Copied. Paste it into an email or a forum post. Read it first: it's what you see above.";
-/// The line under the buttons when the link can't hold it all (Ada): GitHub's form gets only the start.
+    L"Your report goes to GitHub, where anyone can read it. It never includes what was said, your files or your "
+    L"devices' names.\n\nPosting needs a free GitHub account. No account? Press Copy the report and give it to "
+    L"someone who has one.";
+/// The line under the buttons after Copy the report (Ada, Ben): who can post it, since there's no email or form.
+const wchar_t COPIED[] =
+    L"Copied. Anyone with a GitHub account can post it for you, a friend for example. Read it first: it's what you "
+    L"see above.";
+/// The line under the buttons when the link can't hold it all: GitHub's form gets only the start.
 const wchar_t TOO_LONG[] =
-    L"The report is too long for GitHub's link: only the start arrives. Use Copy the report too, and paste the rest "
-    L"there.";
+    L"Your report is too long for GitHub to receive all at once: only the beginning arrives. Press Copy the report, "
+    L"then on GitHub replace the text under \"What happened\" with it.";
+/// It after Copy the report, still too long ("What happened" is the bug form's field, .github/ISSUE_TEMPLATE/bug.yml).
+const wchar_t COPIED_ALL[] =
+    L"Copied, all of it. Now press Continue on GitHub and replace the text under \"What happened\" with it.";
 
 /// Copy details' head (the app, Windows, the graphics card) as one line: "R-TP0 0.1.0, Windows 11 24H2, RTX 5070".
 /// @param details Copy details' text.
@@ -187,9 +194,8 @@ void ReportWindow::update() {
     if (!page_) return;
     EnableWindow(continue_, can_continue());
     EnableWindow(copy_, can_continue());
-    const wchar_t* line = copied_                                                                ? COPIED
-                          : can_continue() && report::cut(setup_.version, narrow(text_), sent()) ? TOO_LONG
-                                                                                                 : L"";
+    bool too_long = can_continue() && report::cut(setup_.version, narrow(text_), sent());
+    const wchar_t* line = copied_ ? (too_long ? COPIED_ALL : COPIED) : too_long ? TOO_LONG : L"";
     if (status_text_ == line) return;
     status_text_ = line;
     page_->set_label(status_, line);
