@@ -21,7 +21,9 @@ page). `--dpi 144` checks the layout at 150 % on a 100 % screen and `--compat wi
 
 To run the app beside another copy (your own, or a screenshot run), start it with `--ipc-port <n>` and its own
 `--settings-dir`: it then has no global shortcuts, makes no sound and keeps its own token and log (see @ref ipc "IPC",
-several copies). The app tests themselves still use the default port.
+several copies). The app tests use the default port unless `RTY_IPC_PORT` is set: then every app test and
+`crash.sh` start the app on that port (and read its `run-<port>.log`), so several test runs can go at once, each on
+its own port; the second-copy test uses that port + 100.
 
 ## Where tests go
 
