@@ -895,6 +895,12 @@ std::vector<Page::Entry> Page::entries() const {
         e.row = (int)i;
         e.advanced = groups_[r.group].advanced;
         if (!r.controls.empty() && r.controls[0].kind == "block") continue;
+        bool link = false, only = true;  // a row that only opens another page: that page is found itself
+        for (auto& c : r.controls) {
+            link |= c.kind == "link";
+            only &= c.kind == "link" || c.kind == "text";
+        }
+        if (link && only) continue;
         if (!r.controls.empty() && r.controls[0].kind == "card") {  // the cards go by their heading
             e.label = groups_[r.group].heading;
             for (auto& c : r.controls) e.choices.push_back(text_of(c.wnd));
