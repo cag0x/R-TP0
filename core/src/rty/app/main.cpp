@@ -682,13 +682,18 @@ static void apply_input(HWND hwnd) {
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
     std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
-    if (!engine)
-        why = "No engine plugin is loaded.";
-    else if (!model && fetchable)
+    // The words are plain (Ada's messages spec); the technical reason goes to the log.
+    if (!engine) {
+        LOG_WARN(g_log, "no engine plugin is loaded");
+        why = "A part of R-TP0 is missing. The speech model plugin didn't load. Install R-TP0 again to bring it back.";
+    } else if (!model && fetchable) {
         return (void)start_fetch(hwnd, *fetchable);  // listening starts when it's in
-    else if (!model)
-        why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
-    else if (g_loaded_model != loaded) {
+    } else if (!model) {
+        LOG_WARN(g_log, "no model file %s in %s", g_input.model.c_str(), rty::narrow(g_models_dir).c_str());
+        why =
+            "There's no speech model yet. R-TP0 needs one to turn speech into text. Download one: Balanced takes "
+            "about 2 minutes.";
+    } else if (g_loaded_model != loaded) {
         // Loads on its own thread (seconds for big models); WM_MODEL_LOADED applies the Input page again.
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
         g_loaded_model.clear();
@@ -2026,8 +2031,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else {
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
+            LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", loaded->c_str());
             pill(hwnd, PillKind::Warning,
-                 "The speech model didn't load. Pick another one in Settings; the log says why.");
+                 "The speech model didn't start. Pick a smaller one, or turn off \"Use the graphics card\".");
         }
         g_input_applied = InputChoice{};  // apply again: listening starts with the loaded model
         if (g_pipeline) apply_input(hwnd);
@@ -2083,8 +2089,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SHORTCUT_TAKEN: {
         std::unique_ptr<std::string> combo((std::string*)lp);
         pill(hwnd, PillKind::Warning,  // the same words as Home's bar: the keys, then the action they were for
-             *combo + " is taken by another app. Pick other keys for " + SHORTCUTS[wp].label +
-                 " in Settings › Shortcuts.");
+             *combo + " is taken by another app. Pick other keys for " + SHORTCUTS[wp].label + ".");
         return 0;
     }
     case WM_TIMER:

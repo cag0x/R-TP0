@@ -116,8 +116,7 @@ static void test_message_pill() {
     }
     TEST_ASSERT_LESS_THAN(heights[0], heights[1]);
     EXPECT("ok font_size=28", "set font_size 28");
-    const char* warning =
-        "Ctrl+Alt+L is taken by another app. Pick other keys for Start or stop listening in Settings › Shortcuts.";
+    const char* warning = "Ctrl+Alt+L is taken by another app. Pick other keys for Start or stop listening.";
     for (const char* theme : {"light", "dark"}) {
         EXPECT_HAS(std::string("ok theme=") + theme, std::string("theme ") + theme);
         auto shot = [&](const std::string& kind, const std::string& show) {
