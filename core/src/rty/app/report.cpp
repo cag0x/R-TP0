@@ -107,4 +107,21 @@ std::string url(const std::string& version, const std::string& what, const std::
     return make();
 }
 
+bool cut(const std::string& version, const std::string& what, const std::string& details, size_t max) {
+    return url(version, what, details, max) != url(version, what, details, std::string::npos);
+}
+
+std::string text(const std::string& what, const std::string& details) {
+    auto trimmed = [](const std::string& t) {  // no blank lines at the end: the headings keep one before them
+        std::string out = unix_lines(t);
+        while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+        return out;
+    };
+    std::string out =
+        title(what) + "\n\nWhat went wrong:\n" + trimmed(what) + "\n\nDetails:\n" + trimmed(details) + "\n";
+    std::string crlf;
+    for (char c : out) crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    return crlf;
+}
+
 }  // namespace rty::app::report

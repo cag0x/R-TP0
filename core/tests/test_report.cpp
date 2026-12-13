@@ -86,6 +86,24 @@ static void test_what_cut_last() {
     TEST_ASSERT_TRUE_MESSAGE(w.find("%C3%BC") == 0, "cut from the end");
 }
 
+static void test_cut_says_when_the_form_gets_only_the_start() {
+    TEST_ASSERT_FALSE_MESSAGE(cut("0.1.0", "x", long_details(10)), "short: whole");
+    TEST_ASSERT_TRUE_MESSAGE(cut("0.1.0", "x", long_details(400)), "settings shortened");
+}
+
+static void test_copied_text_is_whole_under_headings() {
+    std::string d = long_details(400);  // too long for the link, but the copy keeps it all
+    std::string t = text("It stopped\nafter a while\n\n", d);
+    TEST_ASSERT_EQUAL_STRING("It stopped\r\n\r\nWhat went wrong:\r\nIt stopped\r\nafter a while\r\n\r\nDetails:\r\n",
+                             t.substr(0, t.find("Details:\r\n") + 10).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(t.find("setting_399") != std::string::npos, "nothing cut");
+    TEST_ASSERT_TRUE_MESSAGE(t.find("\n\n") == std::string::npos && t.find("\r\r") == std::string::npos, "CR LF only");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("\r\n", t.substr(t.size() - 2).c_str(), "one line end at the end");
+    TEST_ASSERT_TRUE_MESSAGE(t.substr(t.size() - 4) != "\r\n\r\n", "no blank line at the end");
+}
+
 RTY_TESTS(RUN_TEST(test_encodes_everything_but_unreserved); RUN_TEST(test_title_is_the_first_line);
           RUN_TEST(test_title_at_most_80_characters); RUN_TEST(test_fills_the_form_by_field_id);
-          RUN_TEST(test_short_enough_is_kept_whole); RUN_TEST(test_settings_cut_first); RUN_TEST(test_what_cut_last);)
+          RUN_TEST(test_short_enough_is_kept_whole); RUN_TEST(test_settings_cut_first); RUN_TEST(test_what_cut_last);
+          RUN_TEST(test_cut_says_when_the_form_gets_only_the_start);
+          RUN_TEST(test_copied_text_is_whole_under_headings);)
