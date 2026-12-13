@@ -38,7 +38,7 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
         true);
 
     // The setups (#80) are read when they're there: they're loaded after the pages (refresh() fills the list).
-    view_.group(L"Setup");
+    view_.group(L"What it's for");
     setup_ = view_.row(L"Use R-TP0 for", L"");
     setup_list_ = view_.add_dropdown(setup_, {}, -1, [this](int i) {
         if (i < 0 || i >= (int)setup_ids_.size() || setup_ids_[(size_t)i] == CUSTOM_SETUP) return;
@@ -64,7 +64,7 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
         const char* page;
     };
     for (const Link& l :
-         {Link{L"Speech detection", L"When R-TP0 hears speech, and how it cuts it into clips", "speech detection"},
+         {Link{L"Speech detection", L"When R-TP0 hears speech, and when a new line starts", "speech detection"},
           Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
                "speech model"},
           Link{L"Shortcuts", L"Keys that work everywhere, also inside games", "shortcuts"}}) {
@@ -97,14 +97,20 @@ void HomePage::add_choice(PluginPage& page, const Field& f) {
     choices_.push_back({p, key, control});
 }
 
+std::wstring HomePage::setup_shown() const {
+    wchar_t text[256] = L"";
+    GetWindowTextW(setup_list_, text, 256);
+    return text;
+}
+
 void HomePage::refresh() {
     std::string on;
     input_.get("listen", on);
     bool listening = on == "true";
     view_.set_label(start_, listening ? L"Listening" : L"R-TP0 is off");
-    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak."
+    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak"
                                             : L"Press Start, then play something with speech. Subtitles appear at "
-                                              L"the bottom of your screen.");
+                                              L"the bottom of your screen");
     SetWindowTextW(start_button_, listening ? L"Stop" : L"Start");
     InvalidateRect(start_button_, nullptr, TRUE);
 
@@ -112,7 +118,8 @@ void HomePage::refresh() {
     std::string current = current_setup();
     std::vector<std::string> ids;
     for (auto& s : all)
-        if (s.id != CUSTOM_SETUP || current == CUSTOM_SETUP) ids.push_back(s.id);  // "My own setup" only when it's so
+        if (s.id != CUSTOM_SETUP || current == CUSTOM_SETUP)
+            ids.push_back(s.id);  // "My own settings" only when it's so
     if (ids != setup_ids_) {
         setup_ids_ = ids;
         SendMessageW(setup_list_, CB_RESETCONTENT, 0, 0);
@@ -126,10 +133,10 @@ void HomePage::refresh() {
         if (ids[i] == current) {
             SendMessageW(setup_list_, CB_SETCURSEL, i, 0);
             for (auto& s : all)
-                if (s.id == current)  // greta: "My own setup" warns what picking another one changes
+                if (s.id == current)  // greta: "My own settings" warns what picking another one changes
                     view_.set_description(setup_, current == CUSTOM_SETUP
                                                       ? L"Your own settings. Picking a setup changes the sound, "
-                                                        L"outputs and speech detection."
+                                                        L"outputs and speech detection"
                                                       : widen(s.description));
         }
 

@@ -43,7 +43,7 @@ static void test_order_and_ids() {
     const char* ids[] = {"games", "vrchat", "meetings", "custom"};
     for (int i = 0; i < 4; i++) ASSERT_STR(ids[i], all[i].id);
     ASSERT_STR("Games and videos", all[0].name);
-    ASSERT_STR("My own setup", all[3].name);
+    ASSERT_STR("My own settings", all[3].name);
     for (auto& s : all) TEST_ASSERT_FALSE(s.description.empty());
 }
 

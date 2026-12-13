@@ -101,6 +101,7 @@ struct SettingsPage {
     /// Called on the UI thread: once per field when the page is registered (with its value), then on every change.
     /// Must return quickly.
     std::function<void(const std::string& key, const std::string& value)> on_change;
+    std::string description;  ///< a line under the page's title, or "" for none
 };
 
 /// The subtitle's text settings (Subtitle page), so an output can show what the subtitle shows: keep its text in an

@@ -93,7 +93,8 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `plugin-field <plugin> <key>` | how a field is described: `ok type=.. \| label=.. \| description=.. \| group=.. \| unit=.. \| style=number\|slider \| depends_on=.. \| primary=0\|1 \| advanced=0\|1 \| choices=a;b \| labels=A;B \| filter=..` |
 | `plugin-info <plugin>` | a loaded plugin's plain name, description and icon: `ok display_name=.. \| description=.. \| icon=E8BD` |
 | `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings"; `subtitles` for the Subtitles page |
-| `keys <plugin> <key>` | a shortcut's "Change…", as if clicked: its key chips take the next keys and the button says Cancel: `ok capturing button=Cancel` (`settings-key esc` cancels, `back` clears) |
+| `keys <plugin> <key>` | a shortcut's "Change", as if clicked: its key chips take the next keys and the button says Cancel: `ok capturing button=Cancel` (`settings-key esc` cancels, `back` clears) |
+| `scroll <row\|top\|bottom>` | scrolls the settings page shown so a row (its label, any case) is at the top, or to an end, for screenshots of what's below the fold: `ok scrolled=<row>` |
 | `page <plugin\|home\|speech model\|subtitles\|outputs>` | the rows the plugin's page (or Home, Speech model, Subtitles, "Where subtitles go") shows now, top to bottom: `ok <group> › <label>: <controls> \| ...`; a nested row starts with two spaces; controls are toggle, dropdown, slider, edit, number, text, path, button, drawn, control; on Subtitles, `block: <name>` for the preview and `cards: A* \| B` for the style cards (`*` the picked one) |
 | `dialog-check` | makes a folder dialog on the dialogs' own thread without showing it: `ok dialog=made\|failed thread=sta main=mta\|none`; the main thread must not be `sta`, or a lost audio device can't be reopened |
 | `about [link <name>\|autostart [on\|off]\|details\|copy\|run-setup]` | the About and help page: no argument, its rows as `page` lists them; `link <whats-new\|report\|guide\|notices\|log-folder>` where that link leads (it opens nothing); `autostart` reads or sets Start with Windows (with `--settings-dir` a test key, never Windows' Run key); `details` what Copy details copies, its lines joined by ` \| `; `copy` copies it to the clipboard as the button does; `run-setup` presses Run setup again (opens the first run) |
@@ -101,8 +102,9 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |
 | `output <name> on\|off` | turns an output on or off, as its switch on "Where subtitles go" does |
-| `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own setup) is last |
+| `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own settings) is last |
 | `setup [<id>]` | the setup in use (`custom` when the settings match none); with an id, applies it (source, outputs, detection; Meetings and calls also turns on Saving) and replies with the one in use after |
+| `home-setup` | what Home's "Use R-TP0 for" shows now (`ok Games and videos`), as drawn, without working it out again: it must always match `setup` |
 
 **Audio and engines**
 

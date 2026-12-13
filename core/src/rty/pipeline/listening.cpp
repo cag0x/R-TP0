@@ -13,7 +13,8 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
     audio::CfarConfig d;  // defaults
     auto num = [](const char* key, const char* label, int value, int min, int max, const char* unit, const char* group,
                   const char* description) {
-        F f{key, label, F::Type::Int, std::to_string(value), min, max, {}, true, description, group};
+        // Without a group: the page's own part, shown (greta, D7); the groups are advanced.
+        F f{key, label, F::Type::Int, std::to_string(value), min, max, {}, *group != '\0', description, group};
         f.unit = unit;
         return f;
     };
@@ -36,11 +37,11 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
              0,
              0,
              {},
-             true,
+             false,
              "Ignores rumble and hiss outside the voice range",
-             "Simple"};
+             ""};
     page.fields = {
-        num("min_level_db", "Ignore sound quieter than", d.min_level_db, -100, 0, "dBFS", "Simple",
+        num("min_level_db", "Ignore sound quieter than", d.min_level_db, -100, 0, "dBFS", "",
             "In dBFS: 0 is the loudest possible"),
         filter,
         num("max_ms", "Longest clip", d.max_ms, 500, 30000, "ms", "Clips", "Speech longer than this is cut into parts"),

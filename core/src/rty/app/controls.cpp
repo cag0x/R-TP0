@@ -284,7 +284,7 @@ HWND Page::add_drawn(RowId row, int width, const std::wstring& name,
 }
 
 std::wstring advanced_text(const std::vector<std::wstring>& names) {
-    const std::wstring general = L"Technical settings most people never need to change.";
+    const std::wstring general = L"Technical settings most people never need to change";
     std::wstring text;
     for (size_t i = 0; i < names.size() && i < 3; ++i) {
         std::wstring n = names[i];
@@ -298,10 +298,15 @@ std::wstring advanced_text(const std::vector<std::wstring>& names) {
     return text.empty() || text.size() > 70 ? general : text;
 }
 
-HWND Page::add_pill(RowId row, const std::wstring& text) {
-    HWND wnd = add_drawn(row, 0, text, [this, text](HDC dc, const RECT& r, const Palette& p) {
+HWND Page::add_pill(RowId row, const std::wstring& text, bool badge) {
+    HWND wnd = add_drawn(row, 0, text, [this, text, badge](HDC dc, const RECT& r, const Palette& p) {
         int h = px(22), y = (r.top + r.bottom - h) / 2;
-        HBRUSH fill = CreateSolidBrush(p.field);
+        auto mix = [](COLORREF a, COLORREF b, int pct) {  // pct of a over b
+            return RGB((GetRValue(a) * pct + GetRValue(b) * (100 - pct)) / 100,
+                       (GetGValue(a) * pct + GetGValue(b) * (100 - pct)) / 100,
+                       (GetBValue(a) * pct + GetBValue(b) * (100 - pct)) / 100);
+        };
+        HBRUSH fill = CreateSolidBrush(badge ? mix(p.accent, p.surface, 15) : p.field);  // a badge: the accent, tinted
         HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
         RoundRect(dc, r.left, y, r.right, y + h, h, h);
         SelectObject(dc, ob);
@@ -310,11 +315,12 @@ HWND Page::add_pill(RowId row, const std::wstring& text) {
         RECT t{r.left, y, r.right, y + h};
         HGDIOBJ of = SelectObject(dc, fonts_.small);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, p.text);
+        SetTextColor(dc, badge ? p.accent : p.text);
         DrawTextW(dc, text.c_str(), -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, of);
     });
     if (Control* c = find(wnd)) {  // as wide as its text in the small font, and some room each side
+        if (badge) c->kind = "badge";
         HDC dc = GetDC(wnd);
         HGDIOBJ of = SelectObject(dc, fonts_.small);
         SIZE size{};
@@ -472,7 +478,7 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
     c.keyed = std::move(changed);
     HWND chips = add(row, std::move(c));
     set_keys(chips, keys);
-    HWND button = add_button(row, L"Change…", [this, chips] {
+    HWND button = add_button(row, L"Change", [this, chips] {
         Control* k = find(chips);
         if (k && k->capturing)
             set_keys(chips, shown_keys(chips));  // Cancel
@@ -486,7 +492,7 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
 void Page::set_keys(HWND chips, const std::string& keys) {
     if (Control* c = find(chips)) {
         c->capturing = false;
-        if (c->button) SetWindowTextW(c->button, L"Change…");
+        if (c->button) SetWindowTextW(c->button, L"Change");
     }
     SetWindowTextW(chips, keys.empty() ? L"None" : widen(keys).c_str());
     InvalidateRect(chips, nullptr, TRUE);
@@ -531,7 +537,7 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (keys.empty()) return 0;  // a key without a name in hotkey.h: keep waiting
         }
         c->capturing = false;
-        if (c->button) SetWindowTextW(c->button, L"Change…");
+        if (c->button) SetWindowTextW(c->button, L"Change");
         InvalidateRect(hwnd, nullptr, TRUE);
         if (c->keyed) c->keyed(keys);  // the owner checks them and shows what it kept with set_keys()
         return 0;
@@ -817,7 +823,12 @@ void Page::arrange() {
         int right = r.rect.right - px(PAD);
         int mid = (r.rect.top + r.rect.bottom) / 2;
         int text_x = px(PAD) + indent;
+        const Control* pill = nullptr;
         for (auto it = r.controls.rbegin(); it != r.controls.rend(); ++it) {  // right to left; a radio at the left
+            if (it->kind == "badge") {                                        // after the label, below
+                pill = &*it;
+                continue;
+            }
             if (it->kind == "radio") {
                 place(it->wnd, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
                 text_x += px(32);
@@ -848,7 +859,12 @@ void Page::arrange() {
         int desc_h = r.description ? wrapped_height(hdc, fonts_.small, text_of(r.description), text_w) : 0;
         ReleaseDC(wnd_, hdc);
         int top = mid - (label_h + (desc_h ? desc_h + px(2) : 0)) / 2;
-        place(r.label, text_x, top, text_w, label_h, show);
+        int label_w = text_w;
+        if (pill) {  // the label as wide as its text, the pill beside it (shortcut: a label that wraps isn't measured)
+            label_w = std::min(text_w - pill->width - px(8), text_width(r.label, text_of(r.label)) + px(2));
+            place(pill->wnd, text_x + label_w + px(8), top + label_h / 2 - px(11), pill->width, px(22), show);
+        }
+        place(r.label, text_x, top, label_w, label_h, show);
         if (r.description) place(r.description, text_x, top + label_h + px(2), text_w, desc_h, show);
     }
     EndDeferWindowPos(defer);
@@ -879,6 +895,12 @@ std::vector<Page::Entry> Page::entries() const {
         e.row = (int)i;
         e.advanced = groups_[r.group].advanced;
         if (!r.controls.empty() && r.controls[0].kind == "block") continue;
+        bool link = false, only = true;  // a row that only opens another page: that page is found itself
+        for (auto& c : r.controls) {
+            link |= c.kind == "link";
+            only &= c.kind == "link" || c.kind == "text";
+        }
+        if (link && only) continue;
         if (!r.controls.empty() && r.controls[0].kind == "card") {  // the cards go by their heading
             e.label = groups_[r.group].heading;
             for (auto& c : r.controls) e.choices.push_back(text_of(c.wnd));
@@ -916,6 +938,36 @@ void Page::reveal(int row) {
     flash_ = row;
     InvalidateRect(wnd_, nullptr, TRUE);
     SetTimer(wnd_, FLASH_TIMER, FLASH_MS, nullptr);
+}
+
+COLORREF Page::info_fill() const {  // greta's F4: Windows 11's InfoBar colors
+    if (info_ == Info::Error) return palette_.dark ? RGB(0x44, 0x27, 0x26) : RGB(0xfd, 0xe7, 0xe9);
+    if (info_ == Info::Warning) return palette_.dark ? RGB(0x43, 0x35, 0x19) : RGB(0xff, 0xf4, 0xce);
+    return palette_.dark ? RGB(0x1f, 0x2a, 0x33) : RGB(0xf0, 0xf6, 0xfc);
+}
+
+bool Page::scroll_to(const std::string& label) {
+    if (label == "top" || label == "bottom") {
+        SendMessageW(wnd_, WM_VSCROLL, label == "top" ? SB_TOP : SB_BOTTOM, 0);
+        return true;
+    }
+    auto lower = [](std::string s) {
+        for (auto& ch : s) ch = (char)tolower((unsigned char)ch);
+        return s;
+    };
+    for (auto& g : groups_)  // a group's heading ("More models"), as shown
+        if (!IsRectEmpty(&g.heading_rect) && lower(narrow(g.heading)) == lower(label)) {
+            scroll_ = std::max(0, (int)g.heading_rect.top - px(8));
+            arrange();
+            return true;
+        }
+    for (auto& r : rows_)
+        if (r.shown && lower(narrow(text_of(r.label))) == lower(label)) {
+            scroll_ = std::max(0, (int)r.rect.top - px(8));
+            arrange();  // clamps it
+            return true;
+        }
+    return false;
 }
 
 std::vector<std::string> Page::describe() const {
@@ -1127,7 +1179,7 @@ void Page::paint(HDC dc) {
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     Gdiplus::Pen border(gp(palette_.border), 1);
     SetBkMode(dc, TRANSPARENT);
-    if (info_ != Info::None) {  // a card with a colored stripe and icon
+    if (info_ != Info::None) {  // a tinted card with a subtle edge and a colored icon (Windows 11's InfoBar, greta F4)
         COLORREF color = info_ == Info::Error     ? palette_.error
                          : info_ == Info::Warning ? palette_.warn
                                                   : palette_.accent;
@@ -1136,12 +1188,10 @@ void Page::paint(HDC dc) {
                          (float)(info_rect_.bottom - info_rect_.top - 1));
         Gdiplus::GraphicsPath path;
         rounded(r, (float)px(palette_.radius), path);  // the theme's corners
-        Gdiplus::SolidBrush fill(gp(palette_.surface));
+        Gdiplus::SolidBrush fill(gp(info_fill()));
         g.FillPath(&fill, &path);
-        Gdiplus::Pen edge(gp(color), (float)px(1));
+        Gdiplus::Pen edge(gp(palette_.border), 1.0f);
         g.DrawPath(&edge, &path);
-        Gdiplus::SolidBrush stripe(gp(color));
-        g.FillRectangle(&stripe, r.X, r.Y + px(8), (float)px(3), r.Height - px(16));
         // Info, warning, error: glyphs both icon fonts have (SPEC section 5b).
         wchar_t icon = info_ == Info::Error ? 0xEA39 : info_ == Info::Warning ? 0xE7BA : 0xE946;
         RECT ir = {info_rect_.left + px(PAD), info_rect_.top - scroll_, info_rect_.left + px(PAD + 20),

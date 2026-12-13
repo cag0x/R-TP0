@@ -116,11 +116,13 @@ public:
     /// @param accent The page's main action (the accent color).
     /// @return The control.
     HWND add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent = false);
-    /// A pill at the row's right: short text on a rounded field-colored ground ("Recommended", "✓ Downloaded").
+    /// A pill: short text on a rounded ground. Plain, at the row's right ("✓ Downloaded", "181 MB"); or a badge
+    /// right after the row's name, tinted in the accent ("Recommended"; greta, D10).
     /// @param row Its row.
     /// @param text Its text, also its name for screen readers.
+    /// @param badge True for a badge.
     /// @return The control.
-    HWND add_pill(RowId row, const std::wstring& text);
+    HWND add_pill(RowId row, const std::wstring& text, bool badge = false);
     /// A small owner-drawn area: a color swatch, key chips.
     /// @param row Its row.
     /// @param width Its width at 100 %.
@@ -241,6 +243,10 @@ public:
     /// @param wnd The window.
     /// @return The page, or nullptr.
     static Page* of(HWND wnd);
+    /// Scrolls so a row is at the top (IPC `scroll`, for checking what's below the fold).
+    /// @param label A row's label or a group's heading, any case; "top" or "bottom" for the ends.
+    /// @return False if no row shown has that label.
+    bool scroll_to(const std::string& label);
     /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
     /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
@@ -402,15 +408,18 @@ private:
     HWND advanced_toggle_ = nullptr;         ///< "Show advanced settings", or nullptr
     std::function<void(bool)> on_advanced_;  ///< called after it's flipped
     bool advanced_ = false;                  ///< the advanced settings are shown
-    Info info_ = Info::None;                 ///< the info bar's kind
-    std::wstring info_text_;                 ///< its text
-    std::wstring info_title_;                ///< its bold first line, or ""
-    RECT info_rect_{};                       ///< where it is
-    std::wstring footnote_;                  ///< footnote(), or ""
-    RECT footnote_rect_{};                   ///< where it is
-    int scroll_ = 0;                         ///< pixels scrolled down
-    int flash_ = -1;                         ///< the row reveal() outlines for a moment, or -1
-    int height_ = 0;                         ///< the content's height
+    /// The info bar's ground: tinted by its kind.
+    /// @return Its color.
+    COLORREF info_fill() const;
+    Info info_ = Info::None;   ///< the info bar's kind
+    std::wstring info_text_;   ///< its text
+    std::wstring info_title_;  ///< its bold first line, or ""
+    RECT info_rect_{};         ///< where it is
+    std::wstring footnote_;    ///< footnote(), or ""
+    RECT footnote_rect_{};     ///< where it is
+    int scroll_ = 0;           ///< pixels scrolled down
+    int flash_ = -1;           ///< the row reveal() outlines for a moment, or -1
+    int height_ = 0;           ///< the content's height
 };
 
 /// @}

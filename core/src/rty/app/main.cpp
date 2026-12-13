@@ -228,6 +228,20 @@ static std::string source_label(const rty::audio::Device& d) {
     return std::string(rty::audio::driver_name(d.driver)) + (d.output ? ": Output: " : ": Microphone: ") + d.name;
 }
 
+/// The Sound choices users see: Sound on this PC, then each device by its Windows name, as the first run shows them.
+/// The other drivers list the same devices again; a saved pick of theirs is kept as it is (IPC `capture` uses them).
+/// @param choices Out: the saved values (source_label()).
+/// @param labels Out: what each shows.
+static void source_choices(std::vector<std::string>& choices, std::vector<std::string>& labels) {
+    choices = {DEFAULT_SOURCE};
+    labels = {DEFAULT_SOURCE_LABEL};
+    for (auto& [label, d] : g_sources)
+        if (d.driver == rty::audio::Driver::Wasapi) {
+            choices.push_back(label);
+            labels.push_back(d.name);  // greta: no "WASAPI: Microphone: "
+        }
+}
+
 /// The Input page: Listen to, Engine, Model (files on disk and the engines' catalog) and Listening.
 /// shortcut: model files are listed once at startup (devices are re-read every second); restart the app to see a
 /// model file copied in by hand.
@@ -288,9 +302,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
              false,
              "Where the voices come from. \"Sound on this PC\" is everything you hear: games, videos, calls",
              "What to listen to"};
-    source.choices.push_back(DEFAULT_SOURCE);
-    source.choice_labels.push_back(DEFAULT_SOURCE_LABEL);
-    for (auto& s : g_sources) source.choices.push_back(s.first);
+    source_choices(source.choices, source.choice_labels);
     // A saved pick whose device is away now stays a choice: listening waits for it to come back.
     std::string saved = g_settings->get("input", "source", "");
     if (!saved.empty() && std::find(source.choices.begin(), source.choices.end(), saved) == source.choices.end())
@@ -640,9 +652,9 @@ static void refresh_devices() {
         if (std::find_if(now.begin(), now.end(), [&](auto& o) { return o.first == s.first; }) == now.end())
             LOG_INFO(g_log, "audio device gone: %s", s.first.c_str());
     g_sources = now;
-    std::vector<std::string> choices = {DEFAULT_SOURCE};
-    for (auto& s : g_sources) choices.push_back(s.first);
-    g_window->set_choices("input", "source", choices, {DEFAULT_SOURCE_LABEL});
+    std::vector<std::string> choices, labels;
+    source_choices(choices, labels);
+    g_window->set_choices("input", "source", choices, labels);
 }
 
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
@@ -877,12 +889,20 @@ struct Shortcut {
 };
 /// Every shortcut, in the page's order.
 static const Shortcut SHORTCUTS[] = {
-    {"debug", "Open or close Settings", "Ctrl+Alt+U", "Works everywhere, also inside games"},
-    {"listen", "Start or stop listening", "Ctrl+Alt+L", "Works everywhere, also inside games"},
+    {"listen", "Start or stop listening", "Ctrl+Alt+L", ""},  // greta, D15: the one used most, first
+    {"debug", "Open or close Settings", "Ctrl+Alt+U", ""},
     {"subtitle", "Show or hide subtitles on screen", "Ctrl+Alt+S",
      "Hides them without stopping listening; press again to show them"},
-    {"clear", "Clear the subtitle", "Ctrl+Alt+X", "Removes the text on the subtitle right away"},
+    {"clear", "Clear the subtitles", "Ctrl+Alt+X", "Removes the text on screen"},
 };
+/// A shortcut's default keys, by its key: SHORTCUTS' order is the page's and may change.
+/// @param key A SHORTCUTS key.
+/// @return Its default_combo.
+static const char* default_keys(const std::string& key) {
+    for (auto& s : SHORTCUTS)
+        if (key == s.key) return s.default_combo;
+    return "";
+}
 /// wParam: index into SHORTCUTS; lParam: a std::string*, its keys; told after the page is up
 static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;
 
@@ -892,6 +912,7 @@ static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;
 static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
     rty::plugins::SettingsPage page;
     page.title = "Shortcuts";
+    page.description = "These keys work everywhere, also inside games";  // once, not on every row (greta, D14)
     for (auto& s : SHORTCUTS)
         page.fields.push_back(
             {s.key, s.label, rty::plugins::Field::Type::Hotkey, s.default_combo, 0, 0, {}, false, s.description});
@@ -1470,7 +1491,7 @@ static void tray_setup(const std::string& id) {
 static std::vector<rty::app::TrayItem> tray_menu() {
     std::vector<rty::app::TrayItem> items;
     items.push_back({"listen", g_input.listen ? L"Stop listening" : L"Start listening",
-                     widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo))});
+                     widen(g_settings->get("shortcuts", "listen", default_keys("listen")))});
     const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
     items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
     items.push_back({"move", L"Move subtitle"});
@@ -1722,6 +1743,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return out;
     }
     if (name == "picker") return g_window->picker_command(arg);
+    if (name == "scroll") return g_window->scroll(arg);
+    if (name == "home-setup")
+        return g_window->home_setup();  // as shown, not recomputed  // the settings page shown, to a row or an end
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
          name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups") &&
@@ -2210,10 +2234,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             rty::app::set_compat_win10(true);
     migrate_place(settings);
     // First start: a new user must learn how to reach the settings (issue #68); on the pill once the window is up.
-    std::string start_hint = first_start ? "R-TP0 is running. Press " +
-                                               settings.get("shortcuts", "debug", SHORTCUTS[0].default_combo) +
-                                               " to open Settings."
-                                         : "";
+    std::string start_hint = first_start
+                                 ? "R-TP0 is running. Press " +
+                                       settings.get("shortcuts", "debug", default_keys("debug")) + " to open Settings."
+                                 : "";
     load_style(settings);
     g_style.scale = (float)rty::app::px(1000) / 1000;
     g_settings = &settings;
@@ -2537,7 +2561,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     };
     hooks.sources = [] {  // the default output, then each device through WASAPI (the other drivers list them again)
         std::vector<rty::app::FirstRunSource> out{{DEFAULT_SOURCE, L"Sound on this PC", false, true, std::nullopt}};
-        for (auto& [label, d] : g_sources)
+        for (auto& [label, d] : g_sources)  // the devices Home's Sound lists (source_choices())
             if (d.driver == rty::audio::Driver::Wasapi) out.push_back({label, widen(d.name), !d.output, false, d});
         return out;
     };
@@ -2614,7 +2638,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         return g_fetch_state;
     };
     hooks.cancel_download = [hwnd] { cancel_fetch(hwnd); };
-    hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", SHORTCUTS[1].default_combo); };
+    hooks.listen_keys = [&settings] { return settings.get("shortcuts", "listen", default_keys("listen")); };
     hooks.done = [&settings](bool skipped) {
         settings.set("app", "first_run", "done");
         LOG_INFO(g_log, "First run %s", skipped ? "skipped" : "finished");

@@ -25,6 +25,9 @@ static std::vector<Item> items() {
     v.push_back({L"Subtitles", L"", L"Theme", L"Colors of this window and of the subtitles", {}, false, 2, 5});
     v.push_back({L"Subtitles", L"Text", L"Size", L"How big the letters are", {}, false, 2, 3});
     v.push_back({L"Plugins › VRChat chatbox", L"", L"", L"", {}, false, 3, -1});
+    v.push_back({L"Where subtitles go", L"", L"VRChat chatbox", L"", {}, false, 5, 0});  // its toggle: the page stands
+    v.push_back({L"Home › Speech detection", L"Simple", L"Ignore sound quieter than", L"", {}, false, 1, 5});
+    v.push_back({L"About and help", L"", L"", L"", {}, false, 6, -1});
     v.push_back({L"Langue", L"Général", L"Réglage", L"", {}, false, 4, 0});
     return v;
 }
@@ -70,12 +73,23 @@ static void test_search() {
     TEST_ASSERT_EQUAL_STRING("Japanese", narrow(hits[0].name).c_str());
     hits = search(v, L"size");  // both the Subtitles page (everyday word) and the Size row
     TEST_ASSERT_EQUAL_STRING("Subtitles", narrow(hits[0].name).c_str());
-    TEST_ASSERT_EQUAL_STRING("Page", narrow(hits[0].place).c_str());
+    TEST_ASSERT_EQUAL_STRING("", narrow(hits[0].place).c_str());  // a top page: no place
     TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[1].name).c_str());
     hits = search(v, L"huge size");  // every word must start a word
     TEST_ASSERT_EQUAL(0, (int)hits.size());
     hits = search(v, L"text big");
     TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[0].name).c_str());
+    hits = search(v, L"ignore");  // a "Simple" group isn't a place
+    TEST_ASSERT_EQUAL_STRING("Home › Speech detection", narrow(hits[0].place).c_str());
+    TEST_ASSERT_EQUAL(search(v, L"color").size(), search(v, L"colour").size());  // British spelling
+    TEST_ASSERT_EQUAL_STRING("Theme", narrow(search(v, L"colours")[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("About and help", narrow(search(v, L"update")[0].name).c_str());
+    hits = search(v, L"font size");  // two words, any order, one an everyday word for the page
+    TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Size", narrow(search(v, L"bigger")[0].name).c_str());
+    hits = search(v, L"detect");  // a group's heading counts as a name; the advanced row after the page
+    TEST_ASSERT_EQUAL_STRING("Speech detection", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Voice filter", narrow(hits[1].name).c_str());
     TEST_ASSERT_EQUAL(2, (int)search(v, L"home", 2).size());  // at most this many (of 6)
 }
 
