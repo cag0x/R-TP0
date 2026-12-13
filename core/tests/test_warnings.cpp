@@ -49,6 +49,7 @@ static void test_details_never_name_the_account() {  // Ben: the account's name 
                      L"Couldn't load %LOCALAPPDATA%\\R-TP0\\x.bin.");
     TEST_ASSERT_TRUE(without_profile(L"C:\\Users\\Ann\\Music and C:\\Users\\Ann2\\x") ==
                      L"%USERPROFILE%\\Music and C:\\Users\\Ann2\\x");
+    TEST_ASSERT_TRUE(without_profile(L"c:/users/ann/AppData/Local/R-TP0/x.bin") == L"%LOCALAPPDATA%/R-TP0/x.bin");
     set_warning({"model", L"The speech model didn't start", L"", L"", L"C:\\Users\\Ann\\models\\x.bin"});
     TEST_ASSERT_TRUE(current_warning()->details == L"%USERPROFILE%\\models\\x.bin");
     clear_warning("model");

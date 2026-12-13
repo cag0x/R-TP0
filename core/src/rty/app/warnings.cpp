@@ -36,13 +36,14 @@ std::wstring without_profile(std::wstring text) {
         const wchar_t* value = _wgetenv(name);
         std::wstring dir = value ? value : L"";
         while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
-        if (dir.size() < 3) continue;  // unset, or a drive's root
-        std::wstring lower = text, key = dir;
+        if (dir.size() < 3) continue;          // unset, or a drive's root
+        std::wstring lower = text, key = dir;  // compared in lower case, with / as \ (C:/Users/Ann too)
         for (auto* s : {&lower, &key})
-            std::transform(s->begin(), s->end(), s->begin(), [](wchar_t c) { return (wchar_t)towlower(c); });
+            std::transform(s->begin(), s->end(), s->begin(),
+                           [](wchar_t c) { return c == L'/' ? L'\\' : (wchar_t)towlower(c); });
         for (size_t at = lower.find(key); at != std::wstring::npos; at = lower.find(key, at + 1)) {
             size_t end = at + key.size();
-            if (end < lower.size() && lower[end] != L'\\' && lower[end] != L'/') continue;  // C:\Users\Ann2: not Ann's
+            if (end < lower.size() && lower[end] != L'\\') continue;  // C:\Users\Ann2: not Ann's
             std::wstring with = L"%" + std::wstring(name) + L"%";
             text.replace(at, key.size(), with);
             lower.replace(at, key.size(), with);
