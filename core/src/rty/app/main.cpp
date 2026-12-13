@@ -826,6 +826,7 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
             UnregisterHotKey(hwnd, (int)i + 1);
             rty::hotkey::Combo c;
             std::string why;
+            if (ipc_port() != IPC_PORT) return;  // a test copy (--ipc-port): no global keys, so copies never clash
             if (!rty::hotkey::parse(value, c, why) || !c.vk) return;  // none
             if (RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) return;
             LOG_WARN(g_log, "%s (%s) is already taken by another app", value.c_str(), SHORTCUTS[i].label);
@@ -2400,6 +2401,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     tray.menu = tray_menu;
     tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
     tray.on_open = [] { g_window->set_visible(true); };
+    tray.quiet = ipc_port() != IPC_PORT;  // a test copy makes no sound
     debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");
