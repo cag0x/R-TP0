@@ -1411,7 +1411,7 @@ void Page::paint_dropdown(const Control& c, HDC dc) {
         else if (c.hot)
             fill = mix(p.text, p.field, 4);
         side = mix(p.text, p.field, 10);
-        bottom = enabled ? mix(p.text, p.field, 50) : side;
+        bottom = enabled ? mix(p.text, p.field, 55) : side;  // what marks the box: at least 3:1 on the card
         ink = !enabled ? mix(p.text, p.field, 65) : pressed ? p.muted : p.text;  // disabled: still 4.5:1
         arrow = enabled ? p.muted : ink;
     } else if (!enabled) {
@@ -1420,6 +1420,7 @@ void Page::paint_dropdown(const Control& c, HDC dc) {
     {
         Gdiplus::Graphics g(dc);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);  // pixel centres at .5: the 1 px edges land on one row
         float w = (float)rc.right, h = (float)rc.bottom, radius = (float)px(4);
         Gdiplus::GraphicsPath path;
         rounded(Gdiplus::RectF(0.5f, 0.5f, w - 1, h - 1), radius, path);
