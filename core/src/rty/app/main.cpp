@@ -80,12 +80,11 @@ enum {
     BUTTON_COUNT      ///< how many
 };
 static const char* const BUTTON_NAMES[] = {"move", "settings", "eye"};  ///< their IPC names
-static const float GHOST = 0.35f;             ///< the row's strength until the cursor is on a button
 static HWND g_row = nullptr;                  ///< the buttons' window, over the subtitle's top-right corner
 static HWND g_row_tip = nullptr;              ///< their tooltips
 static rty::render::Image g_row_image;        ///< what it shows
 static bool g_row_up = false;                 ///< the mouse rested ROW_HOVER_MS: the row shows
-static float g_row_alpha = 0;                 ///< the row's fade, 0..GHOST
+static float g_row_alpha = 0;                 ///< the row's fade, 0..1
 static float g_hot_alpha[BUTTON_COUNT] = {};  ///< each button's fade to full
 static int g_hot = -1;                        ///< the button under the cursor, while the row shows
 static int g_hot_ipc = -1;                    ///< IPC `subtitle hover <button>`: the button it's on
@@ -1489,25 +1488,22 @@ static int button_at(HWND hwnd, POINT pt) {
 /// move).
 /// @param i The button.
 /// @return True if button i shows in full.
-static bool shown_in_full(int i) {
-    float ghost = rty::app::high_contrast() ? 1 : GHOST;
-    return g_row_up && i >= 0 && g_row_alpha >= ghost && g_hot_alpha[i] >= 1;
-}
+static bool shown_in_full(int i) { return g_row_up && i >= 0 && g_row_alpha >= 1 && g_hot_alpha[i] >= 1; }
 
-/// One step of the fades: the row toward GHOST (or 0), each button toward full (or not). Instant with Windows'
-/// animations off; in high contrast the row shows in full.
+/// One step of the fades: the row in (or out), each button toward the one under the cursor (or not). Instant with
+/// Windows' animations off.
 /// @return True while something still moves.
 static bool fade_step() {
     BOOL animate = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-    float ghost = rty::app::high_contrast() ? 1 : GHOST, target = g_row_up ? ghost : 0;
+    float target = g_row_up ? 1 : 0;
     bool moving = false;
     auto toward = [&](float& v, float t, float up_ms, float down_ms, float span) {
         if (!animate) v = t;
         v = v < t ? std::min(t, v + span * ROW_FADE_MS / up_ms) : std::max(t, v - span * ROW_FADE_MS / down_ms);
         moving |= v != t;
     };
-    toward(g_row_alpha, target, 150, 200, ghost);  // in over 150 ms, out over 200 ms
+    toward(g_row_alpha, target, 150, 200, 1);  // in over 150 ms, out over 200 ms
     for (int i = 0; i < BUTTON_COUNT; ++i) toward(g_hot_alpha[i], i == g_hot && g_row_up ? 1 : 0, 100, 100, 1);
     return moving;
 }
@@ -1542,12 +1538,14 @@ static void draw_row(HWND hwnd) {
         COLORREF v = GetSysColor(c);
         return rty::color::Rgba{GetRValue(v), GetGValue(v), GetBValue(v), 255};
     };
-    rty::color::Rgba fill = g_style.text_color;
-    fill.a = 41;  // 16 %
+    // Ada: a solid plate in the box's color, at least as strong as the default box (78 %), so the buttons stay
+    // visible with no box or a see-through one; only the icon dims; a line in the text color marks the hot one.
+    rty::color::Rgba plate = g_style.background_color;
+    plate.a = std::max<uint8_t>(plate.a, 200);
     rty::render::ButtonsLook look =
-        hc ? rty::render::ButtonsLook{sys(COLOR_WINDOWTEXT), sys(COLOR_WINDOW), sys(COLOR_HIGHLIGHT),
-                                      sys(COLOR_HIGHLIGHTTEXT)}
-           : rty::render::ButtonsLook{g_style.text_color, g_style.background_color, fill, g_style.text_color};
+        hc ? rty::render::ButtonsLook{sys(COLOR_WINDOWTEXT),    sys(COLOR_WINDOW), sys(COLOR_HIGHLIGHT),
+                                      sys(COLOR_HIGHLIGHTTEXT), {0, 0, 0, 0},      1}
+           : rty::render::ButtonsLook{g_style.text_color, plate, {0, 0, 0, 0}, g_style.text_color, g_style.text_color};
     look.icon_font = g_window->fonts().icon_face;
     look.scale = rty::app::px(100) / 100.0f;
     rty::render::Image image = rty::render::draw_buttons(glyphs, alpha, hot, look);
@@ -1627,7 +1625,7 @@ static void click_button(HWND hwnd, int i) {
     if (i == BUTTON_EYE) run_shortcut("subtitle");
 }
 
-/// A press on a button: it counts only on a button shown in full (not a ghost, not mid-fade).
+/// A press on a button: it counts only on a button shown in full (not a dimmed one, not mid-fade).
 /// @param i The button, or -1.
 /// @return True if it counts.
 static bool press_button(int i) {
@@ -1810,9 +1808,9 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
                   "ok x=%ld y=%ld width=%ld height=%ld editing=%d highlight=%d buttons=%s hot=%s side=%s "
                   "through=%d noactivate=%d box=%d-%d keys=%d",
                   r.left, r.top, r.right - r.left, r.bottom - r.top, editing() ? 1 : 0, editing() && g_hover ? 1 : 0,
-                  !g_row_up                                                ? "hidden"
-                  : g_row_alpha >= (rty::app::high_contrast() ? 1 : GHOST) ? "shown"
-                                                                           : "fading",
+                  !g_row_up          ? "hidden"
+                  : g_row_alpha >= 1 ? "shown"
+                                     : "fading",
                   g_hot >= 0 ? BUTTON_NAMES[g_hot] : "-",
                   row_rect(hwnd).left >= box_rect(hwnd).right ? "right" : "left", ex & WS_EX_TRANSPARENT ? 1 : 0,
                   no_activate ? 1 : 0, g_image.box_left, g_image.box_right, g_move_keys ? 1 : 0);

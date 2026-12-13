@@ -138,8 +138,11 @@ constexpr int BUTTON_GAP = 4;  ///< between two buttons, and from the box's corn
 struct ButtonsLook {
     color::Rgba icon;                                ///< the icons: the subtitle's text color
     color::Rgba plate;                               ///< behind each button: the box's color, so it reads off the box
-    color::Rgba fill;                                ///< the button under the cursor: the text color at 16 %
+    color::Rgba fill;                                ///< over the button under the cursor (Highlight in high contrast;
+                                                     ///< transparent otherwise)
     color::Rgba hot_icon;                            ///< its icon (the same as icon, but Highlight's text in contrast)
+    color::Rgba line;                                ///< its 2 px line, inside the plate's edge: the text color
+    float dim = 0.55f;                               ///< the icons' strength until the cursor is on one (Ada)
     std::wstring icon_font = L"Segoe Fluent Icons";  ///< the icons' family (Segoe MDL2 Assets on Windows 10)
     float scale = 1;                                 ///< the screen's scaling
 };
@@ -147,8 +150,8 @@ struct ButtonsLook {
 /// Draws a row of icon buttons, left to right, each with its own strength. Transparent around them. GDI+ must be
 /// started.
 /// @param glyphs The icons, in look.icon_font.
-/// @param alpha How strong each button is, 0..1 (the row's ghost is 0.35, the button under the cursor 1).
-/// @param hot How much each button shows as the one under the cursor, 0..1: its fill and hot_icon.
+/// @param alpha How strong each button is, 0..1 (its fade in and out): the plate, and the icon at look.dim.
+/// @param hot How much each button shows as the one under the cursor, 0..1: its icon in full, fill, line, hot_icon.
 /// @param look Its colors and font.
 /// @return The row; an empty Image if the bitmap can't be made.
 Image draw_buttons(const std::vector<wchar_t>& glyphs, const std::vector<float>& alpha, const std::vector<float>& hot,

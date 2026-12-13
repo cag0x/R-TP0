@@ -1,6 +1,7 @@
 // Unit test for rty::render: wrap (each character is 10 px wide), the buttons on the subtitle.
 #include "rty/core/render.h"
 #include "rty_test.h"
+#include <algorithm>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 
@@ -118,21 +119,32 @@ static void test_move_bar() {
     DeleteObject(image.bitmap);
 }
 
-// The buttons on the subtitle: 32 px squares 4 px apart, each at its own strength; the hot one gets its fill.
+// The buttons on the subtitle: 32 px squares 4 px apart, each at its own strength; a solid plate with the icon
+// dimmed, and the hot one gets its icon in full and a 2 px line inside the plate's edge (Ada).
 static void test_buttons() {
     start_gdiplus();
-    rty::render::ButtonsLook look{{255, 255, 255, 255}, {0, 0, 0, 200}, {255, 255, 255, 41}, {255, 255, 255, 255}};
-    rty::render::Image image = rty::render::draw_buttons({0xE7C2, 0xE713, 0xE890}, {0.35f, 1, 0}, {0, 1, 0}, look);
+    rty::render::ButtonsLook look{
+        {255, 255, 255, 255}, {0, 0, 0, 200}, {0, 0, 0, 0}, {255, 255, 255, 255}, {255, 255, 255, 255}};
+    rty::render::Image image = rty::render::draw_buttons({0xE7C2, 0xE713, 0xE890}, {1, 1, 0}, {0, 1, 0}, look);
     TEST_ASSERT_NOT_NULL(image.bitmap);
     TEST_ASSERT_EQUAL(3 * 32 + 2 * 4, image.width);
     TEST_ASSERT_EQUAL(32, image.height);
     DIBSECTION dib;
     GetObject(image.bitmap, sizeof dib, &dib);
-    auto alpha = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x] >> 24; };
-    TEST_ASSERT_INT_WITHIN(2, 200 * 35 / 100, alpha(2, 16));  // the ghost: the plate at 35 %, beside its icon
-    TEST_ASSERT_TRUE(alpha(36 + 2, 16) > 200);                // the hot one: the plate with the fill over it
-    TEST_ASSERT_EQUAL(0, alpha(72 + 16, 16));                 // strength 0: not drawn
-    TEST_ASSERT_EQUAL(0, alpha(33, 16));                      // the gap
+    auto pixel = [&](int x, int y) { return ((const UINT32*)dib.dsBm.bmBits)[y * image.width + x]; };
+    auto brightest = [&](int left) {  // the icon: the brightest pixel inside the button
+        UINT32 most = 0;
+        for (int y = 4; y < 28; ++y)
+            for (int x = left + 4; x < left + 28; ++x) most = std::max(most, pixel(x, y) & 0xFF);
+        return most;
+    };
+    TEST_ASSERT_INT_WITHIN(2, 200, pixel(1, 16) >> 24);      // a plate at full strength: the box's 78 %, no line
+    TEST_ASSERT_TRUE(pixel(36 + 1, 16) >> 24 > 240);         // the hot one: its line
+    TEST_ASSERT_INT_WITHIN(2, 200, pixel(36 + 5, 5) >> 24);  // inside the line, the plate isn't lightened
+    TEST_ASSERT_TRUE(brightest(0) <= 255 * 55 / 100 + 2);    // the icon at 55 % at most
+    TEST_ASSERT_TRUE(brightest(36) > brightest(0) + 60);     // the hot one's in full
+    TEST_ASSERT_EQUAL(0, pixel(72 + 16, 16) >> 24);          // strength 0: not drawn
+    TEST_ASSERT_EQUAL(0, pixel(33, 16) >> 24);               // the gap
     DeleteObject(image.bitmap);
     look.scale = 1.5f;
     image = rty::render::draw_buttons({0xE7C2}, {1}, {0}, look);

@@ -210,8 +210,12 @@ Image draw_buttons(const std::vector<wchar_t>& glyphs, const std::vector<float>&
         if (h > 0) {
             Gdiplus::SolidBrush fill(at(look.fill, a * h));
             g.FillPath(&fill, &shape);
+            Gdiplus::GraphicsPath edge;  // inside the plate: over a bright scene it reads as the button's border
+            rounded(edge, Gdiplus::RectF(r.X + px(1), r.Y + px(1), r.Width - px(2), r.Height - px(2)), px(3));
+            Gdiplus::Pen line(at(look.line, a * h), px(2));
+            g.DrawPath(&line, &edge);
         }
-        Gdiplus::SolidBrush ink(at(mix(look.icon, look.hot_icon, h), a));
+        Gdiplus::SolidBrush ink(at(mix(look.icon, look.hot_icon, h), a * (look.dim + (1 - look.dim) * h)));
         wchar_t s[2] = {glyphs[i], 0};
         g.DrawString(s, 1, &font, r, &center, &ink);
     }

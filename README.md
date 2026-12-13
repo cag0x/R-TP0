@@ -51,7 +51,7 @@ unpack it anywhere and open `r-tp0.exe`.
 
 Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**.
 
-Rest the mouse on the subtitle and three faint buttons appear in its corner: **Move**, **Settings** and an **eye**
+Rest the mouse on the subtitle and three buttons appear beside it: **Move**, **Settings** and an **eye**
 that hides the subtitles (the same as **Subtitles on screen** in the icon's menu). Hidden, the eye stays in that
 corner to bring them back. The subtitle never takes the focus from a game, and a click anywhere else on it goes
 through to the game.
