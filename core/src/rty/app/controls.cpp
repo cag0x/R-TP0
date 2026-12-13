@@ -1208,15 +1208,18 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORSTATIC: {  // labels, descriptions, units, sliders and toggles sit on a card
         HDC dc = (HDC)wp;
         HWND h = (HWND)lp;
-        bool muted = false;
-        for (auto& r : rows_) muted |= h == r.description;
+        bool muted = false, bare = false;
+        for (auto& r : rows_) {
+            muted |= h == r.description;
+            bare |= (h == r.label || h == r.description) && groups_[r.group].bare;
+        }
         if (Control* c = find(h); c && c->kind == "area") {  // a read-only text box: still a field
             SetTextColor(dc, palette_.text);
             SetBkColor(dc, palette_.field);
             return (LRESULT)field_;
         }
-        if (h == intro_) {  // on the page, not on a card
-            SetTextColor(dc, palette_.muted);
+        if (h == intro_ || bare) {  // on the page, not on a card (the intro, a line under a dialog's buttons)
+            SetTextColor(dc, h == intro_ || muted ? palette_.muted : palette_.text);
             SetBkColor(dc, palette_.bg);
             return (LRESULT)bg_;
         }
