@@ -780,15 +780,34 @@ static void test_about_page() {
     TEST_ASSERT_TRUE_MESSAGE(url.find("input.source") == std::string::npos, "no device in the report");
     TEST_ASSERT_TRUE_MESSAGE(url.size() < 6200, "under the length cap");
 
-    // The Report a problem window: Continue waits for text; the details fold; it opens nothing in a test.
+    // The Report a problem window: Continue and Copy the report wait for text; the details fold; it opens nothing in
+    // a test.
     EXPECT("ok visible=0", "report");
-    EXPECT("ok visible=1 continue=off | What went wrong?: area | What's sent with it: expander | : button accent",
-           "report show");
+    EXPECT(
+        "ok visible=1 continue=off | What went wrong?: area | What's sent with it: expander | : button button accent",
+        "report show");
+    EXPECT("err nothing to copy yet", "report copy");
     // Opened: exactly the text that goes into Details, read-only, under its one-line summary (greta).
     EXPECT_HAS("| What's sent with it: expander |   : area |", "report expand on");
     EXPECT_HAS("ok visible=1 continue=on", "report type \"The subtitle froze\"");
     EXPECT_HAS("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=The%20subtitle%20froze",
                "report url");
+    // Copy the report, for those without a GitHub account (Ada): a line under the buttons says so, until the text
+    // changes. What it copies is test_report's.
+    const std::string copied =
+        "| Copied. Paste it into an email or a forum post. Read it first: it's what you see above.:";
+    EXPECT_HAS(copied, "report copy");
+    TEST_ASSERT_TRUE_MESSAGE(send("report type \"The subtitle froze twice\"").find(copied) == std::string::npos,
+                             "a change takes the line away");
+    // Too long for the link: the line says to copy it too.
+    std::string lots;
+    for (int i = 0; i < 1100; ++i) lots += "\xC3\xBC ";  // ü: 9 bytes in the URL with its space
+    EXPECT_HAS(
+        "| The report is too long for GitHub's link: only the start arrives. Use Copy the report too, and paste "
+        "the rest there.:",
+        "report type \"" + lots + "\"");
+    EXPECT_HAS(copied, "report copy");  // copied, the other line gives way
+    EXPECT("ok", "screenshot report " + tmp("app-report-copied.png"));
     EXPECT("ok", "screenshot report " + tmp("app-report.png"));
     EXPECT("ok visible=0", "report close");
     EXPECT("ok", "tray menu report");  // the tray's entry opens it too

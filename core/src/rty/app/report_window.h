@@ -60,7 +60,11 @@ public:
     /// Opens or folds What's sent with it.
     /// @param open Open it.
     void expand(bool open);
-    /// Whether Continue on GitHub can be pressed: What went wrong has text.
+    /// Copy the report: puts the report on the clipboard, whole, for an email or a forum post; the line under the
+    /// buttons then says so until the text changes.
+    /// @return False if there's no text yet or the clipboard couldn't be filled.
+    bool copy();
+    /// Whether Continue on GitHub and Copy the report can be pressed: What went wrong has text.
     /// @return True if so.
     bool can_continue() const;
     /// The URL Continue on GitHub opens now.
@@ -79,6 +83,8 @@ private:
     /// Fits the window around the page's content.
     /// @param content The content's height.
     void fit(int content);
+    /// Follows What went wrong's text: the buttons greyed or not, the line under them.
+    void update();
     /// Opens the URL and closes.
     void go();
     /// The window's procedure; forwards to handle().
@@ -97,6 +103,10 @@ private:
     HWND what_ = nullptr;         ///< What went wrong
     HWND expander_ = nullptr;     ///< What's sent with it
     HWND continue_ = nullptr;     ///< Continue on GitHub
+    HWND copy_ = nullptr;         ///< Copy the report
+    Page::RowId status_ = -1;     ///< the line under the buttons: copied, or too long for the link
+    bool copied_ = false;         ///< copied since the text last changed
+    std::wstring status_text_;    ///< the line under the buttons as shown, "" while hidden
     std::wstring text_;           ///< What went wrong's text
 };
 

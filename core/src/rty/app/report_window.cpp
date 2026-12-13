@@ -15,11 +15,16 @@ constexpr int CLIENT_W = 560;
 /// The space around the page at 100 %.
 constexpr int MARGIN = 20;
 
-/// The note under the details (greta): where the report goes and what it never holds.
+/// The note on top (greta, then Ada): where the report goes, what it never holds, and the way without an account.
 const wchar_t NOTE[] =
-    L"Your report goes to GitHub, where anyone can read it. It never includes what was said, your files or your "
-    L"devices' names. You need a free GitHub account; GitHub opens with the report filled in, and you can still "
-    L"change it there.";
+    L"Your report goes to GitHub, where anyone can read it (a free GitHub account is needed). It never includes what "
+    L"was said, your files or your devices' names. No account? Use Copy the report and paste it anywhere.";
+/// The line under the buttons after Copy the report (Ada).
+const wchar_t COPIED[] = L"Copied. Paste it into an email or a forum post. Read it first: it's what you see above.";
+/// The line under the buttons when the link can't hold it all (Ada): GitHub's form gets only the start.
+const wchar_t TOO_LONG[] =
+    L"The report is too long for GitHub's link: only the start arrives. Use Copy the report too, and paste the rest "
+    L"there.";
 
 /// Pixels at the window's scaling.
 /// @param wnd The window.
@@ -80,7 +85,8 @@ void ReportWindow::build() {
         what, 0, false, L"",
         [this](const std::wstring& text) {
             text_ = text;
-            EnableWindow(continue_, can_continue());
+            copied_ = false;
+            update();
         },
         3, L"For example: the subtitles stopped after I changed the sound device.");
 
@@ -103,9 +109,15 @@ void ReportWindow::build() {
 
     p.group(L"", false, true);  // the dialog's buttons, on the background
     Page::RowId buttons = p.row(L"", L"");
+    copy_ = p.add_button(buttons, L"Copy the report", [this] { copy(); });  // first in Tab order, apart at the left
+    p.to_left(copy_);
     p.add_button(buttons, L"Cancel", [this] { close(); });  // laid out right to left: Continue at the right
     continue_ = p.add_button(buttons, L"Continue on GitHub", [this] { go(); }, true, true);
-    EnableWindow(continue_, FALSE);
+    status_ = p.row(L"", L"");
+    page_->show_row(status_, false);
+    status_text_.clear();
+    copied_ = false;
+    update();
     p.height_changed = [this](int h) { fit(h); };
 }
 
@@ -173,7 +185,29 @@ void ReportWindow::set_what(const std::wstring& text) {
     if (!what_) return;
     SetWindowTextW(what_, text.c_str());
     text_ = text;  // a multi-line edit sends no EN_CHANGE for WM_SETTEXT
+    copied_ = false;
+    update();
+}
+
+void ReportWindow::update() {
+    if (!page_) return;
     EnableWindow(continue_, can_continue());
+    EnableWindow(copy_, can_continue());
+    const wchar_t* line = copied_                                                                ? COPIED
+                          : can_continue() && report::cut(setup_.version, narrow(text_), sent()) ? TOO_LONG
+                                                                                                 : L"";
+    if (status_text_ == line) return;
+    status_text_ = line;
+    page_->set_label(status_, line);
+    page_->show_row(status_, *line != 0);
+    if (*line) announce(page_->label_of(status_));  // role=status: Narrator reads it, the focus stays
+}
+
+bool ReportWindow::copy() {
+    if (!can_continue() || !copy_to_clipboard(wnd_, widen(report::text(narrow(text_), sent())))) return false;
+    copied_ = true;
+    update();
+    return true;
 }
 
 void ReportWindow::expand(bool open) {
