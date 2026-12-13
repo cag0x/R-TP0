@@ -209,12 +209,14 @@ public:
     /// @param action A button at the bar's right that fixes it ("Try again"), or "" for none.
     /// @param on_action Called when it's clicked.
     /// @param on_close Given: a ✕ closes the bar, then this is called.
+    /// @param details The technical reason, folded away under "Details" below the text, or "" for no fold.
     void info(Info kind, const std::wstring& text, const std::wstring& title = L"", const std::wstring& action = L"",
-              std::function<void()> on_action = nullptr, std::function<void()> on_close = nullptr);
-    /// Clicks the info bar's button or its ✕, as the user would (IPC, tests).
-    /// @param close True for the ✕.
+              std::function<void()> on_action = nullptr, std::function<void()> on_close = nullptr,
+              const std::wstring& details = L"");
+    /// Clicks the info bar's button, its ✕ or its "Details" fold, as the user would (IPC, tests).
+    /// @param which "button", "close" or "details".
     /// @return False if the bar has no such button.
-    bool info_click(bool close);
+    bool info_click(const std::string& which);
     /// The info bar's text, for IPC and tests.
     /// @return It, or "" when hidden.
     const std::wstring& info_text() const { return info_text_; }
@@ -294,19 +296,19 @@ public:
 private:
     /// A control on a row.
     struct Control {
-        HWND wnd = nullptr;     ///< the window
-        int width = 0;          ///< its width at the current scaling
-        std::string kind;       ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control
-        HWND value = nullptr;   ///< a slider's value text
-        HWND button = nullptr;  ///< key chips: their Change… button, Cancel while capturing
-        bool external = false;  ///< a link that opens outside the app
-        std::function<void(bool)> toggled;                            ///< a toggle's callback
-        std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
-        std::function<void(const std::wstring&)> typed;               ///< an edit's callback
-        std::function<void(const std::string&)> keyed;                ///< key chips' callback
-        bool capturing = false;                                       ///< key chips are taking keys
-        std::function<void()> clicked;                                ///< a button's callback
-        std::function<std::wstring(int)> text;                        ///< a slider's value text
+        HWND wnd = nullptr;  ///< the window
+        int width = 0;       ///< its width at the current scaling
+        std::string kind;  ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control, fold
+        HWND value = nullptr;                            ///< a slider's value text
+        HWND button = nullptr;                           ///< key chips: their Change… button, Cancel while capturing
+        bool external = false;                           ///< a link that opens outside the app
+        std::function<void(bool)> toggled;               ///< a toggle's callback
+        std::function<void(int)> picked;                 ///< a drop-down's or a slider's callback
+        std::function<void(const std::wstring&)> typed;  ///< an edit's callback
+        std::function<void(const std::string&)> keyed;   ///< key chips' callback
+        bool capturing = false;                          ///< key chips are taking keys
+        std::function<void()> clicked;                   ///< a button's callback
+        std::function<std::wstring(int)> text;           ///< a slider's value text
         std::function<void(HDC, const RECT&, const Palette&)> paint;  ///< a drawn area
         int shown_w = 0;      ///< its width as laid out: a drop-down or a path gives way to a long label
         RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
@@ -425,17 +427,21 @@ private:
         return (info_action_.clicked ? info_action_.width + px(8) : 0) +
                (info_close_.clicked ? info_close_.width + px(8) : 0);
     }
-    Info info_ = Info::None;   ///< the info bar's kind
-    std::wstring info_text_;   ///< its text
-    std::wstring info_title_;  ///< its bold first line, or ""
-    RECT info_rect_{};         ///< where it is
-    std::wstring footnote_;    ///< footnote(), or ""
-    RECT footnote_rect_{};     ///< where it is
-    Control info_action_;      ///< its button (wnd nullptr until there's one)
-    Control info_close_;       ///< its ✕ (kind "close")
-    int scroll_ = 0;           ///< pixels scrolled down
-    int flash_ = -1;           ///< the row reveal() outlines for a moment, or -1
-    int height_ = 0;           ///< the content's height
+    Info info_ = Info::None;     ///< the info bar's kind
+    std::wstring info_text_;     ///< its text
+    std::wstring info_title_;    ///< its bold first line, or ""
+    RECT info_rect_{};           ///< where it is
+    std::wstring footnote_;      ///< footnote(), or ""
+    RECT footnote_rect_{};       ///< where it is
+    Control info_action_;        ///< its button (wnd nullptr until there's one)
+    Control info_close_;         ///< its ✕ (kind "close")
+    Control info_fold_;          ///< its "Details" under the text (kind "fold"), shown while there are details
+    std::wstring info_details_;  ///< the technical reason the fold shows, or ""
+    bool info_open_ = false;     ///< the fold is open
+    RECT info_details_rect_{};   ///< where the details are, while open
+    int scroll_ = 0;             ///< pixels scrolled down
+    int flash_ = -1;             ///< the row reveal() outlines for a moment, or -1
+    int height_ = 0;             ///< the content's height
 };
 
 /// @}

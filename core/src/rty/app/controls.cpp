@@ -405,7 +405,7 @@ LRESULT Page::draw_radio(NMCUSTOMDRAW& draw) {
 
 LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
-    if (c.wnd == info_action_.wnd || c.wnd == info_close_.wnd) {  // on the info bar's ground, not a card's
+    if (c.wnd == info_action_.wnd || c.wnd == info_close_.wnd || c.wnd == info_fold_.wnd) {  // the bar's ground
         HBRUSH ground = CreateSolidBrush(info_fill());
         FillRect(draw.hdc, &draw.rc, ground);
         DeleteObject(ground);
@@ -443,6 +443,28 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
         SetTextColor(draw.hdc, accent ? palette_.accent_text : palette_.text);
         old = SelectObject(draw.hdc, fonts_.text);
         DrawTextW(draw.hdc, text_of(c.wnd).c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    } else if (c.kind == "fold") {  // the info bar's "Details": the word, then a chevron down (open: up)
+        if (hot || ring) {
+            Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
+                             (float)(draw.rc.bottom - draw.rc.top) - 3);
+            Gdiplus::GraphicsPath path;
+            rounded(r, (float)px(4), path);
+            Gdiplus::SolidBrush veil(gp(palette_.selected));
+            if (hot) g.FillPath(&veil, &path);
+            if (ring) {
+                Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
+                g.DrawPath(&pen, &path);
+            }
+        }
+        RECT r = draw.rc;
+        r.left += px(6);
+        SetTextColor(draw.hdc, palette_.text);
+        old = SelectObject(draw.hdc, fonts_.small);
+        DrawTextW(draw.hdc, L"Details", -1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        r.left = r.right - px(20);
+        SelectObject(draw.hdc, fonts_.icons);
+        const wchar_t chevron = info_open_ ? 0xE70E : 0xE70D;  // ChevronUp, ChevronDown: in both icon fonts
+        DrawTextW(draw.hdc, &chevron, 1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
     } else {  // a link: the chevron, as in Windows' Settings
         if (hot || ring) {
             Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
@@ -661,16 +683,27 @@ void Page::set_advanced(bool on) {
 }
 
 void Page::info(Info kind, const std::wstring& text, const std::wstring& title, const std::wstring& action,
-                std::function<void()> on_action, std::function<void()> on_close) {
+                std::function<void()> on_action, std::function<void()> on_close, const std::wstring& details) {
     info_ = text.empty() && title.empty() ? Info::None : kind;
     info_text_ = info_ == Info::None ? L"" : text;
     info_title_ = info_ == Info::None ? L"" : title;
+    std::wstring folded = info_ == Info::None ? L"" : details;
+    if (folded != info_details_) info_open_ = false;  // another reason: folded again
+    info_details_ = folded;
     if (!info_action_.wnd) {  // made once, shown while the bar has them
         info_action_.wnd = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON);
         info_action_.kind = "button";
         info_close_.wnd = make(L"BUTTON", L"Close", WS_TABSTOP | BS_PUSHBUTTON);  // its name for screen readers
         info_close_.kind = "close";
         info_close_.width = px(CONTROL_H);
+        info_fold_.wnd = make(L"BUTTON", L"Details", WS_TABSTOP | BS_PUSHBUTTON);
+        info_fold_.kind = "fold";
+        info_fold_.width = text_width(info_fold_.wnd, L"Details") + px(28);  // and its chevron
+        info_fold_.clicked = [this] {
+            info_open_ = !info_open_;
+            arrange();
+            InvalidateRect(wnd_, nullptr, TRUE);
+        };
     }
     std::wstring button = info_ == Info::None ? L"" : action;
     SetWindowTextW(info_action_.wnd, button.c_str());
@@ -685,9 +718,9 @@ void Page::info(Info kind, const std::wstring& text, const std::wstring& title, 
     arrange();
 }
 
-bool Page::info_click(bool close) {
-    Control& c = close ? info_close_ : info_action_;
-    if (!c.clicked) return false;
+bool Page::info_click(const std::string& which) {
+    Control& c = which == "close" ? info_close_ : which == "details" ? info_fold_ : info_action_;
+    if (!c.clicked || (&c == &info_fold_ && info_details_.empty())) return false;
     auto clicked = c.clicked;  // it may replace itself (info())
     clicked();
     return true;
@@ -696,6 +729,7 @@ bool Page::info_click(bool close) {
 Page::Control* Page::find(HWND wnd) {
     if (wnd && wnd == info_action_.wnd) return &info_action_;
     if (wnd && wnd == info_close_.wnd) return &info_close_;
+    if (wnd && wnd == info_fold_.wnd) return &info_fold_;
     for (auto& r : rows_)
         for (auto& c : r.controls)
             if (c.wnd == wnd) return &c;
@@ -725,11 +759,24 @@ void Page::arrange() {
             intro_h_ = wrapped_height(dc, fonts_.text, text_of(intro_), width);
             y = intro_h_ + px(GROUP_GAP - 4);
         }
-        info_rect_ = {};
+        info_rect_ = info_details_rect_ = {};
         if (info_ != Info::None) {  // text beside the icon, wrapped, left of the bar's buttons
             int text_w = width - px(PAD * 2 + 32) - info_buttons_w();
             int h = wrapped_height(dc, fonts_.text, info_text_, text_w) + px(24) +
                     (info_title_.empty() ? 0 : wrapped_height(dc, fonts_.heading, info_title_, text_w) + px(4));
+            if (!info_details_.empty()) {  // "Details" under the text; open, the reason under it
+                int top = y + h - px(12) + px(4), bottom = top + px(24);
+                if (info_open_) {
+                    HGDIOBJ old = SelectObject(dc, fonts_.small);
+                    RECT r = {px(PAD + 32), bottom, px(PAD + 32) + std::max(text_w, 1), bottom};
+                    DrawTextW(dc, info_details_.c_str(), -1, &r,
+                              DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);  // paths break anywhere
+                    SelectObject(dc, old);
+                    info_details_rect_ = {r.left, bottom, r.left + text_w, r.bottom};
+                    bottom = r.bottom;
+                }
+                h = bottom - y + px(12);
+            }
             info_rect_ = {0, y, width, y + std::max(h, px(48))};
             y = info_rect_.bottom + px(GROUP_GAP);
         }
@@ -833,14 +880,19 @@ void Page::arrange() {
                                SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     if (intro_) place(intro_, 0, 0, intro_w, intro_h_, true);
-    {  // the info bar's buttons, right to left: the ✕, then the action
-        int right = info_rect_.right - px(PAD), mid = (info_rect_.top + info_rect_.bottom) / 2;
+    {  // the info bar's buttons, right to left: the ✕, then the action; beside the text, above "Details"
+        int fold_top = (info_open_ ? info_details_rect_.top : info_rect_.bottom - px(12)) - px(24);
+        int right = info_rect_.right - px(PAD),
+            mid = (info_rect_.top + (info_details_.empty() ? info_rect_.bottom : fold_top + px(8))) / 2;
         for (Control* c : {&info_close_, &info_action_}) {
             if (!c->wnd) continue;
             bool show = info_ != Info::None && c->clicked;
             place(c->wnd, right - c->width, mid - px(CONTROL_H) / 2, c->width, px(CONTROL_H), show);
             if (show) right -= c->width + px(8);
         }
+        if (info_fold_.wnd)  // under the text, at its left
+            place(info_fold_.wnd, info_rect_.left + px(PAD + 32) - px(6), fold_top, info_fold_.width, px(24),
+                  info_ != Info::None && !info_details_.empty());
     }
     for (auto& r : rows_) {
         bool show = r.shown && !IsRectEmpty(&groups_[r.group].card);
@@ -1020,6 +1072,7 @@ std::vector<std::string> Page::describe() const {
         std::string line = "info: " + narrow(info_title_.empty() ? info_text_ : info_title_) + ":";
         if (info_action_.clicked) line += " " + narrow(text_of(info_action_.wnd));
         if (info_close_.clicked) line += " close";
+        if (!info_details_.empty()) line += info_open_ ? " details: " + narrow(info_details_) : " details";
         out.push_back(line);
     }
     for (auto& r : rows_) {
@@ -1082,7 +1135,8 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             set_radio(c->wnd);
             if (!was && c->clicked) c->clicked();
-        } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link" || c->kind == "close") &&
+        } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link" || c->kind == "close" ||
+                    c->kind == "fold") &&
                    code == BN_CLICKED && c->clicked) {
             auto clicked = c->clicked;  // the info bar's may replace itself
             clicked();
@@ -1112,7 +1166,8 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "card") return draw_card(*(NMCUSTOMDRAW*)lp, *c);
-        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link" || c->kind == "close"))
+        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link" || c->kind == "close" ||
+                  c->kind == "fold"))
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
@@ -1244,10 +1299,13 @@ void Page::paint(HDC dc) {
         g.DrawPath(&edge, &path);
         // Info, warning, error: glyphs both icon fonts have (SPEC section 5b).
         wchar_t icon = info_ == Info::Error ? 0xEA39 : info_ == Info::Warning ? 0xE7BA : 0xE946;
-        RECT ir = {info_rect_.left + px(PAD), info_rect_.top - scroll_, info_rect_.left + px(PAD + 20),
-                   info_rect_.bottom - scroll_};
+        TEXTMETRICW tm{};  // the icon on the first line, the title's, at every scaling (greta)
+        HGDIOBJ old = SelectObject(dc, info_title_.empty() ? fonts_.text : fonts_.heading);
+        GetTextMetricsW(dc, &tm);
+        RECT ir = {info_rect_.left + px(PAD), info_rect_.top - scroll_ + px(12), info_rect_.left + px(PAD + 20),
+                   info_rect_.top - scroll_ + px(12) + tm.tmHeight};
         SetTextColor(dc, color);
-        HGDIOBJ old = SelectObject(dc, fonts_.icons);
+        SelectObject(dc, fonts_.icons);
         DrawTextW(dc, &icon, 1, &ir, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         SelectObject(dc, fonts_.text);
         RECT tr = {info_rect_.left + px(PAD + 32), info_rect_.top - scroll_ + px(12),
@@ -1263,6 +1321,13 @@ void Page::paint(HDC dc) {
             SelectObject(dc, fonts_.text);
         }
         DrawTextW(dc, info_text_.c_str(), -1, &tr, DT_WORDBREAK | DT_NOPREFIX);
+        if (info_open_ && !info_details_.empty()) {  // the technical reason, small and muted
+            RECT dr = info_details_rect_;
+            OffsetRect(&dr, 0, -scroll_);
+            SelectObject(dc, fonts_.small);
+            SetTextColor(dc, palette_.muted);
+            DrawTextW(dc, info_details_.c_str(), -1, &dr, DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+        }
         SelectObject(dc, old);
     }
     for (auto& group : groups_) {

@@ -18,6 +18,7 @@ struct Warning {
     std::wstring title;   ///< the problem ("Couldn't download the speech model")
     std::wstring text;    ///< what to do next ("The server didn't answer. Try again later.")
     std::wstring action;  ///< the button that fixes it ("Try again", "Change shortcut"), or "" for none
+    std::wstring details;  ///< the technical reason, folded away under Home's "Details", or ""
     /// What the button does; nullptr: Home's own fix for the id (listen again; the Shortcuts page for "shortcut:").
     std::function<void()> act;
 };
@@ -34,6 +35,10 @@ void dismiss_warning(const std::string& id);
 /// The newest warning neither fixed nor closed.
 /// @return It, or nullptr; valid until the warnings change.
 const Warning* current_warning();
+/// Whether a warning means R-TP0 can't listen: red on Home's bar and the tray's badge, yellow otherwise (greta).
+/// @param id The warning's id.
+/// @return True for "listen" and "model".
+bool is_error(const std::string& id);
 /// Calls @p listener after every change (the pill, the settings window): for listeners that live as long as the app.
 /// @param listener What to call.
 void on_warnings(std::function<void()> listener);

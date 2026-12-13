@@ -788,6 +788,18 @@ static void test_home_warning() {
     EXPECT("ok shortcut:listen |", "warning click");  // Change shortcut: to the Shortcuts page
     EXPECT("ok page=shortcuts", "settings-page");
     EXPECT("ok none", "warning clear shortcut:listen");
+    // greta's messages: the technical reason folded away under Details
+    EXPECT("ok listen |",
+           "warning set listen|There's no speech model yet|R-TP0 needs one.|Open Speech model|"
+           "No model file was found.");
+    EXPECT_HAS("ok info: There's no speech model yet: Open Speech model close details |", "page home");
+    EXPECT("ok listen |", "warning details");
+    EXPECT_HAS("ok info: There's no speech model yet: Open Speech model close details: No model file was found. |",
+               "page home");
+    EXPECT("ok none", "warning clear listen");
+    EXPECT("ok model |", "warning set model|The speech model didn't start|Pick a smaller one.|Open Speech model");
+    EXPECT("err no such button on Home's warning bar", "warning details");  // no details: no fold
+    EXPECT("ok none", "warning clear model");
 }
 
 static void test_shortcuts_page() {

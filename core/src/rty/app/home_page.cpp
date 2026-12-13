@@ -110,17 +110,17 @@ void HomePage::refresh() {
         std::string id = w->id;
         std::function<void()> act = w->act;
         view_.info(
-            Page::Info::Warning, w->text, w->title, w->action,
+            is_error(id) ? Page::Info::Error : Page::Info::Warning, w->text, w->title, w->action,
             [this, id, act] {
                 std::string why;
                 if (act)
                     act();
                 else if (id.rfind("shortcut:", 0) == 0)
                     go_("shortcuts");
-                else  // listen, model, download: listening again loads, downloads or opens the device again
+                else  // listen, download: listening again loads, downloads or opens the device again
                     input_.set("listen", "true", why);
             },
-            [id] { dismiss_warning(id); });
+            [id] { dismiss_warning(id); }, w->details);
     } else {
         view_.info(Page::Info::None, L"");
     }

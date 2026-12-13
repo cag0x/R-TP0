@@ -35,5 +35,12 @@ static void test_closed_stays_hidden_until_it_happens_again() {
     clear_warning("shortcut:listen");
 }
 
+static void test_red_when_it_cant_listen() {  // as the tray's badge: red for can't listen, yellow for the rest
+    TEST_ASSERT_TRUE(is_error("listen"));
+    TEST_ASSERT_TRUE(is_error("model"));
+    TEST_ASSERT_FALSE(is_error("download"));
+    TEST_ASSERT_FALSE(is_error("shortcut:listen"));
+}
+
 RTY_TESTS(RUN_TEST(test_newest_shows_and_older_ones_come_back);
-          RUN_TEST(test_closed_stays_hidden_until_it_happens_again);)
+          RUN_TEST(test_closed_stays_hidden_until_it_happens_again); RUN_TEST(test_red_when_it_cant_listen);)

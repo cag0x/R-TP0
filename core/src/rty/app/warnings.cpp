@@ -53,6 +53,8 @@ const Warning* current_warning() {
     return nullptr;
 }
 
+bool is_error(const std::string& id) { return id == "listen" || id == "model"; }
+
 void on_warnings(std::function<void()> listener) { s_listeners.push_back(std::move(listener)); }
 
 }  // namespace rty::app
