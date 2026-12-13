@@ -58,6 +58,16 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     nav_ = make_nav(wnd_, inst, fonts_);
     SetWindowLongPtrW(nav_, GWL_STYLE, GetWindowLongPtrW(nav_, GWL_STYLE) | WS_CLIPSIBLINGS);  // Find's list covers it
     find_ = std::make_unique<FindBox>(inst, wnd_, fonts_, palette_);
+    // Owner-drawn (draw_link): the theme's accent for links, the Fluent Back glyph; each a tab stop with its name.
+    auto link = [&](const wchar_t* text) {
+        return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, wnd_, nullptr,
+                               inst, nullptr);
+    };
+    back_ = link(L"Back");
+    up_ = link(L"");
+    all_plugins_ = link(L"See all plugins");
+    ShowWindow(back_, SW_SHOW);
+    EnableWindow(back_, FALSE);
     find_->items = [this] {
         std::vector<find::Item> out;
         for (size_t i = 0; i < nav_entries_.size(); ++i) {
@@ -74,8 +84,7 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     find_->on_open = [this](const find::Item& item) {
         if (item.page_index >= (int)nav_entries_.size()) return;
         HWND page = nav_entries_[(size_t)item.page_index].page;
-        SendMessageW(nav_, LB_SETCURSEL, item.page_index, 0);
-        show_page(item.page_index);
+        show_page(item.page_index, true);
         Page* view = Page::of(page);
         if (view && item.row >= 0) view->reveal(item.row);
         LOG_INFO(log_, "find: opened %s, row %d", narrow(nav_entries_[(size_t)item.page_index].name).c_str(), item.row);
@@ -143,12 +152,20 @@ void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::S
         models_ = std::make_unique<ModelCards>(models, model_source, [this] { return input_page(plugin_pages_); });
         model_engine_ = plugin;
         extra = [this](Page& view, bool advanced) { models_->add(view, advanced); };
+    } else if (plugin == "listening") {  // Listening leads to the speech model, the step after finding speech
+        extra = [this](Page& view, bool) {
+            view.group(L"");
+            view.add_link(view.row(L"Speech model",
+                                   L"The model that turns speech into text, and the graphics card "
+                                   L"it uses"),
+                          [this] { select_page("speech model"); });
+        };
     }
     plugin_pages_.push_back(std::make_unique<PluginPage>(
         inst_, wnd_, fonts_, palette_, plugin, page,
         [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
-        log_, extra, extra && models_->has_more()));
+        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more()));
     // Shortcuts lists every plugin's shortcuts too, whichever page comes first (greta, N6).
     PluginPage* shortcuts = nullptr;
     for (auto& p : plugin_pages_)
@@ -204,10 +221,7 @@ void SettingsWindow::set_outputs(outputs::Router* router, std::map<std::string, 
                 if (name == "on-screen") return (void)select_page("subtitles");
                 for (size_t i = 0; i < nav_entries_.size(); ++i)
                     for (auto& p : plugin_pages_)
-                        if (p->plugin() == name && nav_entries_[i].page == p->hwnd()) {
-                            SendMessageW(nav_, LB_SETCURSEL, i, 0);
-                            show_page((int)i);
-                        }
+                        if (p->plugin() == name && nav_entries_[i].page == p->hwnd()) show_page((int)i, true);
             },
             log_);
         outputs_page_->on_switched = [this] { refresh_outputs(); };
@@ -253,9 +267,10 @@ void SettingsWindow::set_about(AboutPage::Setup setup) {
 }
 
 void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
+    loader_ = setup.loader;  // the plugin pages go under Subtitles or Listening by kind (rebuild_nav)
     setup.page_of = [this](const std::string& plugin) {
         for (auto& p : plugin_pages_)
-            if (p->plugin() == plugin) return lower(p->title());
+            if (p->plugin() == plugin) return p->title();
         return std::string();
     };
     setup.go = [this](const std::string& page) { select_page(page); };
@@ -273,7 +288,7 @@ void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
 std::string SettingsWindow::find(const std::string& arg) {
     if (arg.rfind("open ", 0) == 0) {
         if (!find_->open(std::atoi(arg.c_str() + 5) - 1)) return "err no hit " + arg.substr(5);
-        int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+        int sel = current_;
         Page* view = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[(size_t)sel].page) : nullptr;
         return "ok " + page() + " row=" + std::to_string(view ? view->flashing() : -1);
     }
@@ -289,7 +304,7 @@ std::string SettingsWindow::find(const std::string& arg) {
 }
 
 std::string SettingsWindow::scroll(const std::string& arg) {
-    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+    int sel = current_;
     Page* page = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[sel].page) : nullptr;
     if (!page) return "err the page shown isn't built on the page kit";
     if (arg.empty()) return "err usage: scroll <row|top|bottom>";
@@ -535,15 +550,41 @@ void SettingsWindow::layout() {
     find_->place(px(8), px(8), nav_width(), rc.bottom - px(8));
     int nav_top = px(8) + FindBox::height() + px(8);
     MoveWindow(nav_, px(8), nav_top, nav_width(), rc.bottom - nav_top - px(8), TRUE);
-    int x = px(8) + nav_width() + px(16), y = px(72), w = rc.right - x - px(8), h = rc.bottom - y;
-    for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
-    RECT title = {x, 0, rc.right, y};
+    int x = px(8) + nav_width() + px(16), y = px(72) + (from_.empty() ? 0 : px(24)), w = rc.right - x - px(8);
+    for (auto& e : nav_entries_) SetWindowPos(e.page, HWND_TOP, x, y, w, rc.bottom - y, SWP_NOACTIVATE);
+    // Back always where it is, greyed when there's nothing to go back to, so the title never moves (ada).
+    SetWindowPos(back_, HWND_TOP, x, px(18), px(40), px(40), SWP_NOACTIVATE);  // first in the tab order
+    int left = title_left(), link = 0;
+    HDC dc = GetDC(wnd_);
+    auto width = [&](HWND b, HFONT font) {
+        wchar_t text[256] = L"";
+        GetWindowTextW(b, text, 256);
+        HGDIOBJ old = SelectObject(dc, font);
+        SIZE sz{};
+        GetTextExtentPoint32W(dc, text, (int)wcslen(text), &sz);
+        SelectObject(dc, old);
+        return (int)sz.cx + px(8);  // room for the focus ring
+    };
+    if (IsWindowVisible(up_)) {
+        link = width(up_, fonts_.title);
+        MoveWindow(up_, left - px(4), px(14), link, px(48), TRUE);
+    }
+    if (IsWindowVisible(all_plugins_)) {
+        HGDIOBJ old = SelectObject(dc, fonts_.text);
+        SIZE sz{};
+        GetTextExtentPoint32W(dc, from_.c_str(), (int)from_.size(), &sz);
+        SelectObject(dc, old);
+        MoveWindow(all_plugins_, left + sz.cx - px(4), px(64), width(all_plugins_, fonts_.text), px(24), TRUE);
+    }
+    ReleaseDC(wnd_, dc);
+    RECT title = {x + px(40), 0, rc.right, y};
     InvalidateRect(wnd_, &title, TRUE);
 }
 
+int SettingsWindow::title_left() const { return px(8) + nav_width() + px(16) + px(48); }
+
 void SettingsWindow::rebuild_nav() {
-    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
-    HWND shown = sel >= 0 && sel < (int)nav_entries_.size() ? nav_entries_[sel].page : nullptr;
+    HWND shown = current_ >= 0 && current_ < (int)nav_entries_.size() ? nav_entries_[current_].page : nullptr;
     auto plugin_page = [&](const char* plugin) -> HWND {
         for (auto& p : plugin_pages_)
             if (p->plugin() == plugin) return p->hwnd();
@@ -576,39 +617,64 @@ void SettingsWindow::rebuild_nav() {
             };
     }
     PluginPage* engine = model_engine_.empty() ? nullptr : find(model_engine_);
-    auto add = [&](const std::wstring& name, wchar_t icon, HWND page, const wchar_t* under = nullptr) {
-        if (page) nav_entries_.push_back({name, under ? under + std::wstring(ARROW) + name : name, icon, page});
+    // A page with no parent is a navigation entry (icon); one under another is reached from it.
+    auto add = [&](const std::wstring& name, wchar_t icon, HWND page, int parent = -1, const std::string& plugin = "") {
+        if (!page) return -1;
+        std::wstring title = parent >= 0 ? nav_entries_[(size_t)parent].title + ARROW + name : name;
+        nav_entries_.push_back({name, title, parent >= 0 ? (wchar_t)0 : icon, page, parent, plugin});
+        return (int)nav_entries_.size() - 1;
     };
-    // Issue #54's order. Until its pages are built (#79), today's pages stand under the new names.
+    // Plugin pages by the plugin's job: outputs under Subtitles, the rest (detectors, noise filters, more engines)
+    // under Listening. Before set_plugins() the kind isn't known yet: Subtitles for now.
+    auto output = [this](const std::string& plugin) {
+        const plugins::Plugin* pl = loader_ ? loader_->find(plugin) : nullptr;
+        return !pl || !pl->info || pl->info->kind == plugins::Kind::Output;
+    };
+    auto plugin_pages = [&](bool outputs, int parent) {
+        for (auto& p : plugin_pages_) {
+            const std::string& n = p->plugin();
+            if (n != "input" && n != "listening" && n != model_engine_ && n != "shortcuts" && output(n) == outputs)
+                add(widen(p->title()), 0, p->hwnd(), parent, n);
+        }
+    };
+    // nav v4's six entries (design/nav, approved in question 7).
     add(L"Home", 0xE80F, home_ ? home_->hwnd() : nullptr);
-    add(L"Speech detection", 0, plugin_page("listening"), L"Home");
-    add(L"Subtitles", 0xE8F2, subtitles_page_->hwnd());
-    if (outputs_page_) add(L"Where subtitles go", 0xE72A, outputs_page_->hwnd());
+    int subtitles = add(L"Subtitles", 0xE8F2, subtitles_page_->hwnd());
+    if (outputs_page_) add(L"Where subtitles go", 0, outputs_page_->hwnd(), subtitles);
+    plugin_pages(true, subtitles);
+    // shortcut: today's speech detection page stands as Listening until its steps view (B4).
+    int listening = add(L"Listening", 0xE720, plugin_page("listening"));
     // shortcut: one engine's page is Speech model; a second engine needs the Engine choice back on it.
-    add(L"Speech model", 0xE720, engine ? engine->hwnd() : model_view_ ? model_view_->hwnd() : nullptr);
+    add(L"Speech model", 0,
+        engine        ? engine->hwnd()
+        : model_view_ ? model_view_->hwnd()
+                      : nullptr,
+        listening, model_engine_);
+    plugin_pages(false, listening);
     add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
     add(L"Plugins", 0xEA86, plugins_ ? plugins_->hwnd() : nullptr);
-    for (auto& p : plugin_pages_) {
-        const std::string& n = p->plugin();
-        if (n != "input" && n != "listening" && n != model_engine_ && n != "shortcuts")
-            add(widen(p->title()), 0, p->hwnd(), L"Plugins");
-    }
     add(L"About and help", 0xE946, about_ ? about_->hwnd() : nullptr);
 
     SendMessageW(nav_, WM_SETREDRAW, FALSE, 0);
     SendMessageW(nav_, LB_RESETCONTENT, 0, 0);
+    nav_rows_.clear();
     int keep = 0;
     for (size_t i = 0; i < nav_entries_.size(); ++i) {
-        SendMessageW(nav_, LB_ADDSTRING, 0, (LPARAM)nav_entries_[i].name.c_str());
         if (nav_entries_[i].page == shown) keep = (int)i;
+        if (nav_entries_[i].parent >= 0) continue;
+        SendMessageW(nav_, LB_ADDSTRING, 0, (LPARAM)nav_entries_[i].name.c_str());
+        nav_rows_.push_back((int)i);
     }
     SendMessageW(nav_, WM_SETREDRAW, TRUE, 0);
-    SendMessageW(nav_, LB_SETCURSEL, keep, 0);
     InvalidateRect(nav_, nullptr, TRUE);
+    current_ = -1;  // the entries were made again: what Back remembers is by name
     show_page(keep);
 }
 
-void SettingsWindow::show_page(int index) {
+void SettingsWindow::show_page(int index, bool remember) {
+    bool known = index >= 0 && index < (int)nav_entries_.size();
+    if (remember && known && current_ >= 0 && current_ != index)
+        history_.push_back(lower(narrow(nav_entries_[(size_t)current_].name)));
     ShowWindow(subtitles_page_->hwnd(), SW_HIDE);
     if (outputs_page_) ShowWindow(outputs_page_->hwnd(), SW_HIDE);
     if (about_) ShowWindow(about_->hwnd(), SW_HIDE);
@@ -621,11 +687,68 @@ void SettingsWindow::show_page(int index) {
     for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
     if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);
-    if (index >= 0 && index < (int)nav_entries_.size()) {
-        if (home_ && nav_entries_[index].page == home_->hwnd()) home_->refresh();  // a setup changed meanwhile
-        ShowWindow(nav_entries_[index].page, SW_SHOW);
+    from_.clear();
+    ShowWindow(up_, SW_HIDE);
+    ShowWindow(all_plugins_, SW_HIDE);
+    if (known) {
+        current_ = index;
+        const NavEntry& e = nav_entries_[(size_t)index];
+        if (home_ && e.page == home_->hwnd()) home_->refresh();  // a setup changed meanwhile
+        ShowWindow(e.page, SW_SHOW);
+        int top = index;  // the navigation marks the entry the page is under
+        while (nav_entries_[(size_t)top].parent >= 0) top = nav_entries_[(size_t)top].parent;
+        for (size_t row = 0; row < nav_rows_.size(); ++row)
+            if (nav_rows_[row] == top) SendMessageW(nav_, LB_SETCURSEL, row, 0);  // doesn't notify
+        if (e.parent >= 0) {                                                      // the path's parent is a link
+            SetWindowTextW(up_, nav_entries_[(size_t)e.parent].title.c_str());
+            ShowWindow(up_, SW_SHOW);
+        }
+        const plugins::Plugin* pl = loader_ && !e.plugin.empty() ? loader_->find(e.plugin) : nullptr;
+        if (pl && pl->info) {
+            std::string name = *pl->info->display_name ? pl->info->display_name : pl->name;
+            from_ = L"From the plugin " + widen(name) + L" " + widen(pl->info->version) + L" \u00b7 ";
+            ShowWindow(all_plugins_, SW_SHOW);
+        }
     }
+    EnableWindow(back_, !history_.empty());
+    InvalidateRect(back_, nullptr, TRUE);
     layout();  // a page just added hasn't been placed yet; this also repaints the title
+}
+
+void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
+    wchar_t text[256] = L"";
+    GetWindowTextW(d.hwndItem, text, 256);
+    RECT r = d.rcItem;
+    FillRect(d.hDC, &r, bg_brush_);
+    SetBkMode(d.hDC, TRANSPARENT);
+    bool back = d.hwndItem == back_;
+    SetTextColor(d.hDC, back ? ((d.itemState & ODS_DISABLED) ? palette_.muted : palette_.text) : palette_.accent);
+    HGDIOBJ old = SelectObject(d.hDC, back ? fonts_.icons : d.hwndItem == up_ ? fonts_.title : fonts_.text);
+    const wchar_t* shown = back ? L"\uE72B" : text;  // Back's glyph; its name stays "Back" for screen readers
+    RECT t = r;
+    if (d.itemState & ODS_SELECTED) OffsetRect(&t, 0, 1);
+    DrawTextW(d.hDC, shown, -1, &t,
+              (back ? DT_CENTER : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if (!back) {  // a link reads as one without color too (high contrast, color blindness)
+        SIZE sz{};
+        GetTextExtentPoint32W(d.hDC, text, (int)wcslen(text), &sz);
+        TEXTMETRICW tm{};
+        GetTextMetricsW(d.hDC, &tm);
+        int base = (r.top + r.bottom + tm.tmHeight) / 2 - tm.tmDescent + px(2);
+        RECT line{t.left, base, std::min<LONG>(t.left + sz.cx, r.right), base + std::max(1, px(1))};
+        HBRUSH b = CreateSolidBrush(palette_.accent);
+        FillRect(d.hDC, &line, b);
+        DeleteObject(b);
+    }
+    SelectObject(d.hDC, old);
+    if ((d.itemState & ODS_FOCUS) && focus_cues()) {  // the ring after keyboard use, as the navigation's
+        HPEN pen = CreatePen(PS_SOLID, px(2), palette_.focus);
+        HGDIOBJ op = SelectObject(d.hDC, pen), ob = SelectObject(d.hDC, GetStockObject(NULL_BRUSH));
+        RoundRect(d.hDC, r.left + 1, r.top + 1, r.right - 1, r.bottom - 1, px(4), px(4));
+        SelectObject(d.hDC, op);
+        SelectObject(d.hDC, ob);
+        DeleteObject(pen);
+    }
 }
 
 void SettingsWindow::set_visible(bool visible) {
@@ -652,19 +775,48 @@ void SettingsWindow::press(UINT vk, bool ctrl) {
     pressing_ctrl_ = false;
 }
 
+int SettingsWindow::page_index(const std::string& name) const {
+    std::string want = lower(name);
+    if (want == "speech detection") want = "listening";  // its name before nav v4 (tests, IPC)
+    for (size_t i = 0; i < nav_entries_.size(); ++i)
+        if (lower(narrow(nav_entries_[i].name)) == want || lower(narrow(nav_entries_[i].title)) == want) return (int)i;
+    return -1;
+}
+
 bool SettingsWindow::select_page(const std::string& name) {
-    for (size_t i = 0; i < nav_entries_.size(); ++i) {
-        if (lower(narrow(nav_entries_[i].name)) != lower(name)) continue;
-        SendMessageW(nav_, LB_SETCURSEL, i, 0);  // doesn't notify, as a click would
-        show_page((int)i);
-        return true;
+    int i = page_index(name);
+    if (i >= 0) show_page(i, true);
+    return i >= 0;
+}
+
+bool SettingsWindow::back() {
+    while (!history_.empty()) {  // a page that's gone (its plugin unloaded) is skipped
+        int i = page_index(history_.back());
+        history_.pop_back();
+        if (i >= 0 && i != current_) {
+            show_page(i);
+            return true;
+        }
     }
+    EnableWindow(back_, FALSE);
     return false;
 }
 
+bool SettingsWindow::up() {
+    if (current_ < 0 || current_ >= (int)nav_entries_.size() || nav_entries_[(size_t)current_].parent < 0) return false;
+    show_page(nav_entries_[(size_t)current_].parent, true);
+    return true;
+}
+
 std::string SettingsWindow::page() const {
-    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
-    return sel >= 0 && sel < (int)nav_entries_.size() ? lower(narrow(nav_entries_[sel].name)) : "";
+    return current_ >= 0 && current_ < (int)nav_entries_.size() ? lower(narrow(nav_entries_[current_].name)) : "";
+}
+
+std::string SettingsWindow::page_heading() const {
+    if (current_ < 0 || current_ >= (int)nav_entries_.size()) return "path=- | back=off | from=-";
+    std::wstring from = from_.empty() ? L"-" : from_.substr(16, from_.size() - 16 - 3);  // "From the plugin " … " · "
+    return "path=" + narrow(nav_entries_[current_].title) + " | back=" + (history_.empty() ? "off" : "on") +
+           " | from=" + narrow(from);
 }
 
 std::vector<std::string> SettingsWindow::page_names() const {
@@ -674,11 +826,10 @@ std::vector<std::string> SettingsWindow::page_names() const {
 }
 
 void SettingsWindow::step_page(int step) {
-    int n = (int)nav_entries_.size();
+    int n = (int)nav_rows_.size();
     if (n == 0) return;
     int sel = ((int)SendMessageW(nav_, LB_GETCURSEL, 0, 0) + step + n) % n;
-    SendMessageW(nav_, LB_SETCURSEL, sel, 0);
-    show_page(sel);
+    show_page(nav_rows_[(size_t)sel], true);
 }
 
 bool SettingsWindow::translate(MSG& msg) {
@@ -689,6 +840,10 @@ bool SettingsWindow::translate(MSG& msg) {
         InvalidateRect(nav_, nullptr, FALSE);
     }
     const bool ctrl = pressing_ctrl_ || GetKeyState(VK_CONTROL) < 0;
+    if (msg.message == WM_SYSKEYDOWN && msg.wParam == VK_LEFT) {  // Alt+←, as in Windows' own Settings
+        back();
+        return true;
+    }
     if (find_->key(msg, ctrl)) return true;
     if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB && ctrl) {
         step_page(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
@@ -743,9 +898,12 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DRAWITEM: {  // the navigation and the color swatches
         auto* d = (DRAWITEMSTRUCT*)lp;
         if (d->hwndItem == nav_) {
-            bool known = d->itemID < nav_entries_.size();
-            draw_nav_item(*d, palette_, fonts_, known ? nav_entries_[d->itemID].icon : 0,
-                          known && !nav_entries_[d->itemID].icon);
+            bool known = d->itemID < nav_rows_.size();
+            draw_nav_item(*d, palette_, fonts_, known ? nav_entries_[(size_t)nav_rows_[d->itemID]].icon : 0, false);
+            return TRUE;
+        }
+        if (d->hwndItem == back_ || d->hwndItem == up_ || d->hwndItem == all_plugins_) {
+            draw_link(*d);
             return TRUE;
         }
         return TRUE;
@@ -757,10 +915,20 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_COMMAND:
         if ((HWND)lp == nav_ && HIWORD(wp) == LBN_SELCHANGE) {
-            show_page((int)SendMessageW(nav_, LB_GETCURSEL, 0, 0));
+            int row = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+            if (row >= 0 && row < (int)nav_rows_.size()) show_page(nav_rows_[(size_t)row], true);
             return 0;
         }
+        if (HIWORD(wp) == BN_CLICKED && (HWND)lp == back_) back();
+        if (HIWORD(wp) == BN_CLICKED && (HWND)lp == up_) up();
+        if (HIWORD(wp) == BN_CLICKED && (HWND)lp == all_plugins_) select_page("plugins");
         return 0;
+    case WM_APPCOMMAND:  // the mouse's back button (its controls and pages pass it up)
+        if (GET_APPCOMMAND_LPARAM(lp) == APPCOMMAND_BROWSER_BACKWARD) {
+            back();
+            return TRUE;
+        }
+        return DefWindowProcW(wnd_, msg, wp, lp);
     case WM_CTLCOLORSTATIC:  // labels and the read-only log: page background
         return color_control((HDC)wp, false);
     case WM_CTLCOLOREDIT:     // number inputs
@@ -775,16 +943,29 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {  // the page's title, above it
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(wnd_, &ps);
-        int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+        int sel = current_;
         if (sel >= 0 && sel < (int)nav_entries_.size()) {
+            const NavEntry& e = nav_entries_[(size_t)sel];
             RECT rc;
             GetClientRect(wnd_, &rc);
-            RECT title = {px(8) + nav_width() + px(16), px(12), rc.right - px(8), px(64)};
+            RECT title = {title_left(), px(12), rc.right - px(8), px(64)};
+            if (e.parent >= 0) {  // the parent's link is up_; the rest after it
+                RECT link;
+                GetWindowRect(up_, &link);
+                MapWindowPoints(nullptr, wnd_, (POINT*)&link, 2);
+                title.left = link.right - px(4);
+            }
+            std::wstring text = e.parent >= 0 ? ARROW + e.name : e.title;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, palette_.text);
             HGDIOBJ old = SelectObject(dc, fonts_.title);
-            DrawTextW(dc, nav_entries_[sel].title.c_str(), -1, &title,
-                      DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            DrawTextW(dc, text.c_str(), -1, &title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            if (!from_.empty()) {  // "From the plugin Echo 1.0 · " before the See all plugins link
+                RECT from = {title_left(), px(64), rc.right - px(8), px(88)};
+                SelectObject(dc, fonts_.text);
+                SetTextColor(dc, palette_.muted);
+                DrawTextW(dc, from_.c_str(), -1, &from, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            }
             SelectObject(dc, old);
         }
         EndPaint(wnd_, &ps);

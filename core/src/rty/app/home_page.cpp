@@ -63,11 +63,10 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
         const wchar_t* description;
         const char* page;
     };
-    for (const Link& l :
-         {Link{L"Speech detection", L"When R-TP0 hears speech, and when a new line starts", "speech detection"},
-          Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
-               "speech model"},
-          Link{L"Shortcuts", L"Keys that work everywhere, also inside games", "shortcuts"}}) {
+    for (const Link& l : {Link{L"Listening", L"When R-TP0 hears speech, and when a new line starts", "listening"},
+                          Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
+                               "speech model"},
+                          Link{L"Shortcuts", L"Keys that work everywhere, also inside games", "shortcuts"}}) {
         Page::RowId r = view_.row(l.label, l.description);
         std::string page = l.page;
         view_.add_link(r, [this, page] { go_(page); });

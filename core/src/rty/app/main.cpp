@@ -545,6 +545,7 @@ static std::string plugins_page_command(const std::string& arg) {
     }
     if (arg.rfind("link ", 0) == 0) {
         std::string t = page->target(arg.substr(5));
+        for (auto& c : t) c = (char)tolower((unsigned char)c);  // the page's name, as settings-page reports it
         return t.empty() ? "err no link for " + arg.substr(5) : "ok " + t;
     }
     return "err usage: plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]";
@@ -1540,13 +1541,18 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "subtitle") return subtitle_command(hwnd, arg);
     if (name == "tray") return tray_command(hwnd, arg);
     if (name == "firstrun") return g_first_run ? g_first_run->command(arg) : "err still starting";
-    if (name == "settings-page") {  // no argument: report the page shown; next/prev: as Ctrl+Tab, Ctrl+Shift+Tab
+    if (name == "settings-page") {  // no argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link
         if (arg == "list") {
             std::string out = "ok";
             for (auto& n : g_window->page_names()) out += (out == "ok" ? " " : " | ") + n;
             return out;
         }
-        if (arg == "next" || arg == "prev")
+        if (arg == "path") return "ok " + g_window->page_heading();
+        if (arg == "back") {
+            if (!g_window->back()) return "err no page to go back to";
+        } else if (arg == "up") {
+            if (!g_window->up()) return "err this page has no parent";
+        } else if (arg == "next" || arg == "prev")
             g_window->step_page(arg == "next" ? 1 : -1);
         else if (!arg.empty() && !g_window->select_page(arg))
             return "err unknown page: " + arg;
