@@ -26,6 +26,7 @@
 #include "rty/app/screenshot.h"
 #include "rty/app/pill.h"
 #include "rty/app/setups.h"
+#include "rty/app/warnings.h"
 #include "rty/core/audio_capture.h"
 #include "rty/core/audio_file.h"
 #include "rty/core/cfar.h"
@@ -40,6 +41,7 @@
 #include "rty/core/utf8.h"
 #include "rty/core/download.h"
 #include <algorithm>
+#include <cwctype>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -703,6 +705,31 @@ static void refresh_devices() {
     g_window->set_choices("input", "source", choices, labels);
 }
 
+/// Home's bar when there's no model to listen with (greta's "Every message"): its button downloads the catalog's
+/// recommended model ("Download Balanced (181 MB)"), or opens Speech model when there's none to download.
+/// @return The warning.
+static rty::app::Warning no_model_warning() {
+    rty::app::Warning w{"listen",
+                        L"There's no speech model yet",
+                        L"R-TP0 needs one to turn speech into text. Download one in Speech model.",
+                        L"Open Speech model",
+                        L"",
+                        [] { g_window->select_page("speech model"); }};
+    for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
+        for (auto& offered : g_catalog)
+            if (c.info->recommended && c.info->title && offered.name == c.info->name) {
+                std::wstring title = widen(c.info->title);
+                w.text =
+                    L"R-TP0 needs one to turn speech into text. Download one: " + title + L" takes about 2 minutes.";
+                w.action = L"Download " + title + L" (" + std::to_wstring(c.info->download_bytes >> 20) + L" MB)";
+                w.act = [label = offered.label] {  // pick it; listening downloads it, then starts
+                    g_window->plugin_setting("input model " + label);
+                    g_window->plugin_setting("input listen true");
+                };
+            }
+    return w;
+}
+
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
 /// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
@@ -716,6 +743,7 @@ static void apply_input(HWND hwnd) {
         return;
     }
     std::string why;
+    rty::app::Warning fail;  // Home's bar for why, in plain words (greta's "Every message"); none: the raw reason
     auto* engine = instance(g_engines, g_input.engine);
     const std::wstring* model = nullptr;
     for (auto& m : g_models)
@@ -728,17 +756,29 @@ static void apply_input(HWND hwnd) {
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
     std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
-    // The words are plain (Ada's messages spec); the technical reason goes to the log.
+    // The words are plain (Ada's messages spec); the technical reason goes to the log and Home's Details.
     if (!engine) {
         LOG_WARN(g_log, "no engine plugin is loaded");
         why = "A part of R-TP0 is missing. The speech model plugin didn't load. Install R-TP0 again to bring it back.";
+        fail = {"listen",
+                L"A part of R-TP0 is missing",
+                L"The speech model plugin didn't load. Install R-TP0 again to bring it back.",
+                L"Download R-TP0 again \u2197",
+                L"No engine plugin is loaded.",
+                [] {
+                    ShellExecuteW(nullptr, L"open", L"https://github.com/cag0x/R-TP0/releases/latest", nullptr, nullptr,
+                                  SW_SHOWNORMAL);
+                }};
     } else if (!model && fetchable) {
+        rty::app::clear_warning("listen");           // being fixed: the download shows on the pill
         return (void)start_fetch(hwnd, *fetchable);  // listening starts when it's in
     } else if (!model) {
         LOG_WARN(g_log, "no model file %s in %s", g_input.model.c_str(), rty::narrow(g_models_dir).c_str());
         why =
             "There's no speech model yet. R-TP0 needs one to turn speech into text. Download one: Balanced takes "
             "about 2 minutes.";
+        fail = no_model_warning();
+        fail.details = widen("No model file " + g_input.model + " in " + rty::narrow(g_models_dir) + ".");
     } else if (g_loaded_model != loaded) {
         // Loads on its own thread (seconds for big models); WM_MODEL_LOADED applies the Input page again.
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
@@ -756,13 +796,18 @@ static void apply_input(HWND hwnd) {
             std::lock_guard<std::mutex> lock(g_listen_mutex);
             config = g_listen;
         }
-        if (g_pipeline->start(engine, device, config, why)) return;
+        if (g_pipeline->start(engine, device, config, why)) {
+            rty::app::clear_warning("listen");
+            return;
+        }
         why = "Can't listen: " + why;
     }
     LOG_WARN(g_log, "not listening: %s", why.c_str());
     g_input.listen = g_input_applied.listen = false;
     g_window->plugin_setting("input listen false");
     pill(hwnd, PillKind::Warning, why);  // never a box: it would pop up over a game
+    if (fail.id.empty()) fail = {"listen", L"Couldn't start listening", widen(why), L"Try again"};  // M3 makes it plain
+    rty::app::set_warning(fail);                                                                    // Home, until fixed
 }
 
 /// IPC `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
@@ -977,8 +1022,11 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
             rty::hotkey::Combo c;
             std::string why;
             if (ipc_port() != IPC_PORT) return;  // a test copy (--ipc-port): no global keys, so copies never clash
-            if (!rty::hotkey::parse(value, c, why) || !c.vk) return;  // none
-            if (RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) return;
+            if (!rty::hotkey::parse(value, c, why) || !c.vk ||
+                RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) {  // none, or it's ours now
+                rty::app::clear_warning(std::string("shortcut:") + SHORTCUTS[i].key);
+                return;
+            }
             LOG_WARN(g_log, "%s (%s) is already taken by another app", value.c_str(), SHORTCUTS[i].label);
             PostMessageW(hwnd, WM_SHORTCUT_TAKEN, i, (LPARAM) new std::string(value));
         }
@@ -1717,6 +1765,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         g_window->press(vk, arg.rfind("ctrl+", 0) == 0);
         return "ok";
     }
+    if (name == "settings-focus") {  // the control the keyboard is in: its text, the name screen readers say
+        wchar_t text[256] = L"";
+        GetWindowTextW(GetFocus(), text, 256);
+        return "ok focus=" + narrow(text);
+    }
     if (name == "debug") {  // the debug window; no argument: toggle
         if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";
         if (arg != "" && arg != "show" && arg != "hide") return "err usage: debug [show|hide]";
@@ -1806,6 +1859,34 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "dropdown") return g_window->dropdown(arg);
     if (name == "home-setup")
         return g_window->home_setup();  // as shown, not recomputed  // the settings page shown, to a row or an end
+    if (name == "warning") {  // the current warning; `set <id>|<title>|<text>|<action>[|<details>]`, `clear <id>`,
+                              // `click|close|details`
+        std::string verb = arg.substr(0, arg.find(' ')),
+                    rest = arg.find(' ') == std::string::npos ? "" : arg.substr(arg.find(' ') + 1);
+        if (verb == "set") {
+            std::vector<std::string> p;
+            for (size_t at = 0;;) {
+                size_t bar = rest.find('|', at);
+                p.push_back(rest.substr(at, bar - at));
+                if (bar == std::string::npos) break;
+                at = bar + 1;
+            }
+            if ((p.size() != 4 && p.size() != 5) || p[0].empty())
+                return "err usage: warning set <id>|<title>|<text>|<action>[|<details>]";
+            rty::app::set_warning({p[0], widen(p[1]), widen(p[2]), widen(p[3]), p.size() == 5 ? widen(p[4]) : L""});
+        } else if (verb == "clear") {
+            rty::app::clear_warning(rest);
+        } else if (verb == "click" || verb == "close" || verb == "details") {
+            if (!g_window->click_warning(verb == "click" ? "button" : verb))
+                return "err no such button on Home's warning bar";
+        } else if (!verb.empty()) {
+            return "err usage: warning [set <id>|<title>|<text>|<action>[|<details>] | clear <id> | click | close | "
+                   "details]";
+        }
+        const rty::app::Warning* w = rty::app::current_warning();
+        return w ? "ok " + w->id + " | " + narrow(w->title) + " | " + narrow(w->text) + " | " + narrow(w->action)
+                 : "ok none";
+    }
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
          name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups") &&
@@ -2081,7 +2162,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp) {
             g_loaded_model = *loaded;
             pill(hwnd, PillKind::Info, "Speech model ready", rty::app::Pill::SHORT_MS);
+            rty::app::clear_warning("model");
         } else {
+            rty::app::set_warning({"model", L"The speech model didn't start",
+                                   L"Pick a smaller one, or turn off \"Use the graphics card\".", L"Open Speech model",
+                                   widen("The engine couldn't load " + loaded->substr(loaded->find('|') + 1) + "."),
+                                   [] { g_window->select_page("speech model"); }});
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
             LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", loaded->c_str());
@@ -2111,7 +2197,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_fetch_state = why->empty() ? "done " + g_fetching + ", verified (SHA-256)" : "err " + *why;
         }
         g_pill.end_progress();
-        if (why->empty()) LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
+        if (why->empty()) {
+            rty::app::clear_warning("download");
+            LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
+        }
         if (!why->empty()) {
             LOG_WARN(g_log, "%s", why->c_str());
             g_input.listen = false;
@@ -2119,6 +2208,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             std::string reason = why->substr(why->find(": ") + 2);  // without the model's name
             pill(hwnd, PillKind::Warning,
                  "Couldn't download the speech model: " + reason + ". Press Start to try again.");
+            std::wstring line = widen(reason);
+            if (!line.empty()) line[0] = towupper(line[0]);
+            rty::app::set_warning({"download", L"Couldn't download the speech model", line + L".", L"Try again"});
         }
         g_fetching.clear();
         if (g_window) g_window->refresh_models();  // downloaded, or back to its size
@@ -2143,6 +2235,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         std::unique_ptr<std::string> combo((std::string*)lp);
         pill(hwnd, PillKind::Warning,  // the same words as Home's bar: the keys, then the action they were for
              *combo + " is taken by another app. Pick other keys for " + SHORTCUTS[wp].label + ".");
+        rty::app::set_warning({std::string("shortcut:") + SHORTCUTS[wp].key,
+                               widen(*combo) + L" is taken by another app",
+                               L"Pick other keys for " + widen(SHORTCUTS[wp].label) + L".",  // which one (greta)
+                               L"Change shortcut"});
         return 0;
     }
     case WM_TIMER:

@@ -52,6 +52,10 @@ public:
     /// The page's rows, for IPC and tests.
     /// @return Them, as Page::describe().
     std::vector<std::string> describe() const;
+    /// Clicks the warning bar's button, its ✕ or its "Details", as the user would (IPC `warning click|close|details`).
+    /// @param which "button", "close" or "details".
+    /// @return False if the bar has no such button.
+    bool click_warning(const std::string& which) { return view_.info_click(which); }
 
 private:
     /// A drop-down showing a field of a plugin page.

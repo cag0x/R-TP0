@@ -2,6 +2,7 @@
 /// Implementation of rty/app/settings_window.h.
 /// @ingroup app
 #include "rty/app/settings_window.h"
+#include "rty/app/warnings.h"
 #include "rty/app/app_icon.h"
 #include "rty/core/utf8.h"
 #include <commctrl.h>
@@ -37,6 +38,9 @@ static std::string lower(std::string s) {
 SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::function<void()> on_style_changed,
                                const logging::Logger& parent)
     : log_("Settings", parent), inst_(inst), style_(style), on_style_changed_(std::move(on_style_changed)) {
+    on_warnings([] {  // Home's bar follows the app's warnings (a listener for the app's life: not `this`)
+        if (s_instance && s_instance->home_) s_instance->home_->refresh();
+    });
     INITCOMMONCONTROLSEX icc{sizeof icc, ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&icc);
 

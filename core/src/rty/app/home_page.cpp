@@ -4,6 +4,7 @@
 #include "rty/app/home_page.h"
 #include <algorithm>
 #include "rty/app/setups.h"
+#include "rty/app/warnings.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -104,6 +105,25 @@ std::wstring HomePage::setup_shown() const {
 }
 
 void HomePage::refresh() {
+    // The current warning as the bar at the top (greta): the problem, what to do, the fix, a ✕ to close it.
+    if (const Warning* w = current_warning()) {
+        std::string id = w->id;
+        std::function<void()> act = w->act;
+        view_.info(
+            is_error(id) ? Page::Info::Error : Page::Info::Warning, w->text, w->title, w->action,
+            [this, id, act] {
+                std::string why;
+                if (act)
+                    act();
+                else if (id.rfind("shortcut:", 0) == 0)
+                    go_("shortcuts");
+                else  // listen, download: listening again loads, downloads or opens the device again
+                    input_.set("listen", "true", why);
+            },
+            [id] { dismiss_warning(id); }, w->details);
+    } else {
+        view_.info(Page::Info::None, L"");
+    }
     std::string on;
     input_.get("listen", on);
     bool listening = on == "true";

@@ -788,6 +788,47 @@ static void test_home_page() {
     EXPECT("err no row", "scroll nothing like it");
 }
 
+// #79: a warning shows on Home until it's fixed or closed; an older one comes back; its button fixes it.
+static void test_home_warning() {
+    start_app("home-warning");
+    EXPECT("ok none", "warning");
+    EXPECT("ok R-TP0 is off", "page home");
+    EXPECT("ok model |", "warning set model|The speech model didn't load|Pick another model.|Try again");
+    EXPECT("ok shortcut:listen |", "warning set shortcut:listen|Ctrl+Alt+L is taken|Another program.|Change shortcut");
+    EXPECT("ok info: Ctrl+Alt+L is taken \u00b7 Another program.: Change shortcut close | R-TP0 is off", "page home");
+    EXPECT("ok model |", "warning close");  // closed: the older one is back
+    EXPECT("ok none", "warning clear model");
+    EXPECT("ok R-TP0 is off", "page home");
+    EXPECT("ok shortcut:listen |", "warning set shortcut:listen|Ctrl+Alt+L is taken|Another program.|Change shortcut");
+    EXPECT("ok shortcut:listen |", "warning click");  // Change shortcut: to the Shortcuts page
+    EXPECT("ok page=shortcuts", "settings-page");
+    EXPECT("ok none", "warning clear shortcut:listen");
+    // greta's messages: the technical reason folded away under Details
+    EXPECT("ok listen |",
+           "warning set listen|There's no speech model yet|R-TP0 needs one.|Open Speech model|"
+           "No model file was found.");
+    EXPECT_HAS("ok info: There's no speech model yet \u00b7 R-TP0 needs one.: Open Speech model close details |",
+               "page home");
+    // Ben: the bar comes first on the keyboard, before Start: its button, Details, its ✕
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=home", "settings-page home");
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=Open Speech model", "settings-focus");
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=Details", "settings-focus");
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=Close: There's no speech model yet", "settings-focus");
+    EXPECT("ok listen |", "warning details");
+    EXPECT_HAS(
+        "ok info: There's no speech model yet \u00b7 R-TP0 needs one.: Open Speech model close details: No model "
+        "file was found. |",
+        "page home");
+    EXPECT("ok none", "warning clear listen");
+    EXPECT("ok model |", "warning set model|The speech model didn't start|Pick a smaller one.|Open Speech model");
+    EXPECT("err no such button on Home's warning bar", "warning details");  // no details: no fold
+    EXPECT("ok none", "warning clear model");
+}
+
 static void test_shortcuts_page() {
     start_app("shortcuts");
     EXPECT("ok debug=Ctrl+Alt+U", "plugin-setting shortcuts debug");
@@ -896,7 +937,10 @@ static void test_about_page() {
     // a test.
     EXPECT("ok visible=0", "report");
     EXPECT(
-        "ok visible=1 continue=off | What went wrong?: area | What's sent with it: expander | : button button accent",
+        "ok visible=1 continue=off | info: Your report goes to GitHub, where anyone can read it. It never includes "
+        "what was said, your files or your devices' names. Posting needs a free GitHub account. No account? Press "
+        "Copy the report and give it to someone who has one.: | What went wrong?: area | What's sent with it: "
+        "expander | : button button accent",
         "report show");
     EXPECT("err nothing to copy yet", "report copy");
     // Opened: exactly the text that goes into Details, read-only, under its one-line summary (greta).
@@ -1153,6 +1197,7 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
               RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker);
               RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_home_page); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
-              RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_home_page); RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept);)

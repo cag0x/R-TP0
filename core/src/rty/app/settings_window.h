@@ -80,6 +80,10 @@ public:
     std::function<void(const Palette&)> on_theme;
     /// Called after the theme changed, with the theme (its [subtitle] is "From the theme"), after on_theme.
     std::function<void(const presets::Preset&)> on_theme_preset;
+    /// IPC `warning click|close|details`: Home's warning bar's button, ✕ or "Details", as the user would click it.
+    /// @param which "button", "close" or "details".
+    /// @return False if Home or the button isn't there.
+    bool click_warning(const std::string& which) { return home_ && home_->click_warning(which); }
     /// Applies a setup picked on Home, by its id, as the tray does.
     std::function<void(const std::string&)> on_setup;
     /// What Speech model's cards ask the app; set before the engine's page comes.
