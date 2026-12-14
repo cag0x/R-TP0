@@ -130,8 +130,9 @@ static void test_message_pill() {
         shot("prompt", "prompt Press Esc again to cancel the download");
         shot("warning", std::string("warning ") + warning);
     }
-    EXPECT_HAS(std::string("balloon=") + warning, "tray");  // a warning also goes to the tray
-    EXPECT("ok", "pill info hint");                         // the warning is under 4 s old: it stays
+    EXPECT_HAS(" balloon=", "tray");  // no balloon: the tray's badge is the lasting sign (a warning's state)
+    TEST_ASSERT_TRUE(send("tray").find(warning) == std::string::npos);
+    EXPECT("ok", "pill info hint");  // the warning is under 4 s old: it stays
     EXPECT_HAS("ok kind=warning", "pill");
     EXPECT("ok", "pill progress 0.5 Downloading");
     EXPECT("ok", "pill prompt Press Esc again to quit");  // a prompt replaces the warning: the user asked for it
@@ -148,12 +149,41 @@ static void test_message_pill() {
 // close of the settings window says the app still runs.
 static void test_tray() {
     start_app("tray");
-    EXPECT("ok tip=R-TP0: off balloon=", "tray");
+    EXPECT("ok badge=none tip=R-TP0: off balloon=", "tray");
+    EXPECT("ok", "tray icon " + tmp("tray-none.png"));
     EXPECT(
-        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
-        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | "
+        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Use R-TP0 for > [(o) Games and "
+        "videos, VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | "
         "Report a problem\u2026 | Quit R-TP0",
         "tray menu");
+    // Its state (greta's #54 "Status on the tray icon"): one badge, error > warning > update; the problem's line
+    // first in the menu, opening Home with its bar; the badge stays until the problem is fixed, closed bar or not.
+    EXPECT("ok", "tray update 0.2.0");
+    EXPECT("ok badge=update tip=R-TP0: version 0.2.0 is out balloon=", "tray");
+    EXPECT("ok", "tray icon " + tmp("tray-update.png"));
+    EXPECT_HAS("ok shortcut:listen",
+               "warning set shortcut:listen|Ctrl+Alt+L is taken by another app|Pick another.|Change shortcut");
+    EXPECT("ok badge=warning tip=R-TP0: Ctrl+Alt+L is taken by another app balloon=", "tray");
+    EXPECT("ok", "tray icon " + tmp("tray-warning.png"));
+    EXPECT_HAS("ok Ctrl+Alt+L is taken by another app… | Update to 0.2.0… | - | Start listening", "tray menu");
+    EXPECT("ok", "tray menu open");
+    Sleep(300);
+    EXPECT("ok", "screenshot menu " + tmp("tray-menu-warning.png"));
+    EXPECT("ok", "tray menu close");
+    EXPECT_HAS("ok listen", "warning set listen|Couldn't start listening|The sound device isn't there.|Try again");
+    EXPECT_HAS("ok badge=error tip=R-TP0: Couldn't start listening", "tray");
+    EXPECT("ok", "tray icon " + tmp("tray-error.png"));
+    EXPECT_HAS("ok", "warning close");  // Home's ✕ hides the bar only
+    EXPECT_HAS("ok badge=error", "tray");
+    EXPECT("ok", "tray menu problem");
+    EXPECT_HAS("settings=visible", "state");
+    EXPECT("ok page=home", "settings-page");
+    EXPECT("ok settings=hidden", "settings hide");
+    EXPECT_HAS("ok", "warning clear listen");  // fixed: the warning before it shows again
+    EXPECT_HAS("ok badge=warning", "tray");
+    EXPECT_HAS("ok", "warning clear shortcut:listen");
+    EXPECT("ok", "tray update none");
+    EXPECT("ok badge=none tip=R-TP0: off balloon=", "tray");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
     EXPECT_HAS("| Subtitles on screen |", "tray menu");
@@ -162,8 +192,9 @@ static void test_tray() {
     EXPECT("ok", "tray open");  // a double-click
     EXPECT_HAS("settings=visible", "state");
     EXPECT("ok settings=hidden", "settings close");
-    EXPECT("ok tip=R-TP0: off balloon=R-TP0 is still running. Double-click its icon here to open the settings.",
-           "tray");
+    EXPECT(
+        "ok badge=none tip=R-TP0: off balloon=R-TP0 is still running. Double-click its icon here to open the settings.",
+        "tray");
     EXPECT("ok", "tray menu settings");
     EXPECT_HAS("settings=visible", "state");
     EXPECT("ok", "tray menu debug");
@@ -174,7 +205,7 @@ static void test_tray() {
     start_app("tray", true);  // the close hint was shown once: not again
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok settings=hidden", "settings close");
-    EXPECT("ok tip=R-TP0: off balloon=", "tray");
+    EXPECT("ok badge=none tip=R-TP0: off balloon=", "tray");
 }
 
 // A place saved before the app was DPI aware is in pixels at 100 %: scaled once to real ones (here 150 %, --dpi 144).

@@ -11,17 +11,19 @@ namespace rty::app {
 
 static const UINT TRAY_ID = 1;  ///< our one icon's id
 
-/// The app icon (logo C2, app.rc) at the small icon size.
+/// An icon of app.rc (the logo C2, or it with a badge) at the small icon size the screen's scaling asks for.
+/// @param resource Its id.
 /// @return The icon.
-static HICON load_icon() {
+static HICON load_icon(int resource) {
     int size = GetSystemMetrics(SM_CXSMICON);
     HICON icon = nullptr;
-    LoadIconWithScaleDown(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(RTY_IDI_APP), size, size, &icon);
+    LoadIconWithScaleDown(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), size, size, &icon);
     return icon;
 }
 
 Tray::Tray(HWND owner, const std::wstring& tip) : owner_(owner), tip_(tip) {
-    icon_ = load_icon();
+    icon_ = load_icon(RTY_IDI_APP);
+    icon_id_ = RTY_IDI_APP;
     taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
     add();
 }
@@ -58,6 +60,19 @@ void Tray::set_tip(const std::wstring& tip) {
     d.uFlags = NIF_TIP | NIF_SHOWTIP;
     wcsncpy(d.szTip, tip_.c_str(), std::size(d.szTip) - 1);
     Shell_NotifyIconW(NIM_MODIFY, &d);
+}
+
+void Tray::set_icon(int resource) {
+    if (resource == icon_id_) return;
+    HICON icon = load_icon(resource);
+    if (!icon) return;
+    NOTIFYICONDATAW d = data();
+    d.uFlags = NIF_ICON;
+    d.hIcon = icon;
+    Shell_NotifyIconW(NIM_MODIFY, &d);
+    DestroyIcon(icon_);
+    icon_ = icon;
+    icon_id_ = resource;
 }
 
 void Tray::balloon(const std::wstring& text) {

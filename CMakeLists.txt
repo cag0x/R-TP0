@@ -8,7 +8,7 @@ include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's 
 
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
-    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/app/find.cpp core/src/rty/app/pill.cpp core/src/rty/app/warnings.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
+    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/app/find.cpp core/src/rty/app/pill.cpp core/src/rty/app/warnings.cpp core/src/rty/app/tray_status.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
 target_link_libraries(rty_host PUBLIC rty_core)
 
 add_executable(r-tp0 WIN32
@@ -45,7 +45,7 @@ include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/gen
 set_source_files_properties(core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
 # app.rc also embeds app.manifest (DPI awareness): a change to it must rebuild the resource.
 set_source_files_properties(core/src/rty/app/app.rc PROPERTIES OBJECT_DEPENDS
-                            "${RTY_ICON};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest")
+                            "${RTY_ICON};${RTY_TRAY_ICONS};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest")
 
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.

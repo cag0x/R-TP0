@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <mask id="m"><rect width="16" height="16" fill="#fff"/><path d="M12.25 6.3L17.6 16.4H6.9Z" fill="#000" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></mask>
+  <g mask="url(#m)"><rect width="16" height="16" rx="3.5" fill="#1a86e8"/>
+  <g fill="#fff"><rect x="2" y="5" width="1.8" height="5"/><rect x="4.8" y="3.5" width="1.8" height="8"/><rect x="7.6" y="6.2" width="1.8" height="2.6"/><rect x="10.4" y="6.7" width="3.6" height="1.6"/></g>
+  <rect x="2" y="12.5" width="12" height="1.6" fill="#0b2545" opacity=".6"/></g>
+  <path d="M12.25 8.1L16 15.4H8.5Z" fill="#ffb900" stroke="#ffb900" stroke-width=".8" stroke-linejoin="round"/>
+</svg>

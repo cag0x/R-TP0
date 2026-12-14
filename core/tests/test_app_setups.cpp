@@ -31,7 +31,8 @@ static void test_setups() {
     EXPECT("ok *games Games and videos: ", "setups");
     EXPECT_HAS("| custom My own settings: ", "setups");
     EXPECT_HAS(
-        "| [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, VRChat, Meetings and calls, -, "
+        "| [x] Subtitles on screen | Move subtitle | Use R-TP0 for > [(o) Games and videos, VRChat, Meetings and "
+        "calls, -, "
         "~My own settings~] | - |",
         "tray menu");
     EXPECT("ok vrchat", "setup vrchat");
@@ -40,7 +41,8 @@ static void test_setups() {
     EXPECT("err no tray menu entry setup:custom", "tray menu setup:custom");  // greyed out
     EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
     EXPECT("ok", "tray menu setup:meetings");
-    EXPECT("ok tip=R-TP0: off balloon=Meetings and calls: no subtitle on screen; what's said is saved in " + dir + ".",
+    EXPECT("ok badge=none tip=R-TP0: off balloon=Meetings and calls: no subtitle on screen; what's said is saved in " +
+               dir + ".",
            "tray");
     EXPECT_HAS("visible=0", "state");
     EXPECT("ok meetings", "setup");

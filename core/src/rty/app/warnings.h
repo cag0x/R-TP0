@@ -32,6 +32,9 @@ void clear_warning(const std::string& id);
 /// Hides a warning the user closed (Home's ✕) until it happens again (set_warning).
 /// @param id Its id.
 void dismiss_warning(const std::string& id);
+/// The newest warning not fixed, closed on Home or not: the tray's badge stays until it's fixed.
+/// @return It, or nullptr; valid until the warnings change.
+const Warning* newest_warning();
 /// The newest warning neither fixed nor closed.
 /// @return It, or nullptr; valid until the warnings change.
 const Warning* current_warning();

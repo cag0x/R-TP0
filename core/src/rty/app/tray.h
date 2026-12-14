@@ -51,6 +51,15 @@ public:
     /// The tooltip.
     /// @return The text.
     const std::wstring& tip() const { return tip_; }
+    /// Changes the icon, if it changed: the logo, or the logo with a badge.
+    /// @param resource Its icon's id in app.rc: RTY_IDI_APP, RTY_IDI_TRAY_WARNING, _ERROR or _UPDATE.
+    void set_icon(int resource);
+    /// The icon's id in app.rc.
+    /// @return It.
+    int icon_id() const { return icon_id_; }
+    /// The icon (tests save it as a picture).
+    /// @return It; the tray keeps it.
+    HICON icon() const { return icon_; }
     /// Shows a notification from the icon.
     /// @param text What it says.
     void balloon(const std::wstring& text);
@@ -77,6 +86,7 @@ private:
 
     HWND owner_;                ///< gets the icon's messages
     HICON icon_ = nullptr;      ///< the icon
+    int icon_id_ = 0;           ///< its id in app.rc
     std::wstring tip_;          ///< the tooltip
     std::wstring balloon_;      ///< the last notification
     UINT taskbar_created_ = 0;  ///< "TaskbarCreated": Explorer restarted, the icon must be added again

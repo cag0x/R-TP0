@@ -79,6 +79,8 @@ const Warning* current_warning() {
 
 bool is_error(const std::string& id) { return id == "listen" || id == "model"; }
 
+const Warning* newest_warning() { return s_warnings.empty() ? nullptr : &s_warnings.back().warning; }
+
 void on_warnings(std::function<void()> listener) { s_listeners.push_back(std::move(listener)); }
 
 }  // namespace rty::app
