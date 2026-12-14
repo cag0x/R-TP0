@@ -18,8 +18,6 @@ Games, calls, videos: R-TP0 listens and shows what is said, in English or in the
   <img src="assets/screenshots/subtitle.png" width="100%" alt="An English subtitle at the bottom of the screen">
 </p>
 
-> **Early test version.** R-TP0 0.1.0 works, but expect rough edges.
-
 - **Works with any sound:** a game, VRChat, a call, a video, or your microphone.
 - **About 99 languages**, shown in English or as spoken.
 - **Stays on your PC:** no account, no subscription, no cloud. Nothing you hear or say leaves your computer.

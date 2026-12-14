@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(r-tp0 VERSION 0.1.0 LANGUAGES C CXX RC)
+project(r-tp0 VERSION 1.0.0 LANGUAGES C CXX RC)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
