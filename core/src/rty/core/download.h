@@ -70,6 +70,14 @@ private:
 /// @return The text.
 std::string describe(uint64_t got, uint64_t total, double bytes_per_second);
 
+/// The time a download has left, in words, for the subtitle's pill: `about 2 minutes left`, `about 1 minute left`,
+/// `less than a minute left`.
+/// @param got Bytes so far.
+/// @param total The size.
+/// @param bytes_per_second Rate::bytes_per_second().
+/// @return The text; "" if unknown (no size or no rate yet).
+std::string time_left(uint64_t got, uint64_t total, double bytes_per_second);
+
 /// @}
 
 }  // namespace rty::download

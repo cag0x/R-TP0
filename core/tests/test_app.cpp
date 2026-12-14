@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include "app_test.h"
+#include "rty/app/pill.h"
 #include "rty/plugins/plugin_api.h"
 
 using app_test::send;
@@ -25,7 +26,10 @@ static void test_starts_with_plugins() {
     EXPECT("ok " RTY_VERSION, "version");
     EXPECT("ok visible=1 topmost=1", "state");
     EXPECT_HAS("settings=hidden", "state");
-    EXPECT_HAS("text=R-TP0 is running. Press Ctrl+Alt+U to open the settings.", "state");  // first start: the hint
+    // First start: the hint, on the pill above the subtitle; the subtitle stays empty.
+    EXPECT_HAS("ok kind=info text=R-TP0 is running. Press Ctrl+Alt+U to open Settings.", "pill");
+    std::string state = send("state");
+    TEST_ASSERT_TRUE_MESSAGE(state.size() >= 5 && state.compare(state.size() - 5, 5, "text=") == 0, state.c_str());
     EXPECT("ok page=home", "settings-page");  // opens on the user's settings, not the log
     std::string plugins = send("plugins");
     using rty::plugins::ABI_VERSION;  // bad-abi is built for the next one
@@ -79,6 +83,65 @@ static void test_compat_win10() {
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok text_font=Segoe UI | icon_font=Segoe MDL2 Assets | frame=flat", "shell");
     EXPECT("ok", "screenshot settings " + tmp("app-win10.png"));
+    EXPECT("ok", "pill clear");  // the start hint
+    EXPECT("ok", "pill progress 0.42 Downloading the speech model · 42% · about 2 minutes left");
+    // With Settings in front the pill leaves progress out (it shows it itself), but Windows won't let a test bring
+    // a window to the front: that's a human step. Hidden, the pill shows it.
+    EXPECT_HAS("ok settings=hidden", "settings hide");
+    Sleep(700);  // the pill looks at the window in front twice a second
+    EXPECT_HAS("progress=42% shown=1", "pill");
+    EXPECT("ok", "screenshot pill " + tmp("pill-progress-win10.png"));
+}
+
+// The message pill above the subtitle (SPEC §5): each kind in both themes, for the PR's screenshots; info doesn't
+// replace a young warning; a warning also goes to the tray; progress stays until it ends.
+static void test_message_pill() {
+    start_app("pill");
+    // Never bigger than the subtitle: 16 px text at the default 28 pt, the subtitle's own size at the smallest, 8 pt.
+    // Each pill and the subtitle under it are saved for the PR, to be put together as they show.
+    EXPECT("ok", "text Hello there");
+    int heights[2];
+    for (int size : {28, 8}) {
+        EXPECT("ok font_size=" + std::to_string(size), "set font_size " + std::to_string(size));
+        std::string at = tmp("pill-over-" + std::to_string(size));
+        EXPECT("ok", "screenshot subtitle " + at + "-subtitle.png");
+        for (std::string show :
+             {"info Speech model ready", "progress 0.42 Downloading the speech model · 42% · about 2 minutes left"}) {
+            EXPECT("ok", "pill clear");
+            EXPECT("ok", "pill " + show);
+            std::string state = send("pill"), kind = show.substr(0, show.find(' '));
+            heights[size == 8] = std::stoi(state.substr(state.find("height=") + 7));
+            EXPECT("ok", "screenshot pill " + at + "-" + kind + ".png");
+        }
+    }
+    TEST_ASSERT_LESS_THAN(heights[0], heights[1]);
+    EXPECT("ok font_size=28", "set font_size 28");
+    const char* warning = "Ctrl+Alt+L is taken by another app. Pick other keys for Start or stop listening.";
+    for (const char* theme : {"light", "dark"}) {
+        EXPECT_HAS(std::string("ok theme=") + theme, std::string("theme ") + theme);
+        auto shot = [&](const std::string& kind, const std::string& show) {
+            EXPECT("ok", "pill clear");
+            EXPECT("ok", "pill " + show);
+            EXPECT_HAS("ok kind=" + kind + " text=", "pill");
+            EXPECT("ok", "screenshot pill " + tmp("pill-" + kind + "-" + theme + ".png"));
+        };
+        shot("info", "info Speech model ready");
+        shot("progress", "progress 0.42 Downloading the speech model · 42% · about 2 minutes left");
+        shot("prompt", "prompt Press Esc again to cancel the download");
+        shot("warning", std::string("warning ") + warning);
+    }
+    EXPECT_HAS(std::string("balloon=") + warning, "tray");  // a warning also goes to the tray
+    EXPECT("ok", "pill info hint");                         // the warning is under 4 s old: it stays
+    EXPECT_HAS("ok kind=warning", "pill");
+    EXPECT("ok", "pill progress 0.5 Downloading");
+    EXPECT("ok", "pill prompt Press Esc again to quit");  // a prompt replaces the warning: the user asked for it
+    EXPECT_HAS("ok kind=prompt", "pill");
+    Sleep(3200);
+    EXPECT_HAS("ok kind=progress text=Downloading progress=50%", "pill");  // the progress comes back
+    EXPECT("ok", "pill end");
+    EXPECT("ok none", "pill");
+    EXPECT("err usage: pill", "pill sideways");
+    EXPECT("err usage: pill progress", "pill progress soon");
 }
 
 // The tray icon (issue #77): always there, its menu follows the app, double-click opens the settings, and the first
@@ -131,7 +194,7 @@ static void test_place_migrates() {
 
 static void test_ipc_token() {
     start_app("token");
-    std::wstring file = app_test::local_dir() + L"\\ipc-token";
+    std::wstring file = app_test::local_dir() + L"\\ipc-token" + app_test::suffix();
     std::string token = app_test::read_file(file);
     TEST_ASSERT_EQUAL(64, token.size());  // 256 random bits, in hex
     app_test::write_file(file, "wrong");
@@ -148,33 +211,40 @@ static void test_ipc_token() {
 static void test_second_copy_on_its_own_port() {
     start_app("port-a");
     PROCESS_INFORMATION first = app_test::g_proc;
+    unsigned short port = (unsigned short)(app_test::port() + 100);  // still clear of another test run's port
+    std::wstring b = std::to_wstring(port);
     std::wstring dir = app_test::build_dir() + L"\\tmp\\app-port-b";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
-    DWORD started = app_test::launch(L"--ipc-port 47801 --plugin-dir \"" + app_test::build_dir() +
+    ipc_set_port(port);
+    bool taken = send("ping") != "err no running instance";  // someone else's copy: never drive or quit it
+    ipc_set_port(app_test::port());
+    if (taken) TEST_IGNORE_MESSAGE("another R-TP0 answers on the second copy's port");
+    DWORD started = app_test::launch(L"--ipc-port " + b + L" --plugin-dir \"" + app_test::build_dir() +
                                          L"\\test-plugins\" --settings-dir \"" + dir + L"\"",
                                      0);
     PROCESS_INFORMATION second = app_test::g_proc;
     app_test::g_proc = first;
-    ipc_set_port(47801);
+    ipc_set_port(port);
     for (int i = 0; i < 100 && send("ping") != "ok pong"; ++i) Sleep(100);
     std::string pong = send("ping");
-    DWORD sent = app_test::launch(L"--ipc-port 47801 --send ping", 10000);
-    std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-47801");
-    std::string log = app_test::read_file(app_test::local_dir() + L"\\run-47801.log");
+    DWORD sent = app_test::launch(L"--ipc-port " + b + L" --send ping", 10000);
+    std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-" + b);
+    std::string log = app_test::read_file(app_test::local_dir() + L"\\run-" + b + L".log");
     send("quit");
-    ipc_set_port(IPC_PORT);
+    ipc_set_port(app_test::port());
     if (second.hProcess) {
         if (WaitForSingleObject(second.hProcess, 10000) != WAIT_OBJECT_0) TerminateProcess(second.hProcess, 1);
         CloseHandle(second.hProcess);
     }
     TEST_ASSERT_EQUAL_MESSAGE(STILL_ACTIVE, started, "the second copy didn't start");
     ASSERT_STR("ok pong", pong.c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(0, sent, "--ipc-port 47801 --send ping");
+    TEST_ASSERT_EQUAL_MESSAGE(0, sent, "--ipc-port <port> --send ping");
     TEST_ASSERT_EQUAL(64, token.size());
-    TEST_ASSERT_TRUE_MESSAGE(log.find("IPC on 127.0.0.1:47801") != std::string::npos, "run-47801.log");
-    EXPECT("ok pong", "ping");  // the first copy, on the default port
-    TEST_ASSERT_TRUE(app_test::log_has("IPC on 127.0.0.1:47800"));
+    TEST_ASSERT_TRUE_MESSAGE(log.find("IPC on 127.0.0.1:" + std::to_string(port)) != std::string::npos,
+                             "the second copy's run log");
+    EXPECT("ok pong", "ping");  // the first copy, on its own port
+    TEST_ASSERT_TRUE(app_test::log_has("IPC on 127.0.0.1:" + std::to_string(app_test::port())));
 }
 
 static void test_capture_loopback() {
@@ -1035,8 +1105,9 @@ static void test_settings_are_kept() {
     EXPECT("ok post_ms=700", "plugin-setting listening post_ms 700");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug alt+ctrl+f11");
     EXPECT("ok echo-output running", "output echo-output on");
-    EXPECT("ok", "key esc");  // the first Esc only asks...
+    EXPECT("ok", "key esc");  // the first Esc only asks, on the pill...
     EXPECT_HAS("exit_prompt=1 text=", "state");
+    EXPECT_HAS("ok kind=prompt text=Press Esc again to quit", "pill");
     EXPECT("ok pong", "ping");  // ...and the app keeps running
     Sleep(3500);
     EXPECT_HAS("exit_prompt=0 text=", "state");  // the prompt timed out
@@ -1068,7 +1139,7 @@ static void test_settings_are_kept() {
 }
 
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_compat_win10);
-              RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
+              RUN_TEST(test_message_pill); RUN_TEST(test_tray); RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token);
               RUN_TEST(test_second_copy_on_its_own_port); RUN_TEST(test_capture_loopback);
               RUN_TEST(test_devices_by_driver); RUN_TEST(test_listening_and_lost_device);
               RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
