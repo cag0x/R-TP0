@@ -656,6 +656,13 @@ static void test_plugin_settings_page() {
         "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path button "
         "button | Echo \u203a Repeat: slider | Show advanced settings: toggle",
         "page echo-output");
+    // B1: drop-downs are still combo boxes, drawn as the kit: a 32 px box, 36 px items, 10 before the list scrolls;
+    // their items stay readable (CBS_HASSTRINGS) and a setting changed elsewhere shows in the box
+    EXPECT("ok box=32 item=36 visible=10 owner-drawn picked=Calm", "dropdown mood");
+    EXPECT("ok mood=happy", "plugin-setting echo-output mood happy");
+    EXPECT("ok box=32 item=36 visible=10 owner-drawn picked=Happy", "dropdown Mood");
+    EXPECT("ok mood=calm", "plugin-setting echo-output mood calm");
+    EXPECT("err no drop-down on row Loud", "dropdown Loud");
     EXPECT("ok advanced=on", "advanced echo-output on");
     EXPECT("ok loud=false", "plugin-setting echo-output loud false");  // Volume is nested under Loud: hidden
     EXPECT(
