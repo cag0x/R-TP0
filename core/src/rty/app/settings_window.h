@@ -49,7 +49,8 @@ public:
     void set_visible(bool visible);
     std::function<void(bool)> on_visible;  ///< after it's shown or hidden (the subtitle's edit mode follows it)
     std::function<void()> on_closed;       ///< after the user closed it (it's only hidden: the app keeps running)
-    std::function<void()> on_run_setup;    ///< About and help's "Run setup again" (the first run, issue #81)
+    std::function<void()> on_report;       ///< About and help's Report a problem: opens its window
+    std::function<void()> on_run_setup;    ///< About and help's Set up again (the first run, issue #81)
     /// Whether it is shown.
     /// @return True if it is visible.
     bool visible() const;

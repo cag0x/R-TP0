@@ -118,6 +118,17 @@ int text_width(HWND control, const std::wstring& text);
 /// @return The width in pixels.
 inline int check_width() { return MulDiv(16, (int)GetDpiForSystem(), 96); }
 
+/// Puts text on the clipboard (About's Copy details, Report a problem's Copy the report).
+/// @param owner The window that copies.
+/// @param text The text.
+/// @return False if the clipboard couldn't be opened or filled.
+bool copy_to_clipboard(HWND owner, const std::wstring& text);
+
+/// Makes a text control a polite live region (ARIA's role=status) and tells screen readers it changed, so Narrator
+/// reads its new text without moving the focus.
+/// @param control The text control, its new text already set.
+void announce(HWND control);
+
 /// @}
 
 }  // namespace rty::app

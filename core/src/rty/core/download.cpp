@@ -236,4 +236,11 @@ std::string describe(uint64_t got, uint64_t total, double bytes_per_second) {
     return out + b;
 }
 
+std::string time_left(uint64_t got, uint64_t total, double bytes_per_second) {
+    if (!total || bytes_per_second <= 0) return "";
+    int minutes = int((total - std::min(got, total)) / bytes_per_second / 60 + 0.5);
+    return minutes < 1 ? "less than a minute left"
+                       : "about " + std::to_string(minutes) + (minutes == 1 ? " minute left" : " minutes left");
+}
+
 }  // namespace rty::download

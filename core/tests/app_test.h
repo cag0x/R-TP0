@@ -1,7 +1,8 @@
 #pragma once
 // Tests that start the real app and drive it over IPC, as a user would (ctest label app). Each test case starts its
 // own app (start_app) and tearDown quits it, also after a failed check (Unity leaves the test with longjmp, so no
-// destructor would). The app is single-instance: these run one at a time, and fail if the user's own copy is up.
+// destructor would). The app is single-instance per IPC port: these run one at a time, and fail if the user's own copy
+// is up; with RTY_IPC_PORT set they use that port instead (port()), so several test runs can go at once.
 #include <windows.h>
 #include <cstdio>
 #include <filesystem>
@@ -25,6 +26,14 @@ inline std::wstring local_dir() {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     return std::wstring(local ? local : L".") + L"\\R-TP0";
 }
+// The app's IPC port for these tests: RTY_IPC_PORT if set, else the default; launch() and start_app() use it.
+inline unsigned short port() {
+    const char* v = getenv("RTY_IPC_PORT");
+    int n = v ? atoi(v) : 0;
+    return n > 0 && n < 65536 ? (unsigned short)n : IPC_PORT;
+}
+// What the app adds to its file names off the default port: run-<port>.log, ipc-token-<port>.
+inline std::wstring suffix() { return port() == IPC_PORT ? L"" : L"-" + std::to_wstring(port()); }
 inline std::string tmp(const std::string& name) { return rty::narrow(build_dir()) + "\\tmp\\" + name; }
 
 inline std::string send(const std::string& line) {
@@ -47,15 +56,18 @@ inline bool write_file(const std::wstring& path, const std::string& text) {
     fwrite(text.data(), 1, text.size(), f);
     return fclose(f) == 0;
 }
-inline std::string run_log() { return read_file(local_dir() + L"\\run.log"); }
+inline std::string run_log() { return read_file(local_dir() + L"\\run" + suffix() + L".log"); }
 inline bool log_has(const std::string& pattern) { return std::regex_search(run_log(), std::regex(pattern)); }
 
 inline PROCESS_INFORMATION g_proc{};
 inline std::wstring g_settings;  // the running app's settings folder
 
-// Runs the app; returns its exit code if it ends within ms, else STILL_ACTIVE (it's then the running app).
+// Runs the app, on port() unless args name a port; returns its exit code if it ends within ms, else STILL_ACTIVE (it's
+// then the running app).
 inline DWORD launch(const std::wstring& args, DWORD ms) {
-    std::wstring line = L"\"" + build_dir() + L"\\r-tp0.exe\" " + args;
+    bool own = port() != IPC_PORT && args.rfind(L"--ipc-port ", 0) != 0;
+    std::wstring line =
+        L"\"" + build_dir() + L"\\r-tp0.exe\" " + (own ? L"--ipc-port " + std::to_wstring(port()) + L" " : L"") + args;
     STARTUPINFOW si{sizeof si};
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return 9999;
@@ -79,12 +91,24 @@ inline void start_app(const std::string& name, bool keep = false, const std::wst
     std::error_code ec;
     if (!keep) std::filesystem::remove_all(g_settings, ec);
     std::filesystem::create_directory(build_dir() + L"\\tmp", ec);
+    ipc_set_port(port());
+    // Never drive (or, in tearDown, quit) a copy this test didn't start: the user's own, or another test run's.
+    if (!g_proc.hProcess)
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("err no running instance", send("ping").c_str(),
+                                         "another R-TP0 answers on this port: quit it, or set RTY_IPC_PORT");
     TEST_ASSERT_EQUAL_MESSAGE(STILL_ACTIVE,
                               launch(L"--plugin-dir \"" + build_dir() + L"\\" + plugins + L"\" --settings-dir \"" +
                                          g_settings + L"\" " + extra,
                                      0),
                               "the app didn't start");
-    for (int i = 0; i < 100 && send("ping") != "ok pong"; ++i) Sleep(100);
+    auto alive = [] { return g_proc.hProcess && WaitForSingleObject(g_proc.hProcess, 0) == WAIT_TIMEOUT; };
+    for (int i = 0; i < 100 && alive() && send("ping") != "ok pong"; ++i) Sleep(100);
+    // It ended at once (its port taken): nothing more is sent, so no other copy is driven or quit.
+    if (!alive()) {
+        CloseHandle(g_proc.hProcess);
+        g_proc = {};
+        TEST_FAIL_MESSAGE("the app ended at once: is another copy on this port?");
+    }
     for (int i = 0; i < 100 && send("plugins") == "err still starting"; ++i) Sleep(100);
     TEST_ASSERT_EQUAL_STRING_MESSAGE("ok pong", send("ping").c_str(), "the app doesn't answer (is another copy up?)");
 }
