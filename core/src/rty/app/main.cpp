@@ -5,6 +5,8 @@
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/settings_window.h"
+#include "rty/app/report.h"
+#include "rty/app/report_window.h"
 #include "rty/app/tray.h"
 #include "rty/app/shell.h"
 #include "rty/app/ipc.h"
@@ -22,6 +24,7 @@
 #include "rty/core/audio_play.h"
 #include "rty/app/first_run.h"
 #include "rty/app/screenshot.h"
+#include "rty/app/pill.h"
 #include "rty/app/setups.h"
 #include "rty/core/audio_capture.h"
 #include "rty/core/audio_file.h"
@@ -40,6 +43,8 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <optional>
+#include <sstream>
 #include <thread>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -54,9 +59,7 @@
 static const UINT_PTR QUIT_TIMER = 1;         ///< IPC `quit`: closes the window once the reply is sent
 static const UINT_PTR EXIT_PROMPT_TIMER = 2;  ///< hides the Esc prompt after EXIT_PROMPT_MS
 static const UINT EXIT_PROMPT_MS = 3000;      ///< how long a first Esc waits for the second
-static const wchar_t* const EXIT_PROMPT = L"Press Esc again to exit";  ///< the subtitle after a first Esc
 /// The subtitle after a first Esc while a model downloads: then Esc Esc cancels the download, not the app.
-static const wchar_t* const CANCEL_PROMPT = L"A model is downloading. Press Esc again to cancel the download";
 static const UINT_PTR CLOSE_HOVER_TIMER = 3;  ///< shows the close button once the mouse has been over the subtitle
 static const UINT_PTR SHAKE_TIMER = 4;        ///< steps the close button's shake
 static const UINT SHAKE_STEP_MS = 40;         ///< one step of the shake; SHAKE's steps take about 300 ms
@@ -86,15 +89,16 @@ static RECT g_bar_reset{};              ///< its Reset
 /// Draws the move bar and puts it under the subtitle; hides it out of move mode.
 /// @param hwnd The subtitle window.
 static void place_move_bar(HWND hwnd);
-static int g_exit_prompt = 0;  ///< a first Esc was pressed, the subtitle asks to confirm: 1 exit, 2 cancel the download
+static int g_exit_prompt = 0;  ///< a first Esc was pressed, the pill asks to confirm: 1 exit, 2 cancel the download
 static bool g_hover = false;   ///< the mouse is over the subtitle
 static bool g_close_shown = false;                       ///< the close button is up (after CLOSE_HOVER_MS of hover)
-static std::wstring g_text = L"hello world";             ///< the subtitle's text
+static std::wstring g_text;                              ///< the subtitle's text; none: nothing drawn
 static const rty::logging::Logger g_log("App");          ///< the app's logger
 static rty::render::Style g_style;                       ///< the subtitle's look, from [style]
 static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
 static rty::app::DebugWindow* g_debug_window = nullptr;  ///< the debug window, only with --debug
 static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; lives all of the message loop
+static rty::app::ReportWindow* g_report = nullptr;       ///< Report a problem's window; lives all of the message loop
 static rty::app::FirstRun* g_first_run = nullptr;        ///< the first run's window; lives all of the message loop
 static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
 /// The first-close notification (issue #54): closing the settings window doesn't quit, and nothing else says so.
@@ -113,8 +117,7 @@ static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, whe
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
 static const UINT_PTR LINGER_TIMER = 40;                     ///< drives the subtitle's linger time-out
 static const UINT_PTR DEVICE_TIMER = 41;                     ///< re-reads the audio device list
-static const UINT WM_PIPELINE_RESULT =
-    WM_APP + 10;                                 ///< lParam: a models::Result*; wParam 1: a status line (show_status)
+static const UINT WM_PIPELINE_RESULT = WM_APP + 10;          ///< lParam: a models::Result* for the outputs
 static const UINT WM_INPUT_APPLY = WM_APP + 11;  ///< the Input page changed: start, stop or restart listening
 
 /// The Input page: what to listen to, with which engine and model, and whether to listen now.
@@ -366,21 +369,30 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     return page;
 }
 
-/// Shows the app's own status (a download, a model loading) on the subtitle only: never sent to the other outputs (a
-/// VRChat chatbox would show it to everyone).
-/// @param r The line.
-static void show_status(const rty::models::Result& r) {
-    const auto* row = g_router ? g_router->find("on-screen") : nullptr;
-    if (row && row->running && g_on_screen) g_on_screen->on_result(r);
-}
+using rty::app::PillKind;
+static rty::app::Pill g_pill;             ///< the message pill's messages (SPEC §5): never sent to the outputs
+static HWND g_pill_window = nullptr;      ///< its layered popup above the subtitle: click-through, never activated
+static rty::render::Image g_pill_image;   ///< what it shows, for IPC `screenshot pill`
+static const UINT_PTR PILL_TIMER = 42;    ///< ends a short message; twice a second while progress shows
+static const UINT WM_PILL = WM_APP + 17;  ///< lParam: a PillMessage* from any thread (nullptr: progress ended)
 
-/// show_status() from any thread, after what's already queued for the subtitle (a download's progress).
-/// @param hwnd The subtitle window.
-/// @param text The line.
-/// @param flags PARTIAL: replaced by the next one; FINAL (the default): it stays a while, then fades.
-static void post_status(HWND hwnd, const std::string& text,
-                        uint32_t flags = rty::models::RESULT_FINAL | rty::models::RESULT_NEW_PARAGRAPH) {
-    PostMessageW(hwnd, WM_PIPELINE_RESULT, 1, (LPARAM) new rty::models::Result{text, flags});
+/// Shows a message on the pill above the subtitle, on the UI thread. A warning also goes to the tray as a
+/// notification and to the log.
+/// @param subtitle The subtitle window.
+/// @param kind Its kind.
+/// @param text What it says.
+/// @param ms How long it stays; 0: its kind's time (Pill).
+/// @param progress For progress: how far, 0..1, for its bar; negative: no bar.
+static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms = 0, float progress = -1);
+
+/// pill() from any thread.
+/// @param subtitle The subtitle window.
+/// @param kind Its kind.
+/// @param text What it says.
+/// @param ms How long it stays; 0: its kind's time.
+/// @param progress For progress: how far, 0..1; negative: no bar.
+static void post_pill(HWND subtitle, PillKind kind, const std::string& text, int ms = 0, float progress = -1) {
+    PostMessageW(subtitle, WM_PILL, (WPARAM)ms, (LPARAM) new rty::app::PillMessage{kind, text, progress});
 }
 
 /// The Input page's Model choice for a catalog model: its download entry, or its file's name if it was on disk at
@@ -403,7 +415,7 @@ static std::string model_choice(const std::string& name) {
 static bool start_fetch(HWND hwnd, const CatalogModel& m) {
     if (g_fetch.joinable()) {
         LOG_INFO(g_log, "not downloading %s: %s is already downloading", m.name.c_str(), g_fetching.c_str());
-        post_status(hwnd, "The model " + g_fetching + " is already downloading.");
+        pill(hwnd, PillKind::Info, "The speech model is already downloading", rty::app::Pill::SHORT_MS);
         return false;
     }
     LOG_INFO(g_log, "downloading the model %s from %s", m.name.c_str(), m.url.c_str());
@@ -420,7 +432,7 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
         // Shown once per percent, and once a second so a slow download still moves (its rate and time left).
         auto start = std::chrono::steady_clock::now();
         rty::download::Rate rate;
-        int shown = -1;
+        int shown = -1, logged = -1;
         double shown_at = -1;
         auto progress = [&](uint64_t got, uint64_t total) {
             double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -434,12 +446,22 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
                 std::lock_guard<std::mutex> lock(g_fetch_mutex);
                 g_fetch_state = "downloading " + state;
             }
-            post_status(hwnd, "Downloading the model " + state, rty::models::RESULT_PARTIAL);
+            if (percent / 10 != logged) {  // every 10%: the rate and the size are for the log, not the pill
+                logged = percent / 10;
+                LOG_INFO(g_log, "downloading %s", state.c_str());
+            }
+            // The pill says it in words, no abbreviations; the rate is in the log.
+            std::string left = rty::download::time_left(got, total, rate.bytes_per_second());
+            post_pill(
+                hwnd, PillKind::Progress,
+                "Downloading the speech model · " + std::to_string(percent) + "%" + (left.empty() ? "" : " · " + left),
+                0, total ? float(got) / float(total) : -1);
         };
         std::string why;
         rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why);
         PostMessageW(hwnd, WM_FETCH_DONE, 0,
                      (LPARAM) new std::string(why.empty() ? "" : "Couldn't download the model " + m.name + ": " + why));
+        // The pill words it for people; IPC `fetch` and the log keep the model's name.
     });
     return true;
 }
@@ -460,7 +482,16 @@ static bool cancel_fetch(HWND hwnd) {
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
         g_fetch_state = "cancelled";
     }
-    post_status(hwnd, "Download of " + g_fetching + " cancelled.");
+    // Its progress still queued is old now: dropped, so it can't come back after "Download cancelled".
+    MSG queued;
+    std::vector<rty::app::PillMessage> others;
+    while (PeekMessageW(&queued, hwnd, WM_PILL, WM_PILL, PM_REMOVE)) {
+        std::unique_ptr<rty::app::PillMessage> m((rty::app::PillMessage*)queued.lParam);
+        if (m && m->kind != PillKind::Progress) others.push_back(*m);
+    }
+    for (auto& m : others) pill(hwnd, m.kind, m.text, 0, m.progress);
+    g_pill.end_progress();
+    pill(hwnd, PillKind::Info, "Download cancelled", rty::app::Pill::SHORT_MS);
     g_fetching.clear();
     return true;
 }
@@ -514,6 +545,49 @@ static std::wstring details_text(const rty::plugins::Loader& plugins, const rty:
     for (auto& [k, v] : rty::presets::style_values(g_style)) t += "  style." + k + "=" + v + "\r\n";
     for (auto& line : window.plain_settings()) t += "  " + line + "\r\n";
     return widen(t);
+}
+
+/// What a report sends with it: Copy details' text (the latest warning goes on top once Home keeps it, #111).
+/// @return The text, UTF-8.
+static std::string report_details() {
+    rty::app::AboutPage* about = g_window ? g_window->about() : nullptr;
+    return about ? narrow(about->details()) : std::string();
+}
+
+/// IPC `report url "<what went wrong>"`: the URL Report a problem's Continue would open for that text; it opens
+/// nothing.
+/// @param arg The subcommand.
+/// @return The reply.
+static std::string report_command(const std::string& arg) {
+    if (!g_window || !g_window->about() || !g_report) return "err still starting";
+    auto unquote = [](std::string s) {
+        if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = s.substr(1, s.size() - 2);
+        return s;
+    };
+    if (arg.rfind("url ", 0) == 0)
+        return "ok " + rty::app::report::url(RTY_VERSION, unquote(arg.substr(4)), report_details());
+    rty::app::ReportWindow& w = *g_report;
+    if (arg == "show")
+        w.show(nullptr);
+    else if (arg == "close")
+        w.close();
+    else if (arg.rfind("type ", 0) == 0)
+        w.set_what(widen(unquote(arg.substr(5))));
+    else if (arg == "expand on" || arg == "expand off")
+        w.expand(arg == "expand on");
+    else if (arg == "copy") {  // copied: the rows follow, the line under the buttons with them
+        if (!w.visible()) return "err the report window is hidden";
+        if (!w.can_continue()) return "err nothing to copy yet";
+        if (!w.copy()) return "err clipboard busy";
+    } else if (arg == "url")
+        return w.visible() ? "ok " + w.url() : "err the report window is hidden";
+    else if (!arg.empty())
+        return "err usage: report [show|close|type \"<text>\"|expand on|off|copy|url [\"<text>\"]]";
+    std::string out = std::string("ok visible=") + (w.visible() ? "1" : "0");
+    if (!w.visible()) return out;
+    out += std::string(" continue=") + (w.can_continue() ? "on" : "off");
+    for (auto& l : w.describe()) out += " | " + l;
+    return out;
 }
 
 /// IPC `plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]`: the Plugins page. `link` answers
@@ -654,17 +728,22 @@ static void apply_input(HWND hwnd) {
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
     std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
-    if (!engine)
-        why = "No engine plugin is loaded.";
-    else if (!model && fetchable)
+    // The words are plain (Ada's messages spec); the technical reason goes to the log.
+    if (!engine) {
+        LOG_WARN(g_log, "no engine plugin is loaded");
+        why = "A part of R-TP0 is missing. The speech model plugin didn't load. Install R-TP0 again to bring it back.";
+    } else if (!model && fetchable) {
         return (void)start_fetch(hwnd, *fetchable);  // listening starts when it's in
-    else if (!model)
-        why = "No model file was found. Put a ggml-*.bin model in the models folder next to the app.";
-    else if (g_loaded_model != loaded) {
+    } else if (!model) {
+        LOG_WARN(g_log, "no model file %s in %s", g_input.model.c_str(), rty::narrow(g_models_dir).c_str());
+        why =
+            "There's no speech model yet. R-TP0 needs one to turn speech into text. Download one: Balanced takes "
+            "about 2 minutes.";
+    } else if (g_loaded_model != loaded) {
         // Loads on its own thread (seconds for big models); WM_MODEL_LOADED applies the Input page again.
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
         g_loaded_model.clear();
-        show_status({"Loading the model " + g_input.model, rty::models::RESULT_PARTIAL});
+        pill(hwnd, PillKind::Progress, "Loading the speech model…");
         g_load = std::thread([hwnd, engine, path = *model, loaded] {
             bool ok = engine->load(path);
             PostMessageW(hwnd, WM_MODEL_LOADED, ok, (LPARAM) new std::string(loaded));
@@ -683,7 +762,7 @@ static void apply_input(HWND hwnd) {
     LOG_WARN(g_log, "not listening: %s", why.c_str());
     g_input.listen = g_input_applied.listen = false;
     g_window->plugin_setting("input listen false");
-    MessageBoxW(hwnd, widen(why).c_str(), L"R-TP0", MB_ICONWARNING);
+    pill(hwnd, PillKind::Warning, why);  // never a box: it would pop up over a game
 }
 
 /// IPC `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
@@ -734,6 +813,74 @@ static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
     ReleaseDC(nullptr, screen);
 }
 
+/// Whether one of the app's own windows is in front (Settings, the first run): they show a download's progress
+/// themselves, so the pill doesn't repeat it (greta).
+/// @param subtitle The subtitle window, which doesn't count.
+/// @return True if so.
+static bool own_window_in_front(HWND subtitle) {
+    HWND front = GetForegroundWindow();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(front, &pid);
+    return front && front != subtitle && pid == GetCurrentProcessId();
+}
+
+/// Draws the pill as it is now and puts it just above the subtitle (below it if there's no room above), or hides it.
+/// It shows even while the subtitle is hidden: messages aren't subtitles.
+/// @param subtitle The subtitle window.
+static void refresh_pill(HWND subtitle) {
+    int64_t now = (int64_t)GetTickCount64();
+    std::optional<rty::app::PillMessage> m = g_pill.current(now);
+    int64_t next = g_pill.next_change(now);
+    if (m && m->kind == PillKind::Progress) {
+        // shortcut: polled twice a second, for the window in front; an event hook would be exact.
+        next = next < 0 ? 500 : std::min<int64_t>(next, 500);
+        if (own_window_in_front(subtitle)) m.reset();
+    }
+    KillTimer(subtitle, PILL_TIMER);
+    if (next >= 0) SetTimer(subtitle, PILL_TIMER, (UINT)std::max<int64_t>(next, 10), nullptr);
+    if (!m || !g_window) {
+        if (g_pill_window) ShowWindow(g_pill_window, SW_HIDE);
+        return;
+    }
+    if (!g_pill_window)  // click-through (a click meant for the game is never taken), never activated
+        g_pill_window =
+            CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                            L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    const rty::app::Palette& p = g_window->colors();
+    auto rgba = [](COLORREF c) { return rty::color::Rgba{GetRValue(c), GetGValue(c), GetBValue(c), 255}; };
+    rty::render::PillLook look{rgba(p.surface), rgba(p.border), rgba(p.text),
+                               rgba(m->kind == PillKind::Warning ? p.warn : p.accent), rgba(p.accent),
+                               g_window->fonts().text_face, g_window->fonts().icon_face, rty::app::px(100) / 100.0f,
+                               // never bigger than the subtitle: its size is in points, 4/3 px each at 100 %
+                               std::min(16.0f, g_style.font_size * 4.0f / 3.0f)};
+    // Segoe Fluent Icons / MDL2 Assets: Info, Warning, Download.
+    wchar_t icon = m->kind == PillKind::Warning ? 0xE7BA : m->progress >= 0 ? 0xE896 : 0xE946;
+    RECT r;
+    GetWindowRect(subtitle, &r);
+    // The subtitle's width, but no wider than 640 px at 100 % (Ben, Ada): a whole line over a game is long to read.
+    int width = std::min<int>(r.right - r.left, rty::app::px(640));
+    int lines = m->kind == PillKind::Warning ? 2 : 1;  // a warning's fix comes last: it wraps rather than being cut
+    rty::render::Image image = rty::render::draw_pill(widen(m->text), icon, m->progress, width, look, lines);
+    if (!g_pill_window || !image.bitmap) return;
+    DeleteObject(g_pill_image.bitmap);
+    g_pill_image = image;
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfoW(MonitorFromWindow(subtitle, MONITOR_DEFAULTTONEAREST), &mi);
+    int gap = rty::app::px(8), x = (r.left + r.right - image.width) / 2, y = r.top - gap - image.height;
+    if (y < mi.rcMonitor.top) y = r.bottom + gap;
+    show_image(g_pill_window, {x, y}, image);
+    SetWindowPos(g_pill_window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, float progress) {
+    if (!g_pill.show({kind, text, progress}, (int64_t)GetTickCount64(), ms)) return;
+    if (kind == PillKind::Warning) {  // also where it's seen after the pill is gone
+        LOG_WARN(g_log, "told the user: %s", text.c_str());
+        if (g_tray) g_tray->balloon(widen(text));
+    }
+    refresh_pill(subtitle);
+}
+
 /// Where a click hits the close button: 32 px square (issue #54), grown left and down from the drawn button so it
 /// stays clear of the resize edge on the right.
 /// @param width The subtitle's width in pixels.
@@ -751,10 +898,7 @@ static RECT close_area(int width) {
 static void relayout(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
-    const std::wstring& text = g_exit_prompt == 2            ? CANCEL_PROMPT
-                               : g_exit_prompt               ? EXIT_PROMPT
-                               : g_text.empty() && editing() ? EDIT_HINT
-                                                             : g_text;
+    const std::wstring& text = g_text.empty() && editing() ? EDIT_HINT : g_text;
     if (g_close_tip) {  // the tooltip's area follows the width
         TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, hwnd, 1, close_area(r.right - r.left)};
         SendMessageW(g_close_tip, TTM_NEWTOOLRECTW, 0, (LPARAM)&tool);
@@ -778,6 +922,11 @@ static void relayout(HWND hwnd) {
         rty::render::draw_move_frame(image, {GetRValue(a), GetGValue(a), GetBValue(a), 255}, g_style.scale);
     }
     if (g_close_shown) rty::render::draw_close_button(image, g_style, g_shake ? rty::app::px(SHAKE[g_shake - 1]) : 0);
+    DIBSECTION dib;
+    // No text: the box isn't drawn, but the window stays (shown, sized): its see-through pixels let every click
+    // through.
+    if (text.empty() && !g_close_shown && GetObject(image.bitmap, sizeof dib, &dib))
+        memset(dib.dsBm.bmBits, 0, (size_t)image.width * image.height * 4);
     DeleteObject(g_image.bitmap);
     g_image = image;
 
@@ -808,7 +957,8 @@ static const char* default_keys(const std::string& key) {
         if (key == s.key) return s.default_combo;
     return "";
 }
-static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;  ///< wParam: index into SHORTCUTS; told after the page is up
+/// wParam: index into SHORTCUTS; lParam: a std::string*, its keys; told after the page is up
+static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;
 
 /// The Shortcuts page: a hotkey field per SHORTCUTS entry.
 /// @param hwnd The window the hotkeys are registered to.
@@ -830,7 +980,7 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
             if (!rty::hotkey::parse(value, c, why) || !c.vk) return;  // none
             if (RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) return;
             LOG_WARN(g_log, "%s (%s) is already taken by another app", value.c_str(), SHORTCUTS[i].label);
-            PostMessageW(hwnd, WM_SHORTCUT_TAKEN, i, 0);
+            PostMessageW(hwnd, WM_SHORTCUT_TAKEN, i, (LPARAM) new std::string(value));
         }
     };
     return page;
@@ -1334,7 +1484,7 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     return out + (" anchor_x=" + name(s.x) + " anchor_y=" + name(s.y));
 }
 
-/// Esc once shows a prompt in the subtitle; Esc again within EXIT_PROMPT_MS exits, or, if a model was downloading at
+/// Esc once shows a prompt on the pill; Esc again within EXIT_PROMPT_MS exits, or, if a model was downloading at
 /// the first Esc, cancels the download (the app stays).
 /// @param hwnd The subtitle window.
 static void on_escape(HWND hwnd) {
@@ -1343,7 +1493,6 @@ static void on_escape(HWND hwnd) {
         g_exit_prompt = 0;
         LOG_INFO(g_log, "download cancel confirmed with Esc");
         cancel_fetch(hwnd);  // nothing if it ended meanwhile
-        relayout(hwnd);
         return;
     }
     if (g_exit_prompt) {
@@ -1353,7 +1502,9 @@ static void on_escape(HWND hwnd) {
     }
     g_exit_prompt = g_fetch.joinable() ? 2 : 1;
     SetTimer(hwnd, EXIT_PROMPT_TIMER, EXIT_PROMPT_MS, nullptr);
-    relayout(hwnd);
+    pill(hwnd, PillKind::Prompt,
+         g_exit_prompt == 2 ? "Press Esc again to cancel the download" : "Press Esc again to quit",
+         (int)EXIT_PROMPT_MS);
 }
 
 /// The tray's tooltip: whether R-TP0 listens.
@@ -1414,6 +1565,7 @@ static std::vector<rty::app::TrayItem> tray_menu() {
     items.push_back({"settings", L"Settings", L"", false, true});
     if (g_debug_window) items.push_back({"debug", L"Debug window"});
     items.push_back({});
+    items.push_back({"report", L"Report a problem\u2026"});
     items.push_back({"quit", L"Quit R-TP0"});
     return items;
 }
@@ -1433,6 +1585,8 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
         g_debug_window->set_visible(true);
     else if (id.rfind("setup:", 0) == 0 && id != std::string("setup:") + rty::app::CUSTOM_SETUP)
         tray_setup(id.substr(6));
+    else if (id == "report" && g_report)
+        g_report->show(nullptr);
     else if (id == "quit")
         SetTimer(hwnd, QUIT_TIMER, 0, nullptr);  // same path as `quit`; not while the menu's call is on the stack
     else
@@ -1502,6 +1656,38 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return "ok";
     }
     if (name == "get" || name == "set") return style_command(hwnd, name == "set", arg);
+    // The message pill: what it says; `pill <kind> [<0..1>] <text>` shows one; `pill end` ends the progress, `pill
+    // clear` everything.
+    if (name == "pill") {
+        static const char* const KINDS[] = {"info", "progress", "prompt", "warning"};
+        if (arg.empty() || arg == "state") {
+            auto m = g_pill.current((int64_t)GetTickCount64());
+            if (!m) return "ok none";
+            std::string out = std::string("ok kind=") + KINDS[(int)m->kind] + " text=" + m->text;
+            if (m->progress >= 0) out += " progress=" + std::to_string((int)std::lround(m->progress * 100)) + "%";
+            out += " shown=" + std::string(g_pill_window && IsWindowVisible(g_pill_window) ? "1" : "0");
+            return out + " height=" + std::to_string(g_pill_image.height);  // follows the subtitle's size
+        }
+        if (arg == "end" || arg == "clear") {
+            arg == "end" ? g_pill.end_progress() : g_pill.clear();
+            refresh_pill(hwnd);
+            return "ok";
+        }
+        std::istringstream in(arg);
+        std::string kind;
+        in >> kind;
+        for (int k = 0; k < 4; ++k) {
+            if (kind != KINDS[k]) continue;
+            float progress = -1;
+            if (k == (int)PillKind::Progress && !(in >> progress)) return "err usage: pill progress <0..1> <text>";
+            std::string text;
+            std::getline(in >> std::ws, text);
+            if (text.empty()) return "err no text";
+            pill(hwnd, (PillKind)k, text, 0, progress);
+            return "ok";
+        }
+        return "err usage: pill [state | end | clear | info|prompt|warning <text> | progress <0..1> <text>]";
+    }
     if (name == "shell") {  // what the settings window was made with: fonts and frame (Windows 11 or 10 paths)
         const auto& f = g_window->fonts();
         return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
@@ -1566,13 +1752,16 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
                       : which == "picker"   ? g_window->picker_hwnd()
                       : which == "anchors"  ? g_anchor_window
+                      : which == "pill"     ? g_pill_window
                       : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
                       : which == "tip"      ? g_close_tip
                       : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
                       : which == "movebar"  ? g_move_bar
+                      : which == "report"   ? (g_report ? g_report->hwnd() : nullptr)
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot <subtitle|settings|debug|picker|anchors|menu|tip|preview|firstrun|movebar> "
+            return "err usage: screenshot "
+                   "<subtitle|settings|debug|picker|anchors|pill|menu|tip|preview|firstrun|movebar|report> "
                    "<path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
@@ -1580,6 +1769,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         bool saved = target == hwnd              ? rty::save_dib_png(g_image.bitmap, path)
                      : target == g_anchor_window ? rty::save_dib_png(g_anchor_image.bitmap, path)
                      : target == g_move_bar      ? rty::save_dib_png(g_bar_image.bitmap, path)
+                     : target == g_pill_window   ? rty::save_dib_png(g_pill_image.bitmap, path)
                                                  : rty::save_screenshot(target, path);
         return saved ? "ok" : "err can't save the screenshot";
     }
@@ -1728,6 +1918,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "page") return g_window->page_rows(arg);
     if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
     if (name == "about") return about_command(arg);
+    if (name == "report") return report_command(arg);
     if (name == "plugins-page") return plugins_page_command(arg);
     if (name == "find") return g_window->find(arg);
     if (name == "keys") return g_window->capture_keys(arg);
@@ -1886,13 +2077,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MODEL_LOADED: {
         std::unique_ptr<std::string> loaded((std::string*)lp);
         g_load.join();
-        show_status({"", rty::models::RESULT_CLEAR});
+        g_pill.end_progress();
         if (wp) {
             g_loaded_model = *loaded;
+            pill(hwnd, PillKind::Info, "Speech model ready", rty::app::Pill::SHORT_MS);
         } else {
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
-            MessageBoxW(hwnd, L"The model didn't load; the log says why.", L"R-TP0", MB_ICONWARNING);
+            LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", loaded->c_str());
+            pill(hwnd, PillKind::Warning,
+                 "The speech model didn't start. Pick a smaller one, or turn off \"Use the graphics card\".");
         }
         g_input_applied = InputChoice{};  // apply again: listening starts with the loaded model
         if (g_pipeline) apply_input(hwnd);
@@ -1916,43 +2110,44 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             std::lock_guard<std::mutex> lock(g_fetch_mutex);
             g_fetch_state = why->empty() ? "done " + g_fetching + ", verified (SHA-256)" : "err " + *why;
         }
-        show_status({"", rty::models::RESULT_CLEAR});
-        if (why->empty()) {
-            LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
-            show_status({"Downloaded the model " + g_fetching + ", verified (SHA-256).",
-                         rty::models::RESULT_FINAL | rty::models::RESULT_NEW_PARAGRAPH});
-        }
-        g_fetching.clear();
-        if (g_window) g_window->refresh_models();  // downloaded, or back to its size
+        g_pill.end_progress();
+        if (why->empty()) LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
         if (!why->empty()) {
             LOG_WARN(g_log, "%s", why->c_str());
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
-            MessageBoxW(hwnd, widen(*why).c_str(), L"R-TP0", MB_ICONWARNING);
+            std::string reason = why->substr(why->find(": ") + 2);  // without the model's name
+            pill(hwnd, PillKind::Warning,
+                 "Couldn't download the speech model: " + reason + ". Press Start to try again.");
         }
-        g_input_applied = InputChoice{};  // apply again: listening starts with the new model
+        g_fetching.clear();
+        if (g_window) g_window->refresh_models();  // downloaded, or back to its size
+        g_input_applied = InputChoice{};           // apply again: listening starts with the new model
         if (g_pipeline) apply_input(hwnd);
         return 0;
     }
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
-        if (wp)
-            show_status(*r);
-        else if (g_router)
-            g_router->send(*r);
+        if (g_router) g_router->send(*r);
+        return 0;
+    }
+    case WM_PILL: {
+        std::unique_ptr<rty::app::PillMessage> m((rty::app::PillMessage*)lp);
+        if (m) pill(hwnd, m->kind, m->text, (int)wp, m->progress);
         return 0;
     }
     case WM_HOTKEY:
         if (wp >= 1 && wp <= std::size(SHORTCUTS) && g_plugins) run_shortcut(SHORTCUTS[wp - 1].key);
         return 0;
     case WM_SHORTCUT_TAKEN: {
-        std::wstring text = widen(std::string("The shortcut for \"") + SHORTCUTS[wp].label +
-                                  "\" is already taken by another app. Pick another on the Shortcuts page.");
-        MessageBoxW(hwnd, text.c_str(), L"R-TP0", MB_ICONWARNING);
+        std::unique_ptr<std::string> combo((std::string*)lp);
+        pill(hwnd, PillKind::Warning,  // the same words as Home's bar: the keys, then the action they were for
+             *combo + " is taken by another app. Pick other keys for " + SHORTCUTS[wp].label + ".");
         return 0;
     }
     case WM_TIMER:
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
+        if (wp == PILL_TIMER) refresh_pill(hwnd);
         if (wp == LINGER_TIMER && g_on_screen) g_on_screen->tick();
         // shortcut: the tooltip follows listening on this 250 ms timer; a hook where listening changes would be exact.
         if (wp == LINGER_TIMER && g_tray) g_tray->set_tip(tray_tip());
@@ -2022,6 +2217,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             relayout(hwnd);
         else if (!(((WINDOWPOS*)lp)->flags & SWP_NOMOVE))
             place_move_bar(hwnd);
+        if (g_pill_window && IsWindowVisible(g_pill_window)) refresh_pill(hwnd);  // it follows the subtitle
         break;
     case WM_ENTERSIZEMOVE: {  // where the mouse holds it, for move_step()
         POINT c;
@@ -2112,9 +2308,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (std::wstring(argv[i]) == L"--compat" && std::wstring(argv[i + 1]) == L"win10")
             rty::app::set_compat_win10(true);
     migrate_place(settings);
-    if (first_start)  // until the first result: a new user must learn how to reach the settings (issue #68)
-        g_text = L"R-TP0 is running. Press " + widen(settings.get("shortcuts", "debug", default_keys("debug"))) +
-                 L" to open the settings.";
+    // First start: a new user must learn how to reach the settings (issue #68); on the pill once the window is up.
+    std::string start_hint = first_start
+                                 ? "R-TP0 is running. Press " +
+                                       settings.get("shortcuts", "debug", default_keys("debug")) + " to open Settings."
+                                 : "";
     load_style(settings);
     g_style.scale = (float)rty::app::px(1000) / 1000;
     g_settings = &settings;
@@ -2358,7 +2556,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         debug.set_about({widen(RTY_VERSION), [&plugins, &debug] { return details_text(plugins, debug); },
                          std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt").wstring(), dir,
                          test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                         L"R-TP0"});
+                         L"R-TP0",
+                         [] { return widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo)); }});
     }
     {
         rty::app::PluginsPage::Setup setup;
@@ -2409,6 +2608,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         tray.balloon(CLOSE_HINT);
     };
     g_tray = &tray;
+    if (!start_hint.empty()) pill(hwnd, PillKind::Info, start_hint);
 
     // The first run (issue #81): at the first start, and again from About and help. Tests and tools pass
     // --settings-dir, so it opens by itself only for a real user, or with --first-run.
@@ -2530,6 +2730,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         first_run.set_palette(p);
     };
     debug.on_run_setup = [&first_run] { first_run.show(); };
+    // Report a problem: Copy details' text goes with it; Home's open warning too, once #111 keeps it.
+    rty::app::ReportWindow report(inst, debug.fonts(), debug.colors(),
+                                  {RTY_VERSION, [] { return report_details(); }, [] { return std::wstring(); }});
+    g_report = &report;
+    auto theme2 = debug.on_theme;
+    debug.on_theme = [theme2, &report](const rty::app::Palette& p) {
+        if (theme2) theme2(p);
+        report.set_palette(p);
+    };
+    debug.on_report = [&report, &debug] { report.show(debug.hwnd()); };
     bool tools = false, asked = false;
     for (int i = 1; i < argc; ++i) {
         tools = tools || std::wstring(argv[i]) == L"--settings-dir";
@@ -2540,6 +2750,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (first_run.translate(msg)) continue;
+        if (report.translate(msg)) continue;
         if (debug.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);

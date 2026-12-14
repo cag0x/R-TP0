@@ -113,8 +113,17 @@ static void test_describe_rate_and_time_left() {
     ASSERT_STR("10% of 100 MB", rty::download::describe(10 * MiB, 100 * MiB, 0));
 }
 
+static void test_time_left_in_words() {
+    const uint64_t MiB = 1 << 20;
+    ASSERT_STR("about 2 minutes left", rty::download::time_left(0, 120 * MiB, MiB));        // 120 s
+    ASSERT_STR("about 1 minute left", rty::download::time_left(30 * MiB, 100 * MiB, MiB));  // 70 s
+    ASSERT_STR("less than a minute left", rty::download::time_left(90 * MiB, 100 * MiB, MiB));
+    ASSERT_STR("", rty::download::time_left(10 * MiB, 0, MiB));        // no size
+    ASSERT_STR("", rty::download::time_left(10 * MiB, 100 * MiB, 0));  // no rate yet
+}
+
 RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_says_why);
           RUN_TEST(test_fetch_ranged_whole_and_checked); RUN_TEST(test_fetch_unranged_whole_and_checked);
           RUN_TEST(test_fetch_stopped_partway_leaves_nothing_then_starts_again);
           RUN_TEST(test_fetch_damaged_file_refused); RUN_TEST(test_rate_looks_back_a_few_seconds);
-          RUN_TEST(test_describe_rate_and_time_left);)
+          RUN_TEST(test_describe_rate_and_time_left); RUN_TEST(test_time_left_in_words);)

@@ -17,7 +17,7 @@ body:
     validations:
       required: true
   - type: textarea
-    id: log
+    id: details
     attributes:
-      label: Log
-      description: Attach run.log from %LOCALAPPDATA%\R-TP0 (and crash.dmp after a crash).
+      label: Details
+      description: Filled in by R-TP0. A developer may ask for the log file in a comment; it can contain device names.

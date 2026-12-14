@@ -149,7 +149,9 @@ HWND Page::make(const wchar_t* cls, const std::wstring& text, DWORD style, DWORD
     return h;
 }
 
-void Page::group(const std::wstring& heading, bool advanced) { groups_.push_back({heading, advanced}); }
+void Page::group(const std::wstring& heading, bool advanced, bool bare) {
+    groups_.push_back({heading, advanced, bare});
+}
 
 Page::RowId Page::row(const std::wstring& label, const std::wstring& description, RowId parent, wchar_t icon) {
     if (groups_.empty()) group(L"");
@@ -174,6 +176,16 @@ void Page::set_label(RowId row, const std::wstring& text) {
     if (text_of(rows_[row].label) == text) return;
     SetWindowTextW(rows_[row].label, text.c_str());
     arrange();
+}
+
+void Page::show_row(RowId row, bool shown) {
+    if (rows_[row].hidden == !shown) return;
+    rows_[row].hidden = !shown;
+    arrange();
+}
+
+void Page::to_left(HWND control) {
+    if (Control* c = find(control)) c->left = true;
 }
 
 void Page::set_description(RowId row, const std::wstring& text) {
@@ -276,14 +288,49 @@ void Page::slider_moved(HWND slider) {
 }
 
 HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
-                    std::function<void(const std::wstring&)> changed) {
+                    std::function<void(const std::wstring&)> changed, int lines, const std::wstring& placeholder) {
     Control c;
-    c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (number ? ES_NUMBER : 0));
+    if (lines > 1) {  // across the card, under the label; Enter makes a new line
+        c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL);
+        SetWindowSubclass(c.wnd, area_proc, 1, (DWORD_PTR)this);
+    } else {
+        c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (number ? ES_NUMBER : 0));
+        if (!placeholder.empty()) SendMessageW(c.wnd, EM_SETCUEBANNER, TRUE, (LPARAM)placeholder.c_str());
+    }
     SendMessageW(c.wnd, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);  // the field around it pads it
     c.width = px(width);
-    c.kind = number ? "number" : "edit";
+    c.kind = lines > 1 ? "area" : number ? "number" : "edit";
+    c.lines = std::max(lines, 1);
+    c.placeholder = placeholder;
     c.typed = std::move(changed);
     return add(row, std::move(c));
+}
+
+LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+    LRESULT out = DefSubclassProc(hwnd, msg, wp, lp);
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, area_proc, 1);
+    if (msg == WM_GETDLGCODE) out &= ~DLGC_WANTTAB;  // Tab moves on, as in a dialog; Enter makes a new line
+    // The placeholder comes and goes with the text: the edit itself would redraw only the line it changed.
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_CHAR || msg == WM_SETTEXT || msg == WM_PASTE ||
+        msg == WM_CUT || msg == WM_CLEAR || msg == WM_UNDO || msg == EM_REPLACESEL ||
+        (msg == WM_KEYDOWN && (wp == VK_DELETE || wp == VK_BACK)))
+        InvalidateRect(hwnd, nullptr, TRUE);
+    if (msg == WM_PAINT && GetWindowTextLengthW(hwnd) == 0) {  // also while focused: a dialog starts there
+        Page* page = (Page*)ref;
+        const Control* c = page->find(hwnd);
+        if (c && !c->placeholder.empty()) {
+            HDC dc = GetDC(hwnd);
+            RECT r;
+            GetClientRect(hwnd, &r);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, page->palette_.muted);
+            HGDIOBJ old = SelectObject(dc, page->fonts_.text);
+            DrawTextW(dc, c->placeholder.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX);
+            SelectObject(dc, old);
+            ReleaseDC(hwnd, dc);
+        }
+    }
+    return out;
 }
 
 HWND Page::add_text(RowId row, const std::wstring& text, int width, bool path) {
@@ -299,12 +346,36 @@ HWND Page::add_text(RowId row, const std::wstring& text, int width, bool path) {
     return add(row, std::move(c));
 }
 
-HWND Page::add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent) {
+HWND Page::add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent, bool external) {
     Control c;
     c.wnd = make(L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON);
-    c.width = std::max(px(96), text_width(c.wnd, text) + px(32));
+    c.width = std::max(px(96), text_width(c.wnd, text) + px(external ? 54 : 32));
     c.kind = accent ? "accent" : "button";
+    c.external = external;
     c.clicked = std::move(clicked);
+    return add(row, std::move(c));
+}
+
+void Page::set_read_only(HWND edit) {
+    SendMessageW(edit, EM_SETREADONLY, TRUE, 0);
+    SetWindowLongPtrW(edit, GWL_STYLE, GetWindowLongPtrW(edit, GWL_STYLE) | WS_VSCROLL);
+    SetWindowPos(edit, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+}
+
+bool Page::is_open(HWND expander) const {
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.wnd == expander) return c.open;
+    return false;
+}
+
+HWND Page::add_expander(RowId row, bool open) {
+    Control c;
+    // Its name says whether it's open, for screen readers: "What's sent with it, closed".
+    c.wnd = make(L"BUTTON", text_of(rows_[row].label) + (open ? L", open" : L", closed"), WS_TABSTOP | BS_PUSHBUTTON);
+    c.width = px(20);
+    c.kind = "expander";
+    c.open = open;
     return add(row, std::move(c));
 }
 
@@ -435,7 +506,11 @@ LRESULT Page::draw_radio(NMCUSTOMDRAW& draw) {
 
 LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
-    FillRect(draw.hdc, &draw.rc, surface_);
+    bool bare = false;  // on the page's background, not a card
+    for (auto& r : rows_)
+        for (auto& rc : r.controls)
+            if (rc.wnd == c.wnd) bare = groups_[r.group].bare;
+    FillRect(draw.hdc, &draw.rc, bare ? bg_ : surface_);
     Gdiplus::Graphics g(draw.hdc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     bool hot = draw.uItemState & CDIS_HOT, pressed = draw.uItemState & CDIS_SELECTED;
@@ -445,7 +520,8 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     if (c.kind == "accent" || c.kind == "button") {
         // accent: the accent color, its text on it; button: the field color with a border edge (greta), as the
         // dialogs' Back. Either lighter while the mouse is over it.
-        bool accent = c.kind == "accent";
+        bool off = draw.uItemState & CDIS_DISABLED;  // greyed: no accent, muted text
+        bool accent = c.kind == "accent" && !off;
         Gdiplus::RectF r((float)draw.rc.left + 2, (float)draw.rc.top + 2, (float)(draw.rc.right - draw.rc.left) - 5,
                          (float)(draw.rc.bottom - draw.rc.top) - 5);
         Gdiplus::GraphicsPath path;
@@ -464,10 +540,24 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
             Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
             g.DrawPath(&pen, &path);
         }
-        SetTextColor(draw.hdc, accent ? palette_.accent_text : palette_.text);
+        SetTextColor(draw.hdc, accent ? palette_.accent_text : off ? palette_.muted : palette_.text);
         old = SelectObject(draw.hdc, fonts_.text);
-        DrawTextW(draw.hdc, text_of(c.wnd).c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-    } else {  // a link: the chevron, as in Windows' Settings
+        std::wstring text = text_of(c.wnd);
+        if (c.external) {  // the text, then the "open in new window" glyph, centered together
+            SIZE ts{};
+            GetTextExtentPoint32W(draw.hdc, text.c_str(), (int)text.size(), &ts);
+            const int glyph = px(14), gap = px(8);
+            RECT tr = draw.rc;
+            tr.left = (draw.rc.left + draw.rc.right - (ts.cx + gap + glyph)) / 2;
+            DrawTextW(draw.hdc, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+            RECT gr = {tr.left + ts.cx + gap, draw.rc.top, tr.left + ts.cx + gap + glyph, draw.rc.bottom};
+            SelectObject(draw.hdc, fonts_.icons);
+            const wchar_t open_new = 0xE8A7;
+            DrawTextW(draw.hdc, &open_new, 1, &gr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        } else {
+            DrawTextW(draw.hdc, text.c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        }
+    } else {  // a link: the chevron, as in Windows' Settings; an expander: down while open
         if (hot || ring) {
             Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
                              (float)(draw.rc.bottom - draw.rc.top) - 3);
@@ -482,7 +572,8 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
         }
         SetTextColor(draw.hdc, palette_.text);
         old = SelectObject(draw.hdc, fonts_.icons);
-        const wchar_t chevron = c.external ? 0xE8A7 : 0xE76C;  // OpenInNewWindow, ChevronRight: in both icon fonts
+        // OpenInNewWindow, ChevronDown, ChevronRight: in both icon fonts
+        const wchar_t chevron = c.external ? 0xE8A7 : c.kind == "expander" && c.open ? 0xE70D : 0xE76C;
         DrawTextW(draw.hdc, &chevron, 1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     }
     SelectObject(draw.hdc, old);
@@ -699,17 +790,29 @@ Page::Control* Page::find(HWND wnd) {
 }
 
 bool Page::row_shown(const Row& r) const {
+    if (r.hidden) return false;
     if (groups_[r.group].advanced && !advanced_) return false;
     if (r.parent < 0) return true;
     const Row& p = rows_[r.parent];
     for (auto& c : p.controls)
-        if (c.kind == "toggle" && SendMessageW(c.wnd, BM_GETCHECK, 0, 0) != BST_CHECKED) return false;
+        if ((c.kind == "toggle" && SendMessageW(c.wnd, BM_GETCHECK, 0, 0) != BST_CHECKED) ||
+            (c.kind == "expander" && !c.open))
+            return false;
     return row_shown(p);
 }
 
 void Page::arrange() {
     RECT client;
     GetClientRect(wnd_, &client);
+    const int height_was = height_;
+    // A text line's height: multi-line text boxes are so many of them.
+    HDC mdc = GetDC(wnd_);
+    HGDIOBJ mold = SelectObject(mdc, fonts_.text);
+    TEXTMETRICW mtm{};
+    GetTextMetricsW(mdc, &mtm);
+    SelectObject(mdc, mold);
+    ReleaseDC(wnd_, mdc);
+    auto area_h = [&](const Control& c) { return c.lines * (int)mtm.tmHeight + px(16); };
     // Room for the scroll bar only when the page scrolls: laid out without it first, again with it if too tall.
     int intro_w = 0;
     for (int gap = 0;; gap = px(RIGHT_GAP)) {
@@ -768,6 +871,7 @@ void Page::arrange() {
                                     ? dropdown_w
                                     : c.width;  // a path: its width is the most, a short one takes only its text's
                     if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
+                    if (c.kind == "area") continue;  // under the label, not beside it
                     controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
                 }
                 if (r.icon) controls += px(36);
@@ -784,6 +888,8 @@ void Page::arrange() {
                 int label_h = wrapped_height(dc, fonts_.text, text_of(r.label), text_w);
                 int desc_h = r.description ? wrapped_height(dc, fonts_.small, text_of(r.description), text_w) : 0;
                 int h = std::max(px(r.description ? ROW_MIN_DESC : ROW_MIN), label_h + desc_h + px(24));
+                for (auto& c : r.controls)
+                    if (c.kind == "area") h = px(12) + label_h + desc_h + px(8) + area_h(c) + px(16);
                 r.rect = {0, y, width, y + h};
                 y += h;
             }
@@ -859,7 +965,13 @@ void Page::arrange() {
                 pill = &*it;
                 continue;
             }
-            if (it->kind == "radio") {
+            if (it->kind == "area") continue;  // placed under the label, below
+            if (it->left) {                    // at the left, before the label
+                place(it->wnd, text_x, mid - px(CONTROL_H) / 2, it->shown_w, px(CONTROL_H), show);
+                text_x += it->shown_w + px(8);
+                continue;
+            }
+            if (it->kind == "radio" || it->kind == "expander") {
                 place(it->wnd, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
                 text_x += px(32);
                 continue;
@@ -888,7 +1000,10 @@ void Page::arrange() {
         int label_h = wrapped_height(hdc, fonts_.text, text_of(r.label), text_w);
         int desc_h = r.description ? wrapped_height(hdc, fonts_.small, text_of(r.description), text_w) : 0;
         ReleaseDC(wnd_, hdc);
-        int top = mid - (label_h + (desc_h ? desc_h + px(2) : 0)) / 2;
+        Control* area = nullptr;
+        for (auto& c : r.controls)
+            if (c.kind == "area") area = &c;
+        int top = area ? r.rect.top + px(12) : mid - (label_h + (desc_h ? desc_h + px(2) : 0)) / 2;
         int label_w = text_w;
         if (pill) {  // the label as wide as its text, the pill beside it (shortcut: a label that wraps isn't measured)
             label_w = std::min(text_w - pill->width - px(8), text_width(r.label, text_of(r.label)) + px(2));
@@ -896,9 +1011,16 @@ void Page::arrange() {
         }
         place(r.label, text_x, top, label_w, label_h, show);
         if (r.description) place(r.description, text_x, top + label_h + px(2), text_w, desc_h, show);
+        if (area) {  // the field across the row under the text, the edit inside it
+            int y = top + label_h + (desc_h ? desc_h + px(2) : 0) + px(8);
+            area->box = {px(PAD) + indent, y, r.rect.right - px(PAD), y + area_h(*area)};
+            place(area->wnd, area->box.left + px(10), y + px(7), area->box.right - area->box.left - px(20),
+                  area_h(*area) - px(14), show);
+        }
     }
     EndDeferWindowPos(defer);
     InvalidateRect(wnd_, nullptr, TRUE);
+    if (height_ != height_was && height_changed) height_changed(height_);  // last: it may resize the page
 }
 
 void Page::footnote(const std::wstring& text) {
@@ -1060,7 +1182,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {
             InvalidateRect(c->wnd, nullptr, FALSE);
             if (c->picked) c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
-        } else if ((c->kind == "edit" || c->kind == "number") && code == EN_CHANGE && c->typed) {
+        } else if ((c->kind == "edit" || c->kind == "number" || c->kind == "area") && code == EN_CHANGE && c->typed) {
             c->typed(text_of(c->wnd));
         } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
             c->clicked();
@@ -1071,6 +1193,14 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         } else if ((c->kind == "button" || c->kind == "accent" || c->kind == "link") && code == BN_CLICKED &&
                    c->clicked) {
             c->clicked();
+        } else if (c->kind == "expander" && code == BN_CLICKED) {
+            c->open = !c->open;
+            for (auto& r : rows_)
+                for (auto& rc : r.controls)
+                    if (&rc == c)
+                        SetWindowTextW(c->wnd, (text_of(r.label) + (c->open ? L", open" : L", closed")).c_str());
+            InvalidateRect(c->wnd, nullptr, TRUE);
+            arrange();  // its rows show or hide
         }
         return 0;
     }
@@ -1097,7 +1227,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "card") return draw_card(*(NMCUSTOMDRAW*)lp, *c);
-        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link"))
+        if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link" || c->kind == "expander"))
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
@@ -1127,10 +1257,18 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORSTATIC: {  // labels, descriptions, units, sliders and toggles sit on a card
         HDC dc = (HDC)wp;
         HWND h = (HWND)lp;
-        bool muted = false;
-        for (auto& r : rows_) muted |= h == r.description;
-        if (h == intro_) {  // on the page, not on a card
-            SetTextColor(dc, palette_.muted);
+        bool muted = false, bare = false;
+        for (auto& r : rows_) {
+            muted |= h == r.description;
+            bare |= (h == r.label || h == r.description) && groups_[r.group].bare;
+        }
+        if (Control* c = find(h); c && c->kind == "area") {  // a read-only text box: still a field
+            SetTextColor(dc, palette_.text);
+            SetBkColor(dc, palette_.field);
+            return (LRESULT)field_;
+        }
+        if (h == intro_ || bare) {  // on the page, not on a card (the intro, a line under a dialog's buttons)
+            SetTextColor(dc, h == intro_ || muted ? palette_.muted : palette_.text);
             SetBkColor(dc, palette_.bg);
             return (LRESULT)bg_;
         }
@@ -1166,7 +1304,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& r : rows_) {
             if (!r.shown || !PtInRect(&r.rect, at)) continue;
             for (auto& c : r.controls)
-                if (c.kind == "radio" || c.kind == "link") {
+                if (c.kind == "radio" || c.kind == "link" || c.kind == "expander") {
                     SetFocus(c.wnd);
                     SendMessageW(c.wnd, BM_CLICK, 0, 0);
                     break;
