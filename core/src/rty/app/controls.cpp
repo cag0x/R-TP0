@@ -1212,6 +1212,14 @@ void Page::reveal(int row) {
     flash_ = row;
     InvalidateRect(wnd_, nullptr, TRUE);
     SetTimer(wnd_, FLASH_TIMER, FLASH_MS, nullptr);
+    // The keyboard goes to the setting itself (ben): its first control that takes it; key chips: their Change….
+    for (auto& c : rows_[row].controls) {
+        HWND w = (GetWindowLongPtrW(c.wnd, GWL_STYLE) & WS_TABSTOP) ? c.wnd : c.button;
+        if (w && IsWindowVisible(w) && IsWindowEnabled(w)) {
+            SetFocus(w);
+            break;
+        }
+    }
 }
 
 COLORREF Page::info_fill() const {  // greta's F4: Windows 11's InfoBar colors

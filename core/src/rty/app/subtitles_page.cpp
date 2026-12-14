@@ -103,6 +103,9 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
         window_.set_theme(theme_ids_[(size_t)i]);  // the window calls set_palette() and sync()
     });
     sync_themes();
+    // shortcut: a link to its own page until the outputs' group moves here (B3).
+    view_.add_link(view_.row(L"Where subtitles go", L"Subtitles on screen and where else they're sent"),
+                   [this] { window_.select_page("where subtitles go"); });
 
     preview_ = view_.block(150, L"Subtitle preview", [this](HDC dc, const RECT& rc, const Palette& pal) {
         blit(dc, rc, window_.preview(rc.right - rc.left, rc.bottom - rc.top),

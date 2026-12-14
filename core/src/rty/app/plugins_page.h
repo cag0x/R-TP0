@@ -31,7 +31,7 @@ public:
         std::vector<Theme> themes;                              ///< themes from plugins' folders
         std::wstring plugins_dir;                               ///< where the user puts plugins (Open plugins folder)
         std::function<bool(const std::string& plugin)> in_use;  ///< an engine or detector the app uses now
-        std::function<std::string(const std::string& plugin)> page_of;          ///< its own page's name, or ""
+        std::function<std::string(const std::string& plugin)> page_of;          ///< its own page's title, or ""
         std::function<void(const std::string& page)> go;                        ///< shows a settings page, by its name
         std::function<void(const std::string& output, bool on)> switch_output;  ///< as Where subtitles go does
     };

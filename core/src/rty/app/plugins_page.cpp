@@ -51,7 +51,9 @@ std::wstring PluginsPage::plain_error(const std::string& plugin, const std::stri
 PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, Setup setup)
     : setup_(std::move(setup)), view_(inst, parent, fonts, palette) {
     Page& p = view_;
-    p.intro(L"Plugins add what R-TP0 can do: speech models, places to send subtitles, themes");
+    p.intro(
+        L"Plugins add what R-TP0 can do: speech models, places to send subtitles, speech detectors, noise "
+        L"filters, and themes");
     // One failure: a sentence. More: a count, then a line each.
     std::vector<const plugins::Plugin*> failed;
     for (auto& pl : setup_.loader->plugins())
@@ -95,6 +97,7 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         std::string name = pl.name;
         switch (info.kind) {
         case plugins::Kind::Output: {
+            add_sentence(L"On Subtitles \u203a Where subtitles go");
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
             HWND t = p.add_toggle(r, false, [this, name](bool on) {
                 if (setup_.switch_output) setup_.switch_output(name, on);
@@ -106,11 +109,15 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         case plugins::Kind::Engine:
         case plugins::Kind::Detector:
         case plugins::Kind::Denoiser: {
-            add_sentence(info.kind == plugins::Kind::Engine ? L"Settings are on Speech model"
-                                                            : L"Settings are on Home › Speech detection");
+            // Where its settings are; detectors and noise filters aren't in the live chain until #66.
+            std::string page = target(name);
+            if (!page.empty()) add_sentence((L"Settings: Listening \u203a " + widen(page)).c_str());
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
-            if (setup_.in_use && setup_.in_use(name)) p.add_text(r, L"In use");
-            p.add_link(r, [this, name] { setup_.go(target(name)); });
+            // shortcut: detectors and noise filters can't be put in the live chain until #66; then In use / Not in use.
+            p.add_text(r, info.kind != plugins::Kind::Engine     ? L"Can't be used yet"
+                          : setup_.in_use && setup_.in_use(name) ? L"In use"
+                                                                 : L"Not in use");
+            if (!page.empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
             break;
         }
         }
@@ -177,15 +184,14 @@ bool PluginsPage::toggle(const std::string& output, bool on) {
 
 std::string PluginsPage::target(const std::string& name) const {
     if (name == "folder") return narrow(setup_.plugins_dir);
-    if (name.rfind("theme:", 0) == 0) return "subtitles";
+    if (name.rfind("theme:", 0) == 0) return "Subtitles";
     const plugins::Plugin* pl = setup_.loader->find(name);
     if (!pl || !pl->info) return "";
     switch (pl->info->kind) {
     case plugins::Kind::Engine:
-        return "speech model";
+        return "Speech model";
     case plugins::Kind::Detector:
     case plugins::Kind::Denoiser:
-        return "speech detection";
     case plugins::Kind::Output:
         break;
     }

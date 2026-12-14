@@ -25,9 +25,11 @@ namespace rty::app {
 /// @addtogroup app
 /// @{
 
-/// The window "R-TP0" behind Ctrl+Alt+U and the tray icon: the navigation on the left (Home, Subtitles, Where
-/// subtitles go, Speech model, Shortcuts, Plugins, About and help, with plugin pages as rows under them), the page on
-/// the right. Closing it only hides it.
+/// The window "R-TP0" behind Ctrl+Alt+U and the tray icon: the navigation on the left (Home, Subtitles, Listening,
+/// Shortcuts, Plugins, About and help), the page on the right under its path ("Subtitles › Where subtitles go", the
+/// parent a link) and ← Back. Every other page has a parent and is reached from it: Where subtitles go and output
+/// plugins' pages under Subtitles, Speech model and detector or noise filter plugins' pages under Listening (nav v4).
+/// Closing it only hides it.
 class SettingsWindow {
 public:
     /// Makes the window, hidden. The Settings page edits `style` in place and calls on_style_changed after each edit.
@@ -59,17 +61,28 @@ public:
     /// @param vk The virtual key.
     /// @param ctrl As if Ctrl were held (Ctrl+F).
     void press(UINT vk, bool ctrl = false);
-    /// Switches to a page, as a click on its navigation row does.
-    /// @param name A row's name, any case: "home", "subtitles", "speech detection", a plugin page's title.
-    /// @return False if there is no such row.
-    bool select_page(const std::string& name);
+    /// Opens a page, as a click on its navigation row or a link to it does: Back returns to the page shown before.
+    /// @param name A page's name, any case: "home", "subtitles", "where subtitles go", a plugin page's title, its path
+    ///        ("subtitles › echo output"), or an old name that still works ("speech detection": Listening).
+    /// @param remember False for the page the window opens on: Back has nothing to go back to.
+    /// @return False if there is no such page.
+    bool select_page(const std::string& name, bool remember = true);
+    /// ← Back (Alt+←, the mouse's back button): the page shown before.
+    /// @return False if there's none.
+    bool back();
+    /// The path's link to the page's parent, as if clicked.
+    /// @return False on a page in the navigation (it has no parent).
+    bool up();
     /// The page shown.
-    /// @return Its row's name, lower case.
+    /// @return Its name, lower case.
     std::string page() const;
-    /// Every navigation row's name, in order.
+    /// What's above the page, for IPC: its path, whether Back works, and the plugin it's from.
+    /// @return `path=<path> | back=on|off | from=<plugin and version>` (from=- for the app's own pages).
+    std::string page_heading() const;
+    /// Every page's name: each navigation entry, then the pages under it.
     /// @return The names, lower case.
     std::vector<std::string> page_names() const;
-    /// Switches to the next or previous page (Ctrl+Tab, Ctrl+Shift+Tab).
+    /// Switches to the next or previous navigation entry (Ctrl+Tab, Ctrl+Shift+Tab).
     /// @param step 1 or -1.
     void step_page(int step);
     /// The window's keyboard handling, for the message loop: Ctrl+Tab between pages, Tab between controls.
@@ -281,16 +294,29 @@ private:
     void layout();
     /// Refills the navigation from the pages there are, keeping the page shown.
     void rebuild_nav();
-    /// Shows one page and hides the others.
-    /// @param index The page's navigation row.
-    void show_page(int index);
+    /// Shows one page and hides the others; the navigation marks the entry it's under.
+    /// @param index The page, in nav_entries_.
+    /// @param remember Back returns to the page shown now.
+    void show_page(int index, bool remember = false);
+    /// A page by name, path or old name.
+    /// @param name Any case.
+    /// @return Its place in nav_entries_, or -1.
+    int page_index(const std::string& name) const;
+    /// Draws ← Back, the path's parent link and "See all plugins".
+    /// @param d The button's WM_DRAWITEM.
+    void draw_link(const DRAWITEMSTRUCT& d);
+    /// The x where the page's title starts, right of ← Back.
+    /// @return It, in client pixels.
+    int title_left() const;
 
-    /// A navigation row and its page.
+    /// A page: a navigation entry, or one under another.
     struct NavEntry {
-        std::wstring name;   ///< the row's name
-        std::wstring title;  ///< the page's title ("Plugins › VRChat chatbox")
-        wchar_t icon;        ///< its icon in the icon font; 0 for a row under another
+        std::wstring name;   ///< its name
+        std::wstring title;  ///< its path, shown over it ("Subtitles › VRChat chatbox")
+        wchar_t icon;        ///< its icon in the navigation; 0 for a page under another
         HWND page;           ///< the page
+        int parent;          ///< the page it's under, in nav_entries_; -1 for a navigation entry
+        std::string plugin;  ///< the plugin it's from, for the line under the title; "" for the app's own
     };
 
     logging::Logger log_;                            ///< this window's logger
@@ -303,7 +329,15 @@ private:
     HWND nav_ = nullptr;                             ///< the navigation list
     std::unique_ptr<FindBox> find_;                  ///< Find a setting, above the navigation
     bool pressing_ctrl_ = false;                     ///< press() with Ctrl, as translate() sees it
-    std::vector<NavEntry> nav_entries_;              ///< its rows, in order
+    std::vector<NavEntry> nav_entries_;              ///< every page, each navigation entry before those under it
+    std::vector<int> nav_rows_;                      ///< the navigation's rows: their pages in nav_entries_
+    int current_ = -1;                               ///< the page shown, in nav_entries_
+    std::vector<std::string> history_;               ///< the pages Back returns to, by name, the last one last
+    HWND back_ = nullptr;                            ///< ← Back, left of the title
+    HWND up_ = nullptr;                              ///< the path's link to the parent page
+    HWND all_plugins_ = nullptr;                     ///< "See all plugins", on a plugin's page
+    std::wstring from_;                              ///< "From the plugin Echo 1.0 · " on a plugin's page, else ""
+    const plugins::Loader* loader_ = nullptr;        ///< from set_plugins(): each plugin's kind, name and version
     std::unique_ptr<OutputsPage> outputs_page_;      ///< "Where subtitles go", once there's a router
     outputs::Router* outputs_ = nullptr;             ///< the router the Outputs page shows, or nullptr
     std::unique_ptr<SubtitlesPage> subtitles_page_;  ///< the Subtitles page

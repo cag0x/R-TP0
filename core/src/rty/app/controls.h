@@ -284,7 +284,8 @@ public:
     /// @return The rows.
     std::vector<Entry> entries() const;
     /// Brings a row into view as Find a setting opens it: the advanced settings on if it's one of them, scrolled to,
-    /// its outline flashed once. A nested row whose parent is off shows its parent.
+    /// its outline flashed once, the keyboard in its first control (a link row: its link). A nested row whose parent
+    /// is off shows its parent.
     /// @param row The row's place (Entry::row).
     void reveal(int row);
     /// The row whose outline flashes now, for tests.
