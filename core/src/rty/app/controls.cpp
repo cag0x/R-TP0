@@ -1249,7 +1249,9 @@ std::vector<std::string> Page::describe() const {
     if (intro_) out.push_back("intro: " + narrow(text_of(intro_)));
     if (info_ != Info::None) {  // "info: <title> · <text>: <button> close": what the bar says and can do
         std::wstring said = info_title_.empty() ? info_text_ : info_title_ + L" \u00b7 " + info_text_;
-        std::replace(said.begin(), said.end(), L'\n', L' ');  // one line
+        std::replace(said.begin(), said.end(), L'\n', L' ');  // one line, a paragraph's gap one space
+        said.erase(std::unique(said.begin(), said.end(), [](wchar_t a, wchar_t b) { return a == L' ' && b == L' '; }),
+                   said.end());
         std::string line = "info: " + narrow(said) + ":";
         if (info_action_.clicked) line += " " + narrow(text_of(info_action_.wnd));
         if (info_close_.clicked) line += " close";

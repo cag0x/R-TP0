@@ -937,7 +937,10 @@ static void test_about_page() {
     // a test.
     EXPECT("ok visible=0", "report");
     EXPECT(
-        "ok visible=1 continue=off | What went wrong?: area | What's sent with it: expander | : button button accent",
+        "ok visible=1 continue=off | info: Your report goes to GitHub, where anyone can read it. It never includes "
+        "what was said, your files or your devices' names. Posting needs a free GitHub account. No account? Press "
+        "Copy the report and give it to someone who has one.: | What went wrong?: area | What's sent with it: "
+        "expander | : button button accent",
         "report show");
     EXPECT("err nothing to copy yet", "report copy");
     // Opened: exactly the text that goes into Details, read-only, under its one-line summary (greta).
