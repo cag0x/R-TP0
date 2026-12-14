@@ -15,7 +15,6 @@ namespace rty::app {
 enum class PillKind {
     Info,      ///< something to know; goes after a while
     Progress,  ///< something under way (a download); stays until replaced or ended
-    Prompt,    ///< asks for a second key press; goes after a few seconds
     Warning,   ///< something went wrong and what to do; stays longer, also as a tray notification
 };
 
@@ -27,19 +26,18 @@ struct PillMessage {
 };
 
 /// The pill's messages: a lasting one (Progress) and a short one shown over it. When the short one ends the lasting
-/// one comes back, so "Download cancelled" or the Esc prompt doesn't end a download's progress.
+/// one comes back, so "The speech model is already downloading" doesn't end a download's progress.
 class Pill {
 public:
     static constexpr int INFO_MS = 8000;          ///< an info message's time
     static constexpr int SHORT_MS = 4000;         ///< a short info's ("Speech model ready")
-    static constexpr int PROMPT_MS = 3000;        ///< a prompt's
     static constexpr int WARNING_MS = 15000;      ///< a warning's
     static constexpr int WARNING_HOLD_MS = 4000;  ///< info doesn't replace a warning this young
 
     /// Shows a message: Progress replaces the lasting one, the others the short one.
     /// @param m The message.
     /// @param now_ms The time now, any clock in ms.
-    /// @param ms How long it stays, for all but Progress; 0: its kind's time (INFO_MS, PROMPT_MS, WARNING_MS).
+    /// @param ms How long it stays, for all but Progress; 0: its kind's time (INFO_MS, WARNING_MS).
     /// @return False if it wasn't taken: info in a warning's first WARNING_HOLD_MS.
     bool show(const PillMessage& m, int64_t now_ms, int ms = 0);
     /// Ends the lasting message (the download finished or stopped).

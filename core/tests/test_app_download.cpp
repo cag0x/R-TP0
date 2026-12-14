@@ -134,22 +134,18 @@ static void test_download_cancel_then_quit() {
         std::filesystem::exists(app_test::build_dir() + L"\\tmp\\app-download-cancel-quit-models\\echo-tiny.bin.part"));
 }
 
-// Esc during a download asks; Esc again cancels the download, and the app stays.
-static void test_download_esc_twice_cancels() {
+// A download's Cancel says so on the pill, and its progress goes; the app stays.
+static void test_download_cancel_on_pill() {
     test_http::Server server(FILE_SIZE, 256 << 10);
-    start_with(server, "download-esc");
+    start_with(server, "download-cancel-pill");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
     std::string got = wait_for("fetch", at_30, 10000);
     TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
-    EXPECT("ok", "key esc");
-    EXPECT_HAS("exit_prompt=2 text=", "state");  // asks to cancel the download, not to exit
-    EXPECT_HAS("ok kind=prompt text=Press Esc again to cancel the download", "pill");
-    EXPECT("ok", "key esc");
-    EXPECT("ok cancelled", "fetch");
+    EXPECT("ok cancelled", "fetch cancel");
     EXPECT_HAS("ok kind=info text=Download cancelled", "pill");
-    EXPECT_HAS("exit_prompt=0 text=", "state");
+    Sleep(4200);
+    EXPECT("ok none", "pill");  // no progress comes back
     EXPECT("ok pong", "ping");
-    EXPECT_LOG("download cancel confirmed with Esc");
 }
 
 // A file with one byte changed is refused, and no model is loaded.
@@ -192,5 +188,5 @@ static void test_models_ipc() {
 
 RTY_APP_TESTS(RUN_TEST(test_download_listen_off_and_on_again); RUN_TEST(test_download_quit_then_again);
               RUN_TEST(test_download_ipc_cancel_twice_and_again); RUN_TEST(test_download_cancel_then_quit);
-              RUN_TEST(test_download_esc_twice_cancels); RUN_TEST(test_download_damaged_refused);
+              RUN_TEST(test_download_cancel_on_pill); RUN_TEST(test_download_damaged_refused);
               RUN_TEST(test_models_ipc);)

@@ -10,7 +10,7 @@ bool Pill::show(const PillMessage& m, int64_t now_ms, int ms) {
     bool warning_young =
         short_ && now_ms < ends_ && short_->kind == PillKind::Warning && now_ms - shown_ < WARNING_HOLD_MS;
     if (m.kind == PillKind::Info && warning_young) return false;
-    if (!ms) ms = m.kind == PillKind::Prompt ? PROMPT_MS : m.kind == PillKind::Warning ? WARNING_MS : INFO_MS;
+    if (!ms) ms = m.kind == PillKind::Warning ? WARNING_MS : INFO_MS;
     short_ = m;
     shown_ = now_ms;
     ends_ = now_ms + ms;

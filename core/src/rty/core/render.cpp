@@ -173,28 +173,53 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     return image;
 }
 
-RECT close_button(int width, float scale) {
-    auto scaled = [&](int v) { return (int)std::lround(v * scale); };
-    const int size = scaled(22), inset = scaled(10), top = scaled(4);  // inset: past the 8 px resize edge
-    return {width - inset - size, top, width - inset, top + size};
-}
-
-void draw_close_button(Image& image, const Style& style, int dx) {
-    DIBSECTION dib;
-    if (!image.bitmap || !GetObject(image.bitmap, sizeof dib, &dib)) return;
-    Gdiplus::Bitmap canvas(image.width, image.height, image.width * 4, PixelFormat32bppPARGB, (BYTE*)dib.dsBm.bmBits);
+Image draw_buttons(const std::vector<wchar_t>& glyphs, const std::vector<float>& alpha, const std::vector<float>& hot,
+                   const ButtonsLook& look) {
+    auto px = [&](float v) { return v * look.scale; };
+    const int n = (int)glyphs.size(), size = (int)std::lround(px(BUTTON_SIZE)), gap = (int)std::lround(px(BUTTON_GAP));
+    const int width = n * size + (n - 1) * gap;
+    void* bits = nullptr;
+    Image image{n ? make_dib(width, size, &bits) : nullptr, width, size};
+    if (!image.bitmap) return {};
+    Gdiplus::Bitmap canvas(width, size, width * 4, PixelFormat32bppPARGB, (BYTE*)bits);
     Gdiplus::Graphics g(&canvas);
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    RECT r = close_button(image.box_right ? image.box_right : image.width, style.scale);
-    OffsetRect(&r, dx, 0);
-    float x = (float)r.left, y = (float)r.top, size = (float)(r.right - r.left), m = size * 0.3f;
-    Gdiplus::SolidBrush disc(gdip(style.text_color));
-    g.FillEllipse(&disc, x, y, size, size);
-    color::Rgba cross = style.background_color;
-    cross.a = 255;
-    Gdiplus::Pen pen(gdip(cross), 2.5f * style.scale);
-    g.DrawLine(&pen, x + m, y + m, x + size - m, y + size - m);
-    g.DrawLine(&pen, x + size - m, y + m, x + m, y + size - m);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);  // ClearType needs an opaque ground
+    Gdiplus::FontFamily wanted(look.icon_font.c_str());
+    Gdiplus::Font font(wanted.IsAvailable() ? look.icon_font.c_str() : L"Segoe MDL2 Assets", px(18),
+                       Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::StringFormat center;
+    center.SetAlignment(Gdiplus::StringAlignmentCenter);
+    center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    // Each color at the button's strength: its alpha scaled, mixed toward the hot color by hot.
+    auto at = [](color::Rgba c, float a) { return gdip({c.r, c.g, c.b, (uint8_t)std::lround(c.a * a)}); };
+    auto mix = [](color::Rgba a, color::Rgba b, float t) {
+        auto m = [t](uint8_t x, uint8_t y) { return (uint8_t)std::lround(x + (y - x) * t); };
+        return color::Rgba{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a)};
+    };
+    for (int i = 0; i < n; ++i) {
+        float a = std::clamp(alpha[i], 0.0f, 1.0f), h = std::clamp(hot[i], 0.0f, 1.0f);
+        if (a <= 0) continue;
+        Gdiplus::RectF r((float)(i * (size + gap)), 0, (float)size, (float)size);
+        Gdiplus::GraphicsPath shape;
+        rounded(shape, r, px(4));
+        Gdiplus::SolidBrush plate(at(look.plate, a));
+        g.FillPath(&plate, &shape);
+        if (h > 0) {
+            Gdiplus::SolidBrush fill(at(look.fill, a * h));
+            g.FillPath(&fill, &shape);
+            Gdiplus::GraphicsPath edge;  // inside the plate: over a bright scene it reads as the button's border
+            rounded(edge, Gdiplus::RectF(r.X + px(1), r.Y + px(1), r.Width - px(2), r.Height - px(2)), px(3));
+            Gdiplus::Pen line(at(look.line, a * h), px(2));
+            g.DrawPath(&line, &edge);
+        }
+        Gdiplus::SolidBrush ink(at(mix(look.icon, look.hot_icon, h), a * (look.dim + (1 - look.dim) * h)));
+        wchar_t s[2] = {glyphs[i], 0};
+        g.DrawString(s, 1, &font, r, &center, &ink);
+    }
+    return image;
 }
 
 Image swatch(const Style& style, int width, int height) {

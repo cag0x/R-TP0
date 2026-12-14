@@ -108,6 +108,15 @@ static void test_navigation() {
     EXPECT("ok settings=hidden", "settings hide");
 }
 
+/// Waits up to 3 s for the subtitle's state to contain what's wanted: the buttons wait 500 ms for the mouse to rest,
+/// then fade in on 15 ms timers, which a busy machine stretches.
+/// @param want What the reply to `subtitle` must contain.
+static void wait_subtitle(const std::string& want) {
+    std::string got;
+    for (int i = 0; i < 30 && (got = send("subtitle")).find(want) == std::string::npos; ++i) Sleep(100);
+    TEST_ASSERT_TRUE_MESSAGE(got.find(want) != std::string::npos, ("want " + want + " in " + got).c_str());
+}
+
 // The Windows 10 paths (SPEC §5b), forced on any Windows with --compat win10: Segoe UI, MDL2 Assets, a flat frame.
 static void test_compat_win10() {
     start_app("win10", false, L"test-plugins", L"--compat win10");
@@ -122,6 +131,11 @@ static void test_compat_win10() {
     Sleep(700);  // the pill looks at the window in front twice a second
     EXPECT_HAS("progress=42% shown=1", "pill");
     EXPECT("ok", "screenshot pill " + tmp("pill-progress-win10.png"));
+    EXPECT("ok", "text Hello there");
+    EXPECT("ok", "subtitle hover settings");  // the buttons in Segoe MDL2 Assets
+    wait_subtitle("buttons=shown hot=settings");
+    Sleep(300);
+    EXPECT("ok", "screenshot buttons " + tmp("buttons-win10.png"));
 }
 
 // The message pill above the subtitle (SPEC §5): each kind in both themes, for the PR's screenshots; info doesn't
@@ -158,7 +172,6 @@ static void test_message_pill() {
         };
         shot("info", "info Speech model ready");
         shot("progress", "progress 0.42 Downloading the speech model · 42% · about 2 minutes left");
-        shot("prompt", "prompt Press Esc again to cancel the download");
         shot("warning", std::string("warning ") + warning);
     }
     EXPECT_HAS(" balloon=", "tray");  // no balloon: the tray's badge is the lasting sign (a warning's state)
@@ -166,10 +179,8 @@ static void test_message_pill() {
     EXPECT("ok", "pill info hint");  // the warning is under 4 s old: it stays
     EXPECT_HAS("ok kind=warning", "pill");
     EXPECT("ok", "pill progress 0.5 Downloading");
-    EXPECT("ok", "pill prompt Press Esc again to quit");  // a prompt replaces the warning: the user asked for it
-    EXPECT_HAS("ok kind=prompt", "pill");
-    Sleep(3200);
-    EXPECT_HAS("ok kind=progress text=Downloading progress=50%", "pill");  // the progress comes back
+    Sleep(15200);                                                          // the warning ends...
+    EXPECT_HAS("ok kind=progress text=Downloading progress=50%", "pill");  // ...and the progress comes back
     EXPECT("ok", "pill end");
     EXPECT("ok none", "pill");
     EXPECT("err usage: pill", "pill sideways");
@@ -183,7 +194,7 @@ static void test_tray() {
     EXPECT("ok badge=none tip=R-TP0: off balloon=", "tray");
     EXPECT("ok", "tray icon " + tmp("tray-none.png"));
     EXPECT(
-        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Use R-TP0 for > [(o) Games and "
+        "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitles | Use R-TP0 for > [(o) Games and "
         "videos, VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | "
         "Report a problem\u2026 | Quit R-TP0",
         "tray menu");
@@ -1108,10 +1119,11 @@ static void test_moving_the_subtitle() {
                              place.c_str());
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
     auto hit = [](int hx, int hy) { return "subtitle hit " + std::to_string(hx) + " " + std::to_string(hy); };
-    EXPECT("ok none", hit(x + w / 2, y + 10));  // locked
+    EXPECT("ok through", hit(x + w / 2, y + 10));  // locked: a click goes to the window below
     EXPECT("ok settings=visible", "settings show");
-    EXPECT("ok none", hit(x + w / 2, y + 10));  // the settings window alone doesn't unlock it
-    EXPECT_HAS("editing=1", "subtitle move");   // the Subtitles page's Move, the tray's "Move subtitle"
+    EXPECT("ok through", hit(x + w / 2, y + 10));  // the settings window alone doesn't unlock it
+    EXPECT_HAS("editing=1", "subtitle move");      // the Subtitles page's Move, the tray's "Move subtitles"
+    EXPECT_HAS("keys=1", "subtitle");              // it holds Esc and Enter while moving...
     EXPECT("ok move", hit(x + w / 2, y + 10));
     EXPECT("ok left", hit(x + 2, y + 10));
     EXPECT("ok right", hit(x + w - 2, y + 10));
@@ -1121,6 +1133,7 @@ static void test_moving_the_subtitle() {
     EXPECT_HAS("x=120 y=140 width=640", "subtitle place 120 140 640");
     EXPECT_HAS("x=" + std::to_string(x) + " y=" + std::to_string(y) + " ", "subtitle key esc");  // Esc: back...
     EXPECT_HAS("editing=0", "subtitle");  // ...where move mode began, and out of it
+    EXPECT_HAS("keys=0", "subtitle");     // ...and lets them go
     EXPECT("err the movebar window is hidden", "screenshot movebar " + tmp("app-move-bar.png"));
     EXPECT("ok", "tray menu move");
     EXPECT_HAS("editing=1", "subtitle");
@@ -1136,10 +1149,14 @@ static void test_moving_the_subtitle() {
     EXPECT("ok x=120 y=140 width=640", "subtitle");  // kept
 }
 
-// Resting the mouse on the subtitle shows a close button after 500 ms, in and out of move mode; clicking it exits.
-static void test_close_button() {
-    start_app("close");
-    EXPECT_HAS("editing=1", "subtitle move");  // move mode: the button takes the click, not the move
+// The buttons on the subtitle (#54): the subtitle never takes the focus and lets clicks through; resting on it
+// 500 ms ghosts Move, Settings and the eye; only a press and a release on a button shown in full click it; the eye
+// is the tray's "Subtitles on screen", and its spot stays while they're hidden; move mode untouched for 30 s
+// cancels.
+static void test_subtitle_buttons() {
+    start_app("buttons");
+    EXPECT("ok settings=hidden", "settings hide");
+    EXPECT("ok", "text Hello there");
     std::smatch m;
     std::string place = send("subtitle");
     TEST_ASSERT_TRUE_MESSAGE(
@@ -1148,26 +1165,86 @@ static void test_close_button() {
     int x = std::atoi(m[1].str().c_str()), y = std::atoi(m[2].str().c_str()), w = std::atoi(m[3].str().c_str());
     int box_right = std::atoi(m[5].str().c_str());
     TEST_ASSERT_TRUE_MESSAGE(box_right > 0 && box_right <= w, place.c_str());
-    std::string button = std::to_string(x + box_right - 21) + " " + std::to_string(y + 15);  // close_button's middle
-    EXPECT_HAS("close=0", "subtitle hover");
-    EXPECT("ok move", "subtitle hit " + button);  // not before 500 ms
-    Sleep(700);
-    EXPECT_HAS("close=1", "subtitle");
-    EXPECT("ok close", "subtitle hit " + button);
-    EXPECT("ok close", "subtitle hit " + std::to_string(x + box_right - 40) + " " + std::to_string(y + 30));  // 32 px
-    EXPECT("ok Quit R-TP0. To hide only the subtitle, right-click the R-TP0 icon in the taskbar corner.",
-           "subtitle tip");
-    EXPECT("ok right", "subtitle hit " + std::to_string(x + w - 2) + " " + std::to_string(y + 15));  // resize kept
-    EXPECT("ok", "screenshot subtitle " + tmp("app-close-button.png"));
-    EXPECT_HAS("close=0", "subtitle leave");
-    EXPECT("ok move", "subtitle hit " + button);
-    EXPECT_HAS("editing=0", "subtitle done");  // out of move mode too
+    auto at = [](int px, int py) { return std::to_string(px) + " " + std::to_string(py); };
+    // The row sits right of the box, top-aligned, 8 px away (greta): Move's middle.
+    std::string middle = at(x + w / 2, y + 16), move = at(x + box_right + 8 + 16, y + 16);
+    EXPECT_HAS("through=1 noactivate=1", "subtitle");  // a click neither activates it nor stops at it
+    EXPECT("ok through", "subtitle hit " + middle);
+    TEST_ASSERT_TRUE_MESSAGE(send("subtitle under " + middle).rfind("ok rty-", 0) != 0,
+                             "a click over the subtitle reaches the window below");
+    EXPECT_HAS("buttons=hidden hot=- side=right", "subtitle hover");
+    EXPECT("ok through", "subtitle hit " + move);  // not before 500 ms: a click there still goes to the game
+    EXPECT("ok ignored", "subtitle press move");
+    wait_subtitle("buttons=shown hot=-");
+    EXPECT("ok", "screenshot buttons " + tmp("buttons-ghost.png"));
+    EXPECT("ok ignored", "subtitle click move");  // a ghost: nothing
+    EXPECT_HAS("editing=0", "subtitle");
+    EXPECT("ok Move or resize the subtitles", "subtitle tip move");
+    EXPECT("ok Open settings", "subtitle tip settings");
+    EXPECT("ok Hide subtitles", "subtitle tip eye");
+    EXPECT_HAS("hot=move", "subtitle hover move");
+    Sleep(300);  // Move fades to full in 100 ms
+    EXPECT("ok move", "subtitle hit " + move);
+    EXPECT("ok", "screenshot buttons " + tmp("buttons-move-full.png"));
+    EXPECT("ok", "screenshot inplace " + tmp("buttons-short-in-place.png"));
+    EXPECT("ok pressed", "subtitle press move");
+    EXPECT("ok ignored", "subtitle release settings");  // a drag off the button: nothing
+    EXPECT_HAS("editing=0", "subtitle");
+    EXPECT("ok clicked", "subtitle click move");
+    EXPECT_HAS("editing=1 highlight=1 buttons=hidden", "subtitle");  // move mode; the buttons give way
+    EXPECT_HAS("through=0", "subtitle");                             // now the box takes the mouse
+    EXPECT("ok rty-subtitle", "subtitle under " + middle);
+    EXPECT_HAS("x=120 y=140", "subtitle place 120 140 640");
+    EXPECT_HAS("editing=0", "subtitle idle");                                            // untouched 30 s: cancelled...
+    EXPECT_HAS("x=" + std::to_string(x) + " y=" + std::to_string(y) + " ", "subtitle");  // ...and back
+    EXPECT_LOG("move mode untouched for 30 s");
+    EXPECT("ok", "subtitle hover settings");
+    wait_subtitle("buttons=shown hot=settings");
+    Sleep(300);
+    EXPECT("ok clicked", "subtitle click settings");
+    EXPECT_HAS("settings=visible", "state");
+    EXPECT("ok settings=hidden", "settings hide");
+
+    // The eye hides them, as the tray does; the first time ever, the pill says where they went.
+    EXPECT("ok", "pill clear");
+    EXPECT_HAS("hot=eye", "subtitle hover eye");
+    Sleep(300);
+    EXPECT("ok clicked", "subtitle click eye");
+    EXPECT_HAS("visible=0", "state");
+    EXPECT_HAS("| Subtitles on screen |", "tray menu");
+    EXPECT(
+        "ok kind=info text=Subtitles hidden. Bring them back with the eye in this corner or the R-TP0 tray icon. "
+        "shown=1",
+        "pill");
+    EXPECT_HAS("buttons=hidden", "subtitle leave");
+    EXPECT("ok through", "subtitle hit " + move);  // hidden: everything goes through...
+    EXPECT("ok", "subtitle hover eye");            // ...but resting on the eye's spot shows it
+    wait_subtitle("buttons=shown hot=eye");
+    Sleep(300);
+    EXPECT("ok", "screenshot buttons " + tmp("buttons-hidden-eye.png"));
+    EXPECT("ok", "screenshot inplace " + tmp("buttons-hidden-in-place.png"));
+    EXPECT("ok Show subtitles", "subtitle tip eye");
+    EXPECT("ok clicked", "subtitle click eye");
+    EXPECT_HAS("visible=1", "state");
+    EXPECT_HAS("| [x] Subtitles on screen |", "tray menu");
+    EXPECT("ok", "subtitle leave");
+    EXPECT("ok", "pill clear");
+    EXPECT("ok", "tray menu subtitle");  // hidden again, from the tray: no second pill
+    EXPECT_HAS("visible=0", "state");
+    EXPECT("ok none", "pill");
+    EXPECT("ok", "tray menu subtitle");
+
+    // A long line; then at the screen's right edge the row goes left of the box.
+    EXPECT("ok", "text The quick brown fox jumps over the lazy dog, and then it runs far away again, past the river.");
     EXPECT("ok", "subtitle hover");
-    Sleep(700);
-    EXPECT_HAS("close=1", "subtitle click " + std::to_string(x + w / 2) + " " + std::to_string(y + 15));  // elsewhere
-    EXPECT("ok", "subtitle click " + button);
-    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "the close button exits cleanly");
-    EXPECT_LOG("exit with the close button");
+    wait_subtitle("buttons=shown hot=- side=right");
+    EXPECT("ok", "screenshot inplace " + tmp("buttons-long-in-place.png"));
+    int screen = 2 * x + w;  // default_place(): 60 % of the screen's width, centered
+    EXPECT_HAS("width=640", "subtitle place " + std::to_string(screen - 640) + " 200 640");
+    EXPECT_HAS("side=left", "subtitle");
+    EXPECT("ok", "screenshot inplace " + tmp("buttons-left-in-place.png"));
+    EXPECT("ok", "subtitle leave");
+    EXPECT("err no button close", "subtitle click close");
 }
 
 // A drag snaps the subtitle's center and edges to the anchor lines and holds it there for SNAP_REACH (10 px); Alt
@@ -1212,7 +1289,7 @@ static void test_sticky_anchors() {
     EXPECT(at(cx, top), "subtitle");
 }
 
-// Settings outlive the app, in settings.ini and each plugin's own folder; Esc twice exits.
+// Settings outlive the app, in settings.ini and each plugin's own folder.
 static void test_settings_are_kept() {
     start_app("kept");
     EXPECT("ok font_size=33", "set font_size 33");
@@ -1220,17 +1297,10 @@ static void test_settings_are_kept() {
     EXPECT("ok post_ms=700", "plugin-setting listening post_ms 700");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug alt+ctrl+f11");
     EXPECT("ok echo-output running", "output echo-output on");
-    EXPECT("ok", "key esc");  // the first Esc only asks, on the pill...
-    EXPECT_HAS("exit_prompt=1 text=", "state");
-    EXPECT_HAS("ok kind=prompt text=Press Esc again to quit", "pill");
-    EXPECT("ok pong", "ping");  // ...and the app keeps running
-    Sleep(3500);
-    EXPECT_HAS("exit_prompt=0 text=", "state");  // the prompt timed out
-    EXPECT("ok", "key esc");
-    EXPECT("ok", "key esc");  // a second Esc within 3 s exits
-    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "Esc Esc exits cleanly");
+    EXPECT("err unknown command: key", "key esc");  // Esc never quits: only the tray's Quit does (greta)
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(10000), "quit exits cleanly");
     EXPECT("err no running instance", "ping");
-    EXPECT_LOG("exit confirmed with Esc");
 
     std::wstring ini = app_test::g_settings + L"\\settings.ini";
     std::string text = app_test::read_file(ini);
@@ -1264,4 +1334,4 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_home_page);
               RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
               RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_close_button); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
