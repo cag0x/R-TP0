@@ -2,6 +2,7 @@
 /// Implementation of rty/app/settings_window.h.
 /// @ingroup app
 #include "rty/app/settings_window.h"
+#include "rty/app/warnings.h"
 #include "rty/app/app_icon.h"
 #include "rty/core/utf8.h"
 #include <commctrl.h>
@@ -37,6 +38,9 @@ static std::string lower(std::string s) {
 SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::function<void()> on_style_changed,
                                const logging::Logger& parent)
     : log_("Settings", parent), inst_(inst), style_(style), on_style_changed_(std::move(on_style_changed)) {
+    on_warnings([] {  // Home's bar follows the app's warnings (a listener for the app's life: not `this`)
+        if (s_instance && s_instance->home_) s_instance->home_->refresh();
+    });
     INITCOMMONCONTROLSEX icc{sizeof icc, ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&icc);
 
@@ -313,6 +317,14 @@ std::string SettingsWindow::scroll(const std::string& arg) {
     if (!page) return "err the page shown isn't built on the page kit";
     if (arg.empty()) return "err usage: scroll <row|top|bottom>";
     return page->scroll_to(arg) ? "ok scrolled=" + arg : "err no row " + arg + " on this page";
+}
+
+std::string SettingsWindow::dropdown(const std::string& label) {
+    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+    Page* page = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[sel].page) : nullptr;
+    if (!page) return "err the page shown isn't built on the page kit";
+    std::string state = page->dropdown_state(label);
+    return state.empty() ? "err no drop-down on row " + label : "ok " + state;
 }
 
 std::string SettingsWindow::home_setup() const {

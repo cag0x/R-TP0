@@ -223,6 +223,11 @@ public:
     /// Refits a drop-down after its items changed.
     /// @param dropdown The drop-down.
     void fit_dropdown(HWND dropdown);
+    /// How a row's drop-down is drawn, for IPC and tests: "box=32 item=36 visible=10 owner-drawn picked=<text>",
+    /// the heights at 100 %.
+    /// @param label The row's label, any case.
+    /// @return It, or "" if no shown row with that label has a drop-down.
+    std::string dropdown_state(const std::string& label);
 
     /// Adds the "Show advanced settings" row; the advanced groups go after it.
     /// @param description What the advanced settings are about.
@@ -242,7 +247,17 @@ public:
     /// @param kind Its kind; None hides it.
     /// @param text What happened and what to do, in plain words.
     /// @param title A bold first line ("5 plugins couldn't start"), or "" for none.
-    void info(Info kind, const std::wstring& text, const std::wstring& title = L"");
+    /// @param action A button at the bar's right that fixes it ("Try again"), or "" for none.
+    /// @param on_action Called when it's clicked.
+    /// @param on_close Given: a ✕ closes the bar, then this is called.
+    /// @param details The technical reason, folded away under "Details" below the text, or "" for no fold.
+    void info(Info kind, const std::wstring& text, const std::wstring& title = L"", const std::wstring& action = L"",
+              std::function<void()> on_action = nullptr, std::function<void()> on_close = nullptr,
+              const std::wstring& details = L"");
+    /// Clicks the info bar's button, its ✕ or its "Details" fold, as the user would (IPC, tests).
+    /// @param which "button", "close" or "details".
+    /// @return False if the bar has no such button.
+    bool info_click(const std::string& which);
     /// The info bar's text, for IPC and tests.
     /// @return It, or "" when hidden.
     const std::wstring& info_text() const { return info_text_; }
@@ -323,14 +338,14 @@ public:
 private:
     /// A control on a row.
     struct Control {
-        HWND wnd = nullptr;     ///< the window
-        int width = 0;          ///< its width at the current scaling
-        std::string kind;       ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control
-        HWND value = nullptr;   ///< a slider's value text
-        HWND button = nullptr;  ///< key chips: their Change… button, Cancel while capturing
-        bool external = false;  ///< a link or button that opens outside the app
-        bool open = false;      ///< an expander is open
-        int lines = 1;          ///< a text box's lines; more than 1: across the card, under the label
+        HWND wnd = nullptr;  ///< the window
+        int width = 0;       ///< its width at the current scaling
+        std::string kind;  ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control, fold
+        HWND value = nullptr;      ///< a slider's value text
+        HWND button = nullptr;     ///< key chips: their Change… button, Cancel while capturing
+        bool external = false;     ///< a link or button that opens outside the app
+        bool open = false;         ///< an expander is open
+        int lines = 1;             ///< a text box's lines; more than 1: across the card, under the label
         std::wstring placeholder;  ///< a multi-line text box's grey text while empty (painted: Windows has none)
         std::function<void(bool)> toggled;                            ///< a toggle's callback
         std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
@@ -344,6 +359,8 @@ private:
         RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
         int height = 0;       ///< a block's height at the current scaling
         bool hidden = false;  ///< a card left out (show_card())
+        bool hot = false;     ///< a drop-down: the mouse is over it
+        int picked_at = -1;   ///< a drop-down: its pick when the list opened (the accent bar's item)
         bool left = false;    ///< at the row's left (to_left())
     };
     /// A row.
@@ -376,6 +393,22 @@ private:
     /// The key chips' procedure: paints them and, while capturing, takes the keys.
     /// @wndproc
     static LRESULT CALLBACK keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    /// The drop-downs' subclass: paints the box itself and tracks the mouse over it.
+    /// @param hwnd The combo box.
+    /// @param msg The message.
+    /// @param wp Its wParam.
+    /// @param lp Its lParam.
+    /// @param id The subclass's id.
+    /// @param self The page.
+    /// @return The message's result.
+    static LRESULT CALLBACK dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR self);
+    /// Paints a drop-down's box: field, edges, the pick's text, the chevron, the focus ring.
+    /// @param c The drop-down.
+    /// @param dc Where.
+    void paint_dropdown(const Control& c, HDC dc);
+    /// Draws one item of a drop-down's open list (WM_DRAWITEM).
+    /// @param d The item.
+    void draw_dropdown_item(const DRAWITEMSTRUCT& d);
     /// Paints key chips.
     /// @param c The chips.
     /// @param dc Where.
@@ -449,6 +482,7 @@ private:
     int intro_h_ = 0;                        ///< its height as laid out
     HBRUSH surface_ = nullptr;               ///< palette_.surface: cards
     HBRUSH field_ = nullptr;                 ///< palette_.field: inputs
+    HFONT chevron_ = nullptr;                ///< the drop-downs' arrow: the icon font at 12 px
     HWND tooltip_ = nullptr;                 ///< tooltips of shortened paths
     std::vector<Group> groups_;              ///< the groups, top to bottom
     std::vector<Row> rows_;                  ///< the rows, top to bottom
@@ -458,15 +492,34 @@ private:
     /// The info bar's ground: tinted by its kind.
     /// @return Its color.
     COLORREF info_fill() const;
-    Info info_ = Info::None;   ///< the info bar's kind
-    std::wstring info_text_;   ///< its text
-    std::wstring info_title_;  ///< its bold first line, or ""
-    RECT info_rect_{};         ///< where it is
-    std::wstring footnote_;    ///< footnote(), or ""
-    RECT footnote_rect_{};     ///< where it is
-    int scroll_ = 0;           ///< pixels scrolled down
-    int flash_ = -1;           ///< the row reveal() outlines for a moment, or -1
-    int height_ = 0;           ///< the content's height
+    /// The width the info bar's buttons take at its right, gaps included: its text wraps before them.
+    /// @return It, in pixels.
+    int info_buttons_w() const {
+        return (info_action_.clicked ? info_action_.width + px(8) : 0) +
+               (info_close_.clicked ? info_close_.width + px(8) : 0);
+    }
+    Info info_ = Info::None;           ///< the info bar's kind
+    std::wstring info_text_;           ///< its text
+    std::wstring info_title_;          ///< its bold first line, or ""
+    RECT info_rect_{};                 ///< where it is
+    std::wstring footnote_;            ///< footnote(), or ""
+    RECT footnote_rect_{};             ///< where it is
+    Control info_action_;              ///< its button (wnd nullptr until there's one)
+    Control info_close_;               ///< its ✕ (kind "close")
+    Control info_fold_;                ///< its "Details" under the text (kind "fold"), shown while there are details
+    std::wstring info_details_;        ///< the technical reason the fold shows, or ""
+    HWND info_title_wnd_ = nullptr;    ///< the bar's title, a static text: screen readers read it (Ben)
+    HWND info_line_wnd_ = nullptr;     ///< its text
+    HWND info_details_wnd_ = nullptr;  ///< its details, while the fold is open
+    HBRUSH info_brush_ = nullptr;      ///< the bar's ground, behind those texts
+    COLORREF info_brush_color_ = 0;    ///< its color
+    bool info_open_ = false;           ///< the fold is open
+    RECT info_details_rect_{};         ///< where the details are, while open
+    RECT info_title_rect_{};           ///< where its title is
+    RECT info_line_rect_{};            ///< where its text is
+    int scroll_ = 0;                   ///< pixels scrolled down
+    int flash_ = -1;                   ///< the row reveal() outlines for a moment, or -1
+    int height_ = 0;                   ///< the content's height
 };
 
 /// @}

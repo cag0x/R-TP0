@@ -93,6 +93,10 @@ public:
     std::function<void(const Palette&)> on_theme;
     /// Called after the theme changed, with the theme (its [subtitle] is "From the theme"), after on_theme.
     std::function<void(const presets::Preset&)> on_theme_preset;
+    /// IPC `warning click|close|details`: Home's warning bar's button, ✕ or "Details", as the user would click it.
+    /// @param which "button", "close" or "details".
+    /// @return False if Home or the button isn't there.
+    bool click_warning(const std::string& which) { return home_ && home_->click_warning(which); }
     /// Applies a setup picked on Home, by its id, as the tray does.
     std::function<void(const std::string&)> on_setup;
     /// What Speech model's cards ask the app; set before the engine's page comes.
@@ -161,6 +165,10 @@ public:
     /// @param arg A row's label (any case), top or bottom.
     /// @return The IPC reply.
     std::string scroll(const std::string& arg);
+    /// IPC `dropdown <row>`: how the drop-down of a row on the page shown is drawn (Page::dropdown_state()).
+    /// @param label The row's label.
+    /// @return "ok box=32 item=36 ...", or an error.
+    std::string dropdown(const std::string& label);
     /// IPC `home-setup`: what Home's "Use R-TP0 for" shows now, without refreshing it first.
     /// @return `ok <name>` or `err no Home page`.
     std::string home_setup() const;
