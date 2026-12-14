@@ -320,8 +320,8 @@ std::string SettingsWindow::scroll(const std::string& arg) {
 }
 
 std::string SettingsWindow::dropdown(const std::string& label) {
-    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
-    Page* page = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[sel].page) : nullptr;
+    // The page shown: the navigation's selection is only its top entry (nav v4).
+    Page* page = current_ >= 0 ? Page::of(nav_entries_[(size_t)current_].page) : nullptr;
     if (!page) return "err the page shown isn't built on the page kit";
     std::string state = page->dropdown_state(label);
     return state.empty() ? "err no drop-down on row " + label : "ok " + state;
