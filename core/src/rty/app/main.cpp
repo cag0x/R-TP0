@@ -5,6 +5,8 @@
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/settings_window.h"
+#include "rty/app/report.h"
+#include "rty/app/report_window.h"
 #include "rty/app/tray.h"
 #include "rty/app/shell.h"
 #include "rty/app/ipc.h"
@@ -96,6 +98,7 @@ static rty::render::Style g_style;                       ///< the subtitle's loo
 static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
 static rty::app::DebugWindow* g_debug_window = nullptr;  ///< the debug window, only with --debug
 static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; lives all of the message loop
+static rty::app::ReportWindow* g_report = nullptr;       ///< Report a problem's window; lives all of the message loop
 static rty::app::FirstRun* g_first_run = nullptr;        ///< the first run's window; lives all of the message loop
 static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
 /// The first-close notification (issue #54): closing the settings window doesn't quit, and nothing else says so.
@@ -542,6 +545,49 @@ static std::wstring details_text(const rty::plugins::Loader& plugins, const rty:
     for (auto& [k, v] : rty::presets::style_values(g_style)) t += "  style." + k + "=" + v + "\r\n";
     for (auto& line : window.plain_settings()) t += "  " + line + "\r\n";
     return widen(t);
+}
+
+/// What a report sends with it: Copy details' text (the latest warning goes on top once Home keeps it, #111).
+/// @return The text, UTF-8.
+static std::string report_details() {
+    rty::app::AboutPage* about = g_window ? g_window->about() : nullptr;
+    return about ? narrow(about->details()) : std::string();
+}
+
+/// IPC `report url "<what went wrong>"`: the URL Report a problem's Continue would open for that text; it opens
+/// nothing.
+/// @param arg The subcommand.
+/// @return The reply.
+static std::string report_command(const std::string& arg) {
+    if (!g_window || !g_window->about() || !g_report) return "err still starting";
+    auto unquote = [](std::string s) {
+        if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = s.substr(1, s.size() - 2);
+        return s;
+    };
+    if (arg.rfind("url ", 0) == 0)
+        return "ok " + rty::app::report::url(RTY_VERSION, unquote(arg.substr(4)), report_details());
+    rty::app::ReportWindow& w = *g_report;
+    if (arg == "show")
+        w.show(nullptr);
+    else if (arg == "close")
+        w.close();
+    else if (arg.rfind("type ", 0) == 0)
+        w.set_what(widen(unquote(arg.substr(5))));
+    else if (arg == "expand on" || arg == "expand off")
+        w.expand(arg == "expand on");
+    else if (arg == "copy") {  // copied: the rows follow, the line under the buttons with them
+        if (!w.visible()) return "err the report window is hidden";
+        if (!w.can_continue()) return "err nothing to copy yet";
+        if (!w.copy()) return "err clipboard busy";
+    } else if (arg == "url")
+        return w.visible() ? "ok " + w.url() : "err the report window is hidden";
+    else if (!arg.empty())
+        return "err usage: report [show|close|type \"<text>\"|expand on|off|copy|url [\"<text>\"]]";
+    std::string out = std::string("ok visible=") + (w.visible() ? "1" : "0");
+    if (!w.visible()) return out;
+    out += std::string(" continue=") + (w.can_continue() ? "on" : "off");
+    for (auto& l : w.describe()) out += " | " + l;
+    return out;
 }
 
 /// IPC `plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]`: the Plugins page. `link` answers
@@ -1519,6 +1565,7 @@ static std::vector<rty::app::TrayItem> tray_menu() {
     items.push_back({"settings", L"Settings", L"", false, true});
     if (g_debug_window) items.push_back({"debug", L"Debug window"});
     items.push_back({});
+    items.push_back({"report", L"Report a problem\u2026"});
     items.push_back({"quit", L"Quit R-TP0"});
     return items;
 }
@@ -1538,6 +1585,8 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
         g_debug_window->set_visible(true);
     else if (id.rfind("setup:", 0) == 0 && id != std::string("setup:") + rty::app::CUSTOM_SETUP)
         tray_setup(id.substr(6));
+    else if (id == "report" && g_report)
+        g_report->show(nullptr);
     else if (id == "quit")
         SetTimer(hwnd, QUIT_TIMER, 0, nullptr);  // same path as `quit`; not while the menu's call is on the stack
     else
@@ -1708,10 +1757,11 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       : which == "tip"      ? g_close_tip
                       : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
                       : which == "movebar"  ? g_move_bar
+                      : which == "report"   ? (g_report ? g_report->hwnd() : nullptr)
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
             return "err usage: screenshot "
-                   "<subtitle|settings|debug|picker|anchors|pill|menu|tip|preview|firstrun|movebar> "
+                   "<subtitle|settings|debug|picker|anchors|pill|menu|tip|preview|firstrun|movebar|report> "
                    "<path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
@@ -1867,6 +1917,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "page") return g_window->page_rows(arg);
     if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
     if (name == "about") return about_command(arg);
+    if (name == "report") return report_command(arg);
     if (name == "plugins-page") return plugins_page_command(arg);
     if (name == "find") return g_window->find(arg);
     if (name == "keys") return g_window->capture_keys(arg);
@@ -2504,7 +2555,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         debug.set_about({widen(RTY_VERSION), [&plugins, &debug] { return details_text(plugins, debug); },
                          std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt").wstring(), dir,
                          test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                         L"R-TP0"});
+                         L"R-TP0",
+                         [] { return widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo)); }});
     }
     {
         rty::app::PluginsPage::Setup setup;
@@ -2677,6 +2729,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         first_run.set_palette(p);
     };
     debug.on_run_setup = [&first_run] { first_run.show(); };
+    // Report a problem: Copy details' text goes with it; Home's open warning too, once #111 keeps it.
+    rty::app::ReportWindow report(inst, debug.fonts(), debug.colors(),
+                                  {RTY_VERSION, [] { return report_details(); }, [] { return std::wstring(); }});
+    g_report = &report;
+    auto theme2 = debug.on_theme;
+    debug.on_theme = [theme2, &report](const rty::app::Palette& p) {
+        if (theme2) theme2(p);
+        report.set_palette(p);
+    };
+    debug.on_report = [&report, &debug] { report.show(debug.hwnd()); };
     bool tools = false, asked = false;
     for (int i = 1; i < argc; ++i) {
         tools = tools || std::wstring(argv[i]) == L"--settings-dir";
@@ -2687,6 +2749,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (first_run.translate(msg)) continue;
+        if (report.translate(msg)) continue;
         if (debug.translate(msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);

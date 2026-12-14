@@ -4,8 +4,9 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting
 
-- **Bugs and ideas:** open an issue. For a bug, say what you did, what you expected and what happened, and attach
-  `run.log` from `%LOCALAPPDATA%\R-TP0` (and `crash.dmp` after a crash).
+- **Bugs and ideas:** open an issue. For a bug, **Report a problem** in the app (About and help, or the tray menu)
+  fills the bug form for you. Say what you did, what you expected and what happened. Don't attach `run.log` or
+  `crash.dmp` unless a developer asks: they can contain device names and folder paths.
 - **Security problems:** please don't open an issue; see [SECURITY.md](SECURITY.md).
 
 ## Changing the code

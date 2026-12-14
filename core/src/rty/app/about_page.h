@@ -25,7 +25,9 @@ public:
         std::wstring log_dir;                   ///< the folder of run.log
         std::wstring run_key;    ///< the HKCU key holding "Start with Windows" (Windows' Run key; a test key in tests)
         std::wstring run_value;  ///< its value's name, "R-TP0" as the installer writes it
-        std::function<void()> run_setup;  ///< "Run setup again": opens the first run (issue #81)
+        std::function<std::wstring()> listen_keys;  ///< the Start/stop shortcut ("Ctrl+Alt+L"), "" if none
+        std::function<void()> report;               ///< Report a problem: opens its window
+        std::function<void()> run_setup;            ///< Set up again's Start: opens the first run (issue #81)
     };
 
     /// Makes the page (hidden).
@@ -50,11 +52,13 @@ public:
     /// @return Page::describe()'s lines.
     std::vector<std::string> describe() const { return view_.describe(); }
 
-    /// Presses "Run setup again": opens the first run.
+    /// Brings what can change elsewhere up to date: the Start/stop key, Start with Windows; when it's shown.
+    void refresh();
+    /// Presses Set up again's Start: opens the first run.
     /// @return False when the app gave the page no first run.
     bool run_setup() const;
 
-    /// Where a link or button leads, for IPC: `whats-new`, `report`, `guide` (web pages), `notices` (a file),
+    /// Where a link or button leads, for IPC: `whats-new`, `guide` (web pages), `notices` (a file),
     /// `log-folder` (a folder).
     /// @param name The link's name.
     /// @return The URL or path; "" for an unknown name.
@@ -77,16 +81,20 @@ public:
     const std::wstring& details_note() const { return details_note_; }
 
 private:
+    /// Start with Windows' description, with the Start/stop key if one is set (greta, H1).
+    /// @return It.
+    std::wstring start_text() const;
     /// Opens a link's target with the shell (browser, Explorer, the editor for .txt).
     /// @param name The link's name, as for target().
     void open(const std::string& name) const;
 
-    Setup setup_;                ///< what it shows
-    Page view_;                  ///< the page
-    Page::RowId details_row_;    ///< "Something doesn't work"
-    HWND autostart_ = nullptr;   ///< the Start with Windows toggle
-    HICON logo_ = nullptr;       ///< the app icon on the top card
-    std::wstring details_note_;  ///< the details row's description now
+    Setup setup_;                 ///< what it shows
+    Page view_;                   ///< the page
+    Page::RowId details_row_;     ///< "Something doesn't work"
+    HWND autostart_ = nullptr;    ///< the Start with Windows toggle
+    Page::RowId start_row_ = -1;  ///< Start with Windows' row
+    HICON logo_ = nullptr;        ///< the app icon on the top card
+    std::wstring details_note_;   ///< the details row's description now
 };
 
 /// @}
