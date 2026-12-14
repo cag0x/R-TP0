@@ -193,7 +193,7 @@ static void test_place_migrates() {
 
 static void test_ipc_token() {
     start_app("token");
-    std::wstring file = app_test::local_dir() + L"\\ipc-token";
+    std::wstring file = app_test::local_dir() + L"\\ipc-token" + app_test::suffix();
     std::string token = app_test::read_file(file);
     TEST_ASSERT_EQUAL(64, token.size());  // 256 random bits, in hex
     app_test::write_file(file, "wrong");
@@ -210,33 +210,40 @@ static void test_ipc_token() {
 static void test_second_copy_on_its_own_port() {
     start_app("port-a");
     PROCESS_INFORMATION first = app_test::g_proc;
+    unsigned short port = (unsigned short)(app_test::port() + 100);  // still clear of another test run's port
+    std::wstring b = std::to_wstring(port);
     std::wstring dir = app_test::build_dir() + L"\\tmp\\app-port-b";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
-    DWORD started = app_test::launch(L"--ipc-port 47801 --plugin-dir \"" + app_test::build_dir() +
+    ipc_set_port(port);
+    bool taken = send("ping") != "err no running instance";  // someone else's copy: never drive or quit it
+    ipc_set_port(app_test::port());
+    if (taken) TEST_IGNORE_MESSAGE("another R-TP0 answers on the second copy's port");
+    DWORD started = app_test::launch(L"--ipc-port " + b + L" --plugin-dir \"" + app_test::build_dir() +
                                          L"\\test-plugins\" --settings-dir \"" + dir + L"\"",
                                      0);
     PROCESS_INFORMATION second = app_test::g_proc;
     app_test::g_proc = first;
-    ipc_set_port(47801);
+    ipc_set_port(port);
     for (int i = 0; i < 100 && send("ping") != "ok pong"; ++i) Sleep(100);
     std::string pong = send("ping");
-    DWORD sent = app_test::launch(L"--ipc-port 47801 --send ping", 10000);
-    std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-47801");
-    std::string log = app_test::read_file(app_test::local_dir() + L"\\run-47801.log");
+    DWORD sent = app_test::launch(L"--ipc-port " + b + L" --send ping", 10000);
+    std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-" + b);
+    std::string log = app_test::read_file(app_test::local_dir() + L"\\run-" + b + L".log");
     send("quit");
-    ipc_set_port(IPC_PORT);
+    ipc_set_port(app_test::port());
     if (second.hProcess) {
         if (WaitForSingleObject(second.hProcess, 10000) != WAIT_OBJECT_0) TerminateProcess(second.hProcess, 1);
         CloseHandle(second.hProcess);
     }
     TEST_ASSERT_EQUAL_MESSAGE(STILL_ACTIVE, started, "the second copy didn't start");
     ASSERT_STR("ok pong", pong.c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(0, sent, "--ipc-port 47801 --send ping");
+    TEST_ASSERT_EQUAL_MESSAGE(0, sent, "--ipc-port <port> --send ping");
     TEST_ASSERT_EQUAL(64, token.size());
-    TEST_ASSERT_TRUE_MESSAGE(log.find("IPC on 127.0.0.1:47801") != std::string::npos, "run-47801.log");
-    EXPECT("ok pong", "ping");  // the first copy, on the default port
-    TEST_ASSERT_TRUE(app_test::log_has("IPC on 127.0.0.1:47800"));
+    TEST_ASSERT_TRUE_MESSAGE(log.find("IPC on 127.0.0.1:" + std::to_string(port)) != std::string::npos,
+                             "the second copy's run log");
+    EXPECT("ok pong", "ping");  // the first copy, on its own port
+    TEST_ASSERT_TRUE(app_test::log_has("IPC on 127.0.0.1:" + std::to_string(app_test::port())));
 }
 
 static void test_capture_loopback() {
