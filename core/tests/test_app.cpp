@@ -72,7 +72,7 @@ static void test_settings_window() {
     EXPECT("ok page=home", "settings-page prev");
     EXPECT("ok page=about and help", "settings-page prev");  // round the end
     EXPECT("ok page=plugins", "settings-page plugins");
-    EXPECT_HAS("| *Settings* | - | Quit R-TP0", "tray menu");  // no Debug window
+    EXPECT_HAS("| *Settings* | - | Report a problem\u2026 | Quit R-TP0", "tray menu");  // no Debug window
     EXPECT("ok", "screenshot settings " + tmp("app-window-plugins.png"));
     EXPECT("ok settings=hidden", "settings hide");
 }
@@ -151,7 +151,8 @@ static void test_tray() {
     EXPECT("ok tip=R-TP0: off balloon=", "tray");
     EXPECT(
         "ok Start listening (Ctrl+Alt+L) | [x] Subtitles on screen | Move subtitle | Setup > [(o) Games and videos, "
-        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | Quit R-TP0",
+        "VRChat, Meetings and calls, -, ~My own settings~] | - | *Settings* | Debug window | - | "
+        "Report a problem\u2026 | Quit R-TP0",
         "tray menu");
     EXPECT("ok", "tray menu subtitle");  // subtitles off: the app shows only the tray icon
     EXPECT_HAS("visible=0", "state");
@@ -655,6 +656,13 @@ static void test_plugin_settings_page() {
         "ok Prefix: edit | Loud: toggle | Mood: dropdown | Pause: dropdown | Tint: drawn button | Folder: path button "
         "button | Echo \u203a Repeat: slider | Show advanced settings: toggle",
         "page echo-output");
+    // B1: drop-downs are still combo boxes, drawn as the kit: a 32 px box, 36 px items, 10 before the list scrolls;
+    // their items stay readable (CBS_HASSTRINGS) and a setting changed elsewhere shows in the box
+    EXPECT("ok box=32 item=36 visible=10 owner-drawn picked=Calm", "dropdown mood");
+    EXPECT("ok mood=happy", "plugin-setting echo-output mood happy");
+    EXPECT("ok box=32 item=36 visible=10 owner-drawn picked=Happy", "dropdown Mood");
+    EXPECT("ok mood=calm", "plugin-setting echo-output mood calm");
+    EXPECT("err no drop-down on row Loud", "dropdown Loud");
     EXPECT("ok advanced=on", "advanced echo-output on");
     EXPECT("ok loud=false", "plugin-setting echo-output loud false");  // Volume is nested under Loud: hidden
     EXPECT(
@@ -889,13 +897,12 @@ static void test_about_page() {
     RegDeleteKeyValueW(HKEY_CURRENT_USER, test_run, L"R-TP0");
     start_app("about");
     EXPECT("ok R-TP0 " RTY_VERSION
-           ": button | Help › Something doesn't work: button button | Help › Open log folder: "
-           "link | Help › Guide: link | Privacy › Everything runs on this PC: | Starting › Start with Windows: toggle "
-           "| Starting › Setup: button | "
-           "Licenses › Third-party software: link",
+           ": button | Help › Set up again: button | Help › Something doesn't work: button button | Help › Open log "
+           "folder: link | Help › Guide: link | Privacy › Everything runs on this PC: | Starting › Start with Windows: "
+           "toggle | Licenses › Third-party software: link",
            "about");
     EXPECT("ok https://github.com/cag0x/R-TP0/releases", "about link whats-new");
-    EXPECT("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml", "about link report");
+    EXPECT("err no link report", "about link report");  // Report a problem opens its window now
     EXPECT("ok https://github.com/cag0x/R-TP0#first-start", "about link guide");
     EXPECT_HAS("THIRD_PARTY_NOTICES.txt", "about link notices");
     EXPECT_HAS("\\R-TP0", "about link log-folder");
@@ -912,9 +919,54 @@ static void test_about_page() {
     TEST_ASSERT_TRUE_MESSAGE(run_value(real_run) == real_before, "tests never touch Windows' Run key");
 
     EXPECT("ok visible=0", "firstrun");
-    EXPECT("ok", "about run-setup");  // Run setup again opens the first run at Welcome
+    EXPECT("ok", "about run-setup");  // Set up again opens the first run at Welcome
     EXPECT_HAS("ok visible=1 step=1/6", "firstrun");
     EXPECT("ok visible=0", "firstrun skip");
+
+    // Report a problem's URL: the bug form filled in by field id, percent-encoded, Copy details' text as Details.
+    std::string url = send("report url \"It stopped & came back\"");
+    EXPECT_HAS(
+        "ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=It%20stopped%20%26%20came%20back"
+        "&version=" RTY_VERSION "&what=It%20stopped%20%26%20came%20back&details=R-TP0%20" RTY_VERSION,
+        "report url \"It stopped & came back\"");
+    TEST_ASSERT_TRUE_MESSAGE(url.find("%3A%5C") == std::string::npos, "no Windows path in the report");
+    TEST_ASSERT_TRUE_MESSAGE(url.find("input.source") == std::string::npos, "no device in the report");
+    TEST_ASSERT_TRUE_MESSAGE(url.size() < 6200, "under the length cap");
+
+    // The Report a problem window: Continue and Copy the report wait for text; the details fold; it opens nothing in
+    // a test.
+    EXPECT("ok visible=0", "report");
+    EXPECT(
+        "ok visible=1 continue=off | What went wrong?: area | What's sent with it: expander | : button button accent",
+        "report show");
+    EXPECT("err nothing to copy yet", "report copy");
+    // Opened: exactly the text that goes into Details, read-only, under its one-line summary (greta).
+    EXPECT_HAS("| What's sent with it: expander |   : area |", "report expand on");
+    EXPECT_HAS("ok visible=1 continue=on", "report type \"The subtitle froze\"");
+    EXPECT_HAS("ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=The%20subtitle%20froze",
+               "report url");
+    // Copy the report, for those without a GitHub account (Ada): a line under the buttons says so, until the text
+    // changes. What it copies is test_report's.
+    const std::string copied = "| Copied. Anyone with a GitHub account can post it for you, a friend for example.";
+    EXPECT_HAS(copied, "report copy");
+    TEST_ASSERT_TRUE_MESSAGE(send("report type \"The subtitle froze twice\"").find(copied) == std::string::npos,
+                             "a change takes the line away");
+    // Too long for the link: the line says to copy it and paste it on GitHub; copied, it says that's done.
+    std::string lots;
+    for (int i = 0; i < 1100; ++i) lots += "\xC3\xBC ";  // ü: 9 bytes in the URL with its space
+    EXPECT_HAS(
+        "| Your report is too long for GitHub to receive all at once: only the beginning arrives. Press Copy the "
+        "report, then on GitHub replace the text under \"What happened\" with it.:",
+        "report type \"" + lots + "\"");
+    EXPECT_HAS(
+        "| Copied, all of it. Now press Continue on GitHub and replace the text under \"What happened\" with it.:",
+        "report copy");
+    EXPECT("ok", "screenshot report " + tmp("app-report-copied.png"));
+    EXPECT("ok", "screenshot report " + tmp("app-report.png"));
+    EXPECT("ok visible=0", "report close");
+    EXPECT("ok", "tray menu report");  // the tray's entry opens it too
+    EXPECT_HAS("ok visible=1 continue=off", "report");
+    EXPECT("ok visible=0", "report close");
 
     std::string details = send("about details");
     for (std::string want : {"ok R-TP0 " RTY_VERSION " | ", "Windows", "Graphics card: ", "Plugins:",
@@ -942,7 +994,8 @@ static void test_plugins_page() {
     start_app("plugins-page", true);
     std::filesystem::remove_all(plugin_themes, ec);  // read at start: the build's plugins folder stays as it was
 
-    EXPECT("ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, themes.", "plugins-page");
+    EXPECT("ok intro: Plugins add what R-TP0 can do: speech models, places to send subtitles, themes | ",
+           "plugins-page");
     EXPECT_HAS("| Echo: toggle link |", "plugins-page");       // an output: its plain name, on/off, its page
     EXPECT_HAS("| echo-engine: text link |", "plugins-page");  // the engine in use
     EXPECT_HAS("| Level: link |", "plugins-page");             // a detector: not in the chain yet (#66)

@@ -11,6 +11,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <uxtheme.h>
+#include <dwmapi.h>
 #include "rty/core/hotkey.h"
 #include "rty/core/utf8.h"
 
@@ -31,11 +32,24 @@ static const int RIGHT_GAP = 24;       ///< between the card and the page's scro
 static const int CARD_MIN_W = 140;     ///< add_cards(): a card's least width
 static const int CARD_H = 104;         ///< a card's height: 10 + its 56 px sample + 8 + its name (20) + 10
 static const int CARD_GAP = 8;         ///< between cards
+static const int ITEM_H = 36;          ///< a drop-down list's item
+static const int LIST_ROWS = 10;       ///< a drop-down list's items shown before it scrolls
 
 /// A GDI+ color from a COLORREF.
 /// @param c The color.
 /// @return It, opaque.
 static Gdiplus::Color gp(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
+
+/// Two colors mixed.
+/// @param a The first.
+/// @param b The second.
+/// @param pct How much of a, in percent.
+/// @return The mix.
+static COLORREF mix(COLORREF a, COLORREF b, int pct) {
+    return RGB((GetRValue(a) * pct + GetRValue(b) * (100 - pct)) / 100,
+               (GetGValue(a) * pct + GetGValue(b) * (100 - pct)) / 100,
+               (GetBValue(a) * pct + GetBValue(b) * (100 - pct)) / 100);
+}
 
 /// A rounded rectangle's path.
 /// @param r The rectangle.
@@ -94,6 +108,8 @@ Page::Page(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palet
     tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
                                0, 0, wnd_, nullptr, inst, nullptr);
     SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, 600);
+    chevron_ = CreateFontW(-px(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                           fonts.icon_face.c_str());
     set_palette(palette);
 }
 
@@ -104,6 +120,7 @@ Page::~Page() {
     DeleteObject(surface_);
     DeleteObject(field_);
     if (info_brush_) DeleteObject(info_brush_);
+    DeleteObject(chevron_);
 }
 
 void Page::set_palette(const Palette& palette) {
@@ -119,11 +136,12 @@ void Page::set_palette(const Palette& palette) {
     const wchar_t* cfd = palette.dark ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(wnd_, explorer, nullptr);  // the scroll bar
     for (auto& r : rows_)
-        for (auto& c : r.controls)
-            SetWindowTheme(
-                c.wnd,
-                c.kind == "dropdown" || c.kind == "edit" || c.kind == "number" || c.kind == "control" ? cfd : explorer,
-                nullptr);
+        for (auto& c : r.controls) {
+            SetWindowTheme(c.wnd, c.kind == "edit" || c.kind == "number" || c.kind == "control" ? cfd : explorer,
+                           nullptr);
+            COMBOBOXINFO info{sizeof info};  // drop-downs are drawn in the palette; their list's scroll bar isn't
+            if (c.kind == "dropdown" && GetComboBoxInfo(c.wnd, &info)) SetWindowTheme(info.hwndList, explorer, nullptr);
+        }
     RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -133,7 +151,9 @@ HWND Page::make(const wchar_t* cls, const std::wstring& text, DWORD style, DWORD
     return h;
 }
 
-void Page::group(const std::wstring& heading, bool advanced) { groups_.push_back({heading, advanced}); }
+void Page::group(const std::wstring& heading, bool advanced, bool bare) {
+    groups_.push_back({heading, advanced, bare});
+}
 
 Page::RowId Page::row(const std::wstring& label, const std::wstring& description, RowId parent, wchar_t icon) {
     if (groups_.empty()) group(L"");
@@ -158,6 +178,16 @@ void Page::set_label(RowId row, const std::wstring& text) {
     if (text_of(rows_[row].label) == text) return;
     SetWindowTextW(rows_[row].label, text.c_str());
     arrange();
+}
+
+void Page::show_row(RowId row, bool shown) {
+    if (rows_[row].hidden == !shown) return;
+    rows_[row].hidden = !shown;
+    arrange();
+}
+
+void Page::to_left(HWND control) {
+    if (Control* c = find(control)) c->left = true;
 }
 
 void Page::set_description(RowId row, const std::wstring& text) {
@@ -197,9 +227,26 @@ HWND Page::add_toggle(RowId row, bool on, std::function<void(bool)> changed) {
 HWND Page::add_dropdown(RowId row, const std::vector<std::wstring>& items, int selected,
                         std::function<void(int)> changed) {
     Control c;
-    c.wnd = make(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST);
+    // Still Windows' combo box (its keys, its name for screen readers), drawn by us: the box in dropdown_proc, the
+    // list's items in WM_DRAWITEM. CBS_HASSTRINGS keeps the items readable (screen readers, CB_GETLBTEXT).
+    c.wnd = make(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS);
     for (auto& item : items) SendMessageW(c.wnd, CB_ADDSTRING, 0, (LPARAM)item.c_str());
     SendMessageW(c.wnd, CB_SETCURSEL, (WPARAM)selected, 0);
+    SendMessageW(c.wnd, CB_SETMINVISIBLE, LIST_ROWS, 0);
+    // The box is its field's item height plus its frame: make the whole of it CONTROL_H.
+    RECT wr;
+    GetWindowRect(c.wnd, &wr);
+    int field = (int)SendMessageW(c.wnd, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+    SendMessageW(c.wnd, CB_SETITEMHEIGHT, (WPARAM)-1, field + px(CONTROL_H) - (wr.bottom - wr.top));
+    COMBOBOXINFO info{sizeof info};
+    if (GetComboBoxInfo(c.wnd, &info)) {
+        if (palette_.dark) SetWindowTheme(info.hwndList, L"DarkMode_Explorer", nullptr);  // a dark scroll bar
+        DWORD round_small = 3;  // DWMWCP_ROUNDSMALL: Windows 11's small corners; Windows 10 stays square
+        if (frame_is_mica())    // DWMWA_WINDOW_CORNER_PREFERENCE
+            DwmSetWindowAttribute(info.hwndList, 33, &round_small, sizeof round_small);
+    }
+    if (palette_.dark) SetWindowTheme(c.wnd, L"DarkMode_Explorer", nullptr);
+    SetWindowSubclass(c.wnd, dropdown_proc, 0, (DWORD_PTR)this);
     c.kind = "dropdown";
     c.picked = std::move(changed);
     HWND h = add(row, std::move(c));
@@ -216,7 +263,7 @@ void Page::fit_dropdown(HWND dropdown) {
         SendMessageW(dropdown, CB_GETLBTEXT, i, (LPARAM)item.data());
         widest = std::max(widest, text_width(dropdown, item));
     }
-    widest += px(40);  // the padding and the arrow
+    widest += px(48);  // the padding and the arrow
     c->width = std::max(px(DROPDOWN_MIN), widest);
     SendMessageW(dropdown, CB_SETDROPPEDWIDTH, widest + GetSystemMetrics(SM_CXVSCROLL), 0);
 }
@@ -243,14 +290,49 @@ void Page::slider_moved(HWND slider) {
 }
 
 HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
-                    std::function<void(const std::wstring&)> changed) {
+                    std::function<void(const std::wstring&)> changed, int lines, const std::wstring& placeholder) {
     Control c;
-    c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (number ? ES_NUMBER : 0));
+    if (lines > 1) {  // across the card, under the label; Enter makes a new line
+        c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL);
+        SetWindowSubclass(c.wnd, area_proc, 1, (DWORD_PTR)this);
+    } else {
+        c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (number ? ES_NUMBER : 0));
+        if (!placeholder.empty()) SendMessageW(c.wnd, EM_SETCUEBANNER, TRUE, (LPARAM)placeholder.c_str());
+    }
     SendMessageW(c.wnd, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);  // the field around it pads it
     c.width = px(width);
-    c.kind = number ? "number" : "edit";
+    c.kind = lines > 1 ? "area" : number ? "number" : "edit";
+    c.lines = std::max(lines, 1);
+    c.placeholder = placeholder;
     c.typed = std::move(changed);
     return add(row, std::move(c));
+}
+
+LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+    LRESULT out = DefSubclassProc(hwnd, msg, wp, lp);
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, area_proc, 1);
+    if (msg == WM_GETDLGCODE) out &= ~DLGC_WANTTAB;  // Tab moves on, as in a dialog; Enter makes a new line
+    // The placeholder comes and goes with the text: the edit itself would redraw only the line it changed.
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_CHAR || msg == WM_SETTEXT || msg == WM_PASTE ||
+        msg == WM_CUT || msg == WM_CLEAR || msg == WM_UNDO || msg == EM_REPLACESEL ||
+        (msg == WM_KEYDOWN && (wp == VK_DELETE || wp == VK_BACK)))
+        InvalidateRect(hwnd, nullptr, TRUE);
+    if (msg == WM_PAINT && GetWindowTextLengthW(hwnd) == 0) {  // also while focused: a dialog starts there
+        Page* page = (Page*)ref;
+        const Control* c = page->find(hwnd);
+        if (c && !c->placeholder.empty()) {
+            HDC dc = GetDC(hwnd);
+            RECT r;
+            GetClientRect(hwnd, &r);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, page->palette_.muted);
+            HGDIOBJ old = SelectObject(dc, page->fonts_.text);
+            DrawTextW(dc, c->placeholder.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX);
+            SelectObject(dc, old);
+            ReleaseDC(hwnd, dc);
+        }
+    }
+    return out;
 }
 
 HWND Page::add_text(RowId row, const std::wstring& text, int width, bool path) {
@@ -266,12 +348,36 @@ HWND Page::add_text(RowId row, const std::wstring& text, int width, bool path) {
     return add(row, std::move(c));
 }
 
-HWND Page::add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent) {
+HWND Page::add_button(RowId row, const std::wstring& text, std::function<void()> clicked, bool accent, bool external) {
     Control c;
     c.wnd = make(L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON);
-    c.width = std::max(px(96), text_width(c.wnd, text) + px(32));
+    c.width = std::max(px(96), text_width(c.wnd, text) + px(external ? 54 : 32));
     c.kind = accent ? "accent" : "button";
+    c.external = external;
     c.clicked = std::move(clicked);
+    return add(row, std::move(c));
+}
+
+void Page::set_read_only(HWND edit) {
+    SendMessageW(edit, EM_SETREADONLY, TRUE, 0);
+    SetWindowLongPtrW(edit, GWL_STYLE, GetWindowLongPtrW(edit, GWL_STYLE) | WS_VSCROLL);
+    SetWindowPos(edit, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+}
+
+bool Page::is_open(HWND expander) const {
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.wnd == expander) return c.open;
+    return false;
+}
+
+HWND Page::add_expander(RowId row, bool open) {
+    Control c;
+    // Its name says whether it's open, for screen readers: "What's sent with it, closed".
+    c.wnd = make(L"BUTTON", text_of(rows_[row].label) + (open ? L", open" : L", closed"), WS_TABSTOP | BS_PUSHBUTTON);
+    c.width = px(20);
+    c.kind = "expander";
+    c.open = open;
     return add(row, std::move(c));
 }
 
@@ -303,11 +409,6 @@ std::wstring advanced_text(const std::vector<std::wstring>& names) {
 HWND Page::add_pill(RowId row, const std::wstring& text, bool badge) {
     HWND wnd = add_drawn(row, 0, text, [this, text, badge](HDC dc, const RECT& r, const Palette& p) {
         int h = px(22), y = (r.top + r.bottom - h) / 2;
-        auto mix = [](COLORREF a, COLORREF b, int pct) {  // pct of a over b
-            return RGB((GetRValue(a) * pct + GetRValue(b) * (100 - pct)) / 100,
-                       (GetGValue(a) * pct + GetGValue(b) * (100 - pct)) / 100,
-                       (GetBValue(a) * pct + GetBValue(b) * (100 - pct)) / 100);
-        };
         HBRUSH fill = CreateSolidBrush(badge ? mix(p.accent, p.surface, 15) : p.field);  // a badge: the accent, tinted
         HGDIOBJ ob = SelectObject(dc, fill), op = SelectObject(dc, GetStockObject(NULL_PEN));
         RoundRect(dc, r.left, y, r.right, y + h, h, h);
@@ -407,12 +508,16 @@ LRESULT Page::draw_radio(NMCUSTOMDRAW& draw) {
 
 LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    bool bare = false;  // on the page's background, not a card
+    for (auto& r : rows_)
+        for (auto& rc : r.controls)
+            if (rc.wnd == c.wnd) bare = groups_[r.group].bare;
     if (c.wnd == info_action_.wnd || c.wnd == info_close_.wnd || c.wnd == info_fold_.wnd) {  // the bar's ground
         HBRUSH ground = CreateSolidBrush(info_fill());
         FillRect(draw.hdc, &draw.rc, ground);
         DeleteObject(ground);
     } else {
-        FillRect(draw.hdc, &draw.rc, surface_);
+        FillRect(draw.hdc, &draw.rc, bare ? bg_ : surface_);
     }
     Gdiplus::Graphics g(draw.hdc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -423,7 +528,8 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
     if (c.kind == "accent" || c.kind == "button") {
         // accent: the accent color, its text on it; button: the field color with a border edge (greta), as the
         // dialogs' Back. Either lighter while the mouse is over it.
-        bool accent = c.kind == "accent";
+        bool off = draw.uItemState & CDIS_DISABLED;  // greyed: no accent, muted text
+        bool accent = c.kind == "accent" && !off;
         Gdiplus::RectF r((float)draw.rc.left + 2, (float)draw.rc.top + 2, (float)(draw.rc.right - draw.rc.left) - 5,
                          (float)(draw.rc.bottom - draw.rc.top) - 5);
         Gdiplus::GraphicsPath path;
@@ -442,9 +548,23 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
             Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
             g.DrawPath(&pen, &path);
         }
-        SetTextColor(draw.hdc, accent ? palette_.accent_text : palette_.text);
+        SetTextColor(draw.hdc, accent ? palette_.accent_text : off ? palette_.muted : palette_.text);
         old = SelectObject(draw.hdc, fonts_.text);
-        DrawTextW(draw.hdc, text_of(c.wnd).c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        std::wstring text = text_of(c.wnd);
+        if (c.external) {  // the text, then the "open in new window" glyph, centered together
+            SIZE ts{};
+            GetTextExtentPoint32W(draw.hdc, text.c_str(), (int)text.size(), &ts);
+            const int glyph = px(14), gap = px(8);
+            RECT tr = draw.rc;
+            tr.left = (draw.rc.left + draw.rc.right - (ts.cx + gap + glyph)) / 2;
+            DrawTextW(draw.hdc, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+            RECT gr = {tr.left + ts.cx + gap, draw.rc.top, tr.left + ts.cx + gap + glyph, draw.rc.bottom};
+            SelectObject(draw.hdc, fonts_.icons);
+            const wchar_t open_new = 0xE8A7;
+            DrawTextW(draw.hdc, &open_new, 1, &gr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        } else {
+            DrawTextW(draw.hdc, text.c_str(), -1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        }
     } else if (c.kind == "fold") {  // the info bar's "Details": the word, then a chevron down (open: up)
         if (hot || ring) {
             Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
@@ -467,7 +587,7 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
         SelectObject(draw.hdc, fonts_.icons);
         const wchar_t chevron = info_open_ ? 0xE70E : 0xE70D;  // ChevronUp, ChevronDown: in both icon fonts
         DrawTextW(draw.hdc, &chevron, 1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-    } else {  // a link: the chevron, as in Windows' Settings
+    } else {  // a link: the chevron, as in Windows' Settings; an expander: down while open
         if (hot || ring) {
             Gdiplus::RectF r((float)draw.rc.left + 1, (float)draw.rc.top + 1, (float)(draw.rc.right - draw.rc.left) - 3,
                              (float)(draw.rc.bottom - draw.rc.top) - 3);
@@ -482,8 +602,11 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
         }
         SetTextColor(draw.hdc, palette_.text);
         old = SelectObject(draw.hdc, fonts_.icons);
-        // Cancel (✕), OpenInNewWindow, ChevronRight: in both icon fonts
-        const wchar_t chevron = c.kind == "close" ? 0xE711 : c.external ? 0xE8A7 : 0xE76C;
+        // Cancel (✕), OpenInNewWindow, ChevronDown, ChevronRight: in both icon fonts
+        const wchar_t chevron = c.kind == "close"                ? 0xE711
+                                : c.external                     ? 0xE8A7
+                                : c.kind == "expander" && c.open ? 0xE70D
+                                                                 : 0xE76C;
         DrawTextW(draw.hdc, &chevron, 1, &draw.rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     }
     SelectObject(draw.hdc, old);
@@ -752,17 +875,29 @@ Page::Control* Page::find(HWND wnd) {
 }
 
 bool Page::row_shown(const Row& r) const {
+    if (r.hidden) return false;
     if (groups_[r.group].advanced && !advanced_) return false;
     if (r.parent < 0) return true;
     const Row& p = rows_[r.parent];
     for (auto& c : p.controls)
-        if (c.kind == "toggle" && SendMessageW(c.wnd, BM_GETCHECK, 0, 0) != BST_CHECKED) return false;
+        if ((c.kind == "toggle" && SendMessageW(c.wnd, BM_GETCHECK, 0, 0) != BST_CHECKED) ||
+            (c.kind == "expander" && !c.open))
+            return false;
     return row_shown(p);
 }
 
 void Page::arrange() {
     RECT client;
     GetClientRect(wnd_, &client);
+    const int height_was = height_;
+    // A text line's height: multi-line text boxes are so many of them.
+    HDC mdc = GetDC(wnd_);
+    HGDIOBJ mold = SelectObject(mdc, fonts_.text);
+    TEXTMETRICW mtm{};
+    GetTextMetricsW(mdc, &mtm);
+    SelectObject(mdc, mold);
+    ReleaseDC(wnd_, mdc);
+    auto area_h = [&](const Control& c) { return c.lines * (int)mtm.tmHeight + px(16); };
     // Room for the scroll bar only when the page scrolls: laid out without it first, again with it if too tall.
     int intro_w = 0;
     for (int gap = 0;; gap = px(RIGHT_GAP)) {
@@ -838,6 +973,7 @@ void Page::arrange() {
                                     ? dropdown_w
                                     : c.width;  // a path: its width is the most, a short one takes only its text's
                     if (c.kind == "path") c.shown_w = std::min(c.width, text_width(c.wnd, text_of(c.wnd)) + px(4));
+                    if (c.kind == "area") continue;  // under the label, not beside it
                     controls += c.shown_w + (c.value ? px(SLIDER_VALUE_W + 8) : 0) + px(8);
                 }
                 if (r.icon) controls += px(36);
@@ -854,6 +990,8 @@ void Page::arrange() {
                 int label_h = wrapped_height(dc, fonts_.text, text_of(r.label), text_w);
                 int desc_h = r.description ? wrapped_height(dc, fonts_.small, text_of(r.description), text_w) : 0;
                 int h = std::max(px(r.description ? ROW_MIN_DESC : ROW_MIN), label_h + desc_h + px(24));
+                for (auto& c : r.controls)
+                    if (c.kind == "area") h = px(12) + label_h + desc_h + px(8) + area_h(c) + px(16);
                 r.rect = {0, y, width, y + h};
                 y += h;
             }
@@ -949,7 +1087,13 @@ void Page::arrange() {
                 pill = &*it;
                 continue;
             }
-            if (it->kind == "radio") {
+            if (it->kind == "area") continue;  // placed under the label, below
+            if (it->left) {                    // at the left, before the label
+                place(it->wnd, text_x, mid - px(CONTROL_H) / 2, it->shown_w, px(CONTROL_H), show);
+                text_x += it->shown_w + px(8);
+                continue;
+            }
+            if (it->kind == "radio" || it->kind == "expander") {
                 place(it->wnd, text_x, mid - px(CONTROL_H) / 2, px(20), px(CONTROL_H), show);
                 text_x += px(32);
                 continue;
@@ -978,7 +1122,10 @@ void Page::arrange() {
         int label_h = wrapped_height(hdc, fonts_.text, text_of(r.label), text_w);
         int desc_h = r.description ? wrapped_height(hdc, fonts_.small, text_of(r.description), text_w) : 0;
         ReleaseDC(wnd_, hdc);
-        int top = mid - (label_h + (desc_h ? desc_h + px(2) : 0)) / 2;
+        Control* area = nullptr;
+        for (auto& c : r.controls)
+            if (c.kind == "area") area = &c;
+        int top = area ? r.rect.top + px(12) : mid - (label_h + (desc_h ? desc_h + px(2) : 0)) / 2;
         int label_w = text_w;
         if (pill) {  // the label as wide as its text, the pill beside it (shortcut: a label that wraps isn't measured)
             label_w = std::min(text_w - pill->width - px(8), text_width(r.label, text_of(r.label)) + px(2));
@@ -986,9 +1133,16 @@ void Page::arrange() {
         }
         place(r.label, text_x, top, label_w, label_h, show);
         if (r.description) place(r.description, text_x, top + label_h + px(2), text_w, desc_h, show);
+        if (area) {  // the field across the row under the text, the edit inside it
+            int y = top + label_h + (desc_h ? desc_h + px(2) : 0) + px(8);
+            area->box = {px(PAD) + indent, y, r.rect.right - px(PAD), y + area_h(*area)};
+            place(area->wnd, area->box.left + px(10), y + px(7), area->box.right - area->box.left - px(20),
+                  area_h(*area) - px(14), show);
+        }
     }
     EndDeferWindowPos(defer);
     InvalidateRect(wnd_, nullptr, TRUE);
+    if (height_ != height_was && height_changed) height_changed(height_);  // last: it may resize the page
 }
 
 void Page::footnote(const std::wstring& text) {
@@ -1152,9 +1306,14 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             bool on = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (c->toggled) c->toggled(on);
             if (c->wnd != advanced_toggle_) arrange();  // rows nested under it show or hide
-        } else if (c->kind == "dropdown" && code == CBN_SELCHANGE && c->picked) {
-            c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
-        } else if ((c->kind == "edit" || c->kind == "number") && code == EN_CHANGE && c->typed) {
+        } else if (c->kind == "dropdown" && (code == CBN_DROPDOWN || code == CBN_CLOSEUP)) {
+            // While open, ODS_SELECTED is the item under the mouse or arrow keys: the bar stays on the pick.
+            if (code == CBN_DROPDOWN) c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+            InvalidateRect(c->wnd, nullptr, FALSE);  // pressed or not
+        } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {
+            InvalidateRect(c->wnd, nullptr, FALSE);
+            if (c->picked) c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
+        } else if ((c->kind == "edit" || c->kind == "number" || c->kind == "area") && code == EN_CHANGE && c->typed) {
             c->typed(text_of(c->wnd));
         } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
             c->clicked();
@@ -1167,6 +1326,14 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
                    code == BN_CLICKED && c->clicked) {
             auto clicked = c->clicked;  // the info bar's may replace itself
             clicked();
+        } else if (c->kind == "expander" && code == BN_CLICKED) {
+            c->open = !c->open;
+            for (auto& r : rows_)
+                for (auto& rc : r.controls)
+                    if (&rc == c)
+                        SetWindowTextW(c->wnd, (text_of(r.label) + (c->open ? L", open" : L", closed")).c_str());
+            InvalidateRect(c->wnd, nullptr, TRUE);
+            arrange();  // its rows show or hide
         }
         return 0;
     }
@@ -1194,12 +1361,26 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "card") return draw_card(*(NMCUSTOMDRAW*)lp, *c);
         if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link" || c->kind == "close" ||
-                  c->kind == "fold"))
+                  c->kind == "fold" || c->kind == "expander"))
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
         return CDRF_DODEFAULT;
     }
+    case WM_MEASUREITEM: {  // sent while a drop-down is made, before find() knows it: by the DPI alone
+        auto* m = (MEASUREITEMSTRUCT*)lp;
+        if (m->CtlType != ODT_COMBOBOX) break;
+        // The box (-1): a guess here, add_dropdown() makes it exact.
+        m->itemHeight = m->itemID == (UINT)-1 ? px(CONTROL_H) - 6 : px(ITEM_H);
+        return TRUE;
+    }
     case WM_DRAWITEM: {
         auto* d = (DRAWITEMSTRUCT*)lp;
+        if (d->CtlType == ODT_COMBOBOX) {
+            if (d->itemState & ODS_COMBOBOXEDIT)
+                InvalidateRect(d->hwndItem, nullptr, FALSE);  // the box: dropdown_proc paints all of it
+            else
+                draw_dropdown_item(*d);
+            return TRUE;
+        }
         Control* c = find(d->hwndItem);
         if (c && c->paint) {
             FillRect(d->hDC, &d->rcItem, surface_);
@@ -1210,8 +1391,11 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORSTATIC: {  // labels, descriptions, units, sliders and toggles sit on a card
         HDC dc = (HDC)wp;
         HWND h = (HWND)lp;
-        bool muted = false;
-        for (auto& r : rows_) muted |= h == r.description;
+        bool muted = false, bare = false;
+        for (auto& r : rows_) {
+            muted |= h == r.description;
+            bare |= (h == r.label || h == r.description) && groups_[r.group].bare;
+        }
         if (h && (h == info_title_wnd_ || h == info_line_wnd_ || h == info_details_wnd_)) {  // on the bar's ground
             COLORREF fill = info_fill();
             if (!info_brush_ || info_brush_color_ != fill) {
@@ -1223,8 +1407,13 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             SetBkColor(dc, fill);
             return (LRESULT)info_brush_;
         }
-        if (h == intro_) {  // on the page, not on a card
-            SetTextColor(dc, palette_.muted);
+        if (Control* c = find(h); c && c->kind == "area") {  // a read-only text box: still a field
+            SetTextColor(dc, palette_.text);
+            SetBkColor(dc, palette_.field);
+            return (LRESULT)field_;
+        }
+        if (h == intro_ || bare) {  // on the page, not on a card (the intro, a line under a dialog's buttons)
+            SetTextColor(dc, h == intro_ || muted ? palette_.muted : palette_.text);
             SetBkColor(dc, palette_.bg);
             return (LRESULT)bg_;
         }
@@ -1232,8 +1421,10 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         SetBkColor(dc, palette_.surface);
         return (LRESULT)surface_;
     }
+    case WM_CTLCOLORLISTBOX:  // a drop-down's open list
+        SetBkColor((HDC)wp, palette_.surface);
+        return (LRESULT)surface_;
     case WM_CTLCOLOREDIT:
-    case WM_CTLCOLORLISTBOX:
         SetTextColor((HDC)wp, palette_.text);
         SetBkColor((HDC)wp, palette_.field);
         return (LRESULT)field_;
@@ -1258,7 +1449,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& r : rows_) {
             if (!r.shown || !PtInRect(&r.rect, at)) continue;
             for (auto& c : r.controls)
-                if (c.kind == "radio" || c.kind == "link") {
+                if (c.kind == "radio" || c.kind == "link" || c.kind == "expander") {
                     SetFocus(c.wnd);
                     SendMessageW(c.wnd, BM_CLICK, 0, 0);
                     break;
@@ -1410,6 +1601,191 @@ void Page::paint(HDC dc) {
         Gdiplus::Pen pen(gp(palette_.accent), w);
         g.DrawPath(&pen, &path);
     }
+}
+
+/// A drop-down's item.
+/// @param combo The drop-down.
+/// @param i The item's place.
+/// @return Its text, or "" if there's none.
+static std::wstring item_text(HWND combo, int i) {
+    int n = (int)SendMessageW(combo, CB_GETLBTEXTLEN, (WPARAM)i, 0);
+    if (n < 0) return L"";
+    std::wstring s((size_t)n, L'\0');
+    SendMessageW(combo, CB_GETLBTEXT, (WPARAM)i, (LPARAM)s.data());
+    return s.c_str();
+}
+
+LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    auto* self = (Page*)ref;
+    Control* c = self->find(hwnd);  // nullptr until add_dropdown() added it
+    switch (msg) {
+    case WM_PAINT:
+        if (c) {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            self->paint_dropdown(*c, dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        break;
+    case WM_PRINTCLIENT:  // PrintWindow
+        if (c) {
+            self->paint_dropdown(*c, (HDC)wp);
+            return 0;
+        }
+        break;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE:  // a combo box doesn't say when the mouse is over it
+        if (c && !c->hot) {
+            c->hot = true;
+            TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&track);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    case WM_MOUSELEAVE:
+        if (c) {
+            c->hot = false;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, dropdown_proc, id);
+        break;
+    }
+    LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+    switch (msg) {  // the combo box may draw its own frame for these, outside WM_PAINT: draw ours over it
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE:
+    case WM_UPDATEUISTATE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case CB_SETCURSEL:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    }
+    return result;
+}
+
+void Page::paint_dropdown(const Control& c, HDC dc) {
+    RECT rc;
+    GetClientRect(c.wnd, &rc);
+    FillRect(dc, &rc, surface_);  // the card, around the corners
+    const Palette& p = palette_;
+    const bool hc = p.high_contrast, enabled = IsWindowEnabled(c.wnd);
+    const bool pressed = SendMessageW(c.wnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
+    // Windows 11's field: faint sides, a darker bottom edge. Mixed from the theme's colors, so any theme gets them;
+    // in high contrast, the system's colors only.
+    COLORREF fill = p.field, side = p.border, bottom = p.border, ink = p.text, arrow = p.text;
+    if (!hc) {
+        if (!enabled || pressed)
+            fill = mix(p.field, p.bg, 50);
+        else if (c.hot)
+            fill = mix(p.text, p.field, 4);
+        side = mix(p.text, p.field, 10);
+        bottom = enabled ? mix(p.text, p.field, 55) : side;  // what marks the box: at least 3:1 on the card
+        ink = !enabled ? mix(p.text, p.field, 65) : pressed ? p.muted : p.text;  // disabled: still 4.5:1
+        arrow = enabled ? p.muted : ink;
+    } else if (!enabled) {
+        ink = arrow = GetSysColor(COLOR_GRAYTEXT);
+    }
+    {
+        Gdiplus::Graphics g(dc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);  // pixel centres at .5: the 1 px edges land on one row
+        float w = (float)rc.right, h = (float)rc.bottom, radius = (float)px(4);
+        Gdiplus::GraphicsPath path;
+        rounded(Gdiplus::RectF(0.5f, 0.5f, w - 1, h - 1), radius, path);
+        Gdiplus::SolidBrush brush(gp(fill));
+        g.FillPath(&brush, &path);
+        Gdiplus::Pen edge(gp(side), 1.0f);
+        g.DrawPath(&edge, &path);
+        Gdiplus::Pen line(gp(bottom), 1.0f);
+        g.DrawLine(&line, radius, h - 0.5f, w - radius, h - 0.5f);
+        if (GetFocus() == c.wnd && focus_cues(c.wnd)) {  // the kit's ring, as buttons: only after keyboard use
+            Gdiplus::GraphicsPath ring;
+            rounded(Gdiplus::RectF(1, 1, w - 2, h - 2), radius, ring);
+            Gdiplus::Pen pen(gp(p.focus), (float)px(2));
+            g.DrawPath(&pen, &ring);
+        }
+    }
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, ink);
+    HGDIOBJ old = SelectObject(dc, fonts_.text);
+    std::wstring text = item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0));
+    RECT tr = {px(11), 0, rc.right - px(34), rc.bottom};
+    DrawTextW(dc, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, chevron_);
+    SetTextColor(dc, arrow);
+    const wchar_t chevron = 0xE70D;  // ChevronDown, in both icon fonts; nudged down while pressed
+    RECT ar = {rc.right - px(23), pressed ? px(2) : 0, rc.right - px(11), rc.bottom + (pressed ? px(2) : 0)};
+    DrawTextW(dc, &chevron, 1, &ar, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    SelectObject(dc, old);
+}
+
+void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
+    RECT rc = d.rcItem;
+    FillRect(d.hDC, &rc, surface_);
+    if ((int)d.itemID < 0) return;  // an empty list
+    const Palette& p = palette_;
+    Control* c = find(d.hwndItem);  // the combo box, not its list
+    const bool picked = c && (int)d.itemID == c->picked_at, under = (d.itemState & ODS_SELECTED) != 0;
+    {
+        Gdiplus::Graphics g(d.hDC);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        // A list box has no padding: each item's fill is inset instead.
+        Gdiplus::RectF r((float)rc.left + px(4), (float)rc.top + px(2), (float)(rc.right - rc.left - px(8)),
+                         (float)(rc.bottom - rc.top - px(4)));
+        Gdiplus::GraphicsPath path;
+        rounded(r, (float)px(4), path);
+        if (p.high_contrast) {  // the pick in Highlight; the item under the mouse outlined
+            Gdiplus::SolidBrush fill(gp(p.accent));
+            Gdiplus::Pen edge(gp(p.text), 1.0f);
+            if (picked)
+                g.FillPath(&fill, &path);
+            else if (under)
+                g.DrawPath(&edge, &path);
+        } else if (picked || under) {  // the item under the mouse lighter than the pick, so only one looks picked
+            Gdiplus::SolidBrush fill(gp(mix(p.text, p.surface, picked ? 10 : 5)));
+            g.FillPath(&fill, &path);
+        }
+        if (picked) {  // the accent bar, 3 x 16 px
+            Gdiplus::GraphicsPath bar;
+            rounded(Gdiplus::RectF(r.X, (r.Y * 2 + r.Height) / 2 - px(8), (float)px(3), (float)px(16)), px(3) / 2.f,
+                    bar);
+            Gdiplus::SolidBrush brush(gp(p.high_contrast ? p.accent_text : p.accent));
+            g.FillPath(&brush, &bar);
+        }
+    }
+    SetBkMode(d.hDC, TRANSPARENT);
+    SetTextColor(d.hDC, p.high_contrast && picked ? p.accent_text : p.text);
+    HGDIOBJ old = SelectObject(d.hDC, fonts_.text);
+    std::wstring text = item_text(d.hwndItem, (int)d.itemID);
+    RECT tr = {rc.left + px(18), rc.top, rc.right - px(15), rc.bottom};
+    DrawTextW(d.hDC, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(d.hDC, old);
+}
+
+std::string Page::dropdown_state(const std::string& label) {
+    for (auto& r : rows_) {
+        if (!r.shown || _stricmp(narrow(text_of(r.label)).c_str(), label.c_str()) != 0) continue;
+        for (auto& c : r.controls) {
+            if (c.kind != "dropdown") continue;
+            RECT wr;
+            GetWindowRect(c.wnd, &wr);
+            auto at100 = [](int v) { return std::to_string((v * 100 + px(100) / 2) / px(100)); };
+            LONG style = GetWindowLongW(c.wnd, GWL_STYLE);
+            bool drawn = (style & CBS_OWNERDRAWFIXED) && (style & CBS_HASSTRINGS);
+            return "box=" + at100(wr.bottom - wr.top) +
+                   " item=" + at100((int)SendMessageW(c.wnd, CB_GETITEMHEIGHT, 0, 0)) +
+                   " visible=" + std::to_string(SendMessageW(c.wnd, CB_GETMINVISIBLE, 0, 0)) +
+                   (drawn ? " owner-drawn" : " native") +
+                   " picked=" + narrow(item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0)));
+        }
+    }
+    return "";
 }
 
 LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {

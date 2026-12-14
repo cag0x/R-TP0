@@ -251,6 +251,9 @@ void SettingsWindow::set_about(AboutPage::Setup setup) {
     setup.run_setup = [this] {
         if (on_run_setup) on_run_setup();
     };
+    setup.report = [this] {
+        if (on_report) on_report();
+    };
     about_ = std::make_unique<AboutPage>(inst_, wnd_, fonts_, palette_, std::move(setup));
     rebuild_nav();
     layout();
@@ -298,6 +301,14 @@ std::string SettingsWindow::scroll(const std::string& arg) {
     if (!page) return "err the page shown isn't built on the page kit";
     if (arg.empty()) return "err usage: scroll <row|top|bottom>";
     return page->scroll_to(arg) ? "ok scrolled=" + arg : "err no row " + arg + " on this page";
+}
+
+std::string SettingsWindow::dropdown(const std::string& label) {
+    int sel = (int)SendMessageW(nav_, LB_GETCURSEL, 0, 0);
+    Page* page = sel >= 0 && sel < (int)nav_entries_.size() ? Page::of(nav_entries_[sel].page) : nullptr;
+    if (!page) return "err the page shown isn't built on the page kit";
+    std::string state = page->dropdown_state(label);
+    return state.empty() ? "err no drop-down on row " + label : "ok " + state;
 }
 
 std::string SettingsWindow::home_setup() const {
@@ -626,7 +637,8 @@ void SettingsWindow::show_page(int index) {
     if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
     if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);
     if (index >= 0 && index < (int)nav_entries_.size()) {
-        if (home_ && nav_entries_[index].page == home_->hwnd()) home_->refresh();  // a setup changed meanwhile
+        if (home_ && nav_entries_[index].page == home_->hwnd()) home_->refresh();     // a setup changed meanwhile
+        if (about_ && nav_entries_[index].page == about_->hwnd()) about_->refresh();  // the Start/stop key
         ShowWindow(nav_entries_[index].page, SW_SHOW);
     }
     layout();  // a page just added hasn't been placed yet; this also repaints the title

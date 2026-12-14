@@ -47,7 +47,8 @@ public:
     void set_visible(bool visible);
     std::function<void(bool)> on_visible;  ///< after it's shown or hidden (the subtitle's edit mode follows it)
     std::function<void()> on_closed;       ///< after the user closed it (it's only hidden: the app keeps running)
-    std::function<void()> on_run_setup;    ///< About and help's "Run setup again" (the first run, issue #81)
+    std::function<void()> on_report;       ///< About and help's Report a problem: opens its window
+    std::function<void()> on_run_setup;    ///< About and help's Set up again (the first run, issue #81)
     /// Whether it is shown.
     /// @return True if it is visible.
     bool visible() const;
@@ -151,6 +152,10 @@ public:
     /// @param arg A row's label (any case), top or bottom.
     /// @return The IPC reply.
     std::string scroll(const std::string& arg);
+    /// IPC `dropdown <row>`: how the drop-down of a row on the page shown is drawn (Page::dropdown_state()).
+    /// @param label The row's label.
+    /// @return "ok box=32 item=36 ...", or an error.
+    std::string dropdown(const std::string& label);
     /// IPC `home-setup`: what Home's "Use R-TP0 for" shows now, without refreshing it first.
     /// @return `ok <name>` or `err no Home page`.
     std::string home_setup() const;
