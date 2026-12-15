@@ -760,7 +760,7 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(wnd_, &ps);
-        paint(dc);
+        draw_and_commit(dc, ps.rcPaint, [this](HDC mem) { paint(mem); });
         EndPaint(wnd_, &ps);
         return 0;
     }

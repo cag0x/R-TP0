@@ -98,6 +98,82 @@ static void test_pill_lines() {
     pill_lines(L"", 200, 2, {L""});
 }
 
+/// A picture's pixels with ink in one color channel: the smallest box around them.
+/// @param px The pixels (BGRA).
+/// @param width The picture's width.
+/// @param height Its height.
+/// @param shift The channel: 16 red, 0 blue.
+/// @return The box; empty (right <= left) without ink.
+static RECT ink(const UINT32* px, int width, int height, int shift) {
+    RECT r{width, height, 0, 0};
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            if ((px[y * width + x] >> shift & 0xff) > 40)
+                r = {std::min<LONG>(r.left, x), std::min<LONG>(r.top, y), std::max<LONG>(r.right, x + 1),
+                     std::max<LONG>(r.bottom, y + 1)};
+    return r;
+}
+
+// The small icons over a game are whole: as wide and tall as the same glyph drawn on an empty page, at every scaling,
+// and the pill's text starts to the right of its icon.
+static void test_icons_whole() {
+    start_gdiplus();
+    const wchar_t* face =
+        Gdiplus::FontFamily(L"Segoe Fluent Icons").IsAvailable() ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
+    const rty::color::Rgba black{0, 0, 0, 255}, red{255, 0, 0, 255}, blue{0, 0, 255, 255}, none{0, 0, 0, 0};
+    auto whole = [&](wchar_t icon, float size, const rty::render::Image& image, const std::string& what) {
+        const int page = 200;
+        Gdiplus::Bitmap free(page, page, PixelFormat32bppPARGB);
+        {
+            Gdiplus::Graphics g(&free);
+            g.Clear(Gdiplus::Color(255, 0, 0, 0));
+            g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+            Gdiplus::Font font(face, size, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+            Gdiplus::SolidBrush brush(Gdiplus::Color(255, 255, 0, 0));
+            g.DrawString(&icon, 1, &font, Gdiplus::PointF(50, 50), Gdiplus::StringFormat::GenericTypographic(), &brush);
+        }
+        Gdiplus::BitmapData data;
+        Gdiplus::Rect all(0, 0, page, page);
+        free.LockBits(&all, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &data);
+        RECT want = ink((const UINT32*)data.Scan0, page, page, 16);
+        free.UnlockBits(&data);
+        DIBSECTION dib;
+        GetObject(image.bitmap, sizeof dib, &dib);
+        const auto* px = (const UINT32*)dib.dsBm.bmBits;
+        RECT got = ink(px, image.width, image.height, 16), text = ink(px, image.width, image.height, 0);
+        DeleteObject(image.bitmap);
+        TEST_ASSERT_TRUE_MESSAGE(want.right > want.left, "the glyph is in the font");
+        TEST_ASSERT_INT_WITHIN_MESSAGE(1, want.right - want.left, got.right - got.left, (what + ": width").c_str());
+        TEST_ASSERT_INT_WITHIN_MESSAGE(1, want.bottom - want.top, got.bottom - got.top, (what + ": height").c_str());
+        if (text.right > text.left)
+            TEST_ASSERT_TRUE_MESSAGE(got.right < text.left, (what + ": the text starts after it").c_str());
+    };
+    for (float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f}) {
+        std::string at = " at " + std::to_string((int)(scale * 100)) + " %";
+        for (wchar_t icon : {0xE7BA, 0xE896, 0xE946}) {  // Warning, Download, Info
+            rty::render::PillLook look{black, black, blue, red, none};
+            look.icon_font = face;
+            look.scale = scale;
+            for (float text : {14.0f, 16.0f, 20.0f})
+                for (int lines : {1, 2}) {
+                    look.text_px = text;
+                    whole(icon, std::round(std::max(16.0f, text) * scale),
+                          rty::render::draw_pill(L"Speech model ready for the next game", icon, -1, (int)(200 * scale),
+                                                 look, lines),
+                          "pill icon " + std::to_string(icon) + at + ", " + std::to_string((int)text) + " px text, " +
+                              std::to_string(lines) + " lines");
+                }
+        }
+        for (wchar_t icon : {0xE7C2, 0xE713, 0xE890, 0xED1A}) {  // Move, Settings, View, Hide
+            rty::render::ButtonsLook look{red, black, none, red, none};
+            look.icon_font = face;
+            look.scale = scale;
+            whole(icon, 18 * scale, rty::render::draw_buttons({icon}, {1}, {1}, look),
+                  "button " + std::to_string(icon) + at);
+        }
+    }
+}
+
 static void test_move_bar() {
     start_gdiplus();
     rty::render::BarColors c{{251, 251, 251, 255}, {200, 200, 200, 255}, {26, 26, 26, 255},
@@ -255,8 +331,9 @@ static void test_borders() {
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
 }
 
-RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_swatch);
-          RUN_TEST(test_borders); RUN_TEST(test_buttons); RUN_TEST(test_move_bar); RUN_TEST(test_scales);
-          RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
-          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
-          RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)
+RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_icons_whole);
+          RUN_TEST(test_swatch); RUN_TEST(test_borders); RUN_TEST(test_buttons); RUN_TEST(test_move_bar);
+          RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width);
+          RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs);
+          RUN_TEST(test_spaces_collapse); RUN_TEST(test_empty_text_one_empty_line);
+          RUN_TEST(test_empty_paragraph_kept);)

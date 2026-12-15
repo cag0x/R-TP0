@@ -124,11 +124,11 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `devices` | the Home page's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
 | `models` | every engine's model catalog and the graphics card, one JSON line: `ok {"gpu":{"name","total_bytes","free_bytes"} or null,"models":[{"engine","name","download_bytes","vram_bytes","license","on_disk"}]}`. `vram_bytes` is the graphics memory the model needs while transcribing (measured, issue #21); `free_bytes` is what Windows lets this process still use |
 | `fetch [state]` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done <model>, verified (SHA-256)`, `cancelled`, `err <why>` |
-| `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (its `.part` file is removed: the next one starts over) |
+| `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (what it got stays, as `<file>.part` and its record `<file>.part.json`: the next `fetch start` goes on there, or starts over if it can't and says why on the pill) |
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |
-| `live start <engine>\|stop\|state\|heard\|lose` | the live pipeline: `heard` returns the text since the last call, `lose` acts as if the device was unplugged; `state` ends with `wait_p50` / `wait_p99`, how long audio waited from its arrival until the detector was done with it (ms, last 1000 feeds) |
+| `live start <engine>\|stop\|state\|heard\|lose\|feed <audio file>` | the live pipeline: `stop` answers at once, and a clip still in the engine is dropped; `heard` returns the text since the last call, `lose` acts as if the device was unplugged, `feed` hears a file as if the device had played it, without a sound; `state` ends with `wait_p50` / `wait_p99`, how long audio waited from its arrival until the detector was done with it (ms, last 1000 feeds) |
 | `capture start [<source>]\|stop\|take <engine>\|save <wav>` | records the default output, or a source as `devices` lists it, then transcribes or saves it |
 | `play <audio file>\|stop` | plays a file on the default output |
 

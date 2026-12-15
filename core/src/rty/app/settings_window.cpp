@@ -56,8 +56,8 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     ui_font_ = fonts_.text;
     s_instance = this;
 
-    wnd_ = CreateWindowExW(0, L"rty-settings", L"R-TP0", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, px(1000),
-                           px(720), nullptr, nullptr, inst, this);
+    wnd_ = CreateWindowExW(0, L"rty-settings", L"R-TP0", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
+                           CW_USEDEFAULT, px(1000), px(720), nullptr, nullptr, inst, this);
     set_app_icon(wnd_);
     nav_ = make_nav(wnd_, inst, fonts_);
     SetWindowLongPtrW(nav_, GWL_STYLE, GetWindowLongPtrW(nav_, GWL_STYLE) | WS_CLIPSIBLINGS);  // Find's list covers it
@@ -70,6 +70,8 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     back_ = link(L"Back");
     up_ = link(L"");
     all_plugins_ = link(L"See all plugins");
+    SetWindowSubclass(up_, up_proc, 0, (DWORD_PTR)this);
+    for (HWND b : {back_, up_, all_plugins_}) SetWindowSubclass(b, link_proc, 1, 0);
     ShowWindow(back_, SW_SHOW);
     EnableWindow(back_, FALSE);
     find_->items = [this] {
@@ -565,17 +567,19 @@ void SettingsWindow::layout() {
     GetClientRect(wnd_, &rc);
     find_->place(px(8), px(8), nav_width(), rc.bottom - px(8));
     int nav_top = px(8) + FindBox::height() + px(8);
-    MoveWindow(nav_, px(8), nav_top, nav_width(), rc.bottom - nav_top - px(8), TRUE);
+    MoveWindow(nav_, px(8), nav_top, nav_width(), rc.bottom - nav_top - px(8), FALSE);
     int x = px(8) + nav_width() + px(16), y = px(72) + (from_.empty() ? 0 : px(24)), w = rc.right - x - px(8);
     // The tab order is the z-order: Back, Find, the navigation, the path's links, the page (nav v4).
     // Back always where it is, greyed when there's nothing to go back to, so the title never moves (ada).
-    SetWindowPos(back_, HWND_TOP, x, px(18), px(40), px(40), SWP_NOACTIVATE);
+    SetWindowPos(back_, HWND_TOP, x, px(18), px(40), px(40), SWP_NOACTIVATE | SWP_NOREDRAW);
     HWND after = back_;
     for (HWND w : {GetParent(find_->edit()), nav_, up_, all_plugins_}) {
-        SetWindowPos(w, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(w, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
         after = w;
     }
-    for (auto& e : nav_entries_) SetWindowPos(e.page, after, x, y, w, rc.bottom - y, SWP_NOACTIVATE);
+    // Only the page shown: laying out every hidden one too made a switch to or from a sub-page slow.
+    if (current_ >= 0 && current_ < (int)nav_entries_.size())
+        SetWindowPos(nav_entries_[(size_t)current_].page, after, x, y, w, rc.bottom - y, SWP_NOACTIVATE | SWP_NOREDRAW);
     int left = title_left(), link = 0;
     HDC dc = GetDC(wnd_);
     auto width = [&](HWND b, HFONT font) {
@@ -589,18 +593,21 @@ void SettingsWindow::layout() {
     };
     if (IsWindowVisible(up_)) {
         link = width(up_, fonts_.title);
-        MoveWindow(up_, left - px(4), px(14), link, px(48), TRUE);
+        MoveWindow(up_, left - px(4), px(14), link, px(48), FALSE);
     }
     if (IsWindowVisible(all_plugins_)) {
         HGDIOBJ old = SelectObject(dc, fonts_.text);
         SIZE sz{};
         GetTextExtentPoint32W(dc, from_.c_str(), (int)from_.size(), &sz);
         SelectObject(dc, old);
-        MoveWindow(all_plugins_, left + sz.cx - px(4), px(64), width(all_plugins_, fonts_.text), px(24), TRUE);
+        MoveWindow(all_plugins_, left + sz.cx - px(4), px(64), width(all_plugins_, fonts_.text), px(24), FALSE);
     }
     ReleaseDC(wnd_, dc);
-    RECT title = {x + px(40), 0, rc.right, y};
-    InvalidateRect(wnd_, &title, TRUE);
+    if (current_ >= 0 &&
+        current_ < (int)nav_entries_.size())  // only now: a page laid out in sight draws its scroll bar
+        SetWindowPos(nav_entries_[(size_t)current_].page, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW);
+    commit_all();
 }
 
 int SettingsWindow::title_left() const { return px(8) + nav_width() + px(16) + px(48); }
@@ -695,47 +702,60 @@ void SettingsWindow::rebuild_nav() {
 
 void SettingsWindow::show_page(int index, bool remember) {
     bool known = index >= 0 && index < (int)nav_entries_.size();
+    if (known && index == current_ && IsWindowVisible(nav_entries_[(size_t)index].page)) return;  // nothing to repaint
     if (remember && known && current_ >= 0 && current_ != index)
         history_.push_back(lower(narrow(nav_entries_[(size_t)current_].name)));
-    ShowWindow(subtitles_page_->hwnd(), SW_HIDE);
-    if (outputs_page_) ShowWindow(outputs_page_->hwnd(), SW_HIDE);
-    if (about_) ShowWindow(about_->hwnd(), SW_HIDE);
+    // Nothing here paints by itself: layout() shows the page and commits it with the menu and the header.
+    auto show = [this](HWND w, bool on) {
+        if (!on && (GetFocus() == w || IsChild(w, GetFocus()))) SetFocus(wnd_);  // as ShowWindow does
+        SetWindowPos(w, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW |
+                         (on ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    };
+    auto silently = [](HWND w, const std::function<void()>& change) {
+        SendMessageW(w, WM_SETREDRAW, FALSE, 0);
+        change();
+        SendMessageW(w, WM_SETREDRAW, TRUE, 0);
+    };
+    show(subtitles_page_->hwnd(), false);
+    if (outputs_page_) show(outputs_page_->hwnd(), false);
+    if (about_) show(about_->hwnd(), false);
     if (plugins_) {
-        ShowWindow(plugins_->hwnd(), SW_HIDE);
+        show(plugins_->hwnd(), false);
         // Never stale when shown: the outputs may have been switched from the tray, a shortcut or IPC.
         if (index >= 0 && index < (int)nav_entries_.size() && nav_entries_[index].page == plugins_->hwnd() && outputs_)
             plugins_->refresh(outputs_->rows());
     }
-    for (auto& p : plugin_pages_) ShowWindow(p->hwnd(), SW_HIDE);
-    if (home_) ShowWindow(home_->hwnd(), SW_HIDE);
-    if (model_view_) ShowWindow(model_view_->hwnd(), SW_HIDE);
+    for (auto& p : plugin_pages_) show(p->hwnd(), false);
+    if (home_) show(home_->hwnd(), false);
+    if (model_view_) show(model_view_->hwnd(), false);
     from_.clear();
-    ShowWindow(up_, SW_HIDE);
-    ShowWindow(all_plugins_, SW_HIDE);
+    show(up_, false);
+    up_hot_ = false;
+    show(all_plugins_, false);
     if (known) {
         current_ = index;
         const NavEntry& e = nav_entries_[(size_t)index];
         if (home_ && e.page == home_->hwnd()) home_->refresh();     // a setup changed meanwhile
         if (about_ && e.page == about_->hwnd()) about_->refresh();  // the Start/stop key
-        ShowWindow(e.page, SW_SHOW);
-        int top = index;  // the navigation marks the entry the page is under
+        int top = index;                                            // the navigation marks the entry the page is under
         while (nav_entries_[(size_t)top].parent >= 0) top = nav_entries_[(size_t)top].parent;
         for (size_t row = 0; row < nav_rows_.size(); ++row)
-            if (nav_rows_[row] == top) SendMessageW(nav_, LB_SETCURSEL, row, 0);  // doesn't notify
-        if (e.parent >= 0) {                                                      // the path's parent is a link
+            if (nav_rows_[row] == top)
+                silently(nav_, [&] { SendMessageW(nav_, LB_SETCURSEL, row, 0); });  // doesn't notify
+        if (e.parent >= 0) {                                                        // the path's parent is a link
             SetWindowTextW(up_, nav_entries_[(size_t)e.parent].title.c_str());
-            ShowWindow(up_, SW_SHOW);
+            show(up_, true);
         }
         const plugins::Plugin* pl = loader_ && !e.plugin.empty() ? loader_->find(e.plugin) : nullptr;
         if (pl && pl->info) {
             std::string name = *pl->info->display_name ? pl->info->display_name : pl->name;
             from_ = L"From the plugin " + widen(name) + L" " + widen(pl->info->version) + L" \u00b7 ";
-            ShowWindow(all_plugins_, SW_SHOW);
+            show(all_plugins_, true);
         }
     }
-    EnableWindow(back_, !history_.empty());
-    InvalidateRect(back_, nullptr, TRUE);
-    layout();  // a page just added hasn't been placed yet; this also repaints the title
+    silently(back_, [&] { EnableWindow(back_, !history_.empty()); });
+    layout();
 }
 
 void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
@@ -745,22 +765,27 @@ void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
     FillRect(d.hDC, &r, bg_brush_);
     SetBkMode(d.hDC, TRANSPARENT);
     bool back = d.hwndItem == back_;
-    SetTextColor(d.hDC, back ? ((d.itemState & ODS_DISABLED) ? palette_.muted : palette_.text) : palette_.accent);
-    HGDIOBJ old = SelectObject(d.hDC, back ? fonts_.icons : d.hwndItem == up_ ? fonts_.title : fonts_.text);
+    // The path's parent is part of the title: muted, and a link's look only under the mouse (design/nav).
+    const bool up = d.hwndItem == up_, hc = palette_.high_contrast;
+    COLORREF color = palette_.accent;
+    if (back) color = (d.itemState & ODS_DISABLED) ? palette_.muted : palette_.text;
+    if (up) color = hc ? GetSysColor(COLOR_HOTLIGHT) : up_hot_ ? palette_.text : palette_.muted;
+    SetTextColor(d.hDC, color);
+    HGDIOBJ old = SelectObject(d.hDC, back ? fonts_.icons : up ? fonts_.title : fonts_.text);
     const wchar_t* shown = back ? L"\uE72B" : text;  // Back's glyph; its name stays "Back" for screen readers
     RECT t = r;
     if (!back) t.left += px(4);  // the focus ring's room: the text lines up with what's beside it
     if (d.itemState & ODS_SELECTED) OffsetRect(&t, 0, 1);
     DrawTextW(d.hDC, shown, -1, &t,
               (back ? DT_CENTER : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    if (!back) {  // a link reads as one without color too (high contrast, color blindness)
+    if (up ? up_hot_ || hc : !back) {  // a link reads as one without color too (high contrast, color blindness)
         SIZE sz{};
         GetTextExtentPoint32W(d.hDC, text, (int)wcslen(text), &sz);
         TEXTMETRICW tm{};
         GetTextMetricsW(d.hDC, &tm);
         int base = (r.top + r.bottom + tm.tmHeight) / 2 - tm.tmDescent + px(2);
         RECT line{t.left, base, std::min<LONG>(t.left + sz.cx, r.right), base + std::max(1, px(1))};
-        HBRUSH b = CreateSolidBrush(palette_.accent);
+        HBRUSH b = CreateSolidBrush(color);
         FillRect(d.hDC, &line, b);
         DeleteObject(b);
     }
@@ -773,6 +798,71 @@ void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
         SelectObject(d.hDC, ob);
         DeleteObject(pen);
     }
+}
+
+void SettingsWindow::paint_title(HDC dc) {
+    RECT all;
+    GetClientRect(wnd_, &all);
+    FillRect(dc, &all, bg_brush_);
+    int sel = current_;
+    if (sel >= 0 && sel < (int)nav_entries_.size()) {
+        const NavEntry& e = nav_entries_[(size_t)sel];
+        RECT rc;
+        GetClientRect(wnd_, &rc);
+        RECT title = {title_left(), px(12), rc.right - px(8), px(64)};
+        if (e.parent >= 0) {  // the parent's link is up_; the rest after it
+            RECT link;
+            GetWindowRect(up_, &link);
+            MapWindowPoints(nullptr, wnd_, (POINT*)&link, 2);
+            title.left = link.right - px(4);
+        }
+        SetBkMode(dc, TRANSPARENT);
+        HGDIOBJ old = SelectObject(dc, fonts_.title);
+        if (e.parent >= 0) {
+            SIZE arrow{};
+            GetTextExtentPoint32W(dc, ARROW, (int)wcslen(ARROW), &arrow);
+            SetTextColor(dc, palette_.muted);
+            DrawTextW(dc, ARROW, -1, &title, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            title.left += arrow.cx;
+        }
+        SetTextColor(dc, palette_.text);
+        DrawTextW(dc, (e.parent >= 0 ? e.name : e.title).c_str(), -1, &title,
+                  DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (!from_.empty()) {  // "From the plugin Echo 1.0 · " before the See all plugins link
+            RECT from = {title_left(), px(64), rc.right - px(8), px(88)};
+            SelectObject(dc, fonts_.text);
+            SetTextColor(dc, palette_.muted);
+            DrawTextW(dc, from_.c_str(), -1, &from, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        }
+        SelectObject(dc, old);
+    }
+}
+
+LRESULT CALLBACK SettingsWindow::link_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, link_proc, id);
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_PAINT) return commit_control(hwnd), 0;
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+void SettingsWindow::commit_all() {
+    if (!IsWindowVisible(wnd_) || IsIconic(wnd_)) return;  // Windows has it painted when it shows
+    committing_ = true;
+    commit_window(wnd_, [this](HDC mem) { paint_title(mem); }, {GetParent(find_->edit()), find_->panel()});
+    committing_ = false;
+}
+
+LRESULT CALLBACK SettingsWindow::up_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    auto* self = (SettingsWindow*)ref;
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, up_proc, id);
+    // An owner-drawn button doesn't say when the mouse is over it. Hidden by its own click, it gets no WM_MOUSELEAVE.
+    if ((msg == WM_MOUSEMOVE && !self->up_hot_) || msg == WM_MOUSELEAVE || (msg == WM_SHOWWINDOW && !wp)) {
+        self->up_hot_ = msg == WM_MOUSEMOVE;
+        TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, hwnd, 0};
+        if (self->up_hot_) TrackMouseEvent(&track);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
 void SettingsWindow::set_visible(bool visible) {
@@ -922,12 +1012,27 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DRAWITEM: {  // the navigation and the color swatches
         auto* d = (DRAWITEMSTRUCT*)lp;
         if (d->hwndItem == nav_) {
+            // Asked to draw in memory, a focused list draws its focused row on the screen instead, before the rest
+            // shows: during a commit the row gets its ring with the others.
+            if (committing_ && WindowFromDC(d->hDC)) return TRUE;
             bool known = d->itemID < nav_rows_.size();
-            draw_nav_item(*d, palette_, fonts_, known ? nav_entries_[(size_t)nav_rows_[d->itemID]].icon : 0, false);
+            draw_and_commit(d->hDC, d->rcItem, [&](HDC mem) {
+                DRAWITEMSTRUCT item = *d;
+                item.hDC = mem;
+                if (committing_ && GetFocus() == nav_ &&
+                    (LRESULT)d->itemID == SendMessageW(nav_, LB_GETCARETINDEX, 0, 0))
+                    item.itemState |= ODS_FOCUS;
+                draw_nav_item(item, palette_, fonts_, known ? nav_entries_[(size_t)nav_rows_[d->itemID]].icon : 0,
+                              false);
+            });
             return TRUE;
         }
         if (d->hwndItem == back_ || d->hwndItem == up_ || d->hwndItem == all_plugins_) {
-            draw_link(*d);
+            draw_and_commit(d->hDC, d->rcItem, [&](HDC mem) {
+                DRAWITEMSTRUCT link = *d;
+                link.hDC = mem;
+                draw_link(link);
+            });
             return TRUE;
         }
         return TRUE;
@@ -953,45 +1058,18 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
         return DefWindowProcW(wnd_, msg, wp, lp);
+    case WM_CTLCOLORBTN:     // Windows wipes an owner-drawn button with it first: white, left to itself
     case WM_CTLCOLORSTATIC:  // labels and the read-only log: page background
         return color_control((HDC)wp, false);
     case WM_CTLCOLOREDIT:     // number inputs
     case WM_CTLCOLORLISTBOX:  // the font list when it drops down; the navigation is on the window's background
         return color_control((HDC)wp, (HWND)lp != nav_);
-    case WM_ERASEBKGND: {
-        RECT rc;
-        GetClientRect(wnd_, &rc);
-        FillRect((HDC)wp, &rc, bg_brush_);
-        return 1;
-    }
+    case WM_ERASEBKGND:
+        return 1;     // WM_PAINT fills it all
     case WM_PAINT: {  // the page's title, above it
         PAINTSTRUCT ps;
-        HDC dc = BeginPaint(wnd_, &ps);
-        int sel = current_;
-        if (sel >= 0 && sel < (int)nav_entries_.size()) {
-            const NavEntry& e = nav_entries_[(size_t)sel];
-            RECT rc;
-            GetClientRect(wnd_, &rc);
-            RECT title = {title_left(), px(12), rc.right - px(8), px(64)};
-            if (e.parent >= 0) {  // the parent's link is up_; the rest after it
-                RECT link;
-                GetWindowRect(up_, &link);
-                MapWindowPoints(nullptr, wnd_, (POINT*)&link, 2);
-                title.left = link.right - px(4);
-            }
-            std::wstring text = e.parent >= 0 ? ARROW + e.name : e.title;
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, palette_.text);
-            HGDIOBJ old = SelectObject(dc, fonts_.title);
-            DrawTextW(dc, text.c_str(), -1, &title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-            if (!from_.empty()) {  // "From the plugin Echo 1.0 · " before the See all plugins link
-                RECT from = {title_left(), px(64), rc.right - px(8), px(88)};
-                SelectObject(dc, fonts_.text);
-                SetTextColor(dc, palette_.muted);
-                DrawTextW(dc, from_.c_str(), -1, &from, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-            }
-            SelectObject(dc, old);
-        }
+        HDC screen = BeginPaint(wnd_, &ps);
+        draw_and_commit(screen, ps.rcPaint, [&](HDC dc) { paint_title(dc); });
         EndPaint(wnd_, &ps);
         return 0;
     }

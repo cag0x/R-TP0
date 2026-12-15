@@ -413,7 +413,11 @@ private:
     /// @param c The chips.
     /// @param dc Where.
     void paint_keys(const Control& c, HDC dc);
-    /// Paints the info bar, the headings and the cards.
+    /// Has the whole page drawn again, its controls too: one commit (commit_all()) at the next WM_PAINT.
+    void redraw_all();
+    /// Draws the page and every control on it in memory and commits them together, so no half-drawn page shows.
+    void commit_all();
+    /// Paints the background, the info bar, the headings and the cards.
     /// @param dc Where.
     void paint(HDC dc);
     /// Whether a control is a text box: drawn as a field, the borderless edit centered in it.
@@ -425,6 +429,10 @@ private:
     /// A multi-line text box's procedure: paints its placeholder while it's empty.
     /// @subclassproc
     static LRESULT CALLBACK area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
+    /// A label's, button's or slider's procedure: it draws in memory and commits once, and the mouse wheel over it
+    /// scrolls the page, it doesn't move a slider.
+    /// @subclassproc
+    static LRESULT CALLBACK control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
     /// Draws a toggle (custom draw).
     /// @param draw The control's custom draw.
     /// @return What custom draw returns.
@@ -518,6 +526,7 @@ private:
     RECT info_title_rect_{};           ///< where its title is
     RECT info_line_rect_{};            ///< where its text is
     int scroll_ = 0;                   ///< pixels scrolled down
+    bool redraw_all_ = true;           ///< the next WM_PAINT commits the whole page, not only what's invalid
     int flash_ = -1;                   ///< the row reveal() outlines for a moment, or -1
     int height_ = 0;                   ///< the content's height
 };

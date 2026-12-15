@@ -9,7 +9,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <vector>
 #include "rty/core/utf8.h"
 
@@ -44,11 +47,13 @@ constexpr int kParts = 8;
 
 /// One range of the file, written into the .part file at its own offset.
 struct Part {
-    FILE* out;      ///< the .part file, shared: curl's multi interface calls back on one thread
-    uint64_t at;    ///< where the next byte goes
-    uint64_t end;   ///< one past the range's last byte; 0: the whole file, size unknown
-    uint64_t* got;  ///< the download's byte count, for progress
-    bool* full;     ///< set when a write fails
+    FILE* out;                ///< the .part file, shared: curl's multi interface calls back on one thread
+    uint64_t from;            ///< the range's first byte
+    uint64_t at;              ///< where the next byte goes
+    uint64_t end;             ///< one past the range's last byte; 0: the whole file, size unknown
+    uint64_t* got;            ///< the download's byte count, for progress
+    bool* full;               ///< set when a write fails
+    CURL* request = nullptr;  ///< the request that fetches it
 };
 
 /// curl's write callback: puts the bytes at the part's offset.
@@ -60,11 +65,83 @@ struct Part {
 size_t write_part(char* data, size_t one, size_t n, void* user) {
     auto& p = *static_cast<Part*>(user);
     size_t len = one * n;
-    if (p.end && p.at + len > p.end) return 0;  // more than the range asked for: the server ignored it
+    if (p.end) {  // only the range asked for, not a whole file or a login page of the network
+        long status = 0;
+        curl_easy_getinfo(p.request, CURLINFO_RESPONSE_CODE, &status);
+        if (status != 206 || p.at + len > p.end) return 0;
+    }
     if (_fseeki64(p.out, (long long)p.at, SEEK_SET) || fwrite(data, 1, len, p.out) != len) return *p.full = true, 0;
     p.at += len;
     *p.got += len;
     return len;
+}
+
+/// Which file a .part belongs to.
+struct Source {
+    std::string sha256;   ///< the SHA-256 asked for
+    uint64_t size;        ///< its size; 0: unknown
+    std::string version;  ///< the server's ETag, or Last-Modified; "" if it says neither
+};
+
+/// Writes the .part's record: which file it is and how far each range got. If that fails, the one before stays: it
+/// says less than is there, or there's none and the next download starts over.
+/// @param path The record.
+/// @param source The file.
+/// @param parts Its ranges.
+void save_record(const std::wstring& path, const Source& source, const std::vector<Part>& parts) {
+    nlohmann::json ranges = nlohmann::json::array();
+    for (auto& p : parts) ranges.push_back({p.from, p.at, p.end ? p.end : source.size});
+    nlohmann::json j = {
+        {"sha256", source.sha256}, {"size", source.size}, {"version", source.version}, {"ranges", ranges}};
+    std::wstring temp = path + L".tmp";
+    std::ofstream out(std::filesystem::path(temp), std::ios::binary);
+    out << j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    out.close();
+    // Written whole first, so a crash mid-save leaves the old record.
+    if (!out || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) _wremove(temp.c_str());
+}
+
+/// Reads the .part's record back.
+/// @param path The record.
+/// @param part_path The .part file.
+/// @param source The file the download is of now.
+/// @param parts Its ranges, when it can go on; only from, at and end are set.
+/// @return Why it can't go on; "" if it can.
+std::string load_record(const std::wstring& path, const std::wstring& part_path, const Source& source,
+                        std::vector<Part>& parts) {
+    const char* damaged = "the part downloaded before is damaged";
+    std::ifstream in{std::filesystem::path(path), std::ios::binary};
+    try {
+        auto j = nlohmann::json::parse(in);
+        std::vector<Part> read;
+        uint64_t next = 0, size = j.at("size"), last = 0;
+        for (auto& r : j.at("ranges")) {
+            Part p{nullptr, r.at(0), r.at(1), r.at(2), nullptr, nullptr};
+            if (p.from != next || p.at < p.from || (size && p.at > p.end)) return damaged;
+            next = p.end;
+            if (p.at > p.from) last = p.at;
+            read.push_back(p);
+        }
+        if (next != size || read.empty()) return damaged;
+        if (j.at("sha256") != source.sha256 || size != source.size || j.at("version") != source.version)
+            return "the file on the server has changed";
+        std::error_code ec;
+        auto there = std::filesystem::file_size(part_path, ec);
+        if (ec || there < last) return damaged;
+        parts = std::move(read);
+        return "";
+    } catch (const nlohmann::json::exception&) {
+        return damaged;
+    }
+}
+
+/// A header of the answer a request ended with.
+/// @param h The request, done.
+/// @param name The header.
+/// @return Its value; "" if there's none.
+std::string header(CURL* h, const char* name) {
+    curl_header* found = nullptr;
+    return curl_easy_header(h, name, 0, CURLH_HEADER, -1, &found) == CURLHE_OK ? found->value : "";
 }
 
 /// The proxy Windows is set to (Settings > Network > Proxy), for curl, which doesn't read it itself.
@@ -116,7 +193,8 @@ std::string reason(CURLcode code, const char* error) { return *error ? error : c
 }  // namespace
 
 bool fetch(const std::string& url, const std::string& sha256, const std::wstring& dest,
-           const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why) {
+           const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why,
+           const std::function<void(uint64_t, const std::string&)>& begun) {
     why.clear();  // the loop below runs while it's empty
     struct Global {
         Global() { curl_global_init(CURL_GLOBAL_DEFAULT); }
@@ -146,22 +224,40 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
     char* last = nullptr;
     curl_easy_getinfo(head.get(), CURLINFO_EFFECTIVE_URL, &last);
     std::string target = last ? last : url;
-    curl_header* ranges = nullptr;
-    bool ranged = total && curl_easy_header(head.get(), "Accept-Ranges", 0, CURLH_HEADER, -1, &ranges) == CURLHE_OK &&
-                  std::string(ranges->value) == "bytes";
-    int parts = ranged ? int(std::min<uint64_t>(kParts, total / (1 << 20) + 1)) : 1;  // at least 1 MiB each
+    bool ranged = total && header(head.get(), "Accept-Ranges") == "bytes";
+    Source source{sha256, total, header(head.get(), "ETag")};
+    if (source.version.empty()) source.version = header(head.get(), "Last-Modified");
 
-    std::wstring part_path = dest + L".part";
-    FILE* out = _wfopen(part_path.c_str(), L"wb");
-    if (!out) return why = "can't write " + narrow(part_path), false;
+    // Go on with what an earlier download left, if it's of this file.
+    std::wstring part_path = dest + L".part", record_path = part_path + L".json";
+    std::vector<Part> part;
+    std::string over;
+    std::error_code ec;
+    if (std::filesystem::exists(part_path, ec))
+        over = ranged ? load_record(record_path, part_path, source, part) : "the server can't continue a download";
+    if (part.empty()) _wremove(record_path.c_str());  // first: it says nothing about the new .part
     bool full = false;
-    std::vector<Part> part(parts);
+    FILE* out = _wfopen(part_path.c_str(), part.empty() ? L"wb" : L"r+b");
+    if (!out) return why = "can't write " + narrow(part_path), false;
+    if (part.empty()) {
+        int n = ranged ? int(std::min<uint64_t>(kParts, total / (1 << 20) + 1)) : 1;  // at least 1 MiB each
+        for (int i = 0; i < n; ++i) {
+            uint64_t from = total * i / n;
+            part.push_back({nullptr, from, from, ranged ? total * (i + 1) / n : 0, nullptr, nullptr});
+        }
+    }
+    for (auto& p : part) got += p.at - p.from, p.out = out, p.got = &got, p.full = &full;
+    if (begun) begun(got, over);
+    const int parts = int(part.size());
+    int running = 0;
     std::vector<Easy> easy;
     std::vector<std::array<char, CURL_ERROR_SIZE>> errors(parts);
     std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi(curl_multi_init(), curl_multi_cleanup);
     for (int i = 0; i < parts; ++i) {
-        part[i] = {out, total * i / parts, ranged ? total * (i + 1) / parts : 0, &got, &full};
+        if (ranged && part[i].at == part[i].end) continue;  // this one is in already
+        ++running;
         auto& h = easy.emplace_back(curl_easy_init(), cleanup);
+        part[i].request = h.get();
         errors[i][0] = 0;
         setup(h.get(), target, proxy, errors[i].data());
         curl_easy_setopt(h.get(), CURLOPT_WRITEFUNCTION, write_part);
@@ -171,9 +267,14 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         if (ranged) curl_easy_setopt(h.get(), CURLOPT_RANGE, range.c_str());  // curl copies it
         curl_multi_add_handle(multi.get(), h.get());
     }
-    int running = parts;
+    ULONGLONG saved = GetTickCount64();
     while (running && why.empty() && !stop) {
         curl_multi_perform(multi.get(), &running);
+        if (GetTickCount64() - saved >= 1000) {  // so a killed app loses a second at most
+            if (fflush(out)) full = true, why = "can't write " + narrow(part_path) + " (disk full?)";
+            save_record(record_path, source, part);  // after its bytes
+            saved = GetTickCount64();
+        }
         if (progress) progress(got, total);  // also while nothing arrives, so the rate falls and the time left grows
         int left = 0;
         while (CURLMsg* m = curl_multi_info_read(multi.get(), &left)) {
@@ -181,7 +282,10 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
             char* buf = nullptr;
             curl_easy_getinfo(m->easy_handle, CURLINFO_PRIVATE, &buf);
             why = full ? "can't write " + narrow(part_path) + " (disk full?)"
-                       : "the download broke off (" + reason(m->data.result, buf) + ")";
+                       : "the download broke off (" +
+                             (m->data.result == CURLE_WRITE_ERROR ? "the server sent something else"  // write_part()
+                                                                  : reason(m->data.result, buf)) +
+                             ")";
         }
         if (running && why.empty()) curl_multi_poll(multi.get(), nullptr, 0, 200, nullptr);
     }
@@ -190,6 +294,8 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
     if (why.empty() && stop) why = "stopped";
     if (why.empty() && total && got != total) why = "the download ended early";
     if (why.empty() && !wrote) why = "can't write " + narrow(part_path);
+    bool keep = got && wrote && !full;  // for the next download to go on with
+    if (!why.empty() && keep) save_record(record_path, source, part);
     if (why.empty()) {
         // The parts arrive out of order, so the hash reads the finished file back.
         Sha256 sha;
@@ -199,12 +305,12 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         if (!in || ferror(in)) why = "can't read " + narrow(part_path);
         if (in) fclose(in);
         if (why.empty() && sha.hex() != sha256) why = "the file is damaged (its SHA-256 doesn't match)";
+        keep = false;
     }
     if (why.empty() && !MoveFileExW(part_path.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING))
         why = "can't rename " + narrow(part_path);
-    if (why.empty()) return true;
-    _wremove(part_path.c_str());
-    return false;
+    if (!keep) _wremove(part_path.c_str()), _wremove(record_path.c_str());
+    return why.empty();
 }
 
 void Rate::add(double seconds, uint64_t got) {
