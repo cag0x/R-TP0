@@ -1,8 +1,11 @@
 // The transcriber in the real app: switched on and recording over IPC, checked by the files it writes.
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include "app_test.h"
+#include "rty/core/audio_file.h"
+#include "talk.h"
 
 using app_test::send;
 using app_test::start_app;
@@ -59,4 +62,57 @@ static void test_records_while_toggled_on() {
     EXPECT("ok", "debug-log-has recording to " + dir);
 }
 
-RTY_APP_TESTS(RUN_TEST(test_records_while_toggled_on);)
+// Records a sound heard live into a new folder. Returns the start and end in ms of each line of its .srt.
+static std::vector<std::pair<int, int>> srt_of_live(const std::string& folder, const std::string& wav, size_t lines) {
+    std::string dir = tmp(folder), srt;
+    std::error_code ec;
+    std::filesystem::remove_all(rty::widen(dir), ec);
+    EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    EXPECT_HAS("ok running=1", "live feed " + wav);
+    const std::regex times(R"((\d+):(\d+):(\d+),(\d+) --> (\d+):(\d+):(\d+),(\d+))");
+    std::vector<std::pair<int, int>> out;
+    // The file is written after every line. Waiting for them all first: a command overtakes results on their way.
+    for (int i = 0; i < 100 && out.size() < lines; ++i, Sleep(100)) {
+        srt = read_file(dir, ".srt");
+        out.clear();
+        for (std::sregex_iterator m(srt.begin(), srt.end(), times), end; m != end; ++m) {
+            auto n = [&](int group) { return std::stoi((*m)[group]); };
+            auto ms = [&](int g) { return ((n(g) * 60 + n(g + 1)) * 60 + n(g + 2)) * 1000 + n(g + 3); };
+            out.push_back({ms(1), ms(5)});
+        }
+    }
+    EXPECT("ok recording=false", "plugin-setting transcriber recording false");
+    TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(lines, out.size(), srt.c_str());
+    for (size_t i = 0; i < out.size(); ++i) {
+        TEST_ASSERT_GREATER_THAN_MESSAGE(out[i].first + 500, out[i].second, srt.c_str());  // a line has a length
+        if (i) TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(out[i - 1].second, out[i].first, srt.c_str());
+    }
+    return out;
+}
+
+// Live listening (issue #153): the lines have their clips' lengths, also when saving starts after a while.
+static void test_live_times() {
+    // The shipped transcriber with the test engine, in a folder of their own.
+    std::wstring plugins = app_test::build_dir() + L"\\tmp\\transcriber-live-plugins";
+    std::filesystem::create_directories(plugins);
+    for (const wchar_t* dll : {L"\\plugins\\transcriber.dll", L"\\test-plugins\\echo-engine.dll"})
+        std::filesystem::copy_file(app_test::build_dir() + dll,
+                                   plugins + L"\\" + std::filesystem::path(dll).filename().wstring(),
+                                   std::filesystem::copy_options::overwrite_existing);
+    std::string wav = tmp("transcriber-talk.wav"), why;
+    std::vector<float> talks;  // in one piece: without a sound device (CI) the stream restarts twice a second
+    for (int i = 0; i < 4; ++i)
+        for (float sample : talk()) talks.push_back(sample);
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::write_wav(rty::widen(wav), talks, why), why.c_str());
+    start_app("transcriber-live", false, L"tmp\\transcriber-live-plugins");
+    EXPECT("ok transcriber running", "output transcriber on");
+    EXPECT_HAS("ok running=1", "live start echo-engine");
+    auto first = srt_of_live("transcripts-live", wav, 4);
+    TEST_ASSERT_INT_WITHIN(100, 4000, first[1].first - first[0].first);  // as far apart as they were heard
+    auto later = srt_of_live("transcripts-live-later", wav, 4);          // 16 s into the stream
+    TEST_ASSERT_LESS_THAN(8000, later[0].first);                         // near the start of its own recording
+    EXPECT_HAS("ok running=0", "live stop");
+}
+
+RTY_APP_TESTS(RUN_TEST(test_records_while_toggled_on); RUN_TEST(test_live_times);)
