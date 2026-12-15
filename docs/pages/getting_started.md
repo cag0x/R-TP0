@@ -42,9 +42,10 @@ build/r-tp0.exe --debug --settings-dir "$(wslpath -w build/tmp/try)" &
 ```
 
 `--settings-dir` keeps your trial settings away from the real ones in `%APPDATA%\R-TP0`; `--debug` adds the debug
-window with the log. Press Ctrl+Alt+U for the settings window. On its Home page, pick a model: the ones marked
-"download" are fetched into `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on. Then tick Listening (Ctrl+Alt+L)
-and play something with speech in it.
+window with the log. Press Ctrl+Alt+U for the settings window and press Start on its Home page (Ctrl+Alt+L): a
+speech model is downloaded into `%LOCALAPPDATA%\R-TP0\models` first if none is there. Then play something with speech
+in it. (The first start's window, Set up R-TP0, doesn't open by itself with `--settings-dir`; add `--first-run` to see
+it.)
 
 The app is single-instance. A second start, or another command, talks to the running one over its IPC port:
 
@@ -91,7 +92,7 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 | `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
 | `core/src/rty/bench` | `r-tp0-bench` |
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/vrchat-osc`: the VRChat chatbox, `plugins/transcriber`: the transcript as files) |
-| `examples/hello-world` | the example plugin of @ref writing_a_plugin "Writing a plugin"; never shipped |
+| `examples/<name>` | the example plugins of @ref writing_a_plugin "Writing a plugin"; never shipped |
 | `tests/` | cross-module tests |
 | `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers, `make_ico.py` |
 | `assets/logo` | the logo as SVG: the source of the app icon and the tray icon's badges (`c2-16-<state>.svg`, `c2-24-<state>.svg`; `cmake/Icon.cmake`), the installer's and the docs' |

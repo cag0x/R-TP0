@@ -13,7 +13,8 @@ has() { for f; do [[ -e "$B/$f" ]] || fail "$B/$f is missing"; done; }
 gone() { for f; do [[ ! -e "$B/$f" ]] || fail "$B/$f is still there"; done; }
 refuses() { if m "$@" >/dev/null 2>&1; then fail "make $* should fail"; fi; }
 
-APP=(r-tp0.exe r-tp0-bench.exe librty_core.a librty_host.a tests/test_cfar.exe test-plugins/echo-output.dll)
+APP=(r-tp0.exe r-tp0-bench.exe librty_core.a librty_host.a tests/test_cfar.exe test-plugins/echo-output.dll
+    example-plugins/hello-world.dll)
 WHISPER=(plugins/whisper-engine.dll plugins/whisper/whisper.cpp/ggml/src/ggml-base.a)
 
 m build
