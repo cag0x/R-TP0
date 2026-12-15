@@ -1,5 +1,6 @@
 // The app as a user drives it: started for real, driven over IPC, checked by its replies, run.log and files.
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <thread>
@@ -1675,6 +1676,60 @@ static void test_picking_the_open_page_repaints_nothing() {
     }
 }
 
+/// The contrast of two pixels of window_pixels() (blue in the low byte; WCAG 2): 1 (the same) to 21.
+static double contrast(COLORREF a, COLORREF b) {
+    auto light = [](COLORREF c) {
+        auto part = [](int v) { return v <= 10 ? v / 255.0 / 12.92 : std::pow((v / 255.0 + 0.055) / 1.055, 2.4); };
+        return 0.2126 * part(c >> 16 & 255) + 0.7152 * part(c >> 8 & 255) + 0.0722 * part(c & 255);
+    };
+    double x = light(a), y = light(b);
+    return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+}
+
+// The search box's hint can be read in both themes, with and without the keyboard in it, and after typing.
+static void test_hint_contrast() {
+    start_app("hint");
+    EXPECT("ok settings=visible", "settings show");
+    HWND field = FindWindowExW(app_window(L"rty-settings"), nullptr, L"rty-find-field", nullptr);
+    HWND edit = FindWindowExW(field, nullptr, L"Edit", nullptr);
+    TEST_ASSERT_NOT_NULL(edit);
+    std::string bad;
+    for (const char* theme : {"dark", "light"}) {
+        EXPECT("ok", std::string("theme ") + theme);
+        auto check = [&](const std::string& state) {
+            finish_painting(edit);
+            SendMessageW(edit, WM_NULL, 0, 0);
+            int w = 0, h = 0;
+            auto px = window_pixels(edit, w, h);
+            const COLORREF field_color = px.back();  // the bottom right corner: no text there
+            GUITHREADINFO gui{sizeof gui};           // the caret's columns don't count: it inverts the field
+            GetGUIThreadInfo(GetWindowThreadProcessId(edit, nullptr), &gui);
+            const RECT caret = gui.hwndCaret == edit ? gui.rcCaret : RECT{};
+            double best = 1;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    if (x < caret.left || x >= caret.right)
+                        best = std::max(best, contrast(px[(size_t)(y * w + x)], field_color));
+            std::printf("  %s, %s: %.1f\n", theme, state.c_str(), best);
+            if (best < 4.5) bad += std::string("\n") + theme + ", " + state + ": " + std::to_string(best);
+        };
+        check("at rest");
+        SendMessageW(edit, WM_SETFOCUS, 0, 0);
+        check("with the keyboard");
+        for (UINT down : {WM_LBUTTONDOWN, WM_LBUTTONDBLCLK}) {
+            SendMessageW(edit, down, MK_LBUTTON, MAKELPARAM(30, 8));
+            SendMessageW(edit, WM_LBUTTONUP, 0, MAKELPARAM(30, 8));
+            check(down == WM_LBUTTONDOWN ? "clicked" : "double-clicked");
+        }
+        SendMessageW(edit, WM_CHAR, 'x', 0);
+        SendMessageW(edit, WM_CHAR, VK_BACK, 0);
+        check("typed and deleted");
+        SendMessageW(edit, WM_KILLFOCUS, 0, 0);
+        check("left");
+    }
+    TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
+}
+
 // The mouse wheel over a page's control scrolls the page: it never changes a setting (a closed drop-down and a slider
 // take the wheel themselves).
 static void test_wheel_changes_no_setting() {
@@ -1766,6 +1821,6 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
               RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons);
               RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept); RUN_TEST(test_dropdown_opens_at_once);
-              RUN_TEST(test_pages_repaint); RUN_TEST(test_other_windows_repaint);
+              RUN_TEST(test_pages_repaint); RUN_TEST(test_other_windows_repaint); RUN_TEST(test_hint_contrast);
               RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
               RUN_TEST(test_picking_the_open_page_repaints_nothing); RUN_TEST(test_pages_change_without_flicker);)

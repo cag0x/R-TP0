@@ -63,6 +63,13 @@ void draw_and_commit(HDC screen, const RECT& area, const std::function<void(HDC)
 /// @param control The control; it has to know WM_PRINTCLIENT.
 void commit_control(HWND control);
 
+/// Gives a one-line text box a hint, shown in the muted text color while it's empty, also while focused. Windows has
+/// the hint too (EM_SETCUEBANNER), for screen readers, but its own grey can't be read on a dark field.
+/// @param edit The text box.
+/// @param hint The hint.
+/// @param palette The colors, read at each paint: it has to outlive the text box.
+void set_hint(HWND edit, const std::wstring& hint, const Palette& palette);
+
 /// Draws a window with its visible children in memory and commits it all in one step.
 /// @param wnd The window.
 /// @param paint Paints the window itself.
