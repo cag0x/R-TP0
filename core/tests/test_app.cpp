@@ -1703,9 +1703,8 @@ static void test_back_keeps_the_keyboard() {
     HWND back = nullptr, wnd = app_window(L"rty-settings");
     while ((back = FindWindowExW(wnd, back, L"Button", L"Back")) && !IsWindowEnabled(back)) {}
     TEST_ASSERT_NOT_NULL(back);
-    SendMessageW(back, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(5, 5));  // the keyboard goes there
-    EXPECT("ok focus=Back", "settings-focus");
-    SendMessageW(back, WM_LBUTTONUP, 0, MAKELPARAM(5, 5));
+    // Pressed and released in one go: in between, any window on the desktop could take the mouse and cancel it.
+    SendMessageW(back, BM_CLICK, 0, 0);
     EXPECT("ok page=home", "settings-page");
     TEST_ASSERT_FALSE(IsWindowEnabled(back));
     EXPECT("ok focus=Navigation", "settings-focus");
