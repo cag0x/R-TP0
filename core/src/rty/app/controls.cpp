@@ -142,11 +142,14 @@ void Page::set_palette(const Palette& palette) {
             COMBOBOXINFO info{sizeof info};  // drop-downs are drawn in the palette; their list's scroll bar isn't
             if (c.kind == "dropdown" && GetComboBoxInfo(c.wnd, &info)) SetWindowTheme(info.hwndList, explorer, nullptr);
         }
-    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    redraw_all();
 }
 
 HWND Page::make(const wchar_t* cls, const std::wstring& text, DWORD style, DWORD ex) {
     HWND h = CreateWindowExW(ex, cls, text.c_str(), WS_CHILD | style, 0, 0, 0, 0, wnd_, nullptr, inst_, nullptr);
+    // Text boxes and drop-downs have their own ways of painting.
+    if (wcscmp(cls, L"EDIT") != 0 && wcscmp(cls, WC_COMBOBOXW) != 0)
+        SetWindowSubclass(h, control_proc, 2, (DWORD_PTR)this);
     SendMessageW(h, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
     return h;
 }
@@ -272,7 +275,6 @@ HWND Page::add_slider(RowId row, int min, int max, int value, std::function<std:
                       std::function<void(int)> changed) {
     Control c;
     c.wnd = make(TRACKBAR_CLASSW, text_of(rows_[row].label), WS_TABSTOP | TBS_NOTICKS | TBS_HORZ);
-    SetWindowSubclass(c.wnd, slider_proc, 2, (DWORD_PTR)this);
     SendMessageW(c.wnd, TBM_SETRANGEMIN, FALSE, min);
     SendMessageW(c.wnd, TBM_SETRANGEMAX, FALSE, max);
     SendMessageW(c.wnd, TBM_SETPAGESIZE, 0, std::max(1, (max - min) / 10));
@@ -285,9 +287,31 @@ HWND Page::add_slider(RowId row, int min, int max, int value, std::function<std:
     return add(row, std::move(c));
 }
 
-LRESULT CALLBACK Page::slider_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
-    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, slider_proc, id);
-    if (msg == WM_MOUSEWHEEL) return SendMessageW(((Page*)ref)->wnd_, msg, wp, lp);
+/// A control's WM_PAINT: it draws in memory and commits once. Windows' own wipes its place on screen first.
+/// @param control The control; it has to know WM_PRINTCLIENT.
+static void commit_control(HWND control) {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(control, &ps);
+    RECT rc;
+    GetClientRect(control, &rc);
+    draw_and_commit(dc, rc,
+                    [&](HDC mem) { SendMessageW(control, WM_PRINT, (WPARAM)mem, PRF_CLIENT | PRF_ERASEBKGND); });
+    EndPaint(control, &ps);
+}
+
+LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    switch (msg) {
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, control_proc, id);
+        break;
+    case WM_MOUSEWHEEL:  // a slider would move: the page scrolls instead
+        return SendMessageW(((Page*)ref)->wnd_, msg, wp, lp);
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        commit_control(hwnd);
+        return 0;
+    }
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
@@ -316,6 +340,11 @@ HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
 }
 
 LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+    const bool empty = (msg == WM_PAINT || msg == WM_PRINTCLIENT) && GetWindowTextLengthW(hwnd) == 0;
+    if (msg == WM_PAINT && empty) {  // with the placeholder, below
+        commit_control(hwnd);
+        return 0;
+    }
     LRESULT out = DefSubclassProc(hwnd, msg, wp, lp);
     if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, area_proc, 1);
     if (msg == WM_GETDLGCODE) out &= ~DLGC_WANTTAB;  // Tab moves on, as in a dialog; Enter makes a new line
@@ -324,11 +353,11 @@ LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT
         msg == WM_CUT || msg == WM_CLEAR || msg == WM_UNDO || msg == EM_REPLACESEL ||
         (msg == WM_KEYDOWN && (wp == VK_DELETE || wp == VK_BACK)))
         InvalidateRect(hwnd, nullptr, TRUE);
-    if (msg == WM_PAINT && GetWindowTextLengthW(hwnd) == 0) {  // also while focused: a dialog starts there
+    if (empty) {  // also while focused: a dialog starts there
         Page* page = (Page*)ref;
         const Control* c = page->find(hwnd);
         if (c && !c->placeholder.empty()) {
-            HDC dc = GetDC(hwnd);
+            HDC dc = (HDC)wp;
             RECT r;
             GetClientRect(hwnd, &r);
             SetBkMode(dc, TRANSPARENT);
@@ -336,7 +365,6 @@ LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT
             HGDIOBJ old = SelectObject(dc, page->fonts_.text);
             DrawTextW(dc, c->placeholder.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX);
             SelectObject(dc, old);
-            ReleaseDC(hwnd, dc);
         }
     }
     return out;
@@ -720,10 +748,13 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
-        self->paint_keys(*c, dc);
+        draw_and_commit(dc, ps.rcPaint, [&](HDC mem) { self->paint_keys(*c, mem); });
         EndPaint(hwnd, &ps);
         return 0;
     }
+    case WM_PRINTCLIENT:
+        self->paint_keys(*c, (HDC)wp);
+        return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -1040,8 +1071,9 @@ void Page::arrange() {
     const int line_h = tm.tmHeight;
     HDWP defer = BeginDeferWindowPos(64);
     auto place = [&](HWND h, int x, int top, int w, int hgt, bool show) {
-        defer = DeferWindowPos(defer, h, nullptr, x, top - scroll_, w, hgt,
-                               SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+        defer =
+            DeferWindowPos(defer, h, nullptr, x, top - scroll_, w, hgt,
+                           SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     if (intro_) place(intro_, 0, 0, intro_w, intro_h_, true);
     {  // the info bar's buttons, right to left: the ✕, then the action; beside the text, above "Details"
@@ -1148,8 +1180,7 @@ void Page::arrange() {
         }
     }
     EndDeferWindowPos(defer);
-    // The controls too: moving one copies its old pixels along, and InvalidateRect() leaves them (WS_CLIPCHILDREN).
-    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    redraw_all();
     if (height_ != height_was && height_changed) height_changed(height_);  // last: it may resize the page
 }
 
@@ -1377,7 +1408,15 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (c && c->kind == "toggle") return draw_toggle(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "slider") return draw_slider(*(NMCUSTOMDRAW*)lp);
         if (c && c->kind == "radio") return draw_radio(*(NMCUSTOMDRAW*)lp);
-        if (c && c->kind == "card") return draw_card(*(NMCUSTOMDRAW*)lp, *c);
+        if (c && c->kind == "card") {
+            NMCUSTOMDRAW draw = *(NMCUSTOMDRAW*)lp;
+            if (draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+            draw_and_commit(draw.hdc, draw.rc, [&](HDC mem) {
+                draw.hdc = mem;
+                draw_card(draw, *c);
+            });
+            return CDRF_SKIPDEFAULT;
+        }
         if (c && (c->kind == "accent" || c->kind == "button" || c->kind == "link" || c->kind == "close" ||
                   c->kind == "fold" || c->kind == "expander"))
             return draw_button(*(NMCUSTOMDRAW*)lp, *c);
@@ -1401,8 +1440,10 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         }
         Control* c = find(d->hwndItem);
         if (c && c->paint) {
-            FillRect(d->hDC, &d->rcItem, surface_);
-            c->paint(d->hDC, d->rcItem, palette_);
+            draw_and_commit(d->hDC, d->rcItem, [&](HDC mem) {
+                FillRect(mem, &d->rcItem, surface_);
+                c->paint(mem, d->rcItem, palette_);
+            });
         }
         return TRUE;
     }
@@ -1449,17 +1490,18 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORBTN:
         SetBkColor((HDC)wp, palette_.surface);
         return (LRESULT)surface_;
-    case WM_ERASEBKGND: {
-        RECT rc;
-        GetClientRect(wnd_, &rc);
-        FillRect((HDC)wp, &rc, bg_);
-        return 1;
-    }
+    case WM_ERASEBKGND:
+        return 1;  // WM_PAINT fills it all
+    case WM_SHOWWINDOW:
+        if (wp) redraw_all();
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(wnd_, &ps);
-        paint(dc);
+        const bool all = redraw_all_;
+        if (!all) draw_and_commit(dc, ps.rcPaint, [this](HDC mem) { paint(mem); });
         EndPaint(wnd_, &ps);
+        if (all) commit_all();  // on its own DC, once this one is closed
         return 0;
     }
     case WM_LBUTTONDOWN: {  // a click on a radio card or a link row is a click on its control
@@ -1526,7 +1568,58 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(wnd_, msg, wp, lp);
 }
 
+void Page::redraw_all() {
+    redraw_all_ = true;
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+
+void Page::commit_all() {
+    redraw_all_ = false;
+    RECT rc;
+    GetClientRect(wnd_, &rc);
+    HideCaret(nullptr);  // a text box's caret isn't in the picture
+    struct Part {
+        HWND control;
+        RECT at;
+    };
+    std::vector<Part> parts;
+    HWND first = GetWindow(wnd_, GW_CHILD);
+    for (HWND w = first ? GetWindow(first, GW_HWNDLAST) : nullptr; w; w = GetWindow(w, GW_HWNDPREV)) {
+        RECT at, seen;
+        GetWindowRect(w, &at);
+        MapWindowPoints(nullptr, wnd_, (POINT*)&at, 2);
+        if ((GetWindowLongPtrW(w, GWL_STYLE) & WS_VISIBLE) && IntersectRect(&seen, &at, &rc)) parts.push_back({w, at});
+    }
+    HDC dc = GetDCEx(wnd_, nullptr, DCX_CACHE | DCX_CLIPSIBLINGS);  // over the controls; Find's list stays on top
+    draw_and_commit(dc, rc, [&](HDC mem) {
+        paint(mem);
+        for (auto& [control, at] : parts) {
+            SetViewportOrgEx(mem, at.left, at.top, nullptr);  // where its picture goes
+            draw_and_commit(mem, {0, 0, at.right - at.left, at.bottom - at.top}, [&](HDC own) {
+                SendMessageW(control, WM_PRINT, (WPARAM)own,
+                             PRF_CLIENT | PRF_NONCLIENT | PRF_ERASEBKGND | PRF_CHILDREN);
+            });
+            SetViewportOrgEx(mem, 0, 0, nullptr);
+        }
+        // Now and then (1 new page in about 50) Windows has cut the controls out of the DC meanwhile: then each gets
+        // its part of the picture by itself.
+        RECT clip;
+        if (GetClipBox(dc, &clip) != COMPLEXREGION) return;
+        for (auto& [control, at] : parts) {
+            HDC part = GetDC(control);
+            BitBlt(part, 0, 0, at.right - at.left, at.bottom - at.top, mem, at.left, at.top, SRCCOPY);
+            ReleaseDC(control, part);
+        }
+    });
+    ReleaseDC(wnd_, dc);
+    ShowCaret(nullptr);
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_VALIDATE | RDW_ALLCHILDREN);  // the controls needn't paint again
+}
+
 void Page::paint(HDC dc) {
+    RECT client;
+    GetClientRect(wnd_, &client);
+    FillRect(dc, &client, bg_);
     Gdiplus::Graphics g(dc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     Gdiplus::Pen border(gp(palette_.border), 1);
@@ -1641,7 +1734,7 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         if (c) {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(hwnd, &ps);
-            self->paint_dropdown(*c, dc);
+            draw_and_commit(dc, ps.rcPaint, [&](HDC mem) { self->paint_dropdown(*c, mem); });
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -1675,7 +1768,11 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         RemoveWindowSubclass(hwnd, dropdown_proc, id);
         break;
     }
+    // Set from our side, such as when the samples follow a slider: no box of its own on screen before ours.
+    const bool filled = msg == CB_SETCURSEL || msg == CB_RESETCONTENT || msg == CB_ADDSTRING;
+    if (filled) DefSubclassProc(hwnd, WM_SETREDRAW, FALSE, 0);
     LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+    if (filled) DefSubclassProc(hwnd, WM_SETREDRAW, TRUE, 0);
     switch (msg) {  // the combo box may draw its own frame for these, outside WM_PAINT: draw ours over it
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
@@ -1684,6 +1781,7 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
     case CB_SETCURSEL:
+    case CB_RESETCONTENT:
         InvalidateRect(hwnd, nullptr, FALSE);
         break;
     }

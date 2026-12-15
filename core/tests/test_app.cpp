@@ -1,6 +1,10 @@
 // The app as a user drives it: started for real, driven over IPC, checked by its replies, run.log and files.
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
+#include <thread>
+#include <windows.h>
+#include <commctrl.h>
 #include "app_test.h"
 #include "rty/app/pill.h"
 #include "rty/plugins/plugin_api.h"
@@ -1344,8 +1348,8 @@ static std::vector<COLORREF> window_pixels(HWND wnd, int& w, int& h) {
     return out;
 }
 
-static HWND settings_hwnd() {
-    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, L"rty-settings", nullptr));) {
+static HWND app_window(const wchar_t* cls) {
+    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, cls, nullptr));) {
         DWORD pid = 0;
         GetWindowThreadProcessId(w, &pid);
         if (pid == app_test::g_proc.dwProcessId) return w;
@@ -1384,11 +1388,100 @@ static std::string stale_pixels(HWND wnd) {
            std::to_string(box.right) + "," + std::to_string(box.bottom);
 }
 
+// What the window showed while a command changed it, read as fast as it goes: the frames that are neither the old
+// picture nor the finished new one, the share of changing pixels that were neither at worst, and how long it took.
+struct Change {
+    int frames = 0, between = 0;
+    double worst = 0, ms = 0;
+};
+static Change watch_change(HWND wnd, const std::function<void()>& act) {
+    finish_painting(wnd);
+    int w = 0, h = 0;
+    std::vector<std::vector<COLORREF>> shown{window_pixels(wnd, w, h)};
+    std::vector<double> at{0};
+    LARGE_INTEGER hz, now, start;
+    QueryPerformanceFrequency(&hz);
+    QueryPerformanceCounter(&start);
+    auto ms = [&] {
+        return QueryPerformanceCounter(&now), (double)(now.QuadPart - start.QuadPart) * 1000 / (double)hz.QuadPart;
+    };
+    Change out;
+    std::thread user(act);
+    for (double changed = 0; ms() < 1500 && (shown.size() == 1 || ms() - changed < 150);) {
+        auto px = window_pixels(wnd, w, h);
+        ++out.frames;
+        if (px == shown.back()) continue;
+        changed = ms();
+        at.push_back(changed);
+        shown.push_back(std::move(px));
+    }
+    user.join();
+    finish_painting(wnd);
+    auto last = window_pixels(wnd, w, h);
+    const auto& first = shown.front();
+    size_t change = 0;
+    for (size_t i = 0; i < last.size(); ++i) change += first[i] != last[i];
+    for (size_t k = 1; k < shown.size(); ++k) {
+        if (shown[k] == last) {
+            out.ms = at[k] - at[1];
+            break;
+        }
+        ++out.between;
+        size_t neither = 0;
+        for (size_t i = 0; i < last.size(); ++i) neither += shown[k][i] != first[i] && shown[k][i] != last[i];
+        out.worst = std::max(out.worst,
+                             100.0 * (double)neither /
+                                 (double)std::max(change, last.size() / 100));  // a small change: of 1 % of the window
+        out.ms = at[k] - at[1];
+    }
+    return out;
+}
+
+static Change watch_change(HWND wnd, const std::string& command) {
+    return watch_change(wnd, [&] { send(command); });
+}
+
+// A change on screen goes from the old picture to the finished one: never a blank or half-drawn page in between.
+static void test_pages_change_without_flicker() {
+    start_app("flicker");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = app_window(L"rty-settings");
+    TEST_ASSERT_NOT_NULL(wnd);
+    SetWindowPos(wnd, nullptr, 0, 0, 1000, 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    std::string bad;
+    for (const char* theme : {"dark", "light"}) {
+        EXPECT("ok", std::string("theme ") + theme);
+        EXPECT("ok page=home", "settings-page home");
+        // The menu's pages, one under another (its header is taller) and out of it again, and the samples.
+        for (const char* step : {"settings-page subtitles", "subtitle-style classic", "subtitle-style theme",
+                                 "scroll bottom", "settings-page echo output", "settings-page listening",
+                                 "settings-page echo output", "settings-page back", "settings-page home"}) {
+            Change c = watch_change(wnd, step);
+            char line[160];
+            snprintf(line, sizeof line, "\n%s, %s: %.0f%% half-drawn, in %d pictures", theme, step, c.worst, c.between);
+            if (c.worst > 15) bad += line;  // before one commit per page: 30 to 130 %; now up to 7 %, the title
+        }
+        // A slider moves, its value changes beside it and the samples follow, as one picture.
+        EXPECT("ok page=subtitles", "settings-page subtitles");
+        HWND page = nullptr;
+        while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+        HWND slider = FindWindowExW(page, nullptr, L"msctls_trackbar32", nullptr);
+        TEST_ASSERT_NOT_NULL(slider);
+        for (WPARAM key : {VK_NEXT, VK_PRIOR}) {
+            const LRESULT was = SendMessageW(slider, TBM_GETPOS, 0, 0);
+            Change c = watch_change(wnd, [&] { SendMessageW(slider, WM_KEYDOWN, key, 0); });
+            TEST_ASSERT_TRUE(SendMessageW(slider, TBM_GETPOS, 0, 0) != was);
+            if (c.worst > 15) bad += std::string("\n") + theme + ", a slider: " + std::to_string(c.worst) + " %";
+        }
+    }
+    TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
+}
+
 // Opening, scrolling, resizing a page and showing its advanced settings repaint all of it, in both themes.
 static void test_pages_repaint() {
     start_app("repaint");
     EXPECT("ok settings=visible", "settings show");
-    HWND wnd = settings_hwnd();
+    HWND wnd = app_window(L"rty-settings");
     TEST_ASSERT_NOT_NULL(wnd);
     auto size = [&](int w, int h) {
         SetWindowPos(wnd, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1422,12 +1515,71 @@ static void test_pages_repaint() {
     TEST_ASSERT_TRUE_MESSAGE(stale.empty(), stale.c_str());
 }
 
+// The other windows built on the same pages: the first start, and Report a problem with its text box's hint.
+static void test_other_windows_repaint() {
+    std::wstring models = app_test::build_dir() + L"\\tmp\\app-repaint-models";  // a model on disk: no download
+    std::filesystem::create_directories(models);
+    app_test::write_file(models + L"\\echo-tiny.bin", "");
+    start_app("repaint-others", false, L"test-plugins", L"--debug --models-dir \"" + models + L"\"");
+    for (const char* theme : {"dark", "light"}) {
+        EXPECT("ok", std::string("theme ") + theme);
+        EXPECT("ok visible=1 step=1/6", "firstrun show");
+        HWND first = app_window(L"rty-first-run");
+        TEST_ASSERT_NOT_NULL(first);
+        TEST_ASSERT_EQUAL_STRING("", stale_pixels(first).c_str());
+        Change c = watch_change(first, "firstrun next");
+        TEST_ASSERT_TRUE_MESSAGE(c.worst <= 15, ("half-drawn: " + std::to_string(c.worst) + " %").c_str());
+        EXPECT("ok visible=1 step=2/6", "firstrun");
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("", stale_pixels(first).c_str(), "the setup cards");
+        EXPECT("ok", "screenshot firstrun " + tmp(std::string("repaint-firstrun-") + theme + ".png"));
+        EXPECT("ok visible=1", "report show");
+        HWND report = app_window(L"rty-report");
+        TEST_ASSERT_NOT_NULL(report);
+        HWND page = FindWindowExW(report, nullptr, L"rty-page", nullptr);
+        HWND text = FindWindowExW(page, nullptr, L"Edit", nullptr);
+        TEST_ASSERT_NOT_NULL(text);
+        SendMessageW(text, WM_KILLFOCUS, 0, 0);  // no blinking caret between the two pictures
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("", stale_pixels(report).c_str(), "the report");
+        EXPECT("ok visible=0", "report close");
+    }
+}
+
+// Picking the page that's already open repaints nothing: a mark drawn over its pixels stays.
+static void test_picking_the_open_page_repaints_nothing() {
+    start_app("same-page");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = app_window(L"rty-settings");
+    TEST_ASSERT_NOT_NULL(wnd);
+    for (const char* page : {"listening", "echo output"}) {  // in the navigation, and under another page
+        EXPECT("ok", std::string("settings-page ") + page);
+        EXPECT("ok", "scroll bottom");  // and it stays scrolled
+        finish_painting(wnd);
+        RECT rc;
+        GetClientRect(wnd, &rc);
+        HDC dc = GetDCEx(wnd, nullptr, DCX_CACHE);  // over the children too
+        HBRUSH mark = CreateSolidBrush(RGB(255, 0, 255));
+        for (int y = 0; y < rc.bottom; y += 8) {
+            RECT line = {0, y, rc.right, y + 1};
+            FillRect(dc, &line, mark);
+        }
+        GdiFlush();
+        DeleteObject(mark);
+        ReleaseDC(wnd, dc);
+        int w = 0, h = 0;
+        auto marked = window_pixels(wnd, w, h);
+        TEST_ASSERT_EQUAL_HEX32(0xff00ff, marked[(size_t)(w * 8 * (h / 16) + w / 2)] & 0xffffff);
+        for (int i = 0; i < 3; ++i) EXPECT(std::string("ok page=") + page, std::string("settings-page ") + page);
+        finish_painting(wnd);
+        TEST_ASSERT_TRUE_MESSAGE(window_pixels(wnd, w, h) == marked, page);
+    }
+}
+
 // The mouse wheel over a page's control scrolls the page: it never changes a setting (a closed drop-down and a slider
 // take the wheel themselves).
 static void test_wheel_changes_no_setting() {
     start_app("wheel");
     EXPECT("ok settings=visible", "settings show");
-    HWND wnd = settings_hwnd();
+    HWND wnd = app_window(L"rty-settings");
     TEST_ASSERT_NOT_NULL(wnd);
     SetWindowPos(wnd, nullptr, 0, 0, 1000, 480, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);  // the page has to scroll
     EXPECT("ok page=echo output", "settings-page echo output");
@@ -1476,7 +1628,7 @@ static void test_wheel_changes_no_setting() {
 static void test_title_path() {
     start_app("path");
     EXPECT("ok settings=visible", "settings show");
-    HWND wnd = settings_hwnd();
+    HWND wnd = app_window(L"rty-settings");
     TEST_ASSERT_NOT_NULL(wnd);
     struct Look {
         const char* theme;
@@ -1512,4 +1664,6 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
               RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
               RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);
-              RUN_TEST(test_pages_repaint); RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);)
+              RUN_TEST(test_pages_repaint); RUN_TEST(test_other_windows_repaint);
+              RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
+              RUN_TEST(test_picking_the_open_page_repaints_nothing); RUN_TEST(test_pages_change_without_flicker);)

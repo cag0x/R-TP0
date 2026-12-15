@@ -56,8 +56,8 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     ui_font_ = fonts_.text;
     s_instance = this;
 
-    wnd_ = CreateWindowExW(0, L"rty-settings", L"R-TP0", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, px(1000),
-                           px(720), nullptr, nullptr, inst, this);
+    wnd_ = CreateWindowExW(0, L"rty-settings", L"R-TP0", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
+                           CW_USEDEFAULT, px(1000), px(720), nullptr, nullptr, inst, this);
     set_app_icon(wnd_);
     nav_ = make_nav(wnd_, inst, fonts_);
     SetWindowLongPtrW(nav_, GWL_STYLE, GetWindowLongPtrW(nav_, GWL_STYLE) | WS_CLIPSIBLINGS);  // Find's list covers it
@@ -576,7 +576,9 @@ void SettingsWindow::layout() {
         SetWindowPos(w, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         after = w;
     }
-    for (auto& e : nav_entries_) SetWindowPos(e.page, after, x, y, w, rc.bottom - y, SWP_NOACTIVATE);
+    // Only the page shown: laying out every hidden one too made a switch to or from a sub-page slow.
+    if (current_ >= 0 && current_ < (int)nav_entries_.size())
+        SetWindowPos(nav_entries_[(size_t)current_].page, after, x, y, w, rc.bottom - y, SWP_NOACTIVATE);
     int left = title_left(), link = 0;
     HDC dc = GetDC(wnd_);
     auto width = [&](HWND b, HFONT font) {
@@ -696,6 +698,7 @@ void SettingsWindow::rebuild_nav() {
 
 void SettingsWindow::show_page(int index, bool remember) {
     bool known = index >= 0 && index < (int)nav_entries_.size();
+    if (known && index == current_ && IsWindowVisible(nav_entries_[(size_t)index].page)) return;  // nothing to repaint
     if (remember && known && current_ >= 0 && current_ != index)
         history_.push_back(lower(narrow(nav_entries_[(size_t)current_].name)));
     ShowWindow(subtitles_page_->hwnd(), SW_HIDE);
@@ -718,8 +721,7 @@ void SettingsWindow::show_page(int index, bool remember) {
         const NavEntry& e = nav_entries_[(size_t)index];
         if (home_ && e.page == home_->hwnd()) home_->refresh();     // a setup changed meanwhile
         if (about_ && e.page == about_->hwnd()) about_->refresh();  // the Start/stop key
-        ShowWindow(e.page, SW_SHOW);
-        int top = index;  // the navigation marks the entry the page is under
+        int top = index;                                            // the navigation marks the entry the page is under
         while (nav_entries_[(size_t)top].parent >= 0) top = nav_entries_[(size_t)top].parent;
         for (size_t row = 0; row < nav_rows_.size(); ++row)
             if (nav_rows_[row] == top) SendMessageW(nav_, LB_SETCURSEL, row, 0);  // doesn't notify
@@ -736,7 +738,8 @@ void SettingsWindow::show_page(int index, bool remember) {
     }
     EnableWindow(back_, !history_.empty());
     InvalidateRect(back_, nullptr, TRUE);
-    layout();  // a page just added hasn't been placed yet; this also repaints the title
+    layout();  // places the page before it shows; this also repaints the title
+    if (known) ShowWindow(nav_entries_[(size_t)index].page, SW_SHOW);
 }
 
 void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
@@ -778,6 +781,44 @@ void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
         SelectObject(d.hDC, op);
         SelectObject(d.hDC, ob);
         DeleteObject(pen);
+    }
+}
+
+void SettingsWindow::paint_title(HDC dc) {
+    RECT all;
+    GetClientRect(wnd_, &all);
+    FillRect(dc, &all, bg_brush_);
+    int sel = current_;
+    if (sel >= 0 && sel < (int)nav_entries_.size()) {
+        const NavEntry& e = nav_entries_[(size_t)sel];
+        RECT rc;
+        GetClientRect(wnd_, &rc);
+        RECT title = {title_left(), px(12), rc.right - px(8), px(64)};
+        if (e.parent >= 0) {  // the parent's link is up_; the rest after it
+            RECT link;
+            GetWindowRect(up_, &link);
+            MapWindowPoints(nullptr, wnd_, (POINT*)&link, 2);
+            title.left = link.right - px(4);
+        }
+        SetBkMode(dc, TRANSPARENT);
+        HGDIOBJ old = SelectObject(dc, fonts_.title);
+        if (e.parent >= 0) {
+            SIZE arrow{};
+            GetTextExtentPoint32W(dc, ARROW, (int)wcslen(ARROW), &arrow);
+            SetTextColor(dc, palette_.muted);
+            DrawTextW(dc, ARROW, -1, &title, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            title.left += arrow.cx;
+        }
+        SetTextColor(dc, palette_.text);
+        DrawTextW(dc, (e.parent >= 0 ? e.name : e.title).c_str(), -1, &title,
+                  DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (!from_.empty()) {  // "From the plugin Echo 1.0 · " before the See all plugins link
+            RECT from = {title_left(), px(64), rc.right - px(8), px(88)};
+            SelectObject(dc, fonts_.text);
+            SetTextColor(dc, palette_.muted);
+            DrawTextW(dc, from_.c_str(), -1, &from, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        }
+        SelectObject(dc, old);
     }
 }
 
@@ -942,11 +983,20 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         auto* d = (DRAWITEMSTRUCT*)lp;
         if (d->hwndItem == nav_) {
             bool known = d->itemID < nav_rows_.size();
-            draw_nav_item(*d, palette_, fonts_, known ? nav_entries_[(size_t)nav_rows_[d->itemID]].icon : 0, false);
+            draw_and_commit(d->hDC, d->rcItem, [&](HDC mem) {
+                DRAWITEMSTRUCT item = *d;
+                item.hDC = mem;
+                draw_nav_item(item, palette_, fonts_, known ? nav_entries_[(size_t)nav_rows_[d->itemID]].icon : 0,
+                              false);
+            });
             return TRUE;
         }
         if (d->hwndItem == back_ || d->hwndItem == up_ || d->hwndItem == all_plugins_) {
-            draw_link(*d);
+            draw_and_commit(d->hDC, d->rcItem, [&](HDC mem) {
+                DRAWITEMSTRUCT link = *d;
+                link.hDC = mem;
+                draw_link(link);
+            });
             return TRUE;
         }
         return TRUE;
@@ -977,47 +1027,12 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLOREDIT:     // number inputs
     case WM_CTLCOLORLISTBOX:  // the font list when it drops down; the navigation is on the window's background
         return color_control((HDC)wp, (HWND)lp != nav_);
-    case WM_ERASEBKGND: {
-        RECT rc;
-        GetClientRect(wnd_, &rc);
-        FillRect((HDC)wp, &rc, bg_brush_);
-        return 1;
-    }
+    case WM_ERASEBKGND:
+        return 1;     // WM_PAINT fills it all
     case WM_PAINT: {  // the page's title, above it
         PAINTSTRUCT ps;
-        HDC dc = BeginPaint(wnd_, &ps);
-        int sel = current_;
-        if (sel >= 0 && sel < (int)nav_entries_.size()) {
-            const NavEntry& e = nav_entries_[(size_t)sel];
-            RECT rc;
-            GetClientRect(wnd_, &rc);
-            RECT title = {title_left(), px(12), rc.right - px(8), px(64)};
-            if (e.parent >= 0) {  // the parent's link is up_; the rest after it
-                RECT link;
-                GetWindowRect(up_, &link);
-                MapWindowPoints(nullptr, wnd_, (POINT*)&link, 2);
-                title.left = link.right - px(4);
-            }
-            SetBkMode(dc, TRANSPARENT);
-            HGDIOBJ old = SelectObject(dc, fonts_.title);
-            if (e.parent >= 0) {
-                SIZE arrow{};
-                GetTextExtentPoint32W(dc, ARROW, (int)wcslen(ARROW), &arrow);
-                SetTextColor(dc, palette_.muted);
-                DrawTextW(dc, ARROW, -1, &title, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-                title.left += arrow.cx;
-            }
-            SetTextColor(dc, palette_.text);
-            DrawTextW(dc, (e.parent >= 0 ? e.name : e.title).c_str(), -1, &title,
-                      DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-            if (!from_.empty()) {  // "From the plugin Echo 1.0 · " before the See all plugins link
-                RECT from = {title_left(), px(64), rc.right - px(8), px(88)};
-                SelectObject(dc, fonts_.text);
-                SetTextColor(dc, palette_.muted);
-                DrawTextW(dc, from_.c_str(), -1, &from, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-            }
-            SelectObject(dc, old);
-        }
+        HDC screen = BeginPaint(wnd_, &ps);
+        draw_and_commit(screen, ps.rcPaint, [&](HDC dc) { paint_title(dc); });
         EndPaint(wnd_, &ps);
         return 0;
     }

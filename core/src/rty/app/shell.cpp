@@ -145,6 +145,24 @@ void style_frame(HWND wnd, const Palette& p) {
     }
 }
 
+void draw_and_commit(HDC screen, const RECT& area, const std::function<void(HDC)>& draw) {
+    if (IsRectEmpty(&area)) return;
+    HDC mem = CreateCompatibleDC(screen);
+    // From 0,0, not from the area's corner: GDI+ ignores a DC's origin, so texts beside its shapes would move.
+    HBITMAP bmp = CreateCompatibleBitmap(screen, area.right, area.bottom);
+    if (!mem || !bmp) {  // no memory for it: straight to the screen
+        draw(screen);
+    } else {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        draw(mem);
+        BitBlt(screen, area.left, area.top, area.right - area.left, area.bottom - area.top, mem, area.left, area.top,
+               SRCCOPY);
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    if (mem) DeleteDC(mem);
+}
+
 HWND make_nav(HWND parent, HINSTANCE inst, const Fonts& fonts) {
     HWND nav = CreateWindowExW(
         0, L"LISTBOX", L"Navigation",

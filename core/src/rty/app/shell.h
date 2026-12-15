@@ -3,6 +3,7 @@
 /// The look the settings and debug windows share (issue #54's design): colors, fonts, the Windows 11 frame and the
 /// navigation list on the left.
 #include <windows.h>
+#include <functional>
 #include <string>
 #include <vector>
 #include "rty/core/presets.h"
@@ -51,6 +52,12 @@ Palette palette(bool dark);
 /// @param px The length at 100 %.
 /// @return The length at the current scaling.
 int px(int px);
+
+/// Draws in memory, then commits the finished picture to the screen in one step, so nothing half-drawn ever shows.
+/// @param screen Where the picture goes.
+/// @param area The part to draw, in the screen DC's coordinates; draw uses the same ones.
+/// @param draw Draws on the memory DC it gets. It has to fill the area: the memory starts black.
+void draw_and_commit(HDC screen, const RECT& area, const std::function<void(HDC)>& draw);
 
 /// Lays out as if the screen had this DPI (the developer flag `--dpi 144`: 150 % screenshots on a 100 % screen).
 /// Call it before anything is made.

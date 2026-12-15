@@ -305,6 +305,9 @@ private:
     /// Draws ← Back, the path's parent link and "See all plugins".
     /// @param d The button's WM_DRAWITEM.
     void draw_link(const DRAWITEMSTRUCT& d);
+    /// Paints the window's background and the page's title on it: the path and the plugin it's from.
+    /// @param dc Where.
+    void paint_title(HDC dc);
     /// The path's parent link's procedure: tracks the mouse over it.
     /// @subclassproc
     static LRESULT CALLBACK up_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
