@@ -42,7 +42,7 @@ static void test_starts_with_plugins() {
     std::string bad_abi = "bad-abi.dll REJECTED built for plugin ABI " + std::to_string(ABI_VERSION + 1) +
                           ", this app needs " + std::to_string(ABI_VERSION);
     for (std::string want : {"echo-engine engine 1.0", "echo-output output 1.0", "level-detector detector 1.0",
-                             "delay-denoiser denoiser 1.0", "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
+                             "noise-gate denoiser 1.0", "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
                              bad_abi.c_str(), "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
                              "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
                              "not-a-dll.dll REJECTED can't load it"})

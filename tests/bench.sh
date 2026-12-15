@@ -59,7 +59,7 @@ out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --list "$(
 [[ $code == 1 && "$out" == *'"id":"jfk","audio_ms"'* && "$out" == *'"id":"missing","error"'* ]]
 check "--list: ids, a missing file is an error line" $? "$out"
 
-# Detector and denoiser plugins (issue #61): the test plugins level-detector and delay-denoiser.
+# Detector and denoiser plugins (issue #61): the example plugins level-detector and noise-gate.
 echo_run() { run --plugin-dir "$echo_dir" --engine echo-engine --model none "$@" "$jfk"; }
 python3 -I -c '
 import json, sys
@@ -70,7 +70,7 @@ assert level["clips"], "the level detector finds the speech, through the denoise
 speech = lambda r: sum(c["speech_ms"] for c in r["clips"])
 assert speech(both) >= max(speech(cfar), speech(level)), "speech where either says so"
 assert not quiet["clips"], "a level nothing reaches: no clips"
-' "$(echo_run)" "$(echo_run --detector cfar)" "$(echo_run --detector level-detector --denoiser delay-denoiser)" \
+' "$(echo_run)" "$(echo_run --detector cfar)" "$(echo_run --detector level-detector --denoiser noise-gate)" \
   "$(echo_run --detector cfar,level-detector)" "$(echo_run --detector level-detector --set level-detector.level=100)" \
   && check "--detector, --denoiser: plugins, combined, their settings" 0 \
   || check "--detector, --denoiser: plugins, combined, their settings" 1
