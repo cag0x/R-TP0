@@ -1906,10 +1906,11 @@ void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
             Gdiplus::SolidBrush fill(gp(mix(p.text, p.surface, picked ? 10 : 5)));
             g.FillPath(&fill, &path);
         }
-        if (picked) {  // the accent bar, 3 x 16 px
+        if (picked) {  // the accent bar, 3 x 16 px; clear of the ring
             Gdiplus::GraphicsPath bar;
-            rounded(Gdiplus::RectF(r.X, (r.Y * 2 + r.Height) / 2 - px(8), (float)px(3), (float)px(16)), px(3) / 2.f,
-                    bar);
+            rounded(Gdiplus::RectF(r.X + (float)(ring ? px(4) : 0), (r.Y * 2 + r.Height) / 2 - px(8), (float)px(3),
+                                   (float)px(16)),
+                    px(3) / 2.f, bar);
             Gdiplus::SolidBrush brush(gp(p.high_contrast ? p.accent_text : p.accent));
             g.FillPath(&brush, &bar);
         }
