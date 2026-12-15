@@ -2,12 +2,19 @@
 /// Implementation of rty/outputs/on_screen.h.
 /// @ingroup host
 #include "rty/outputs/on_screen.h"
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
 namespace rty::outputs {
 
 using namespace models;
+
+int64_t linger_time(const render::Style& style, int64_t heard_ms) {
+    if (style.linger_ms != render::LINGER_BY_SPEECH) return style.linger_ms;
+    if (heard_ms < 0) return LINGER_UNKNOWN_MS;
+    return std::clamp<int64_t>(heard_ms * style.linger_percent / 100, LINGER_SHORTEST_MS, LINGER_LONGEST_MS);
+}
 
 OnScreenOutput::OnScreenOutput(std::function<void(const std::string&)> show, std::function<void(bool)> set_visible,
                                const render::Style& style, Clock now)
@@ -33,7 +40,8 @@ void OnScreenOutput::on_result(const Result& r) {
 }
 
 void OnScreenOutput::tick() {
-    if (style_.linger_ms <= 0 || text_.empty() || now_() - last_change_ < style_.linger_ms) return;
+    int64_t linger = linger_time(style_, text_.oldest_heard_ms());
+    if (linger <= 0 || text_.empty() || now_() - last_change_ < linger) return;
     if (text_.drop_oldest()) show_(text_.text());
     last_change_ = now_();  // the next sentence gets its own linger time
 }
