@@ -47,6 +47,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <thread>
@@ -158,8 +159,9 @@ struct InputChoice {
 static InputChoice g_input;                         ///< the Input page as it is
 static InputChoice g_input_applied;                 ///< what the pipeline was last brought in line with
 static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all of wWinMain
-static std::string g_loaded_model;                  ///< "<engine>|<path>" last loaded, so a restart doesn't reload it
-static std::string g_default_output;                ///< the name of Windows' default output now (refresh_devices())
+static std::string g_loaded_model;                  ///< load_key() of the last load, so a restart doesn't reload it
+static std::map<std::string, std::string> g_engine_device;  ///< engine -> its "device" field, for engines with one
+static std::string g_default_output;  ///< the name of Windows' default output now (refresh_devices())
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
@@ -192,7 +194,7 @@ struct ModelFacts {
 static std::vector<ModelFacts> g_model_facts;     ///< every Model choice's facts, in the choices' order
 static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
 static std::string g_fetch_state = "idle";        ///< for IPC `fetch`: idle, downloading ..., done ..., cancelled, err
-static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, "<engine>|<path>"
+static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, load_key()
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
 /// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
 static const UINT WM_PLUGIN_FIELD = WM_APP + 15;
@@ -751,6 +753,14 @@ static rty::app::Warning no_model_warning() {
     return w;
 }
 
+/// What a load depends on: when it changes, the model is loaded again.
+/// @param engine The engine plugin.
+/// @param path The model file.
+/// @return "<engine>|<path>|<the engine's device>".
+static std::string load_key(const std::string& engine, const std::string& path) {
+    return engine + "|" + path + "|" + g_engine_device[engine];
+}
+
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
 /// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
@@ -776,7 +786,7 @@ static void apply_input(HWND hwnd) {
     if (fetchable && std::filesystem::exists(fetchable->path, ec)) model = &fetchable->path;
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
-    std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
+    std::string loaded = load_key(g_input.engine, model ? rty::narrow(*model) : "");
     // The words are plain (Ada's messages spec); the technical reason goes to the log and Home's Details.
     if (!engine) {
         LOG_WARN(g_log, "no engine plugin is loaded");
@@ -2408,7 +2418,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         std::wstring path = widen(arg.substr(sp2 + 1));
         if (name == "model") {
             if (!engine->load(path)) return "err not loaded, see the log";
-            g_loaded_model = arg.substr(0, sp2) + "|" + rty::narrow(path);
+            g_loaded_model = load_key(arg.substr(0, sp2), rty::narrow(path));
             return "ok loaded";
         }
         std::vector<float> samples;
@@ -2494,6 +2504,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         std::unique_ptr<std::string> loaded((std::string*)lp);
         g_load.join();
         g_pill.end_progress();
+        size_t path = loaded->find('|') + 1;
+        std::string file = loaded->substr(path, loaded->rfind('|') - path);
         if (wp) {
             g_loaded_model = *loaded;
             pill(hwnd, PillKind::Info, "Speech model ready", rty::app::Pill::SHORT_MS);
@@ -2501,11 +2513,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else {
             rty::app::set_warning({"model", L"The speech model didn't start",
                                    L"Pick a smaller one, or turn off \"Use the graphics card\".", L"Open Speech model",
-                                   widen("The engine couldn't load " + loaded->substr(loaded->find('|') + 1) + "."),
+                                   widen("The engine couldn't load " + file + "."),
                                    [] { g_window->select_page("speech model"); }});
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
-            LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", loaded->c_str());
+            LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", file.c_str());
             pill(hwnd, PillKind::Warning,
                  "The speech model didn't start. Pick a smaller one, or turn off \"Use the graphics card\".");
         }
@@ -2873,10 +2885,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 models.push_back({m.name, m.title ? widen(m.title) : L"", m.description ? widen(m.description) : L"",
                                   m.recommended});
             }
-            if (host->page())
-                debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log),
-                                      models);
-            else
+            if (host->page()) {
+                auto page = rty::plugins::persisted(*host->page(), host->store(), "settings", g_log);
+                if (p.info->kind == Kind::Engine)
+                    page.on_change = [inner = page.on_change, hwnd, name = p.name](const std::string& key,
+                                                                                   const std::string& value) {
+                        inner(key, value);
+                        if (key != "device") return;
+                        g_engine_device[name] = value;
+                        // Engines use it at the next load: while listening that's now, else at the next start.
+                        if (!g_pipeline || !g_pipeline->running() || g_input.engine != name) return;
+                        g_input_applied = InputChoice{};
+                        PostMessageW(hwnd, WM_INPUT_APPLY, 0, 0);
+                    };
+                debug.add_plugin_page(p.name, page, models);
+            } else
                 debug.add_model_page(p.name, models);
         }
     }
