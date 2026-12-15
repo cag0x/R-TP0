@@ -129,6 +129,7 @@ jobs:
           name: app-tests  # the app, its plugins and the app tests, in the build's layout (app_test.h finds them so)
           path: |
             build/r-tp0.exe
+            build/r-tp0-bench.exe
             build/plugins/*.dll
             build/test-plugins/*.dll
             build/example-plugins/*.dll

@@ -81,6 +81,46 @@ plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so
 
 The greeting is saved: to go through the commands a second time, set it back to Hello first.
 
+## Which example shows what
+
+The other examples are in `examples/` too. Each is about one subject, short enough to read in one go, and starts with
+what to change first. Build one with `make plugin examples/<name>`.
+
+| Example | Kind | Shows |
+|---|---|---|
+| `hello-world` | output | the smallest plugin: an object, a setting, the log |
+| `settings-tour` | output | a settings page with every type of field and every option (slider, unit, groups, names for choices, nested, advanced, file filter); the plugin's own data: setting(), set_setting(), data_dir(); a switch its own shortcut flips: set_field() |
+| `subtitle-file` | output | showing what the subtitle shows: subtitle(), rty::outputs::SubtitleText, partial results; slow work on a thread of its own; a start() that fails with a reason |
+| `fixed-text-engine` | engine | a model catalog, a load() that can fail, results, a setting on Home (`primary`), debug marks for tools/viewer: tracing(), trace_value(), trace_event() |
+| `level-detector` | detector | one answer per cell of audio, from blocks of any size; a setting shared by two threads |
+| `noise-gate` | denoiser | sound in, as much sound out, a fixed delay late |
+
+The last three can be tried together in `r-tp0-bench`, without a graphics card or a download. For now it's also the
+only program that uses plugins' detectors and denoisers: the app loads them and shows their pages, but live
+listening still has its own detector only.
+
+```sh
+make build  # puts every example into build/example-plugins
+printf 'Hello there.\nThis text is always the same.\n' > build/fixed-text-demo.bin
+build/r-tp0-bench.exe --plugin-dir "$(wslpath -w build/example-plugins)" \
+    --engine fixed-text-engine --model "$(wslpath -w build/fixed-text-demo.bin)" \
+    --detector level-detector --denoiser noise-gate "$(wslpath -w plugins/whisper/whisper.cpp/samples/jfk.wav)"
+```
+
+Not with `make plugin`: that puts the engine into `build/plugins`, where it comes before Whisper's, so the app and the
+bench may take it as their default until `make clean-plugin examples/fixed-text-engine` removes it.
+
+What no example shows, and where to look instead:
+
+| Not in an example | Look at |
+|---|---|
+| Network | `plugins/vrchat-osc` |
+| Linking other libraries | `plugins/transcriber`, `plugins/whisper` |
+| The graphics card; a `device` setting that makes the app load the model again | `plugins/whisper` |
+| Several models, and those without a title (More models) | `plugins/whisper` |
+| RESULT_CLEAR, RESULT_NEW_PARAGRAPH and an engine's own flags (bits 16 to 31) | @ref plugin_reference "the reference"; IPC `result` makes the first two |
+| A theme in the plugin's `themes` folder | @ref themes |
+
 ## Make it yours
 
 - **Copy the folder** to any place, rename the plugin in `rty_add_plugin()` and delete `plugin.mk` (its target belongs
@@ -88,16 +128,18 @@ The greeting is saved: to go through the commands a second time, set it back to 
   the logs know it: lowercase, with dashes.
 - **An engine** instead of an output: `KIND engine`, and the object is an rty::models::Engine with load() and
   process(). An engine also defines its model catalog, `rty_plugin_models[]` and `rty_plugin_model_count`, which the
-  Speech model page offers for download. `plugins/whisper` is the real one; the @ref plugin_reference "reference" lists
-  what each call must do.
+  Speech model page offers for download. Start from `examples/fixed-text-engine`; `plugins/whisper` is the real one; the
+  @ref plugin_reference "reference" lists what each call must do.
 - **A detector or a denoiser**: `KIND detector` (an rty::audio::Detector: where the speech is) or `KIND denoiser`
-  (an rty::audio::Denoiser: cleaner audio for the detectors). The test plugins `core/tests/plugins/level_detector`
-  and `delay_denoiser` are the smallest ones.
+  (an rty::audio::Denoiser: cleaner audio for the detectors). Start from `examples/level-detector` or
+  `examples/noise-gate`.
+- **Don't log what was said.** It's private, and people share their logs: the examples do it because it's all they do,
+  but a real plugin logs text at trace only (LOG_TRACE).
 - **Make targets** of your own go in `plugin.mk` (fetching data, a check): the root Makefile includes the ones in this
   repository's `plugins/` and `examples/`, and `make help` lists their targets. The rules: targets named
-  `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no `include`, `export` or `override`;
-  `tools/check_plugin_mk.py` checks them. The example's `hello-world-check` builds it and checks the DLL; ctest's
-  `build_plugin` test runs it.
+  `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no `include`,
+  `export` or `override`; `tools/check_plugin_mk.py` checks them. The example's `hello-world-check` builds it and checks
+  the DLL; ctest's `build_plugin` test runs it.
 - **Inside this repository** a plugin goes in `plugins/<name>/`, with its tests in `plugins/<name>/tests/`, written with
   rty_unit_test() (see @ref testing "Testing"); CI runs them in a job of their own. rty_unit_test() exists only in the
   repository's own build, so add that folder as `plugins/vrchat-osc/CMakeLists.txt` does, or `make plugin` fails.

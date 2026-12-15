@@ -42,7 +42,7 @@ static void test_starts_with_plugins() {
     std::string bad_abi = "bad-abi.dll REJECTED built for plugin ABI " + std::to_string(ABI_VERSION + 1) +
                           ", this app needs " + std::to_string(ABI_VERSION);
     for (std::string want : {"echo-engine engine 1.0", "echo-output output 1.0", "level-detector detector 1.0",
-                             "delay-denoiser denoiser 1.0", "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
+                             "noise-gate denoiser 1.0", "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
                              bad_abi.c_str(), "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
                              "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
                              "not-a-dll.dll REJECTED can't load it"})
@@ -70,11 +70,14 @@ static void test_settings_window() {
     EXPECT("ok settings=visible cues=hidden", "settings show");  // reopening hides it again
     EXPECT("ok page=home", "settings-page home");
     // nav v4: six entries, each followed by the pages under it (plugin pages by their job)
-    EXPECT(
-        "ok home | subtitles | where subtitles go | echo output | listening | speech model | level detector | "
-        "shortcuts "
-        "| plugins | about and help",
-        "settings-page list");
+    const std::string pages = send("settings-page list");
+    auto listed = [](const std::string& plugins) {  // in the order the folder lists the plugins
+        return "ok home | subtitles | where subtitles go | echo output | listening | speech model | " + plugins +
+               " | shortcuts | plugins | about and help";
+    };
+    TEST_ASSERT_TRUE_MESSAGE(
+        pages == listed("level detector | noise gate") || pages == listed("noise gate | level detector"),
+        pages.c_str());
     EXPECT("ok page=subtitles", "settings-page next");  // Ctrl+Tab: the navigation's entries only
     EXPECT("ok page=listening", "settings-page next");
     EXPECT("ok page=subtitles", "settings-page prev");
