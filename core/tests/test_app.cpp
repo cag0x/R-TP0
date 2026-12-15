@@ -1895,6 +1895,11 @@ static void test_hint_contrast() {
         check("at rest");
         SendMessageW(edit, WM_SETFOCUS, 0, 0);
         check("with the keyboard");
+        for (UINT down : {WM_LBUTTONDOWN, WM_LBUTTONDBLCLK}) {
+            SendMessageW(edit, down, MK_LBUTTON, MAKELPARAM(30, 8));
+            SendMessageW(edit, WM_LBUTTONUP, 0, MAKELPARAM(30, 8));
+            check(down == WM_LBUTTONDOWN ? "clicked" : "double-clicked");
+        }
         SendMessageW(edit, WM_CHAR, 'x', 0);
         SendMessageW(edit, WM_CHAR, VK_BACK, 0);
         check("typed and deleted");

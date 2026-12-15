@@ -242,8 +242,10 @@ static LRESULT CALLBACK hint_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UIN
         return 0;
     }
     LRESULT out = DefSubclassProc(hwnd, msg, wp, lp);
-    // The text box draws some changes straight to the screen, Windows' hint with them: ours goes over it.
-    if (empty() != was_empty || (was_empty && (msg == WM_SETFOCUS || msg == WM_KILLFOCUS)))
+    // The text box draws some changes straight to the screen, with Windows' hint or (after a click) none: ours goes
+    // over it.
+    if (empty() != was_empty || (was_empty && (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_LBUTTONDOWN ||
+                                               msg == WM_LBUTTONDBLCLK || msg == WM_LBUTTONUP)))
         InvalidateRect(hwnd, nullptr, TRUE);
     return out;
 }
