@@ -1886,8 +1886,8 @@ static void tray_setup(const std::string& id) {
         if (s.id == id) name = widen(s.name);
     bool saved = page_value("transcriber", "recording", saving) && saving == "true" &&
                  page_value("transcriber", "folder", folder);
-    g_tray->balloon(saved ? rty::lang::text("tray.setup_hidden_saved", {{"setup", name}, {"folder", widen(folder)}})
-                          : rty::lang::text("tray.setup_hidden", {{"setup", name}}));
+    g_tray->balloon(saved ? rty::lang::text("tray.note_setup_saved", {{"setup", name}, {"folder", widen(folder)}})
+                          : rty::lang::text("tray.note_setup_hidden", {{"setup", name}}));
 }
 
 /// The tray menu, as it is now (issue #54's design; entries that would do nothing yet aren't there).
@@ -3063,7 +3063,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     debug.on_closed = [&tray, &settings] {  // the first close only (#54): say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");
-        tray->balloon(rty::lang::text("tray.still_running"));
+        tray->balloon(rty::lang::text("tray.note_still_running"));
     };
     g_tray = &*tray;
     if (!start_hint.empty()) pill(hwnd, PillKind::Info, start_hint);

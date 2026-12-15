@@ -15,7 +15,9 @@ Every text the user sees gets an entry in `core/lang/en.ini` and is shown by its
 
 2. Show it: `rty::lang::text("tray.update", {{"version", version}})`.
 
-A comment above the entry tells translators where the text stands and what its values are. The file is UTF-8, one entry
+The prefix of an ID says where the text stands (`tip_` a tooltip, `note_` a notification), the rest what it says, not
+how it looks. A comment above the entry tells translators where the text stands and what its values are; a value is
+explained once per section, where it first appears. The file is UTF-8, one entry
 a line. A text that starts and ends with a quote would lose both quotes, and `\n` is a line break only inside them.
 
 - **Whole sentences.** Don't join parts in the code or cut a finished text: other languages put the words in another
