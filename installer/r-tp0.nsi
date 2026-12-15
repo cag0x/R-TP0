@@ -83,9 +83,8 @@ in THIRD_PARTY_NOTICES.txt in its folder."
 
 !define MUI_FINISHPAGE_TITLE "${APP} is installed"
 !define MUI_FINISHPAGE_TEXT_LARGE
-!define MUI_FINISHPAGE_TEXT "${APP} shows a bar at the bottom of your screen.$\r$\n$\r$\nPress Ctrl+Alt+U to open \
-the settings. On the Input page, pick what to listen to and the speech model, then tick Listening. The model is \
-downloaded the first time (about 2 minutes)."
+!define MUI_FINISHPAGE_TEXT "Start ${APP} and it helps you set up: the sound, the languages and the speech model \
+(one download, about 2 minutes).$\r$\n$\r$\nLater, find it at its icon next to the clock, or press Ctrl+Alt+U."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APP} now"
 ; The second box is "start with Windows" (off), on MUI's "show readme" box.
@@ -127,8 +126,8 @@ unless you tick them: keep them if you might install ${APP} again, so you won't 
         ClearErrors
         FileOpen $0 "$INSTDIR\${EXE}" a
         IfErrors 0 free_${what}
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is still running, so it can't be ${what}. Close it \
-with the × on its subtitle bar, then click Retry." /SD IDCANCEL IDRETRY check_${what}
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is still running, so it can't be ${what}. \
+Right-click its icon next to the clock and choose Quit ${APP}, then click Retry." /SD IDCANCEL IDRETRY check_${what}
         Quit
     free_${what}:
         FileClose $0
