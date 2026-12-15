@@ -257,7 +257,8 @@ void Pipeline::run() {
             auto r = std::make_unique<models::Result>(results.empty() ? models::Result() : results[0]);
             r->text = glued;
             r->flags = models::RESULT_FINAL;
-            r->start_ms = clip.start_ms;
+            r->start_ms = clip.start_ms;  // the engine's times count from the clip's start
+            r->end_ms = clip.start_ms + (long long)clip.samples.size() * 1000 / audio::SAMPLE_RATE;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 if (run_ != run) break;
