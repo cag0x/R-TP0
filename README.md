@@ -90,7 +90,7 @@ You can change them on the **Shortcuts** page. They work while a game is in fron
 
 | Speech model (as the app lists it) | Download | Graphics memory (about) | |
 |---|---|---|---|
-| Fast | 56 MB | 0.3 GB | for older PCs |
+| Fast | 57 MB | 0.3 GB | for older PCs |
 | Balanced (the usual choice) | 181 MB | 0.5 GB | fast, good for clear speech |
 | Accurate | 514 MB | 1.0 GB | more accurate |
 | Most accurate | 1031 MB | 1.6 GB | the most accurate, slower |
