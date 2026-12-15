@@ -53,6 +53,8 @@ public:
     int port = 0;
     std::atomic<bool> corrupt{false};  // byte size/2 is sent changed
     std::atomic<int> gets{0};          // GET requests so far
+    std::atomic<uint64_t> asked{0};    // the bytes they asked for
+    std::atomic<int> version{1};       // its ETag: another number, another file
 
 private:
     void serve(SOCKET c) {
@@ -70,13 +72,14 @@ private:
         }
         std::string reply = std::string(ranged ? "HTTP/1.1 206 Partial Content" : "HTTP/1.1 200 OK") +
                             "\r\nContent-Length: " + std::to_string(to - from + 1) +
-                            (ranges_ ? "\r\nAccept-Ranges: bytes" : "") +
+                            (ranges_ ? "\r\nAccept-Ranges: bytes" : "") + "\r\nETag: \"" + std::to_string(version) +
+                            "\"" +
                             (ranged ? "\r\nContent-Range: bytes " + std::to_string(from) + "-" + std::to_string(to) +
                                           "/" + std::to_string(size_)
                                     : "") +
                             "\r\nConnection: close\r\n\r\n";
         bool ok = send(c, reply.data(), int(reply.size()), 0) == int(reply.size());
-        if (get) ++gets;
+        if (get) ++gets, asked += to - from + 1;
         const uint64_t chunk = 16 * 1024;
         std::vector<char> out(chunk);
         for (uint64_t at = from; ok && get && at <= to && !stop_; at += chunk) {

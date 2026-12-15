@@ -1,12 +1,14 @@
-// The model downloader: the hash, that a failed download says why and leaves nothing behind, and the rate and time
-// left it shows. Downloads come from http_server.h on 127.0.0.1, so no internet.
+// The model downloader: the hash, that a failed download says why, that it goes on where it stopped or starts over, and
+// the rate and time left it shows. Downloads come from http_server.h on 127.0.0.1, so no internet.
 #include <cstdio>
+#include <memory>
 #include "http_server.h"
 #include "rty/core/download.h"
 #include "rty_test.h"
 
 static const wchar_t* const DEST = L"build_tmp_download_test.bin";
 static const wchar_t* const PART = L"build_tmp_download_test.bin.part";
+static const wchar_t* const RECORD = L"build_tmp_download_test.bin.part.json";
 
 static bool exists(const wchar_t* path) {
     FILE* f = _wfopen(path, L"rb");
@@ -56,26 +58,136 @@ static void fetch_whole(bool ranges) {
 static void test_fetch_ranged_whole_and_checked() { fetch_whole(true); }
 static void test_fetch_unranged_whole_and_checked() { fetch_whole(false); }
 
-static void test_fetch_stopped_partway_leaves_nothing_then_starts_again() {
-    const uint64_t size = 4 << 20;
-    test_http::Server server(size, 4 << 20);  // a second for the whole file
-    std::string sha = served_sha256(size);
+static const uint64_t FILE_SIZE = 4 << 20;
+static const char* const CHANGED = "the file on the server has changed";
+static const char* const DAMAGED = "the part downloaded before is damaged";
+static const char* const NO_RANGES = "the server can't continue a download";
+
+// Nothing left of an earlier test.
+static void clean() {
+    for (auto* path : {DEST, PART, RECORD}) _wremove(path);
+}
+
+// Downloads FILE_SIZE bytes from server and cancels at 30%: what's there stays, with its record.
+static void stop_at_30(test_http::Server& server) {
+    clean();
     std::atomic<bool> stop{false};
     std::string why;
-    uint64_t stopped_at = 0;
-    _wremove(DEST);
-    auto progress = [&](uint64_t got, uint64_t total) {
-        if (got * 10 >= total * 3 && !stop) stopped_at = got, stop = true;  // cancel at 30%
-    };
-    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), sha, DEST, progress, stop, why));
+    auto progress = [&](uint64_t got, uint64_t total) { stop = stop || got * 10 >= total * 3; };
+    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), served_sha256(FILE_SIZE), DEST, progress, stop, why));
     ASSERT_STR("stopped", why);
-    TEST_ASSERT_TRUE(stopped_at > 0 && stopped_at < size);
-    TEST_ASSERT_FALSE(exists(PART));
+    TEST_ASSERT_TRUE(exists(PART));
+    TEST_ASSERT_TRUE(exists(RECORD));
     TEST_ASSERT_FALSE(exists(DEST));
-    stop = false;  // what the app does before the next download
-    TEST_ASSERT_TRUE_MESSAGE(rty::download::fetch(server.url("m.bin"), sha, DEST, nullptr, stop, why), why.c_str());
+}
+
+// Downloads the whole file after an earlier attempt: over is why it starts over, "" if it goes on, then only the rest
+// is asked for. Nothing but the file is left.
+static void fetch_rest(test_http::Server& server, const char* over) {
+    std::atomic<bool> stop{false};
+    std::string why, said = "not called";
+    uint64_t from = 0, asked = server.asked;
+    auto begun = [&](uint64_t have, const std::string& why_over) { from = have, said = why_over; };
+    TEST_ASSERT_TRUE_MESSAGE(
+        rty::download::fetch(server.url("m.bin"), served_sha256(FILE_SIZE), DEST, nullptr, stop, why, begun),
+        why.c_str());
+    ASSERT_STR(over, said);
+    if (*over)
+        TEST_ASSERT_EQUAL_UINT64(0, from);
+    else
+        TEST_ASSERT_TRUE(from * 10 >= FILE_SIZE * 3 && from < FILE_SIZE);
+    TEST_ASSERT_EQUAL_UINT64(FILE_SIZE - from, server.asked - asked);
     TEST_ASSERT_TRUE(exists(DEST));
-    _wremove(DEST);
+    TEST_ASSERT_FALSE(exists(PART));
+    TEST_ASSERT_FALSE(exists(RECORD));
+    clean();
+}
+
+static void test_fetch_goes_on_after_cancel() {
+    test_http::Server server(FILE_SIZE, 4 << 20);  // 1 s for the whole file over one connection, 5 at once
+    stop_at_30(server);
+    fetch_rest(server, "");
+}
+
+// The connection breaks partway; the file is the same on another address later (a mirror, a new redirect).
+static void test_fetch_goes_on_after_breaking_off() {
+    clean();
+    std::atomic<bool> stop{false};
+    std::string why;
+    auto server = std::make_unique<test_http::Server>(FILE_SIZE, 1 << 20);
+    auto progress = [&](uint64_t got, uint64_t total) {
+        if (server && got * 10 >= total * 3) server.reset();
+    };
+    TEST_ASSERT_FALSE(rty::download::fetch(server->url("m.bin"), served_sha256(FILE_SIZE), DEST, progress, stop, why));
+    TEST_ASSERT_TRUE_MESSAGE(why.rfind("the download broke off", 0) == 0, why.c_str());
+    test_http::Server again(FILE_SIZE, 64 << 20);
+    fetch_rest(again, "");
+}
+
+// The app was killed: the files are as they were in the middle of the download, up to a second behind.
+static void test_fetch_goes_on_after_a_crash() {
+    clean();
+    const std::wstring part = std::wstring(PART) + L".copy", record = std::wstring(RECORD) + L".copy";
+    test_http::Server server(FILE_SIZE, 256 << 10);  // 5 ranges of 0.8 MB: 3 s
+    std::atomic<bool> stop{false};
+    std::string why;
+    auto progress = [&](uint64_t got, uint64_t total) {
+        if (stop || got * 10 < total * 8) return;
+        stop = CopyFileW(RECORD, record.c_str(), FALSE) && CopyFileW(PART, part.c_str(), FALSE);
+    };
+    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), served_sha256(FILE_SIZE), DEST, progress, stop, why));
+    ASSERT_STR("stopped", why);
+    TEST_ASSERT_TRUE(MoveFileExW(record.c_str(), RECORD, MOVEFILE_REPLACE_EXISTING));
+    TEST_ASSERT_TRUE(MoveFileExW(part.c_str(), PART, MOVEFILE_REPLACE_EXISTING));
+    fetch_rest(server, "");
+}
+
+static void test_fetch_starts_over_without_ranges() {
+    test_http::Server server(FILE_SIZE, 4 << 20), unranged(FILE_SIZE, 64 << 20, false);
+    stop_at_30(server);
+    fetch_rest(unranged, NO_RANGES);
+}
+
+static void test_fetch_starts_over_when_the_file_changed() {
+    test_http::Server server(FILE_SIZE, 4 << 20);
+    stop_at_30(server);
+    server.version = 2;
+    fetch_rest(server, CHANGED);
+}
+
+// No record, a record that isn't one, one whose ranges don't cover the file, and a .part shorter than its record says.
+static void test_fetch_starts_over_when_the_part_is_damaged() {
+    test_http::Server server(FILE_SIZE, 4 << 20);
+    stop_at_30(server);
+    _wremove(RECORD);
+    fetch_rest(server, DAMAGED);
+
+    for (const char* text : {"", "{\"size\": 41", "[]", "{\"ranges\": [[0, \"x\", 3]]}"}) {
+        stop_at_30(server);
+        FILE* f = _wfopen(RECORD, L"wb");
+        fputs(text, f);
+        fclose(f);
+        fetch_rest(server, DAMAGED);
+    }
+
+    stop_at_30(server);
+    FILE* f = _wfopen(RECORD, L"rb");
+    char text[4096] = "";
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    std::string record(text, n);
+    size_t first = record.find("[["), next = record.find("],[", first);
+    TEST_ASSERT_TRUE(first != std::string::npos && next != std::string::npos);
+    record.erase(first + 1, next + 2 - first - 1);  // without its first range
+    f = _wfopen(RECORD, L"wb");
+    fputs(record.c_str(), f);
+    fclose(f);
+    fetch_rest(server, DAMAGED);
+
+    stop_at_30(server);
+    f = _wfopen(PART, L"wb");
+    fclose(f);
+    fetch_rest(server, DAMAGED);
 }
 
 static void test_fetch_damaged_file_refused() {
@@ -86,7 +198,8 @@ static void test_fetch_damaged_file_refused() {
     std::string why;
     TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), served_sha256(size), DEST, nullptr, stop, why));
     ASSERT_STR("the file is damaged (its SHA-256 doesn't match)", why);
-    TEST_ASSERT_FALSE(exists(PART));
+    TEST_ASSERT_FALSE(exists(PART));  // not kept: going on from it would fail the same way
+    TEST_ASSERT_FALSE(exists(RECORD));
     TEST_ASSERT_FALSE(exists(DEST));
 }
 
@@ -124,6 +237,9 @@ static void test_time_left_in_words() {
 
 RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_says_why);
           RUN_TEST(test_fetch_ranged_whole_and_checked); RUN_TEST(test_fetch_unranged_whole_and_checked);
-          RUN_TEST(test_fetch_stopped_partway_leaves_nothing_then_starts_again);
-          RUN_TEST(test_fetch_damaged_file_refused); RUN_TEST(test_rate_looks_back_a_few_seconds);
-          RUN_TEST(test_describe_rate_and_time_left); RUN_TEST(test_time_left_in_words);)
+          RUN_TEST(test_fetch_goes_on_after_cancel); RUN_TEST(test_fetch_goes_on_after_breaking_off);
+          RUN_TEST(test_fetch_goes_on_after_a_crash); RUN_TEST(test_fetch_starts_over_without_ranges);
+          RUN_TEST(test_fetch_starts_over_when_the_file_changed);
+          RUN_TEST(test_fetch_starts_over_when_the_part_is_damaged); RUN_TEST(test_fetch_damaged_file_refused);
+          RUN_TEST(test_rate_looks_back_a_few_seconds); RUN_TEST(test_describe_rate_and_time_left);
+          RUN_TEST(test_time_left_in_words);)
