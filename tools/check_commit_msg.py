@@ -7,7 +7,6 @@ each scope `<name>[::<part>...]`, the names from .github/scopes.toml:
 
 Usage: check_commit_msg.py <commit message file>   (the git commit-msg hook)
        check_commit_msg.py --text <subject>...     (CI: pull request titles and commit subjects)
-       check_commit_msg.py --owners <title>        (prints the owners of the title's scopes, comma-separated)
 """
 
 import re
@@ -39,23 +38,7 @@ def problem(subject):
     return f"unknown scope {', '.join(unknown)}" if unknown else None
 
 
-def owners(subject):
-    """The owners of every scope in the subject; each scope takes its most specific entry in scopes.toml."""
-    out = []
-    for scope in scopes(subject) or []:
-        parts = scope.split("::")
-        for n in range(len(parts), 0, -1):
-            entry = SCOPES.get("::".join(parts[:n]))
-            if entry:
-                out += [o for o in entry.get("owners", []) if o not in out]
-                break
-    return out
-
-
 def main(argv):
-    if argv[1:2] == ["--owners"]:
-        print(",".join(owners(argv[2])))
-        return 0
     if argv[1:2] == ["--text"]:
         subjects = argv[2:]
     else:
@@ -79,5 +62,4 @@ if __name__ == "__main__":
     assert problem("Merge pull request #3 from x/y") is None
     assert problem("Add a thing") and problem("core:plugin: x") and problem("nope: x") and problem("core::plugin:x")
     assert problem("core,app: x") and problem("core, nope: x")
-    assert owners("core::plugin, ci: x") == ["cag0x"] and owners("no scope") == []
     sys.exit(main(sys.argv))

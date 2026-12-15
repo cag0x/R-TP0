@@ -22,9 +22,10 @@ The whole build is one line:
 
 @include hello-world/CMakeLists.txt
 
-`rty_add_plugin(<name> KIND engine|output VERSION <v> LICENSE <SPDX id> SOURCES <files>)` builds `<name>.dll` and
+`rty_add_plugin(<name> KIND engine|output|detector|denoiser VERSION <v> LICENSE <SPDX id> SOURCES <files>)` builds `<name>.dll` and
 generates its `rty_plugin_info()` export: the magic, the ABI version and the compiler that the app checks when it
-loads the DLL, so you never write them yourself.
+loads the DLL, so you never write them yourself. `DISPLAY_NAME` and `DESCRIPTION` say in plain words what the
+plugin is and does; the Plugins page shows them (and `ICON`, see @ref plugin_reference "the reference").
 
 ## The code
 
@@ -57,7 +58,7 @@ again. The example is never part of `make build` or a release.
 
 ## Try it
 
-Start the app with your trial settings (see @ref getting_started "Getting started"). It loads every DLL in
+Start the app with your trial settings and `--debug` (see @ref getting_started "Getting started"). It loads every DLL in
 `build/plugins`; installed copies also load the user's own from `%LOCALAPPDATA%\R-TP0\plugins`. Then drive it over
 @ref ipc "IPC":
 
@@ -69,8 +70,8 @@ build/r-tp0.exe --send "debug-log-has Hello: Testing one two"    # ok
 build/r-tp0.exe --send "plugin-setting hello-world greeting Hi"  # ok greeting=Hi
 ```
 
-The settings window (Ctrl+Alt+U) has a "hello world" tab with the greeting, and its Outputs tab turns the output on
-and off. If the plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
+The settings window (Ctrl+Alt+U) has a "hello world" page under Plugins with the greeting, and its "Where subtitles
+go" page turns the output on and off. If the plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
 
 ## Make it yours
 
@@ -80,6 +81,9 @@ and off. If the plugin doesn't show up, `plugins` lists it as `REJECTED` with th
   process(). An engine also defines its model catalog, `rty_plugin_models[]` and `rty_plugin_model_count`, which the
   Input page offers for download. `plugins/whisper` is the real one; the @ref plugin_reference "reference" lists
   what each call must do.
+- **A detector or a denoiser**: `KIND detector` (an rty::audio::Detector: where the speech is) or `KIND denoiser`
+  (an rty::audio::Denoiser: cleaner audio for the detectors). The test plugins `core/tests/plugins/level_detector`
+  and `delay_denoiser` are the smallest ones.
 - **Make targets** of your own go in `plugin.mk` (fetching data, a check): the root Makefile includes it, and
   `make help` lists its targets. The rules: targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a
   `## <target>: <what>` line above each target, no `include`, `export` or `override`;

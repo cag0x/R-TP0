@@ -16,23 +16,36 @@ A DLL is **rejected**, and never called, when:
 | not an R-TP0 plugin (wrong magic) | its Info doesn't start with `RTYPLUG` |
 | built for plugin ABI `<n>` | it was built against another rty::plugins::ABI_VERSION: rebuild it |
 | built with compiler `"<x>"` | another compiler built it: C++ types would not match; rebuild it with this toolchain |
-| unknown plugin kind | its Info's kind is neither engine nor output |
+| unknown plugin kind | its Info's kind is none of engine, output, detector, denoiser |
 | a plugin named `<name>` is already loaded | two DLLs share a name: the first one found wins |
 
-The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h` or the logger change shape, so a plugin is
+The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h`, `speech.h` or the logger change shape, so a plugin is
 rebuilt for each such release.
+
+### ABI versions {#abi_versions}
+
+| ABI | R-TP0 | What changed |
+|---|---|---|
+| 8 | next | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
+| 7 | 0.1.0 | the first release: Host::set_field() |
 
 ## What a plugin defines
 
 | Symbol | Who | What |
 |---|---|---|
-| rty_plugin_create() | every plugin | makes the object: an rty::models::Engine* or rty::outputs::Output*, by kind |
+| rty_plugin_create() | every plugin | makes the object, by kind: an rty::models::Engine*, rty::outputs::Output*, rty::audio::Detector* or rty::audio::Denoiser* |
 | rty_plugin_destroy() | every plugin | frees what create made: only the plugin frees what it allocated |
 | rty_plugin_models, rty_plugin_model_count | engines | the model catalog (rty::models::ModelInfo) |
-| `rty_plugin_info` | generated | rty::plugins::Info: magic, ABI, compiler, kind, name, version, license, the above |
+| `rty_plugin_info` | generated | rty::plugins::Info: magic, ABI, compiler, kind, name, version, license, the above, display name, description, icon |
 
 `rty_add_plugin()` (`cmake/RtyPlugin.cmake`) generates the Info from its arguments: `KIND`, `VERSION` and `LICENSE`
-(an SPDX id), and the name of the DLL.
+(an SPDX id), and the name of the DLL; optionally `DISPLAY_NAME` (its name in plain words, "VRChat chatbox"),
+`DESCRIPTION` (one plain sentence: what it does) and `ICON` (a glyph of Segoe Fluent Icons, 4 hex digits: `E8BD`),
+which the Plugins page shows: a row per plugin with its icon, name and description. An output's row has its on/off
+(the same switch as Where subtitles go) and leads to its own settings page if it registered one; an engine's says
+"Settings are on Speech model" and a detector's or denoiser's "Settings are on Home › Speech detection", with "In use"
+on the ones the app uses now. Themes in the plugin's `themes` folder get a row each. A plugin that didn't load is
+named in plain words at the top; the loader's reason, the version and the DLL are under Show advanced settings.
 
 ## Rules for every call
 
@@ -51,7 +64,7 @@ rty::plugins::Host is valid from create() until destroy().
 | Call | What | Thread |
 |---|---|---|
 | log() | the plugin's logger | any |
-| register_settings_page() | shows its settings tab; once, from create() | create() |
+| register_settings_page() | shows its settings page (under Plugins); once, from create() | create() |
 | setting(), set_setting() | its own `settings.ini` (`%APPDATA%\R-TP0\plugins\<name>`), saved at once | any |
 | set_field() | sets a field on its page as if the user had: shown, saved, on_change called later on the UI thread (a toggle flipped by its own shortcut) | any |
 | data_dir() | that folder, for its other files | any |
@@ -71,19 +84,47 @@ has a key (its name in `settings.ini` and in on_change), a label, a type and a d
 | Choice | a drop-down | one of `choices` |
 | Color | a color button and picker | `#RRGGBBAA` |
 | Hotkey | a shortcut box | `Ctrl+Alt+U`, or empty for none |
+| Folder | a folder with Open and Change | a full path |
+| File | a file with Choose file (`filter`: `"Jinja template\|*.jinja;*.txt"`) | a full path, or empty for none |
 
-`advanced = true` hides a field until the page's "Show advanced settings" is ticked. The app checks a page when it
-is registered (rty::plugins::check_page()): a bad one (an empty key, a default that isn't valid for its type) is
-logged and dropped. A saved value that is no longer valid is skipped and the default used.
+An Int with `choices` (whole numbers from `min` to `max`) takes only those values and shows as a drop-down of named
+steps: `choices = {"1000", "1500"}`, `choice_labels = {"1 second", "1.5 seconds"}`.
+
+How the page describes a field, all optional (the words follow the UI spec: plain words, no units in labels):
+
+| Member | What |
+|---|---|
+| `description` | one plain sentence under the label: what it does, what changes if you change it |
+| `group` | the heading it sits under; empty for the page's first group |
+| `choice_labels` | Choice and Int steps: what each choice shows as, one per choice ("日本語 · Japanese" for `ja`) |
+| `unit` | Int: shown after the number ("ms", "MB", "%") |
+| `style` | Int: `Number` (a box) or `Slider` |
+| `depends_on` | the key of a Bool field above it: shown nested under it while that one is on |
+| `primary` | engine fields shown on Home (the languages) instead of the engine's own page |
+| `filter` | File: the file types offered |
+
+Members are added at the end of Field, so `{key, label, type, default, min, max, choices, advanced, description,
+group}` initializes the common ones in order; set the rest by name.
+
+How each type is drawn: Bool a toggle; Int a number box with its unit after it, or a slider (`style`), or a
+drop-down of its `choices`; Choice a drop-down; Text a text box; Color a swatch with Change…; Hotkey key chips with
+Change (the user presses the new keys); Folder the path with Open and Change…; File the path with Choose file…
+(`filter`). Fields sit in groups by `group`, in the order the groups first come; each field's `description` is
+under its label.
+
+`advanced = true` puts a field in the groups after the page's "Show advanced settings" toggle, shown only while it's
+on; an advanced Int is always a number box. The app checks a page when it
+is registered (rty::plugins::check_page()): a bad one (an empty key, a default that isn't valid for its type,
+`choice_labels` that don't match `choices`, a `depends_on` that isn't a Bool field above it) is logged and dropped. A saved value that is no longer valid is skipped and the default used.
 
 `on_change` runs on the UI thread: once per field at startup, with its saved value, then on every change.
 
 ## Outputs
 
-rty::outputs::Output gets each rty::models::Result while the user has it on (the Outputs tab, or IPC
+rty::outputs::Output gets each rty::models::Result while the user has it on (the "Where subtitles go" page, or IPC
 `output <name> on`):
 
-- start(): when turned on; return false if it can't start (the reason goes in the log, and the Outputs tab shows it
+- start(): when turned on; return false if it can't start (the reason goes in the log, and the "Where subtitles go" page shows it
   failed).
 - on_result(): each result. `flags` says what it is: rty::models::RESULT_PARTIAL (may still change; the next one
   replaces it), RESULT_FINAL (settled), RESULT_CLEAR (clear what is shown), RESULT_NEW_PARAGRAPH. Bits 16-31 are
@@ -100,6 +141,71 @@ rty::models::Engine turns clips of speech into results:
 - process(): one clip, 16 kHz mono float samples; append the results to `out`. It runs on the pipeline's thread
   (or r-tp0-bench's), one clip at a time, and may take as long as the model needs: the app measures it.
 
-The catalog's rty::models::ModelInfo entries are what the Input page offers to download: a name, an HTTPS URL, the
-file's SHA-256 (checked after the download), the model's license, its size and about how much GPU memory it needs.
+The catalog's rty::models::ModelInfo entries are what the Speech model page and the first run offer to download: a
+name, an HTTPS URL, the file's SHA-256 (checked after the download), the model's license, its size and about how much
+GPU memory it needs. A `title` ("Balanced") and a `description` ("Good for most games and videos") give a model a
+card of its own; mark one `recommended`. Models without a title are listed by name under "Show advanced settings" as
+More models. The engine's settings page is Speech model itself: the cards come first, then its fields.
 Files the user puts in `%LOCALAPPDATA%\R-TP0\models` are offered too.
+
+## Detectors and denoisers
+
+They decide what the engine hears (`rty/core/speech.h`). A rty::audio::Chain runs them: a denoiser, if any, cleans
+the audio the detectors hear; each detector decides every cell; a cell is speech when any detector says so; and the
+core's clip rules (the Listening page: audio before and after, longest clip, overlap) cut the clips. Return the
+object as the interface's pointer (`static_cast<rty::audio::Detector*>(new MyDetector(host))`), and cast back to it
+in rty_plugin_destroy().
+
+rty::audio::Detector (`KIND detector`): audio in, where the speech is out.
+
+- reset(): a new stream starts, with cells `cell_ms` wide: forget everything heard. It's called before the first
+  feed(), and again after a gap in the audio or a settings change.
+- feed(): the next 16 kHz mono samples, in blocks of any size. Append one probability (0 to 1; 0.5 or more is
+  speech) per cell you've decided, in order: the k-th value since reset() is for cell k. Deciding late is fine (a
+  look-ahead, a model's frames): the chain waits for every detector before it uses a cell.
+
+rty::audio::Denoiser (`KIND denoiser`): audio in, cleaner audio out.
+
+- reset(): a new stream starts.
+- delay_samples(): how far your output lags your input, fixed; the chain drops that much from the start of your
+  output, so the cleaned audio lines up with the original.
+- process(): append exactly as many samples as you got: the cleaned stream, delay_samples() behind.
+
+The detectors always hear the cleaned audio; the clips get the original unless the chain is told to give them the
+cleaned audio too (issue #51 found Whisper does worse on denoised audio, so the original is the default).
+Both run on the audio's thread as it arrives: keep each call well under the block's length.
+
+## Themes {#themes}
+
+A theme is a plain INI file, not code: a plugin ships it in a `themes` folder inside a folder named after its DLL,
+next to the DLL (`plugins\vrchat-osc.dll` reads `plugins\vrchat-osc\themes\*.ini`), and a user can drop one into
+`%APPDATA%\R-TP0\themes\`. The settings window
+lists it by its `name`; IPC `theme <file name without .ini>` picks it. A file needs only what it changes; everything
+else comes from the built-in Light or Dark, whichever its `dark` says:
+
+```ini
+[theme]
+name=Ocean
+dark=true
+
+[window]
+accent=#00aacc
+
+[subtitle]
+text_color=#FFFFFFFF
+background_color=#002233C0
+```
+
+| Section | Key | What it sets |
+|---|---|---|
+| `[theme]` | `name` | the name users see (required) |
+| | `dark` | `true`: dark controls and title bar, and Dark's tokens for what the file leaves out |
+| `[window]` | `bg`, `surface`, `surface-2`, `text`, `muted`, `accent`, `accent-text`, `selected`, `focus`, `ok`, `warn`, `error`, `border` | the window's colors, `#rrggbb` (the design's tokens; `border`, the lines of cards and rows, is optional; `ok` is read but not drawn yet) |
+| | `radius` | rounded corners, 0 to 32 pixels at 100 % |
+| `[subtitle]` | `font`, `font_size`, `text_color`, `background_color`, `text_border`, `text_border_width`, `text_border_color`, `background_border`, `background_border_width`, `background_border_color` | the subtitle's look when its style is "From the theme"; the same keys and values as settings.ini's `[style]` (colors `#RRGGBBAA`) |
+
+What a theme can't do: set the window's font or spacing (they'd change the layout; the window stays in Segoe UI
+Variable, or Segoe UI on Windows 10). A file that can't be read, a name another theme has, a value that isn't valid,
+or a subtitle font that isn't installed (it becomes Segoe UI) is reported once in the log when the app starts, and
+the rest of the file still applies. Windows' high contrast mode replaces every theme's window colors with the
+user's own.

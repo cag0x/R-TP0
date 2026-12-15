@@ -38,13 +38,13 @@ formatter and the docs.
 
 ```sh
 mkdir -p build/tmp/try
-build/r-tp0.exe --settings-dir "$(wslpath -w build/tmp/try)" &
+build/r-tp0.exe --debug --settings-dir "$(wslpath -w build/tmp/try)" &
 ```
 
-`--settings-dir` keeps your trial settings away from the real ones in `%APPDATA%\R-TP0`. Press Ctrl+Alt+U for the
-settings window. On its Input page, pick a model: the ones marked "download" are fetched into
-`%LOCALAPPDATA%\R-TP0\models` when you turn Listening on. Then tick Listening (Ctrl+Alt+L) and play something with
-speech in it.
+`--settings-dir` keeps your trial settings away from the real ones in `%APPDATA%\R-TP0`; `--debug` adds the debug
+window with the log. Press Ctrl+Alt+U for the settings window. On its Home page, pick a model: the ones marked
+"download" are fetched into `%LOCALAPPDATA%\R-TP0\models` when you turn Listening on. Then tick Listening (Ctrl+Alt+L)
+and play something with speech in it.
 
 The app is single-instance. A second start, or another command, talks to the running one over its IPC port:
 
@@ -59,7 +59,7 @@ The log is `%LOCALAPPDATA%\R-TP0\run.log`.
 ## Test
 
 ```sh
-ctest --test-dir build -L unit       # the headless tests; CI runs these
+ctest --test-dir build -L unit       # the headless tests
 ctest --test-dir build -L app        # start the app and drive it over IPC; close your own copy first
 ctest --test-dir build               # everything, the GPU tests included
 ```
@@ -93,6 +93,8 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/vrchat-osc`: the VRChat chatbox, `plugins/transcriber`: the transcript as files) |
 | `examples/hello-world` | the example plugin of @ref writing_a_plugin "Writing a plugin"; never shipped |
 | `tests/` | cross-module tests |
-| `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers |
+| `tools/` | the checks the hooks run, benchmarks (`tools/baseline`), the detector viewer, crash dump readers, `make_ico.py` |
+| `assets/logo` | the logo as SVG: the source of the app icon and the tray icon's badges (`c2-16-<state>.svg`, `c2-24-<state>.svg`; `cmake/Icon.cmake`), the installer's and the docs' |
+| `installer/` | the NSIS installer script |
 
 Includes start at `core/src`: `#include "rty/core/logging.h"`.

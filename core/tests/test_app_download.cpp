@@ -88,7 +88,7 @@ static void test_download_quit_then_again() {
 }
 
 // IPC: fetch start, a second start while it runs, cancel (twice), start again, done; then it's on disk. The download's
-// lines (progress, already downloading, cancelled, verified) are on the subtitle only: an output (echo-output, as a
+// lines (progress, already downloading, cancelled) are on the pill only: an output (echo-output, as a
 // VRChat chatbox would) never gets them.
 static void test_download_ipc_cancel_twice_and_again() {
     test_http::Server server(FILE_SIZE, 256 << 10);
@@ -102,6 +102,10 @@ static void test_download_ipc_cancel_twice_and_again() {
     EXPECT("err echo-tiny is already downloading", "fetch start echo-tiny");
     std::string got = wait_for("fetch", at_30, 10000);
     TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
+    // "already downloading" shows over the progress for 4 s, then the progress is back: in words, no MB/s.
+    got = wait_for("pill", [](const std::string& p) { return app_test::starts_with(p, "ok kind=progress"); }, 5000);
+    TEST_ASSERT_TRUE_MESSAGE(app_test::starts_with(got, "ok kind=progress text=Downloading the speech model · "),
+                             got.c_str());
     EXPECT("ok cancelled", "fetch cancel");
     EXPECT("err nothing is downloading", "fetch cancel");
     EXPECT("ok cancelled", "fetch state");
@@ -111,7 +115,7 @@ static void test_download_ipc_cancel_twice_and_again() {
     TEST_ASSERT_TRUE(model_on_disk("download-ipc"));
     EXPECT_LOG(R"(downloaded the model echo-tiny, verified \(SHA-256\))");
     EXPECT("ok listen=false", "plugin-setting input listen");  // only downloaded: listening wasn't asked for
-    EXPECT_HAS("text=Downloaded the model echo-tiny, verified (SHA-256).", "state");  // the subtitle got it
+    EXPECT("ok none", "pill");                                 // "verified (SHA-256)" is for the log only
     EXPECT_LOG(R"(echo: got "a line from an engine\.")");
     TEST_ASSERT_FALSE_MESSAGE(app_test::log_has(R"(echo: got "[^"]*(Download|download|already|cancelled))"),
                               "an output got a download line");
@@ -130,20 +134,18 @@ static void test_download_cancel_then_quit() {
         std::filesystem::exists(app_test::build_dir() + L"\\tmp\\app-download-cancel-quit-models\\echo-tiny.bin.part"));
 }
 
-// Esc during a download asks; Esc again cancels the download, and the app stays.
-static void test_download_esc_twice_cancels() {
+// A download's Cancel says so on the pill, and its progress goes; the app stays.
+static void test_download_cancel_on_pill() {
     test_http::Server server(FILE_SIZE, 256 << 10);
-    start_with(server, "download-esc");
+    start_with(server, "download-cancel-pill");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
     std::string got = wait_for("fetch", at_30, 10000);
     TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
-    EXPECT("ok", "key esc");
-    EXPECT_HAS("exit_prompt=2 text=", "state");  // asks to cancel the download, not to exit
-    EXPECT("ok", "key esc");
-    EXPECT("ok cancelled", "fetch");
-    EXPECT_HAS("exit_prompt=0 text=", "state");
+    EXPECT("ok cancelled", "fetch cancel");
+    EXPECT_HAS("ok kind=info text=Download cancelled", "pill");
+    Sleep(4200);
+    EXPECT("ok none", "pill");  // no progress comes back
     EXPECT("ok pong", "ping");
-    EXPECT_LOG("download cancel confirmed with Esc");
 }
 
 // A file with one byte changed is refused, and no model is loaded.
@@ -154,10 +156,37 @@ static void test_download_damaged_refused() {
     EXPECT("ok listen=true", "plugin-setting input listen true");
     std::string got = wait_for("fetch", [](const std::string& f) { return app_test::starts_with(f, "err"); }, 20000);
     ASSERT_STR("err Couldn't download the model echo-tiny: the file is damaged (its SHA-256 doesn't match)", got);
+    // A warning on the pill and a badge on the tray icon, never a box over a game.
+    const char* warning =
+        "Couldn't download the speech model: the file is damaged (its SHA-256 doesn't match). "
+        "Press Start to try again.";
+    EXPECT_HAS(std::string("ok kind=warning text=") + warning, "pill");
+    EXPECT_HAS("tip=R-TP0: Couldn't download the speech model balloon=", "tray");
     TEST_ASSERT_FALSE(model_on_disk("download-damaged"));
     EXPECT("ok running=0", "live state");
 }
 
+// `models`: the catalog with its sizes in bytes and whether each model is on disk, and the graphics card if any.
+static void test_models_ipc() {
+    test_http::Server server(FILE_SIZE, 64 << 20);
+    start_with(server, "models");
+    const char* tiny = R"({"download_bytes":16777216,"engine":"echo-engine","license":"MIT","name":"echo-tiny",)"
+                       R"("on_disk":)";
+    std::string got = send("models");
+    TEST_ASSERT_TRUE_MESSAGE(app_test::starts_with(got, "ok {\"gpu\":"), got.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(got.find(std::string(tiny) + R"(false,"vram_bytes":1})") != std::string::npos,
+                             got.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(
+        got.find(R"("gpu":null)") != std::string::npos || got.find(R"("total_bytes":)") != std::string::npos,
+        got.c_str());
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    got = wait_for("fetch", done, 20000);
+    TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
+    got = send("models");
+    TEST_ASSERT_TRUE_MESSAGE(got.find(std::string(tiny) + R"(true,"vram_bytes":1})") != std::string::npos, got.c_str());
+}
+
 RTY_APP_TESTS(RUN_TEST(test_download_listen_off_and_on_again); RUN_TEST(test_download_quit_then_again);
               RUN_TEST(test_download_ipc_cancel_twice_and_again); RUN_TEST(test_download_cancel_then_quit);
-              RUN_TEST(test_download_esc_twice_cancels); RUN_TEST(test_download_damaged_refused);)
+              RUN_TEST(test_download_cancel_on_pill); RUN_TEST(test_download_damaged_refused);
+              RUN_TEST(test_models_ipc);)

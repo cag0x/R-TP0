@@ -4,13 +4,17 @@ Where to look when R-TP0 misbehaves: the log, the saved clips, the detector's tr
 
 ## The log
 
-`%LOCALAPPDATA%\R-TP0\run.log`, also on the settings window's Log tab. Each line is tagged by who wrote it, child
+`%LOCALAPPDATA%\R-TP0\run.log`, also on the debug window's Log page (start the app with `--debug`). Each line is tagged by who wrote it, child
 first: `[Pipeline][App]`, `[whisper-engine][Plugins][App]`. Change how much it says while the app runs:
 
 ```sh
 build/r-tp0.exe --send "log-level debug"     # trace, debug, info (default), warn, error, off
 build/r-tp0.exe --send "verbosity 3"         # 0 the message, 1 + time and level, 2 + [tags], 3 + file:line
 ```
+
+**Privacy:** at `info` and above the log holds no recognized or translated text, only each clip's numbers. At `trace`
+it holds what was heard (every clip's text) and at `debug` the IPC replies, which can include the subtitle's text, so
+share such a log only if that's fine. `run.log` is overwritten each time the app starts.
 
 At `trace`, the live pipeline also saves every clip it sends to the engine as
 `%LOCALAPPDATA%\R-TP0\clips\clip-NNN.wav` (NNN wraps at 1000), so you can replay exactly what the engine heard:
@@ -30,7 +34,13 @@ build/r-tp0-bench.exe --model ... --set listening.post_ms=300 --log-level debug 
 ```
 
 `--set <page>.<key>=<value>` overrides a setting (`<page>` is `listening` or a plugin's name), `--settings-dir` uses another settings folder, `--list <file>`
-reads the audio files from a list (one per line, or `<id>\t<file>`), `--parallel <n>` runs several at once.
+reads the audio files from a list (one per line, or `<id>\t<file>`, or `<id>\t<file>\t<engine file>`: the detector
+hears the first and the engine the second, cut at the same times), `--parallel <n>` runs several at once, and
+`--detector none` sends each whole file to the engine as one clip, without the detector (for an engine that finds the
+speech itself: `--set whisper-engine.vad_model=<Silero model>`). `--detector` also takes detector plugins and `cfar`,
+comma-separated (`--detector cfar,level-detector`: speech where either says so); `--denoiser <name>` puts a denoiser
+plugin in front of the detectors, and `--denoise all` gives the engine its cleaned audio too (by default only the
+detectors hear it). Detector and denoiser plugins run one file at a time (`--parallel 1`).
 
 ## What the detector did: the trace viewer
 

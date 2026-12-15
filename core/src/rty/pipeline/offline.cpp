@@ -16,16 +16,28 @@ std::string OfflineRun::text() const {
     return out;
 }
 
-OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfig& config, models::Engine& engine) {
+OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfig& config, models::Engine& engine,
+                       const std::vector<float>* engine_audio, std::vector<audio::Detector*> detectors,
+                       audio::Denoiser* denoiser, bool denoise_clips) {
     using clock = std::chrono::steady_clock;
     const double ms_per_sample = 1000.0 / audio::SAMPLE_RATE;
     OfflineRun run;
     run.audio_ms = samples.size() * ms_per_sample;
     std::vector<float> audio = samples;
-    audio.resize(samples.size() +
-                 (size_t)(config.delay_ms() + config.post_ms + 2 * config.cell_ms) * audio::SAMPLE_RATE / 1000);
-    audio::SpeechDetector detector(config);
-    detector.set_trace(&run.cells);
+    audio::CfarDetector cfar(config);
+    cfar.set_trace(&run.cells);
+    if (detectors.empty()) detectors.push_back(nullptr);
+    bool plugins = false;
+    for (auto*& d : detectors) {
+        plugins |= d != nullptr;
+        if (!d) d = &cfar;
+    }
+    // shortcut: a plugin detector's look-ahead isn't known; 1 s more covers the ones we have, ask them if one needs
+    // more.
+    int tail_ms = config.delay_ms() + config.post_ms + 2 * config.cell_ms + (plugins || denoiser ? 1000 : 0);
+    if (denoiser) tail_ms += (int)(denoiser->delay_samples() * 1000 / audio::SAMPLE_RATE);
+    audio.resize(samples.size() + (size_t)tail_ms * audio::SAMPLE_RATE / 1000);
+    audio::Chain detector(config, detectors, denoiser, denoise_clips);
     trace::Recorder marks;
     text::Gluer glue;
     std::string committed;  // the glued finals so far
@@ -40,6 +52,11 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
             detector.feed(audio.data() + at, n, clips);
         }
         for (auto& c : clips) {
+            if (engine_audio) {  // the same span of the other audio; past its end (the added silence), zeros
+                size_t from = (size_t)c.start_ms * audio::SAMPLE_RATE / 1000;
+                for (size_t i = 0; i < c.samples.size(); ++i)
+                    c.samples[i] = from + i < engine_audio->size() ? (*engine_audio)[from + i] : 0.0f;
+            }
             auto t0 = clock::now();
             std::vector<models::Result> results;
             {
@@ -69,9 +86,37 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
             run.clips.push_back(std::move(r));
         }
     }
-    run.stats = detector.stats();
+    run.stats = cfar.stats();
+    run.stats.in_clip = detector.in_clip();
     run.marks = marks.take();
     run.cells.resize(std::min(run.cells.size(), (size_t)(run.audio_ms / config.cell_ms)));  // not the added silence
+    return run;
+}
+
+OfflineRun run_whole(const std::vector<float>& samples, models::Engine& engine) {
+    OfflineRun run;
+    run.audio_ms = samples.size() * 1000.0 / audio::SAMPLE_RATE;
+    trace::Recorder marks;
+    std::vector<models::Result> results;
+    auto t0 = std::chrono::steady_clock::now();
+    {
+        trace::Scope scope(&marks, 0);
+        engine.process(samples.data(), samples.size(), results);
+    }
+    ClipRun r;
+    r.compute_ms = run.compute_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    r.end_ms = r.speech_end_ms = (long long)run.audio_ms;
+    r.speech_ms = (int)run.audio_ms;
+    r.emit_ms = run.audio_ms + r.compute_ms;
+    for (auto& x : results) {
+        std::string& to = x.flags & models::RESULT_PARTIAL ? r.partial : r.text;
+        to += (to.empty() ? "" : " ") + x.text;
+    }
+    r.glued = r.text;
+    if (!r.text.empty()) run.timeline.push_back({r.emit_ms, r.text});
+    run.clips.push_back(std::move(r));
+    run.marks = marks.take();
     return run;
 }
 

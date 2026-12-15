@@ -1,0 +1,201 @@
+#include "rty/app/plugins_page.h"
+
+#include <algorithm>
+#include <shellapi.h>
+#include <filesystem>
+#include "rty/core/utf8.h"
+
+namespace rty::app {
+
+/// A plugin's kind as the user reads it in Details.
+/// @param kind The kind.
+/// @return "Engine", "Output", "Detector" or "Denoiser".
+static std::wstring kind_label(plugins::Kind kind) {
+    std::string k = plugins::kind_name(kind);
+    if (!k.empty()) k[0] = (char)std::toupper((unsigned char)k[0]);
+    return widen(k);
+}
+
+/// The glyph a plugin asked for ("E8BD", hex), or the plugins' own.
+/// @param hex The plugin's Info::icon.
+/// @return The glyph.
+static wchar_t glyph(const char* hex) {
+    unsigned long v = hex && *hex ? std::strtoul(hex, nullptr, 16) : 0;
+    return v > 0 && v <= 0xFFFF ? (wchar_t)v : (wchar_t)0xEA86;  // Puzzle, as the navigation's Plugins
+}
+
+/// Why the advanced part, where the loader's own words are.
+static const wchar_t* const SEE_WHY = L"Turn on Show advanced settings at the bottom of this page to see why.";
+
+std::wstring PluginsPage::plain_reason(const std::string& error) {
+    if (error.rfind("built for plugin ABI", 0) == 0 || error.rfind("built with compiler", 0) == 0)
+        return L"made for another version of R-TP0. Look for a newer version.";
+    if (error.rfind("not an R-TP0 plugin", 0) == 0)
+        return L"not an R-TP0 plugin. You can take it out of the plugins folder.";
+    if (error.find("is already loaded") != std::string::npos)
+        return L"in the plugins folders twice. The first one found is used.";
+    return L"couldn't load. " + std::wstring(SEE_WHY);
+}
+
+std::wstring PluginsPage::plain_error(const std::string& plugin, const std::string& error) {
+    std::wstring who = L"\"" + widen(plugin) + L"\" ";
+    if (error.rfind("built for plugin ABI", 0) == 0 || error.rfind("built with compiler", 0) == 0)
+        return who + L"couldn't start. It was made for another version of R-TP0. Look for a newer version of it.";
+    if (error.rfind("not an R-TP0 plugin", 0) == 0)
+        return who + L"isn't an R-TP0 plugin. You can take it out of the plugins folder.";
+    if (error.find("is already loaded") != std::string::npos)
+        return who + L"is in the plugins folders twice. The first one found is used.";
+    return who + L"couldn't start. " + SEE_WHY;
+}
+
+PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, Setup setup)
+    : setup_(std::move(setup)), view_(inst, parent, fonts, palette) {
+    Page& p = view_;
+    p.intro(
+        L"Plugins add what R-TP0 can do: speech models, places to send subtitles, speech detectors, noise "
+        L"filters, and themes");
+    // One failure: a sentence. More: a count, then a line each.
+    std::vector<const plugins::Plugin*> failed;
+    for (auto& pl : setup_.loader->plugins())
+        if (!pl.info) failed.push_back(&pl);
+    if (failed.size() == 1) {
+        info_ = plain_error(failed[0]->name, failed[0]->error);
+        p.info(Page::Info::Error, info_);
+    }
+    if (failed.size() > 1) {
+        std::wstring title = std::to_wstring(failed.size()) + L" plugins couldn't start", text;
+        for (auto* pl : failed)
+            text += (text.empty() ? L"" : L"\n") + std::wstring(L"\u2022 ") + widen(pl->name) + L": " +
+                    plain_reason(pl->error);
+        p.info(Page::Info::Error, text, title);  // the count in bold, a line each under it
+        info_ = title + L"\n" + text;
+    }
+
+    // Speech models, speech detection, outputs, then the rest; by name within each (greta, P2).
+    auto label_of = [](const plugins::Plugin& pl) {
+        return *pl.info->display_name ? widen(pl.info->display_name) : widen(pl.name);
+    };
+    auto rank = [](plugins::Kind k) {
+        return k == plugins::Kind::Engine ? 0 : k == plugins::Kind::Detector ? 1 : k == plugins::Kind::Output ? 2 : 3;
+    };
+    std::vector<const plugins::Plugin*> loaded;
+    for (auto& pl : setup_.loader->plugins())
+        if (pl.info) loaded.push_back(&pl);
+    std::stable_sort(loaded.begin(), loaded.end(), [&](const plugins::Plugin* a, const plugins::Plugin* b) {
+        int ra = rank(a->info->kind), rb = rank(b->info->kind);
+        return ra != rb ? ra < rb : lstrcmpiW(label_of(*a).c_str(), label_of(*b).c_str()) < 0;
+    });
+
+    p.group(L"");
+    for (const plugins::Plugin* plp : loaded) {
+        const plugins::Plugin& pl = *plp;
+        const plugins::Info& info = *pl.info;
+        std::wstring label = label_of(pl);
+        std::wstring desc = widen(info.description);
+        if (!desc.empty() && desc.back() == L'.') desc.pop_back();  // no final period (greta, D16)
+        auto add_sentence = [&](const wchar_t* s) { desc += (desc.empty() ? L"" : L". ") + std::wstring(s); };
+        std::string name = pl.name;
+        switch (info.kind) {
+        case plugins::Kind::Output: {
+            add_sentence(L"On Subtitles \u203a Where subtitles go");
+            Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
+            HWND t = p.add_toggle(r, false, [this, name](bool on) {
+                if (setup_.switch_output) setup_.switch_output(name, on);
+            });
+            outputs_.push_back({name, t});
+            if (!target(name).empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
+            break;
+        }
+        case plugins::Kind::Engine:
+        case plugins::Kind::Detector:
+        case plugins::Kind::Denoiser: {
+            // Where its settings are; detectors and noise filters aren't in the live chain until #66.
+            std::string page = target(name);
+            if (!page.empty()) add_sentence((L"Settings: Listening \u203a " + widen(page)).c_str());
+            Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
+            // shortcut: detectors and noise filters can't be put in the live chain until #66; then In use / Not in use.
+            p.add_text(r, info.kind != plugins::Kind::Engine     ? L"Can't be used yet"
+                          : setup_.in_use && setup_.in_use(name) ? L"In use"
+                                                                 : L"Not in use");
+            if (!page.empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
+            break;
+        }
+        }
+    }
+    for (auto& t : setup_.themes) {
+        std::string from = t.plugin;
+        if (const plugins::Plugin* pl = setup_.loader->find(t.plugin); pl && pl->info && *pl->info->display_name)
+            from = pl->info->display_name;
+        Page::RowId r = p.row(widen(t.name), L"A theme from " + widen(from) + L". Pick it on Subtitles", -1, 0xE790);
+        p.add_text(r, L"Theme");
+        p.add_link(r, [this] { setup_.go("subtitles"); });
+    }
+
+    p.group(L"Add plugins");
+    Page::RowId add = p.row(L"Add a plugin", L"Put the plugin in the plugins folder, then restart R-TP0");
+    p.add_button(add, L"Open plugins folder", [this] {
+        std::error_code ec;
+        std::filesystem::create_directories(setup_.plugins_dir, ec);  // Explorer can't open a folder not there yet
+        ShellExecuteW(nullptr, L"open", setup_.plugins_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    });
+
+    p.advanced_row(L"Plugin file names, versions, and why one didn't load");
+    p.group(L"Details", true);
+    for (auto& pl : setup_.loader->plugins()) {
+        std::filesystem::path file(pl.path);
+        std::wstring where = file.parent_path().filename().wstring() + L"\\" + file.filename().wstring();
+        if (!pl.info) {
+            p.row(widen(pl.name), L"Not loaded: " + widen(pl.error) + L" · " + where);
+            continue;
+        }
+        std::wstring head = kind_label(pl.info->kind);
+        Page::RowId r =
+            p.row(widen(pl.name) + L" " + widen(pl.info->version),
+                  head + L" · " + (pl.info->kind == plugins::Kind::Output ? L"off" : L"loaded") + L" · " + where);
+        for (auto& o : outputs_)
+            if (o.name == pl.name) {
+                o.detail = r;
+                o.detail_head = head;
+                o.where = where;
+            }
+    }
+    p.arrange();
+}
+
+void PluginsPage::refresh(const std::vector<outputs::Router::Row>& rows) {
+    for (auto& o : outputs_)
+        for (auto& row : rows) {
+            if (row.name != o.name) continue;
+            SendMessageW(o.toggle, BM_SETCHECK, row.running ? BST_CHECKED : BST_UNCHECKED, 0);
+            InvalidateRect(o.toggle, nullptr, TRUE);
+            if (o.detail >= 0)
+                view_.set_description(o.detail, o.detail_head + L" · " + widen(row.status) + L" · " + o.where);
+        }
+}
+
+bool PluginsPage::toggle(const std::string& output, bool on) {
+    for (auto& o : outputs_)
+        if (o.name == output) {
+            if (setup_.switch_output) setup_.switch_output(output, on);
+            return true;
+        }
+    return false;
+}
+
+std::string PluginsPage::target(const std::string& name) const {
+    if (name == "folder") return narrow(setup_.plugins_dir);
+    if (name.rfind("theme:", 0) == 0) return "Subtitles";
+    const plugins::Plugin* pl = setup_.loader->find(name);
+    if (!pl || !pl->info) return "";
+    switch (pl->info->kind) {
+    case plugins::Kind::Engine:
+        return "Speech model";
+    case plugins::Kind::Detector:
+    case plugins::Kind::Denoiser:
+    case plugins::Kind::Output:
+        break;
+    }
+    return setup_.page_of ? setup_.page_of(name) : "";
+}
+
+}  // namespace rty::app

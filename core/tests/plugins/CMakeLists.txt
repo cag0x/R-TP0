@@ -2,6 +2,8 @@
 set(RTY_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/test-plugins)
 add_subdirectory(echo_engine)
 add_subdirectory(echo_output)
+add_subdirectory(level_detector)
+add_subdirectory(delay_denoiser)
 
 add_library(no-export SHARED no_export/no_export.cpp)
 set_target_properties(no-export PROPERTIES PREFIX "" RUNTIME_OUTPUT_DIRECTORY ${RTY_PLUGIN_OUTPUT_DIR})

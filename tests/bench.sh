@@ -59,6 +59,26 @@ out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --list "$(
 [[ $code == 1 && "$out" == *'"id":"jfk","audio_ms"'* && "$out" == *'"id":"missing","error"'* ]]
 check "--list: ids, a missing file is an error line" $? "$out"
 
+# Detector and denoiser plugins (issue #61): the test plugins level-detector and delay-denoiser.
+echo_run() { run --plugin-dir "$echo_dir" --engine echo-engine --model none "$@" "$jfk"; }
+python3 -I -c '
+import json, sys
+plain, cfar, level, both, quiet = (json.loads(a) for a in sys.argv[1:6])
+strip = lambda r: [{k: v for k, v in c.items() if k not in ("compute_ms", "emit_ms")} for c in r["clips"]]
+assert strip(plain) == strip(cfar), "--detector cfar is the default"
+assert level["clips"], "the level detector finds the speech, through the denoiser"
+speech = lambda r: sum(c["speech_ms"] for c in r["clips"])
+assert speech(both) >= max(speech(cfar), speech(level)), "speech where either says so"
+assert not quiet["clips"], "a level nothing reaches: no clips"
+' "$(echo_run)" "$(echo_run --detector cfar)" "$(echo_run --detector level-detector --denoiser delay-denoiser)" \
+  "$(echo_run --detector cfar,level-detector)" "$(echo_run --detector level-detector --set level-detector.level=100)" \
+  && check "--detector, --denoiser: plugins, combined, their settings" 0 \
+  || check "--detector, --denoiser: plugins, combined, their settings" 1
+out="$(echo_run --detector nope)"; code=$?
+[[ $code == 2 && "$out" == *"no detector plugin named nope"* ]]; check "unknown detector" $? "$out"
+out="$(echo_run --detector level-detector --parallel 2)"; code=$?
+[[ $code == 2 && "$out" == *"need --parallel 1"* ]]; check "plugins need --parallel 1" $? "$out"
+
 # Whisper on the GPU, when the model is there.
 model="$root/models/ggml-small-q5_1.bin"
 if [[ -f "$model" && -f "$build/plugins/whisper-engine.dll" ]]; then

@@ -4,6 +4,7 @@
 #include "rty/app/screenshot.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
+#include <dwmapi.h>
 
 namespace rty {
 
@@ -27,6 +28,10 @@ bool save_dib_png(HBITMAP dib, const std::wstring& path) {
 }
 
 bool save_screenshot(HWND hwnd, const std::wstring& path) {
+    // Paint what's pending first: PrintWindow catches a child that hasn't repainted yet (after a focus change) as
+    // grey bars, which the screen never shows.
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+    DwmFlush();
     RECT r;
     GetWindowRect(hwnd, &r);
     HDC screen = GetDC(nullptr);

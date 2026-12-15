@@ -1,5 +1,6 @@
 # The documentation site: each published release's Doxygen HTML goes to the doc-deploy branch, at <version>/docs/
-# (release/v0.1.0 -> v0.1.0/docs/index.html), which GitHub Pages serves; the site's root redirects to the newest.
+# (release/v0.1.0 -> v0.1.0/docs/index.html), which GitHub Pages serves; the site's root redirects to the newest, and
+# its versions.json lists every version for the pages' versions flyout (docs/rtd.js).
 # It runs when a maintainer publishes a draft release (release.yml makes them), from the workflows of the released
 # commit. doc-deploy holds only the site; the "work from forks" ruleset blocks creating branches, not pushing to it.
 name: Docs
@@ -16,10 +17,19 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Debian, as bootstrap.sh: Doxygen 1.9.8 and doxygen-awesome-css 2.3.4, the versions the look is made for (a
+    # newer Doxygen, as Ubuntu's, breaks it; DOCS_STRICT makes the Makefile refuse one).
+    container: debian:trixie
+    env:
+      DOCS_STRICT: 1
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: "git, make, Doxygen, its theme and the std:: links (as in bootstrap.sh)"
+        run: apt-get update && apt-get install -y git make doxygen doxygen-awesome-css cppreference-doc-en-html
       - uses: actions/checkout@v7
-      - name: "Doxygen, its theme and the std:: links (as in bootstrap.sh)"
-        run: sudo apt-get update && sudo apt-get install -y doxygen doxygen-awesome-css cppreference-doc-en-html
+      - run: git config --global --add safe.directory '*'
       - name: whisper.cpp's headers, whose documentation ours links into (docs/whisper.Doxyfile)
         run: git submodule update --init --depth 1 plugins/whisper/whisper.cpp
       - run: make docs-build
@@ -27,15 +37,17 @@ jobs:
         with:
           ref: doc-deploy
           path: site
-      - name: Into <version>/docs/ on doc-deploy, the root redirecting there
+      - name: Into <version>/docs/ on doc-deploy; versions.json lists them all, the root redirects to the newest
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           version="${TAG#release/}"
           rm -rf "site/$version/docs" && mkdir -p "site/$version" && cp -r build/docs/html "site/$version/docs"
-          # shortcut: the root follows the release published last, so publishing an older patch release moves it back.
-          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=%s/docs/">\n' \
-            "$version" > site/index.html
+          # Every published version, newest first, for the versions flyout and the older-version banner (docs/rtd.js).
+          versions="$(cd site && ls -d v*/docs | cut -d/ -f1 | sed 's/^v//' | sort -rV)"
+          printf '{"versions": [%s]}\n' "$(printf '"%s",' $versions | sed 's/,$//')" > site/versions.json
+          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=v%s/docs/">\n' \
+            "$(head -1 <<<"$versions")" > site/index.html
           touch site/.nojekyll  # served as is, no Jekyll
           cd site && git add -A
           git diff --cached --quiet && { echo "doc-deploy has these docs already"; exit 0; }

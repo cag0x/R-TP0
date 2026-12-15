@@ -123,6 +123,12 @@ void Ini::set(const std::string& section, const std::string& key, const std::str
     sections_.push_back({section, {{key, value}}});
 }
 
+std::vector<std::pair<std::string, std::string>> Ini::section(const std::string& section) const {
+    for (auto& [s, keys] : sections_)
+        if (s == section) return keys;
+    return {};
+}
+
 Store::Store(std::wstring path, const logging::Logger& parent) : path_(std::move(path)), log_("Settings", parent) {
     std::string why;
     if (!ini_.load(path_, why)) LOG_WARN(log_, "%s; using defaults", why.c_str());

@@ -24,10 +24,18 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Debian, as bootstrap.sh: the docs-check hook needs Doxygen 1.9 (DOCS_STRICT: the Makefile refuses another).
+    container: debian:trixie
+    env:
+      DOCS_STRICT: 1
     steps:
+      - name: "git, make, Python, Doxygen, its theme and the std:: links, for the hooks (as in bootstrap.sh)"
+        run: |
+          apt-get update && apt-get install -y git make python3 python3-venv \
+            doxygen doxygen-awesome-css cppreference-doc-en-html
       - uses: actions/checkout@v7
-      - name: "Doxygen, its theme and the std:: links, for the docs-check hook (as in bootstrap.sh)"
-        run: sudo apt-get update && sudo apt-get install -y doxygen doxygen-awesome-css cppreference-doc-en-html
+      - run: git config --global --add safe.directory '*'
       - name: whisper.cpp's headers, whose documentation ours links into (docs/whisper.Doxyfile)
         run: git submodule update --init --depth 1 plugins/whisper/whisper.cpp
       - name: pre-commit, the same hooks and versions as the git hooks
@@ -38,6 +46,7 @@ jobs:
   source:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Only dev merges into main (main is the stable branch; work goes into dev)
         if: github.base_ref == 'main' && (github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository)
@@ -53,6 +62,7 @@ jobs:
   scope:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,6 +79,7 @@ jobs:
   # Stage 1: build everything, run the build tests, and hand each test group its programs as an artifact.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     container: debian:trixie
     outputs:
       plugins: ${{ steps.plugins.outputs.list }}
@@ -115,6 +126,17 @@ jobs:
             build/cross-tests/ci-tests.txt
       - uses: actions/upload-artifact@v7
         with:
+          name: app-tests  # the app, its plugins and the app tests, in the build's layout (app_test.h finds them so)
+          path: |
+            build/r-tp0.exe
+            build/plugins/*.dll
+            build/test-plugins/*.dll
+            build/tests/*.exe
+            build/tests/ci-app-tests.txt
+            build/cross-tests/*.exe
+            build/cross-tests/ci-app-tests.txt
+      - uses: actions/upload-artifact@v7
+        with:
           name: package
           path: |
             build/r-tp0-*-win64.zip
@@ -123,6 +145,7 @@ jobs:
   dev-setup:
     # A fresh checkout through ./bootstrap.sh, then every make target (tests/dev_setup.sh), next to the build job.
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     container: debian:trixie
     steps:
       - run: apt-get update && apt-get install -y git ccache
@@ -142,11 +165,13 @@ jobs:
       - run: tests/dev_setup.sh build
       - run: ccache --show-stats
 
-  # Stage 2: each module's own tests, on Windows (they are Windows programs), from the build's artifacts. Only the
-  # headless ones run here (ci-tests.txt, from the tests' labels); app and GPU tests run on developers' machines.
+  # Stage 2: each module's own tests, on Windows (they are Windows programs), from the build's artifacts: the headless
+  # ones (ci-tests.txt, from the tests' labels) and, in app-tests, the app on the runner's desktop. Tests that need a
+  # GPU or a real audio device run on developers' machines.
   core-tests:
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -166,6 +191,7 @@ jobs:
         plugin: ${{ fromJSON(needs.build.outputs.plugins) }}
     name: plugin-tests (${{ matrix.plugin }})
     runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -177,10 +203,38 @@ jobs:
       - shell: bash
         run: tools/run_tests.sh "plugin-tests/${{ matrix.plugin }}/tests"
 
+  # The app driven over IPC (-L app without gpu or device; ci-app-tests.txt), one test at a time: it's single-instance.
+  app-tests:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-tests
+          path: build
+      - shell: bash
+        run: |
+          fail=0
+          for dir in build/tests build/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
+          exit $fail
+      - name: The app's log and the tests' screenshots, when a test failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-tests-output
+          path: |
+            ~/AppData/Local/R-TP0/run.log
+            build/tmp/*.png
+
   # Stage 3: the cross-module tests (the core with plugins), once every module passed its own.
   cross-tests:
     needs: [core-tests, plugin-tests]
     runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -196,8 +250,9 @@ jobs:
   # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
   tests:
     if: always()
-    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests]
+    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests, app-tests]
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Every build and test job passed
         env:

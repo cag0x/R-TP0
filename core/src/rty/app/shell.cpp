@@ -1,0 +1,251 @@
+/// @file
+/// Implementation of rty/app/shell.h.
+/// @ingroup app
+#include "rty/app/shell.h"
+#include <dwmapi.h>
+#include <oleacc.h>
+#include <cstdlib>
+#include <cstring>
+#include "rty/core/presets.h"
+
+namespace rty::app {
+
+static const DWORD DWMWA_DARK_MODE = 20;  ///< DWMWA_USE_IMMERSIVE_DARK_MODE; older MinGW headers lack the names
+static const DWORD DWMWA_CORNERS = 33;    ///< DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11)
+static const DWORD DWMWA_BACKDROP = 38;   ///< DWMWA_SYSTEMBACKDROP_TYPE (Windows 11 22H2)
+static const int CORNERS_ROUND = 2;       ///< DWMWCP_ROUND
+static const int BACKDROP_MICA = 2;       ///< DWMSBT_MAINWINDOW
+static const int NAV_ROW_HEIGHT = 40;     ///< a navigation row at 100 %
+static const int NAV_SUB_INDENT = 28;     ///< how far a row under another is indented
+
+bool high_contrast() {
+    HIGHCONTRASTW hc{sizeof hc};
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+}
+
+/// A color token as a COLORREF.
+/// @param theme The theme.
+/// @param key The token.
+/// @param base Built-in Light or Dark, if the theme's isn't valid.
+/// @param problems If given, gets a line when it isn't valid.
+/// @return The color.
+static COLORREF token(const presets::Preset& theme, const char* key, const presets::Preset& base,
+                      std::vector<std::string>* problems) {
+    std::string v;
+    color::Rgba c;
+    if (theme.ini.get("window", key, v) && color::parse(v, c)) return RGB(c.r, c.g, c.b);
+    if (problems) problems->push_back(std::string(key) + " \"" + v + "\" isn't a color");
+    base.ini.get("window", key, v);
+    color::parse(v, c);
+    return RGB(c.r, c.g, c.b);
+}
+
+Palette palette(const presets::Preset& theme, std::vector<std::string>* problems) {
+    Palette p;
+    if (high_contrast()) {  // the user's own colors, focus ring included (SPEC sections 4 and 6)
+        p.high_contrast = true;
+        p.bg = p.surface = p.field = GetSysColor(COLOR_WINDOW);
+        p.text = p.muted = p.focus = GetSysColor(COLOR_WINDOWTEXT);
+        p.accent = p.selected = GetSysColor(COLOR_HIGHLIGHT);
+        p.border = p.ok = p.warn = p.error = GetSysColor(COLOR_WINDOWTEXT);
+        p.accent_text = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        p.dark = GetRValue(p.bg) + GetGValue(p.bg) + GetBValue(p.bg) < 3 * 128;
+        return p;
+    }
+    std::string v;
+    p.dark = theme.ini.get("theme", "dark", v) && v == "true";
+    const auto& base = *presets::find(presets::builtin_themes(), p.dark ? "dark" : "light");
+    p.bg = token(theme, "bg", base, problems);
+    p.surface = token(theme, "surface", base, problems);
+    p.field = token(theme, "surface-2", base, problems);
+    p.text = token(theme, "text", base, problems);
+    p.muted = token(theme, "muted", base, problems);
+    p.accent = token(theme, "accent", base, problems);
+    p.selected = token(theme, "selected", base, problems);
+    p.focus = token(theme, "focus", base, problems);
+    p.accent_text = token(theme, "accent-text", base, problems);
+    p.ok = token(theme, "ok", base, problems);
+    p.warn = token(theme, "warn", base, problems);
+    p.error = token(theme, "error", base, problems);
+    // Card and row lines: optional, so theme files from before it still load without a problem.
+    color::Rgba line;
+    p.border = theme.ini.get("window", "border", v) && color::parse(v, line)
+                   ? RGB(line.r, line.g, line.b)
+                   : (p.dark ? RGB(0x1d, 0x1d, 0x1d) : RGB(0xe5, 0xe5, 0xe5));
+    char* end = nullptr;
+    long r = theme.ini.get("window", "radius", v) ? std::strtol(v.c_str(), &end, 10) : -1;
+    if (end && *end == 0 && r >= 0 && r <= 32)
+        p.radius = (int)r;
+    else if (problems)
+        problems->push_back("radius \"" + v + "\" isn't 0..32");
+    return p;
+}
+
+Palette palette(bool dark) { return palette(*presets::find(presets::builtin_themes(), dark ? "dark" : "light")); }
+
+static int s_dpi = 0;  ///< the DPI px() scales to; 0 until first asked
+
+void set_dpi(int dpi) { s_dpi = dpi; }
+
+static bool s_win10 = false;  ///< `--compat win10`: the Windows 10 paths
+static bool s_mica = false;   ///< the last style_frame() got Mica
+
+void set_compat_win10(bool on) { s_win10 = on; }
+
+bool frame_is_mica() { return s_mica; }
+
+int px(int px) {
+    if (!s_dpi) s_dpi = (int)GetDpiForSystem();
+    return MulDiv(px, s_dpi, 96);
+}
+
+/// A font at a size in pixels at 100 %.
+/// @param face Its family.
+/// @param size Its height in pixels at 100 %.
+/// @param weight FW_NORMAL, FW_SEMIBOLD...
+/// @return The font.
+static HFONT font(const wchar_t* face, int size, int weight) {
+    return CreateFontW(-px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+}
+
+Fonts::Fonts() {
+    // Picked by what's installed, not by the Windows version (SPEC §5b); --compat win10 takes the fallbacks.
+    bool variable = !s_win10 && rty::presets::font_installed(L"Segoe UI Variable Text");  // Windows 11
+    text_face = variable ? L"Segoe UI Variable Text" : L"Segoe UI";
+    icon_face =
+        !s_win10 && rty::presets::font_installed(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
+    text = font(text_face.c_str(), 14, FW_NORMAL);
+    title = font(variable ? L"Segoe UI Variable Display" : L"Segoe UI", 28, FW_SEMIBOLD);
+    icons = font(icon_face.c_str(), 16, FW_NORMAL);
+    small = font(text_face.c_str(), 12, FW_NORMAL);
+    heading = font(text_face.c_str(), 14, FW_SEMIBOLD);
+}
+
+Fonts::~Fonts() {
+    DeleteObject(text);
+    DeleteObject(title);
+    DeleteObject(icons);
+    DeleteObject(small);
+    DeleteObject(heading);
+}
+
+void style_frame(HWND wnd, const Palette& p) {
+    BOOL dark = p.dark;
+    DwmSetWindowAttribute(wnd, DWMWA_DARK_MODE, &dark, sizeof dark);
+    // Both fail harmlessly before Windows 11: the frame stays flat.
+    s_mica = !s_win10 && SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND)) &&
+             SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA));
+    // The title bar takes a theme change only when its frame is redrawn (otherwise at the next activation).
+    SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    // An inactive window's caption keeps its old colors even so: drawn active and back, it takes the new ones.
+    if (IsWindowVisible(wnd)) {
+        BOOL active = GetForegroundWindow() == wnd;  // the real state last: never paint a background window active
+        SendMessageW(wnd, WM_NCACTIVATE, !active, 0);
+        SendMessageW(wnd, WM_NCACTIVATE, active, 0);
+    }
+}
+
+HWND make_nav(HWND parent, HINSTANCE inst, const Fonts& fonts) {
+    HWND nav = CreateWindowExW(
+        0, L"LISTBOX", L"Navigation",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT, 0,
+        0, 0, 0, parent, nullptr, inst, nullptr);
+    SendMessageW(nav, WM_SETFONT, (WPARAM)fonts.text, FALSE);
+    SendMessageW(nav, LB_SETITEMHEIGHT, 0, px(NAV_ROW_HEIGHT));
+    return nav;
+}
+
+int text_width(HWND control, const std::wstring& text) {
+    HDC dc = GetDC(control);
+    HGDIOBJ old = SelectObject(dc, (HFONT)SendMessageW(control, WM_GETFONT, 0, 0));
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
+    SelectObject(dc, old);
+    ReleaseDC(control, dc);
+    return size.cx;
+}
+
+void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts, wchar_t icon, bool sub) {
+    if (d.itemID == (UINT)-1) return;
+    HDC dc = d.hDC;
+    RECT rc = d.rcItem;
+    HBRUSH bg = CreateSolidBrush(p.bg);
+    FillRect(dc, &rc, bg);
+    DeleteObject(bg);
+    RECT row = {rc.left + px(4), rc.top + px(2), rc.right - px(4), rc.bottom - px(2)};
+    bool selected = d.itemState & ODS_SELECTED;
+    if (selected) {
+        HBRUSH b = CreateSolidBrush(p.selected);
+        HPEN none = (HPEN)GetStockObject(NULL_PEN);
+        HGDIOBJ old_b = SelectObject(dc, b), old_p = SelectObject(dc, none);
+        RoundRect(dc, row.left, row.top, row.right + 1, row.bottom + 1, px(p.radius), px(p.radius));
+        SelectObject(dc, old_b);
+        SelectObject(dc, old_p);
+        DeleteObject(b);
+        RECT bar = {row.left, row.top + px(10), row.left + px(3), row.bottom - px(10)};  // the accent bar
+        HBRUSH accent = CreateSolidBrush(p.accent);
+        FillRect(dc, &bar, accent);
+        DeleteObject(accent);
+    }
+    SetBkMode(dc, TRANSPARENT);
+    // High contrast: the selected row is the highlight color, so its text is the highlight text color.
+    SetTextColor(dc, p.high_contrast && selected ? GetSysColor(COLOR_HIGHLIGHTTEXT) : p.text);
+    int x = row.left + px(12) + (sub ? px(NAV_SUB_INDENT) : 0);
+    if (icon) {
+        RECT ir = {x, row.top, x + px(20), row.bottom};
+        HGDIOBJ old = SelectObject(dc, fonts.icons);
+        DrawTextW(dc, &icon, 1, &ir, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        SelectObject(dc, old);
+    }
+    wchar_t name[128] = L"";
+    if (SendMessageW(d.hwndItem, LB_GETTEXTLEN, d.itemID, 0) < 128)
+        SendMessageW(d.hwndItem, LB_GETTEXT, d.itemID, (LPARAM)name);
+    RECT tr = {x + (icon ? px(32) : 0), row.top, row.right - px(8), row.bottom};
+    HGDIOBJ old = SelectObject(dc, fonts.text);
+    DrawTextW(dc, name, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, old);
+    // 2 px ring, only while the window shows focus cues (after keyboard use)
+    if ((d.itemState & ODS_FOCUS) && !(SendMessageW(d.hwndItem, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        HPEN pen = CreatePen(PS_INSIDEFRAME, px(2), p.focus);
+        HGDIOBJ old_p = SelectObject(dc, pen), old_b = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, rc.left + px(2), rc.top, rc.right - px(2), rc.bottom, px(10),
+                  px(10));  // around the row, not on its bar
+        SelectObject(dc, old_p);
+        SelectObject(dc, old_b);
+        DeleteObject(pen);
+    }
+}
+
+bool copy_to_clipboard(HWND owner, const std::wstring& text) {
+    if (!OpenClipboard(owner)) return false;
+    EmptyClipboard();
+    bool ok = false;
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
+        memcpy(GlobalLock(mem), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(mem);
+        ok = SetClipboardData(CF_UNICODETEXT, mem) != nullptr;
+        if (!ok) GlobalFree(mem);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+void announce(HWND control) {
+    // The GUIDs from oleacc.h and uiautomationcoreapi.h, here so no TU has to define them with initguid.h.
+    static const GUID clsid_props = {0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
+    static const GUID iid_props = {0x6e26e776, 0x04f0, 0x495d, {0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69}};
+    static const GUID live_setting = {0xc12bcd8e, 0x2a8e, 0x4950, {0x8a, 0xe7, 0x36, 0x25, 0x11, 0x1d, 0x58, 0xeb}};
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    IAccPropServices* props = nullptr;
+    if (SUCCEEDED(CoCreateInstance(clsid_props, nullptr, CLSCTX_INPROC_SERVER, iid_props, (void**)&props))) {
+        VARIANT polite{};  // zeroed: VariantInit() would need oleaut32
+        polite.vt = VT_I4;
+        polite.lVal = 1;  // LiveSetting Polite: read when the reader is free, the focus stays
+        props->SetHwndProp(control, (DWORD)OBJID_CLIENT, CHILDID_SELF, live_setting, polite);
+        props->Release();
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, control, OBJID_CLIENT, CHILDID_SELF);
+}
+
+}  // namespace rty::app

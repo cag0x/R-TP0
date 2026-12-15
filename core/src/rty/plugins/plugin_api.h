@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "rty/core/logging.h"
+#include "rty/core/speech.h"
 #include "rty/core/utf8.h"  // rty::widen and rty::narrow (UTF-8 <-> UTF-16), header-only: for plugins too
 #include "rty/models/engine.h"
 #include "rty/outputs/output.h"
@@ -21,14 +22,33 @@ namespace rty::plugins {
 /// @addtogroup plugin_api
 /// @{
 
-/// Bump whenever anything in this file, engine.h, output.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 7;
+/// Bump whenever anything in this file, engine.h, output.h, speech.h or logging.h's Logger/Backend changes shape.
+constexpr uint32_t ABI_VERSION = 8;
 
 /// What a plugin makes: the object its create() returns.
 enum class Kind : uint32_t {
-    Engine = 1,  ///< a models::Engine: audio in, text out
-    Output = 2,  ///< an outputs::Output: results in, shown or sent somewhere
+    Engine = 1,    ///< a models::Engine: audio in, text out
+    Output = 2,    ///< an outputs::Output: results in, shown or sent somewhere
+    Detector = 3,  ///< an audio::Detector: audio in, where the speech is out
+    Denoiser = 4,  ///< an audio::Denoiser: audio in, cleaner audio out
 };
+
+/// A kind's name, as logs and IPC show it.
+/// @param kind The kind.
+/// @return "engine", "output", "detector" or "denoiser"; "unknown" for anything else.
+inline const char* kind_name(Kind kind) {
+    switch (kind) {
+    case Kind::Engine:
+        return "engine";
+    case Kind::Output:
+        return "output";
+    case Kind::Detector:
+        return "detector";
+    case Kind::Denoiser:
+        return "denoiser";
+    }
+    return "unknown";
+}
 
 /// One setting on a plugin's page. The app draws a control for it and only ever hands the plugin valid values.
 struct Field {
@@ -40,6 +60,13 @@ struct Field {
         Choice,  ///< a drop-down: one of choices
         Color,   ///< a color button: "#RRGGBBAA"
         Hotkey,  ///< a global shortcut: "Ctrl+Alt+U", or "" for none
+        Folder,  ///< a folder's full path, picked with Open and Change
+        File,    ///< a file's full path, or "" for none, picked with Choose file (see filter)
+    };
+    /// How an Int is drawn on a normal page (advanced Ints are always a number box with their unit).
+    enum class Style {
+        Number,  ///< a number box
+        Slider,  ///< a slider, its value at the right (with its unit or choice label)
     };
     std::string key;                   ///< the setting's name in settings.ini, and in on_change
     std::string label;                 ///< what the page shows next to the control
@@ -48,8 +75,23 @@ struct Field {
                                        ///< Hotkey: "Ctrl+Alt+U" or "" (none), see core/hotkey.h
     int min = 0;                       ///< Int only: the smallest value
     int max = 0;                       ///< Int only: the largest value
-    std::vector<std::string> choices;  ///< Choice only
+    std::vector<std::string> choices;  ///< Choice: the values; Int: if any, the only values, shown as a drop-down
     bool advanced = false;             ///< technical: hidden until the page's "Show advanced settings" is ticked
+    /// One sentence in plain words under the label: what it does, and what changes if you change it.
+    std::string description;
+    std::string group;  ///< the heading it sits under; "" for the page's first group, which has none
+    /// Choice and Int with choices: what each value shows as, by position ("日本語 · Japanese" for "ja");
+    /// empty: the values as they are.
+    std::vector<std::string> choice_labels;
+    std::string unit;             ///< Int: shown after the number ("ms", "MB", "%"), never in the label
+    Style style = Style::Number;  ///< Int: number box or slider
+    /// The key of a Bool field above this one on the page: this field shows nested under it while it's on.
+    std::string depends_on;
+    /// Engine fields: shown on Home's Languages group instead of the engine's own page (whisper: language,
+    /// translate).
+    bool primary = false;
+    /// File: the file types offered, as "Name|*.ext;*.ext2" ("Jinja template|*.jinja;*.txt"); "" for any file.
+    std::string filter;
 };
 
 /// A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.
@@ -59,6 +101,7 @@ struct SettingsPage {
     /// Called on the UI thread: once per field when the page is registered (with its value), then on every change.
     /// Must return quickly.
     std::function<void(const std::string& key, const std::string& value)> on_change;
+    std::string description;  ///< a line under the page's title, or "" for none
 };
 
 /// The subtitle's text settings (Subtitle page), so an output can show what the subtitle shows: keep its text in an
@@ -133,8 +176,11 @@ struct Info {
     const char* license;              ///< its license, an SPDX id, e.g. "MIT"
     const models::ModelInfo* models;  ///< engine plugins: the model catalog
     size_t model_count;               ///< the catalog's length
-    void* (*create)(Host& host);      ///< a new models::Engine* or outputs::Output*, by kind
+    void* (*create)(Host& host);      ///< a new Engine*, Output*, Detector* or Denoiser*, by kind
     void (*destroy)(void* object);    ///< destroys what create() made
+    const char* display_name;         ///< its name in plain words, e.g. "VRChat chatbox"; "": name
+    const char* description;          ///< what it does, one plain sentence; "": none
+    const char* icon;  ///< a glyph code of Segoe Fluent Icons / MDL2 Assets in hex, e.g. "E8BD"; "": a generic one
 };
 
 /// The type of the function every plugin exports as INFO_EXPORT.
@@ -151,7 +197,7 @@ constexpr const char* INFO_EXPORT = "rty_plugin_info";
 
 /// Makes the plugin's object; every plugin defines it, and rty_add_plugin() wires it into the plugin's Info.
 /// @param host What the app offers the plugin, valid until rty_plugin_destroy().
-/// @return A new models::Engine* or outputs::Output*, by the plugin's kind.
+/// @return A new models::Engine*, outputs::Output*, audio::Detector* or audio::Denoiser*, by the plugin's kind.
 void* rty_plugin_create(rty::plugins::Host& host);
 /// Destroys what rty_plugin_create() made; every plugin defines it.
 /// @param object The object.

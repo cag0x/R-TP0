@@ -161,6 +161,27 @@ static void test_os25_short_gap_overlaps() {  // 600 ms apart: separate clips, t
     TEST_ASSERT_EQUAL(2, clips.size());
     TEST_ASSERT_TRUE(clips[1].overlapped);
 }
+static void test_min_clip_adds_earlier_audio() {  // 2 s of talk is a ~3.1 s clip; at least 5 s asked
+    CfarConfig c;
+    c.min_clip_ms = 5000;
+    auto talk = talk_2s();  // its noise is random: one signal for both runs
+    auto plain = run(CfarConfig(), talk), longer = run(c, talk);
+    TEST_ASSERT_EQUAL(1, plain.size());
+    TEST_ASSERT_EQUAL(1, longer.size());
+    TEST_ASSERT_EQUAL(5 * 16000, longer[0].samples.size());
+    auto& a = plain[0].samples;
+    auto& b = longer[0].samples;
+    TEST_ASSERT_TRUE(std::equal(a.begin(), a.end(), b.end() - a.size()));  // the same clip, earlier audio in front
+    TEST_ASSERT_EQUAL(plain[0].start_ms - (long long)(b.size() - a.size()) / 16, longer[0].start_ms);
+    TEST_ASSERT_FALSE(longer[0].overlapped);  // nothing was sent before it
+}
+static void test_min_clip_overlaps_previous() {  // two talks 3 s apart: lengthened, the second reaches into the first
+    CfarConfig c;
+    c.min_clip_ms = 8000;
+    auto clips = run(c, two_talks(3));
+    TEST_ASSERT_EQUAL(2, clips.size());
+    TEST_ASSERT_TRUE(clips[1].overlapped);
+}
 static void test_os25_long_gap_apart() {  // 3 s apart: the old end left the 1 s backlog, no overlap
     auto clips = run(CfarConfig(), two_talks(3));
     TEST_ASSERT_EQUAL(2, clips.size());
@@ -188,4 +209,6 @@ static void test_other_methods() {
 
 RTY_TESTS(RUN_TEST(test_alpha_ca); RUN_TEST(test_alpha_os_gives_pfa); RUN_TEST(test_alpha_so_ca_go_order);
           RUN_TEST(test_os25_talk_one_clip); RUN_TEST(test_os25_step_short); RUN_TEST(test_os25_long_talk_continues);
-          RUN_TEST(test_os25_short_gap_overlaps); RUN_TEST(test_os25_long_gap_apart); RUN_TEST(test_other_methods);)
+          RUN_TEST(test_os25_short_gap_overlaps); RUN_TEST(test_os25_long_gap_apart);
+          RUN_TEST(test_min_clip_adds_earlier_audio); RUN_TEST(test_min_clip_overlaps_previous);
+          RUN_TEST(test_other_methods);)

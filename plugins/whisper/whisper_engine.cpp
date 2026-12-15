@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
+#include <map>
 #include <condition_variable>
 #include <mutex>
 #include <shared_mutex>
@@ -27,6 +28,51 @@
 namespace {
 
 using rty::plugins::Field;
+
+/// Languages' own names, for the "People speak" list ("日本語 · Japanese"); a language not here shows its English
+/// name only.
+static const std::map<std::string, const char*> NATIVE_NAMES = {
+    {"ar", "العربية"},    {"bg", "Български"},  {"ca", "Català"},     {"cs", "Čeština"},
+    {"da", "Dansk"},      {"de", "Deutsch"},    {"el", "Ελληνικά"},   {"es", "Español"},
+    {"fa", "فارسی"},      {"fi", "Suomi"},      {"fr", "Français"},   {"he", "עברית"},
+    {"hi", "हिन्दी"},      {"hr", "Hrvatski"},   {"hu", "Magyar"},     {"id", "Bahasa Indonesia"},
+    {"it", "Italiano"},   {"ja", "日本語"},     {"ko", "한국어"},     {"ms", "Bahasa Melayu"},
+    {"nl", "Nederlands"}, {"no", "Norsk"},      {"pl", "Polski"},     {"pt", "Português"},
+    {"ro", "Română"},     {"ru", "Русский"},    {"sk", "Slovenčina"}, {"sr", "Српски"},
+    {"sv", "Svenska"},    {"th", "ไทย"},        {"tl", "Tagalog"},    {"tr", "Türkçe"},
+    {"uk", "Українська"}, {"vi", "Tiếng Việt"}, {"zh", "中文"},
+};
+
+/// "People speak": "Find out by itself" first, then every language by its English name, as "<native> · <English>".
+/// @return The field.
+static Field language_field() {
+    Field f{"language",
+            "People speak",
+            Field::Type::Choice,
+            "auto",
+            0,
+            0,
+            {"auto"},
+            false,
+            "Pick the language if you know it: subtitles come faster and with fewer mistakes",
+            "Languages"};
+    f.choice_labels = {"Find out by itself"};
+    f.primary = true;
+    std::vector<std::pair<std::string, std::string>> named;  // English name, code
+    for (int i = 0; i <= whisper_lang_max_id(); ++i) {
+        std::string english = whisper_lang_str_full(i);
+        if (!english.empty()) english[0] = (char)toupper((unsigned char)english[0]);
+        named.push_back({english, whisper_lang_str(i)});
+    }
+    std::sort(named.begin(), named.end());
+    for (auto& [english, code] : named) {
+        auto native = NATIVE_NAMES.find(code);
+        f.choices.push_back(code);
+        f.choice_labels.push_back(native == NATIVE_NAMES.end() ? english
+                                                               : std::string(native->second) + " · " + english);
+    }
+    return f;
+}
 
 constexpr size_t SAMPLE_RATE = 16000;  ///< whisper's input, and the app's audio
 constexpr size_t MAX_SECONDS = 30;     ///< whisper's own window; also caps each GPU job
@@ -75,23 +121,29 @@ void file_close(void* f) { fclose((FILE*)f); }
 
 /// Multilingual models only: every one is used to translate into English. large-v3-turbo is in on request (user,
 /// 2026-12-07) though it was tuned without the translate task: fast, but it may transcribe instead of translating.
-/// vram_bytes: estimates (model + compute buffers), to be replaced by measured values.
+/// vram_bytes: measured (issue #21): the most graphics memory the process used while transcribing, minus what was in
+/// use before (nvidia-smi every 100 ms, r-tp0-bench on jfk.wav x4, the median of 3 runs, rounded up to 10 MiB), on an
+/// RTX 5070 through Vulkan, with one transcription state (parallel_runs 1); each further parallel run adds a state.
 const rty::models::ModelInfo rty_plugin_models[] = {
     {"tiny-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
-     "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 250 * MiB},
+     "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", "MIT", 32152673, 220 * MiB},
     {"base-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 350 * MiB},
+     "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", "MIT", 59707625, 260 * MiB, "Fast",
+     "For older PCs"},
     {"small-q5_1", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
-     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 700 * MiB},
+     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", "MIT", 190085487, 460 * MiB, "Balanced",
+     "Good for most games and videos", true},
     {"medium-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
-     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 1400 * MiB},
+     "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", "MIT", 539212467, 940 * MiB, "Accurate",
+     "Fewer mistakes, needs a good graphics card"},
     {"large-v2-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v2-q5_0.bin",
-     "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 2400 * MiB},
+     "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2", "MIT", 1080732091, 1620 * MiB},
     {"large-v3-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
-     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 2400 * MiB},
+     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "MIT", 1081140203, 1620 * MiB, "Most accurate",
+     "Needs a strong graphics card"},
     // Turbo: large-v3 with 4 decoder layers, much faster; tuned for transcription, weak at translating to English.
     {"large-v3-turbo-q5_0", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
-     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "MIT", 574041195, 1600 * MiB},
+     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "MIT", 574041195, 980 * MiB},
 };
 const size_t rty_plugin_model_count = std::size(rty_plugin_models);
 
@@ -111,20 +163,102 @@ public:
 
         rty::plugins::SettingsPage page;
         page.title = "Whisper";
-        Field language{"language", "Spoken language", Field::Type::Choice, "auto"};
-        language.choices.push_back("auto");
-        for (int i = 0; i <= whisper_lang_max_id(); ++i) language.choices.push_back(whisper_lang_str(i));
+        // key, label, type, default, min, max, choices, advanced, description, group
+        // "true"/"false" stay the values, so a saved Bool from before reads the same.
+        Field translate{"translate",
+                        "Show subtitles in",
+                        Field::Type::Choice,
+                        "true",
+                        0,
+                        0,
+                        {"true", "false"},
+                        false,
+                        "English translates everything to English. \"The spoken language\" writes down what's said, "
+                        "without translating",
+                        "Languages"};
+        translate.choice_labels = {"English", "The spoken language"};
+        translate.primary = true;
         page.fields = {
-            language,
-            {"translate", "Translate to English", Field::Type::Bool, "true"},
+            language_field(),
+            translate,
             run_on_field(),
-            {"vram_reserve_mb", "VRAM kept free (MB)", Field::Type::Int, "1024", 256, 16384, {}, true},
-            {"threads", "CPU threads", Field::Type::Int, "4", 1, 32, {}, true},
-            {"no_speech_percent", "No-speech chance limit (%)", Field::Type::Int, "60", 1, 100, {}, true},
-            {"keep_language", "Keep a confident language (auto)", Field::Type::Bool, "true", 0, 0, {}, true},
-            {"language_confidence", "Language confidence (%)", Field::Type::Int, "70", 1, 100, {}, true},
-            {"parallel_runs", "Transcriptions at once", Field::Type::Int, "1", 1, 8, {}, true},
+            {"vram_reserve_mb",
+             "Graphics memory left for games",
+             Field::Type::Int,
+             "1024",
+             256,
+             16384,
+             {},
+             true,
+             "The model won't load if less than this would be left",
+             "Model details"},
+            {"threads",
+             "Processor threads",
+             Field::Type::Int,
+             "4",
+             1,
+             32,
+             {},
+             true,
+             "How many processor cores the model uses when it runs on the processor",
+             "Model details"},
+            {"no_speech_percent",
+             "Skip unsure silence",
+             Field::Type::Int,
+             "60",
+             1,
+             100,
+             {},
+             true,
+             "Drops a clip when the model thinks there's no speech with at least this chance",
+             "Model details"},
+            {"keep_language",
+             "Keep a language once sure",
+             Field::Type::Bool,
+             "true",
+             0,
+             0,
+             {},
+             true,
+             "With \"Find out by itself\": stick to a language found with this confidence",
+             "Model details"},
+            {"language_confidence",
+             "Confidence",
+             Field::Type::Int,
+             "70",
+             1,
+             100,
+             {},
+             true,
+             "How sure the model must be before it sticks to a language",
+             "Model details"},
+            {"parallel_runs",
+             "Clips at once",
+             Field::Type::Int,
+             "1",
+             1,
+             8,
+             {},
+             true,
+             "More keeps up with fast talk but needs more graphics memory",
+             "Model details"},
+            {"vad_model",
+             "Speech detector model",
+             Field::Type::File,
+             "",
+             0,
+             0,
+             {},
+             true,
+             "Lets Whisper skip silence itself with a Silero VAD model file (.bin). Leave empty to keep it off",
+             "Model details"},
         };
+        for (auto& f : page.fields) {
+            if (f.key == "vram_reserve_mb") f.unit = "MB";
+            if (f.key == "no_speech_percent" || f.key == "language_confidence") f.unit = "%";
+            if (f.key == "language_confidence") f.depends_on = "keep_language";
+            if (f.key == "vad_model") f.filter = "Speech detector model|*.bin";
+        }
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
             if (key == "language") language_ = value;
@@ -133,6 +267,7 @@ public:
             if (key == "vram_reserve_mb") vram_reserve_ = std::stoull(value) * MiB;
             if (key == "threads") threads_ = std::stoi(value);
             if (key == "no_speech_percent") no_speech_ = std::stoi(value) / 100.0f;
+            if (key == "vad_model") vad_model_ = value;
             if (key == "keep_language") keep_language_ = value == "true";
             if (key == "language_confidence") language_confidence_ = std::stoi(value) / 100.0f;
             if (key == "parallel_runs") {
@@ -250,7 +385,7 @@ public:
             LOG_ERROR(log_, "process() without a loaded model");
             return;
         }
-        if (count > MAX_SECONDS * SAMPLE_RATE) {
+        if (count > MAX_SECONDS * SAMPLE_RATE && vad_model_.empty()) {  // with the VAD, whisper windows it itself
             LOG_WARN(log_, "%zu s of audio in one call: only the last %zu s are used", count / SAMPLE_RATE,
                      MAX_SECONDS);
             samples += count - MAX_SECONDS * SAMPLE_RATE;
@@ -273,6 +408,7 @@ public:
         bool translate = translate_, keep_language = keep_language_;
         int threads = threads_;
         float no_speech_limit = no_speech_;
+        std::string vad_model = vad_model_;
         lock.unlock();
         struct Release {  // the state goes back to the pool however process() ends
             WhisperEngine* e;
@@ -293,6 +429,8 @@ public:
         p.translate = translate;
         p.n_threads = threads;
         p.no_context = true;
+        p.vad = !vad_model.empty();  // whisper.cpp's Silero VAD keeps only the speech (issue #51)
+        p.vad_model_path = vad_model.c_str();
         p.print_progress = p.print_realtime = p.print_timestamps = p.print_special = false;
         if (whisper_full_with_state(ctx_, state, p, samples, (int)count) != 0) {
             LOG_ERROR(log_, "whisper_full failed");
@@ -328,7 +466,7 @@ public:
             LOG_TRACE(log_, "segment %d %lld..%lld ms (%s): \"%s\" tokens:%s", i, (long long)t0, (long long)t1, lang,
                       r.text.c_str(), tokens.c_str());
             bool drop = rty::whisper::not_speech(r.text, no_speech, no_speech_limit, logprob);
-            LOG_DEBUG(log_, "%s \"%s\" (no-speech %.0f%%, mean logprob %.2f)", drop ? "dropped" : "kept",
+            LOG_TRACE(log_, "%s \"%s\" (no-speech %.0f%%, mean logprob %.2f)", drop ? "dropped" : "kept",
                       r.text.c_str(), no_speech * 100, logprob);
             if (drop) continue;
             if (host_.tracing()) {  // for tools/viewer: what whisper made of the clip, and how sure it was
@@ -428,10 +566,26 @@ private:
     /// "Run on": the user's choice of device, listing this PC's GPUs. Used at the next model load.
     /// @return The field.
     static Field run_on_field() {
-        Field f{"device", "Run on (next load)", Field::Type::Choice, "auto"};
-        f.choices = {"auto", "cpu"};
+        Field f{"device",
+                "Use the graphics card",
+                Field::Type::Choice,
+                "auto",
+                0,
+                0,
+                {"auto", "cpu"},
+                false,
+                "Much faster. Turn off only if games stutter while subtitles run",
+                "Speed and graphics card"};
+        f.choice_labels = {"Automatic", "Processor only"};
+        std::vector<ggml_backend_dev_t> gpus;
         for (size_t i = 0; i < ggml_backend_dev_count(); ++i)
-            if (is_gpu(ggml_backend_dev_get(i))) f.choices.push_back(label(ggml_backend_dev_get(i)));
+            if (is_gpu(ggml_backend_dev_get(i))) gpus.push_back(ggml_backend_dev_get(i));
+        for (auto d : gpus) {  // one graphics card: just "Graphics card"; more: each by its name
+            f.choices.push_back(label(d));
+            f.choice_labels.push_back(gpus.size() == 1
+                                          ? std::string("Graphics card")
+                                          : std::string("Graphics card: ") + ggml_backend_dev_description(d));
+        }
         return f;
     }
 
@@ -507,6 +661,7 @@ private:
     std::string device_ = "auto";          ///< "auto", "cpu", or a GPU's label
     uint64_t vram_reserve_ = 1024 * MiB;   ///< VRAM left free for games and the desktop
     int threads_ = 4;                      ///< CPU threads
+    std::string vad_model_;                ///< whisper.cpp's VAD model file (Silero); empty: off
     float no_speech_ = 0.6f;            ///< no-speech chance above which a segment may be dropped (whisper::not_speech)
     bool keep_language_ = true;         ///< "auto": an unsure clip uses the tracked language
     float language_confidence_ = 0.7f;  ///< "auto": how sure a clip must be to use its own language

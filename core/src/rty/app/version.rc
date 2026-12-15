@@ -1,0 +1,30 @@
+// The VERSIONINFO that Explorer's Properties > Details, Task Manager and Installed apps show. The including .rc
+// defines RTY_FILE_DESC (Task Manager shows it as the program's name) and RTY_ORIG_NAME (the exe's file name).
+#include <winver.h>
+#include "rty_version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION RTY_VER_MAJOR, RTY_VER_MINOR, RTY_VER_PATCH, 0
+PRODUCTVERSION RTY_VER_MAJOR, RTY_VER_MINOR, RTY_VER_PATCH, 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"  // US English, Unicode
+        BEGIN
+            VALUE "CompanyName", "cag0x"
+            VALUE "FileDescription", RTY_FILE_DESC
+            VALUE "FileVersion", RTY_VER_STR
+            VALUE "InternalName", RTY_ORIG_NAME
+            VALUE "LegalCopyright", "Copyright (c) 2026 cag0x. MIT License."
+            VALUE "OriginalFilename", RTY_ORIG_NAME
+            VALUE "ProductName", "R-TP0"
+            VALUE "ProductVersion", RTY_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

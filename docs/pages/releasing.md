@@ -23,7 +23,11 @@ forks go there. Both are protected; nobody pushes to them directly.
 4. A maintainer checks the draft (install it, run it) and publishes it.
 5. Publishing it runs `.github/workflows/docs.yml`: it builds this documentation from the release's tag
    (`make docs-build`) and puts it on the `doc-deploy` branch at `v<version>/docs/`, which GitHub Pages serves at
-   https://cag0x.github.io/R-TP0/ (the root opens the release published last). `doc-deploy` holds only the site.
+   https://cag0x.github.io/R-TP0/ (the root opens the newest version). Its `versions.json` lists every published
+   version, newest first: the versions menu at the bottom of the sidebar reads it, and an older version's pages say
+   which one is newest. `doc-deploy` holds only the site. It is built in Debian with Doxygen 1.9.8 and
+   doxygen-awesome-css 2.3.4, as `bootstrap.sh` installs them: the look is made for those, and the Makefile warns
+   about another Doxygen (CI refuses one).
 
 ## Issues fixed in a release
 
@@ -46,6 +50,10 @@ cmake --build build --target installer     # build/r-tp0-<version>-setup.exe
 
 `THIRD_PARTY_NOTICES.txt` is built from the licenses of every library in the binaries (`cmake/Package.cmake`). A new
 dependency adds its notice there, its line in `bootstrap.sh` and in the README.
+
+The app icon is made from the logo in `assets/logo/` when building (`cmake/Icon.cmake`, with `rsvg-convert` from
+librsvg, a build tool only); the binaries and the installer carry their version from `CMakeLists.txt` (Properties ›
+Details).
 
 The shipped plugins are the targets in `RTY_SHIPPED_PLUGINS`, set in the root `CMakeLists.txt` where the plugins are
 added: the zip, the installer and the symbols take them from there. A new shipped plugin goes on that list.

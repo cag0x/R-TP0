@@ -3,6 +3,7 @@
 /// @ingroup app
 #define _USE_MATH_DEFINES  // M_PI, for MSVC too
 #include "rty/app/color_picker.h"
+#include "rty/app/app_icon.h"
 #include "rty/core/utf8.h"
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
@@ -105,6 +106,9 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
     ui_font_ = CreateFontIndirectW(&ncm.lfMessageFont);
 
+    // shortcut: the picker's layout and drawing are in pixels at 100 %, so it's made DPI unaware and Windows scales it
+    // (blurry at 150 %); px() throughout would make it sharp.
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     RECT frame{0, 0, CLIENT_W, CLIENT_H};
     AdjustWindowRect(&frame, style, FALSE);
@@ -113,6 +117,7 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
     int w = frame.right - frame.left, h = frame.bottom - frame.top;
     wnd_ = CreateWindowExW(0, wc.lpszClassName, title.c_str(), style, (o.left + o.right - w) / 2,
                            (o.top + o.bottom - h) / 2, w, h, owner, nullptr, inst, this);
+    set_app_icon(wnd_);
 
     auto make = [&](const wchar_t* cls, const wchar_t* text, DWORD s, int x, int y, int cw, int ch, int id) {
         HWND hw = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | s, x, y, cw, ch, wnd_, (HMENU)(INT_PTR)id, inst,
@@ -132,6 +137,7 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
     cancel_button_ =
         make(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, CLIENT_W - 96, CLIENT_H - 44, 80, 28, IDCANCEL);
 
+    SetThreadDpiAwarenessContext(was);
     set_theme(theme);
     set_mode("hsv");
     ShowWindow(wnd_, SW_SHOW);

@@ -76,7 +76,7 @@ repos:
         entry: make --no-print-directory docs-check
         language: system
         pass_filenames: false
-        files: ^(core/src/|plugins/|examples/|docs/|Makefile$|CONTRIBUTING\.md$|SECURITY\.md$)
+        files: ^(core/src/|plugins/|examples/|docs/|assets/logo/|Makefile$|CONTRIBUTING\.md$|SECURITY\.md$)
       - id: branch-name  # <type>/<what>: feat/..., fix/issue-12
         name: branch name follows the convention
         entry: python3 tools/check_branch.py

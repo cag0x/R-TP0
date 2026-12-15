@@ -6,16 +6,24 @@ Every feature can be checked without a person: unit tests for the code, app test
 ## Running them
 
 ```sh
-ctest --test-dir build -L unit            # headless unit tests: what CI runs
+ctest --test-dir build -L unit            # headless unit tests
 ctest --test-dir build -L app             # start the app and drive it; close your own copy first
 ctest --test-dir build -L gpu             # need a GPU and a model (models/ggml-small-q5_1.bin)
+ctest --test-dir build -L device          # app tests that need a real audio device (an output to record)
 ctest --test-dir build -L build           # build something, like the example plugin on its own
 ctest --test-dir build                    # all of them
 ctest --test-dir build -R cfar            # by name: each test case is its own ctest test, <file>.<function>
 ```
 
 The `app` tests run one at a time: the app is single-instance, so they fail if your own copy runs. Each starts its
-own app with a settings folder in `build/tmp`, never your real settings.
+own app with a settings folder in `build/tmp`, never your real settings, and with `--debug` (the debug window's Log
+page). `--dpi 144` checks the layout at 150 % on a 100 % screen and `--compat win10` the Windows 10 fonts and frame (see @ref ipc "IPC", developer flags).
+
+To run the app beside another copy (your own, or a screenshot run), start it with `--ipc-port <n>` and its own
+`--settings-dir`: it then has no global shortcuts, makes no sound and keeps its own token and log (see @ref ipc "IPC",
+several copies). The app tests use the default port unless `RTY_IPC_PORT` is set: then every app test and
+`crash.sh` start the app on that port (and read its `run-<port>.log`), so several test runs can go at once, each on
+its own port; the second-copy test uses that port + 100.
 
 ## Where tests go
 
@@ -44,6 +52,7 @@ and is registered in its folder's `CMakeLists.txt`:
 ```cmake
 rty_unit_test(silence)                          # test_silence.cpp, labelled unit
 rty_unit_test(app ws2_32 LABELS app)            # with libraries, and labels other than unit
+rty_unit_test(app ws2_32 LABELS app DEVICE test_capture_loopback)  # these functions also get the label device
 ```
 
 `rty_unit_test()` (`cmake/RtyTest.cmake`) makes each `RUN_TEST` a ctest test named `<name>.<function>`; Unity's `-n`
@@ -60,9 +69,15 @@ ranges, or with one byte changed), and the app gets it through `--catalog-url` i
 ## What CI runs
 
 CI builds once on Debian, runs the `build` tests, then on Windows runs the headless tests: the core's, each plugin's
-(one job per plugin with tests) and the cross-module ones. It runs only tests labelled `unit` and nothing else:
-each test folder's build lists their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. App and
-GPU tests run on developers' machines.
+(one job per plugin with tests) and the cross-module ones, the tests labelled `unit`; each test folder's build lists
+their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. The `app-tests` job starts the app on
+the runner's desktop and runs every app test that needs neither a GPU (`gpu`) nor a real audio device (`device`;
+the runners have none), one at a time: `ci-app-tests.txt` lists them as `<program> -n <test>`, and
+`tools/run_tests.sh <folder> ci-app-tests.txt` runs them. A plugin's app tests are built into `build/tests`, next to
+the core's, since they find `r-tp0.exe` in their folder's parent. `crash.sh` (it reads the dump with the Linux
+toolchain), the `gpu` and the `device` tests run on developers' machines. So locally, run only the tests your change
+touches (`ctest -R <name>`); CI runs the rest. The Debian jobs compile through ccache, cached between runs, and a newer push
+to a pull request cancels its older run.
 
 ## The developer setup
 
@@ -77,4 +92,22 @@ Tests say whether something works; how well the speech pipeline works is measure
 delay per set, and the jank metrics (`jank.py`, from the subtitle's timeline): words changed while shown per minute,
 how long a replaced word was on screen, and each word's lag from being spoken to taking its final form. Run it before
 and after a change to the detector or an engine, and put the numbers in the pull request. `ctest -R jank` runs
-`jank.py`'s self-test.
+`jank.py`'s self-test. On the LibriSpeech sets the score also has the detector's share: seconds of speech inside its
+clips (measured against the clean copy of each file) and seconds of clips with no speech (false alarms).
+Every score comes with a 95% confidence interval from resampling the set's utterances (`stats.py`, bootstrap,
+`ctest -R baseline_stats` runs its self-test), and a second table spreads the WER over the utterances (mean, sd,
+median, p90). To say whether a change helps, compare the two runs on the same utterances:
+`build/venv/bin/python -I tools/baseline/score.py --compare <results A> <results B>` prints B minus A with a paired
+interval; put that table in the pull request.
+Every set is split once into a tuning part and a held-out test part (`split.py`: 30% test, by a hash of each file's
+id, so a file and its noise copies are always in the same part; `ctest -R baseline_split`). Tune on
+`PART=tune run.sh <model>` (with `SAMPLE=<n> SEED=<s>`, a fresh random n files of each set per run, so no setting fits
+the same few), and accept a change on `PART=test`, whose numbers go in the pull request.
+`SETS=<dir> run.sh` runs other copies of the sets, and `ENGINE_SETS=<dir>` gives the engine those while the detector
+hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
+`fetch.sh` gets them, `denoise.py <name>` writes a denoised copy of the sets, `matrix.sh <model>` runs every
+combination and `summary.py <model>` prints the tables. Results and what they mean go in `tools/baseline/RESULTS.md`.
+
+The TTS test (`tts_baseline`) speaks `tools/baseline/tts_script.tsv` with Windows' own voices: two speakers, an exact
+transcript, nothing to download. `interrogate.py <model>` plays it to the running app through the speakers, one
+exchange at a time, and keeps a running score of what the app heard; below the minimum (`--min`, 80%) the test fails.

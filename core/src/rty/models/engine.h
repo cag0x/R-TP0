@@ -40,6 +40,10 @@ struct ModelInfo {
     const char* license;      ///< the model's license, an SPDX id
     uint64_t download_bytes;  ///< the file's size
     uint64_t vram_bytes;      ///< about how much GPU memory it takes when loaded
+    /// Its name for users ("Balanced"), on a card of its own; nullptr: one of "More models", shown by @ref name.
+    const char* title = nullptr;
+    const char* description = nullptr;  ///< the line under the title ("Good for most games and videos")
+    bool recommended = false;           ///< the one to pick when unsure; one per catalog
 };
 
 /// The texts of one call's results, joined with spaces.

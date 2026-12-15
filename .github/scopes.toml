@@ -1,6 +1,6 @@
 # The scopes a commit subject or pull request title starts with (tools/check_commit_msg.py), and who owns each one.
-# A title may name several: `core::plugin, app::ipc: ...`. Each scope's owners are assigned to the pull request
-# (.github/workflows/assign.yml); a scope with parts takes the most specific entry here, `core::plugin` before `core`.
+# A title may name several: `core::plugin, app::ipc: ...`. `owners` is kept for when pull requests are assigned
+# automatically again (not done today); a scope with parts would take its most specific entry, `core::plugin` first.
 # The first part of a scope must be one of the top-level entries; the parts after it are free.
 
 [core]

@@ -20,7 +20,7 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
   audio through the detector and an engine: the Listening settings and the offline runner.
 - **The plugin API** is three headers: `plugins/plugin_api.h`, `models/engine.h` and `outputs/output.h`. A plugin
   includes only the first; see the @ref plugin_reference "plugin reference".
-- **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its tabs, the live pipeline, IPC
+- **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC
   and the crash handler.
 - **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out.
 - **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, the VRChat chatbox
@@ -36,9 +36,12 @@ capture --> detector --> engine --> glue --> UI thread --> router --> on-screen 
 
 1. **Capture** (rty::audio::Capture): the chosen device's sound through WASAPI, loopback for an output device or
    straight from a microphone, converted to 16 kHz mono floats.
-2. **Detection** (rty::audio, `cfar.h`): a CFAR detector, as radar uses, compares each 20 ms cell's power with the
-   noise around it and marks speech. Speech is cut into clips, with a little audio before and after, so the engine
-   only works when someone talks. Its settings are the Listening tab.
+2. **Detection** (rty::audio, `cfar.h`, `clips.h`): a CFAR detector, as radar uses, compares each 20 ms cell's power
+   with the noise around it and marks speech. The clip rules (rty::audio::ClipMaker) cut the speech into clips, with a
+   little audio before and after, so the engine only works when someone talks. Its settings are the Listening tab.
+   A rty::audio::Chain joins them: an optional denoiser (rty::audio::Denoiser) cleans what the detectors hear, any
+   number of detectors (rty::audio::Detector) decide each cell, speech when any says so, and the clip rules cut the
+   clips; the CFAR is one such detector (rty::audio::CfarDetector).
 3. **The engine** (rty::models::Engine) turns each clip into results: text, the language, timing, a confidence.
 4. **Glue** (rty::text): clips overlap, so the words a clip repeats from the one before are dropped.
 5. **The router** (rty::outputs::Router), on the UI thread, hands each result to every output that is on: the

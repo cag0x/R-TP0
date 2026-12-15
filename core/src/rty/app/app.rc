@@ -1,2 +1,15 @@
+#include "app_icon.h"
+
 // 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST
 1 24 "app.manifest"
+
+// The logo, made when building (cmake/Icon.cmake); r-tp0.ico is in build/generated, on the include path.
+RTY_IDI_APP ICON "r-tp0.ico"
+// The tray icon's states, each with its badge.
+RTY_IDI_TRAY_WARNING ICON "r-tp0-warning.ico"
+RTY_IDI_TRAY_ERROR ICON "r-tp0-error.ico"
+RTY_IDI_TRAY_UPDATE ICON "r-tp0-update.ico"
+
+#define RTY_FILE_DESC "R-TP0"
+#define RTY_ORIG_NAME "r-tp0.exe"
+#include "version.rc"

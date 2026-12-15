@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(r-tp0 VERSION 0.1.0 LANGUAGES C CXX RC)
+project(r-tp0 VERSION 1.0.0 LANGUAGES C CXX RC)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
@@ -8,19 +8,19 @@ include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's 
 
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
-    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
+    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/app/find.cpp core/src/rty/app/pill.cpp core/src/rty/app/warnings.cpp core/src/rty/app/tray_status.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
 target_link_libraries(rty_host PUBLIC rty_core)
 
 add_executable(r-tp0 WIN32
-    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/pipeline.cpp
+    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/settings_window.cpp core/src/rty/app/report_window.cpp core/src/rty/app/report.cpp core/src/rty/app/about_page.cpp core/src/rty/app/plugins_page.cpp core/src/rty/app/first_run.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/shell.cpp core/src/rty/app/tray.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/controls.cpp core/src/rty/app/home_page.cpp core/src/rty/app/model_page.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/subtitles_page.cpp core/src/rty/app/outputs_page.cpp core/src/rty/app/find_box.cpp core/src/rty/app/pipeline.cpp
     core/src/rty/outputs/on_screen.cpp core/src/rty/outputs/router.cpp
     core/src/rty/app/app.rc)
-target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp)
+target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp ole32 uuid)
 target_link_options(r-tp0 PRIVATE -municode)
 target_include_directories(r-tp0 PRIVATE third_party/json/single_include)  # IPC result streams speak JSON
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
-add_executable(r-tp0-bench core/src/rty/bench/main.cpp)
+add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/bench.rc)
 target_link_libraries(r-tp0-bench PRIVATE rty_host)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
@@ -37,6 +37,15 @@ add_subdirectory(plugins/transcriber)  # the transcript as files
 
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")
+# The version as numbers and text for the .rc files' VERSIONINFO (core/src/rty/app/version.rc).
+configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
+target_include_directories(r-tp0 PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(r-tp0-bench PRIVATE ${CMAKE_BINARY_DIR}/generated)
+include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
+set_source_files_properties(core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
+# app.rc also embeds app.manifest (DPI awareness): a change to it must rebuild the resource.
+set_source_files_properties(core/src/rty/app/app.rc PROPERTIES OBJECT_DEPENDS
+                            "${RTY_ICON};${RTY_TRAY_ICONS};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest")
 
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.

@@ -20,8 +20,8 @@ needs another's code is based on that PR's branch and stays a draft until it mer
 ## Test results
 
 <!-- What you ran and what came out, with numbers. Update it when you push new commits. -->
-- **Automated:** `ctest --test-dir build -L unit`: N/N pass; `-L app` (if the app changed): N/N; hooks and
-  `make docs-check` pass
+- **Automated:** the tests the change touches (`ctest --test-dir build -R <name>`): N/N pass, and which; `-L gpu` or
+  `-L device` if the change touches what they test (CI can't run them); hooks and `make docs-check` pass
 - **External:** tests outside the suite (in VRChat, with a real device, r-tp0-bench WER/latency before and after,
   with the set and model), or "none"
 - **Not tested:** what wasn't, and why

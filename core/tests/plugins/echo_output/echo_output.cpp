@@ -13,12 +13,26 @@ public:
         : host_(host), log_("Sender", host.log()) {  // a child logger, as in real plugins
         rty::plugins::SettingsPage page;
         page.title = "Echo output";
+        // ABI 8's descriptions: a group, a unit, labelled choices, named Int steps, a nested field, a folder
+        Field repeat{"repeat", "Repeat", Field::Type::Int, "1", 1, 5, {}, false, "How often each line is logged",
+                     "Echo"};
+        repeat.unit = "times";
+        repeat.style = Field::Style::Slider;
+        Field mood{"mood", "Mood", Field::Type::Choice, "calm", 0, 0, {"calm", "happy", "grumpy"}};
+        mood.choice_labels = {"Calm", "Happy", "Grumpy"};
+        Field pause{"pause_ms", "Pause", Field::Type::Int, "0", 0, 3000, {"0", "1500", "3000"}};
+        pause.choice_labels = {"Never", "1.5 seconds", "3 seconds"};
+        Field volume{"volume", "Volume", Field::Type::Int, "5", 1, 10, {}, true};
+        volume.depends_on = "loud";
         page.fields = {
             {"prefix", "Prefix", Field::Type::Text, "echo"},
-            {"repeat", "Repeat", Field::Type::Int, "1", 1, 5},
+            repeat,
             {"loud", "Loud", Field::Type::Bool, "false"},
-            {"mood", "Mood", Field::Type::Choice, "calm", 0, 0, {"calm", "happy", "grumpy"}},
+            volume,
+            mood,
+            pause,
             {"tint", "Tint", Field::Type::Color, "#FFFFFFFF"},
+            {"folder", "Folder", Field::Type::Folder, "C:\\"},
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             if (key == "prefix") prefix_ = value;

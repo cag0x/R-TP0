@@ -8,14 +8,19 @@
 #include <filesystem>
 #include <thread>
 
+static unsigned short g_port = IPC_PORT;  ///< ipc_set_port()
+
+void ipc_set_port(unsigned short port) { g_port = port; }
+unsigned short ipc_port() { return g_port; }
+
 /// Where the token is kept, the folder made if needed.
-/// @return `%LOCALAPPDATA%\R-TP0\ipc-token`.
+/// @return `%LOCALAPPDATA%\R-TP0\ipc-token`, or `ipc-token-<port>` off the default port.
 static std::wstring token_path() {
     const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
     std::wstring dir = std::wstring(local ? local : L".") + L"\\R-TP0";
     std::error_code ec;
     std::filesystem::create_directory(dir, ec);
-    return dir + L"\\ipc-token";
+    return dir + L"\\ipc-token" + (g_port == IPC_PORT ? L"" : L"-" + std::to_wstring(g_port));
 }
 
 /// The running app's token, for the client.
@@ -46,11 +51,11 @@ static std::string new_token() {
 }
 
 /// The IPC address.
-/// @return 127.0.0.1, port IPC_PORT.
+/// @return 127.0.0.1, port ipc_port().
 static sockaddr_in loopback() {
     sockaddr_in a{};
     a.sin_family = AF_INET;
-    a.sin_port = htons(IPC_PORT);
+    a.sin_port = htons(g_port);
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     return a;
 }
@@ -87,6 +92,19 @@ static void send_all(SOCKET s, const std::string& data) {
     }
 }
 
+/// Closes a connection whose last reply is sent, so the reply arrives. On Windows, closing a socket with unread data
+/// in it (the client's command line after a refused token) resets the connection, and the reset can throw the reply
+/// away before the client reads it (issue #52): so say we're done sending, drop what's left, then close.
+/// @param s The socket; closed on return.
+static void close_after_reply(SOCKET s) {
+    shutdown(s, SD_SEND);
+    DWORD wait = 1000;  // a client that never closes its side doesn't keep the thread
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
+    char drop[256];
+    while (recv(s, drop, sizeof drop, 0) > 0) {}
+    closesocket(s);
+}
+
 bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
                std::function<void(uintptr_t socket, const std::string& command)> results) {
     if (!wsa_init()) return false;
@@ -107,7 +125,7 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
                 if (!read_line(c, cmd.line) || cmd.line != "token " + token) {
                     LOG_WARN(log, "a connection without the right token was refused");
                     send_all(c, "err bad token\n");
-                    closesocket(c);
+                    close_after_reply(c);
                     return;
                 }
                 while (read_line(c, cmd.line)) {
@@ -134,7 +152,7 @@ bool ipc_send(const std::string& line, std::string& reply) {
     bool ok = s != INVALID_SOCKET && connect(s, (sockaddr*)&a, sizeof a) == 0;
     if (ok) {
         send_all(s, "token " + read_token() + "\n" + line + "\n");
-        ok = read_line(s, reply);
+        if (!read_line(s, reply)) reply = "err the app closed the connection without a reply";  // running, though
     }
     closesocket(s);
     return ok;

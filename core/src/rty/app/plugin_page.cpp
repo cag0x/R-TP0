@@ -3,9 +3,12 @@
 /// @ingroup app
 #include "rty/app/plugin_page.h"
 #include <algorithm>
+#include <map>
+#include <thread>
 #include <commctrl.h>
-#include <uxtheme.h>
-#include "rty/core/hotkey.h"
+#include <shellapi.h>
+#include <shobjidl.h>
+#include "rty/app/shell.h"
 #include "rty/core/utf8.h"
 #include "rty/plugins/fields.h"
 
@@ -13,63 +16,75 @@ namespace rty::app {
 
 using plugins::Field;
 
-PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::string& plugin,
-                       const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log)
-    : log_(plugin, parent_log), plugin_(plugin), page_(page), pick_color_(std::move(pick_color)) {
-    const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
-    wnd_ =
-        CreateWindowExW(0, L"rty-debug-page", L"", WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, parent, nullptr, inst, nullptr);
-    SetWindowLongPtrW(wnd_, GWLP_USERDATA, (LONG_PTR)this);  // the page proc passes scrolling here
-    auto make = [&](DWORD ex, const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h) {
-        HWND hw =
-            CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, wnd_, nullptr, inst, nullptr);
-        SendMessageW(hw, WM_SETFONT, (WPARAM)font, FALSE);
-        return hw;
-    };
+/// What a drop-down or a slider shows for a field's choice.
+/// @param f The field.
+/// @param i The choice's place.
+/// @return Its label, or the value itself.
+static std::wstring choice_text(const Field& f, size_t i) {
+    return widen(i < f.choice_labels.size() ? f.choice_labels[i] : f.choices[i]);
+}
 
-    rows_.reserve(page_.fields.size());
-    for (size_t i = 0; i < page_.fields.size(); ++i) {
-        const Field& f = page_.fields[i];
-        int x = x0 + label_w, y = y0 + (int)i * row_h;
-        Row row{&f};
-        row.label = make(0, L"STATIC", widen(f.label).c_str(), SS_CENTERIMAGE, x0, y, label_w, 24);
-        switch (f.type) {
-        case Field::Type::Text:
-            row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", ES_AUTOHSCROLL, x, y, 260, 24);
-            break;
-        case Field::Type::Int:
-            row.control = make(WS_EX_CLIENTEDGE, L"EDIT", L"", f.min >= 0 ? ES_NUMBER : 0, x, y, 90, 24);
-            row.extra = make(0, UPDOWN_CLASSW, nullptr,
-                             UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 0, 0, 0, 0);
-            SendMessageW(row.extra, UDM_SETBUDDY, (WPARAM)row.control, 0);
-            SendMessageW(row.extra, UDM_SETRANGE32, f.min, f.max);
-            break;
-        case Field::Type::Bool:  // no text on the box itself: themed checkboxes ignore the dark text color
-            row.control = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x, y, 24, 24);
-            break;
-        case Field::Type::Choice:
-            row.control = make(0, WC_COMBOBOXW, L"", WS_VSCROLL | CBS_DROPDOWNLIST, x, y, 260, 300);
-            for (auto& c : f.choices) SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)widen(c).c_str());
-            break;
-        case Field::Type::Color:
-            row.control = make(0, L"STATIC", L"", SS_OWNERDRAW, x, y, 48, 24);
-            row.extra = make(0, L"BUTTON", L"Change…", BS_PUSHBUTTON, x + 56, y, 90, 24);
-            break;
-        case Field::Type::Hotkey:  // the Windows hotkey control: click it and press the keys; Backspace clears
-            row.control = make(WS_EX_CLIENTEDGE, HOTKEY_CLASSW, L"", 0, x, y, 180, 24);
-            // A bare key or Shift+key becomes Ctrl+Alt+key, as parse() wants a modifier.
-            SendMessageW(row.control, HKM_SETRULES, HKCOMB_NONE | HKCOMB_S,
-                         MAKELPARAM(HOTKEYF_CONTROL | HOTKEYF_ALT, 0));
-            break;
+/// A number with its unit: "28 px", "15%".
+/// @param f The field.
+/// @param v The number.
+/// @return The text.
+static std::wstring with_unit(const Field& f, int v) {
+    std::wstring n = std::to_wstring(v);
+    if (f.unit.empty()) return n;
+    return n + (f.unit == "%" ? L"" : L" ") + widen(f.unit);
+}
+
+/// Whether an Int field is a slider: its style says so, and it isn't advanced (advanced ones are number boxes).
+/// @param f The field.
+/// @return True for a slider.
+static bool is_slider(const Field& f) {
+    return f.type == Field::Type::Int && f.choices.empty() && f.style == Field::Style::Slider && !f.advanced;
+}
+
+PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette,
+                       const std::string& plugin, const plugins::SettingsPage& page, PickColor pick_color,
+                       const logging::Logger& parent_log, const std::function<void(Page&, bool advanced)>& extra,
+                       bool extra_advanced)
+    : log_(plugin, parent_log),
+      plugin_(plugin),
+      page_(page),
+      pick_color_(std::move(pick_color)),
+      view_(inst, parent, fonts, palette) {
+    rows_.reserve(page_.fields.size());  // the controls' callbacks keep pointers to rows
+    for (auto& f : page_.fields) rows_.push_back({&f});
+
+    // The normal fields by group (in the order the groups first come), then the advanced ones the same way.
+    std::map<std::string, Page::RowId> ids;  // a field's key -> its row, for depends_on
+    auto pass = [&](bool advanced) {
+        std::vector<std::string> groups;
+        for (auto& f : page_.fields)
+            if (!f.primary && f.advanced == advanced &&
+                std::find(groups.begin(), groups.end(), f.group) == groups.end())
+                groups.push_back(f.group);
+        for (auto& g : groups) {
+            // An advanced group needs a heading: without one its card would read as part of the toggle's.
+            view_.group(widen(g.empty() && advanced ? "Advanced" : g), advanced);
+            for (auto& row : rows_) {
+                const Field& f = *row.field;
+                if (f.primary || f.advanced != advanced || f.group != g) continue;  // primary: on Home
+                auto parent = ids.find(f.depends_on);
+                ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
+            }
         }
-        rows_.push_back(row);
+    };
+    if (!page_.description.empty()) view_.intro(widen(page_.description));
+    if (extra) extra(view_, false);
+    pass(false);
+    if (extra_advanced ||
+        std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
+        std::vector<std::wstring> names;
+        if (extra_advanced) names.push_back(L"More models");  // shortcut: Speech model's is the only extra so far
+        for (auto& f : page_.fields)
+            if (f.advanced && !f.primary) names.push_back(widen(f.label));
+        view_.advanced_row(advanced_text(names));
+        if (extra) extra(view_, true);
+        pass(true);
     }
-    if (std::any_of(page_.fields.begin(), page_.fields.end(), [](const Field& f) { return f.advanced; })) {
-        // No text on the box itself: themed checkboxes ignore the dark text color.
-        advanced_box_ = make(0, L"BUTTON", L"", BS_AUTOCHECKBOX, x0, y0, 24, 24);
-        advanced_label_ = make(0, L"STATIC", L"Show advanced settings", SS_CENTERIMAGE, x0 + 28, y0, 300, 24);
-    }
-    arrange();
     // Starts from the fields' defaults: the app replaces them with saved values first (plugins::persisted).
     for (auto& row : rows_) {
         row.value = row.field->default_value;
@@ -78,151 +93,243 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, HFONT font, const std::strin
         show(row);
         page_.on_change(row.field->key, row.value);
     }
+    view_.arrange();
 }
 
-PluginPage::~PluginPage() { DestroyWindow(wnd_); }
-
-void PluginPage::arrange() {
-    const int label_w = 170, row_h = 36, x0 = 16, y0 = 16;
-    int y = advanced_box_ ? y0 + row_h : y0;
-    for (auto& row : rows_)
-        if (!row.field->advanced || advanced_) y += row_h;
-    RECT client;
-    GetClientRect(wnd_, &client);
-    int height = client.bottom, total = y + y0 - 12;
-    scroll_ = std::clamp(scroll_, 0, std::max(0, total - height));
-    SCROLLINFO si{sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, total - 1, (UINT)height, scroll_};
-    SetScrollInfo(wnd_, SB_VERT, &si, TRUE);  // hides itself when everything fits
-
-    auto place = [](HWND h, int x, int y) { SetWindowPos(h, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER); };
-    y = y0 - scroll_;
-    if (advanced_box_) {
-        place(advanced_box_, x0, y);
-        place(advanced_label_, x0 + 28, y);
-        y += row_h;
+Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
+    const Field& f = *row.field;
+    Row* r = &row;
+    Page::RowId id = view_.row(widen(f.label), widen(f.description), parent);
+    auto pick = [this, r](int i) {
+        if (!syncing_ && i >= 0 && i < (int)r->field->choices.size()) entered(*r, r->field->choices[i]);
+    };
+    if (!f.choices.empty() && (f.type == Field::Type::Choice || f.type == Field::Type::Int)) {
+        std::vector<std::wstring> items;
+        for (size_t i = 0; i < f.choices.size(); ++i) items.push_back(choice_text(f, i));
+        row.control = view_.add_dropdown(id, items, -1, pick);
+        return id;
     }
-    for (auto& row : rows_) {
-        bool shown = !row.field->advanced || advanced_;
-        for (HWND h : {row.label, row.control, row.extra})
-            if (h) ShowWindow(h, shown ? SW_SHOW : SW_HIDE);
-        if (!shown) continue;
-        place(row.label, x0, y);
-        place(row.control, x0 + label_w, y);
-        if (row.field->type ==
-            Field::Type::Int) {  // the arrows sit right of the box (attached once: it shrank it then)
-            RECT r;
-            GetWindowRect(row.control, &r);
-            place(row.extra, x0 + label_w + (r.right - r.left), y);
+    switch (f.type) {
+    case Field::Type::Bool:
+        row.control = view_.add_toggle(id, false, [this, r](bool on) {
+            if (!syncing_) entered(*r, on ? "true" : "false");
+        });
+        break;
+    case Field::Type::Int:
+        if (is_slider(f)) {
+            row.control = view_.add_slider(
+                id, f.min, f.max, f.min, [r](int v) { return with_unit(*r->field, v); },
+                [this, r](int v) {
+                    if (!syncing_) entered(*r, std::to_string(v));
+                });
+        } else {
+            row.control = view_.add_edit(id, 90, f.min >= 0, L"", [this, r](const std::wstring& text) {
+                if (!syncing_) entered(*r, narrow(text));
+            });
+            if (!f.unit.empty()) view_.add_text(id, widen(f.unit));
         }
-        if (row.field->type == Field::Type::Color) place(row.extra, x0 + label_w + 56, y);
-        y += row_h;
+        break;
+    case Field::Type::Text:
+    case Field::Type::Choice:  // without choices: nothing to pick, the value as text
+        row.control = view_.add_edit(id, 260, false, L"", [this, r](const std::wstring& text) {
+            if (!syncing_) entered(*r, narrow(text));
+        });
+        break;
+    case Field::Type::Color:
+        row.control = view_.add_drawn(id, 48, widen(f.label), [r](HDC dc, const RECT& rc, const Palette& p) {
+            color::Rgba c;
+            color::parse(r->value, c);
+            paint_swatch(dc, rc, c, Theme{p.dark, p.text, p.bg, p.field});
+        });
+        view_.add_button(id, L"Change…", [this, r] {
+            color::Rgba initial;
+            color::parse(r->value, initial);
+            pick_color_(
+                widen(r->field->label), initial, [this, r](color::Rgba c) { apply(*r, color::format(c), false); },
+                [this, r](bool ok) {
+                    if (ok) LOG_INFO(log_, "setting %s = %s", r->field->key.c_str(), r->value.c_str());
+                    return r->field->key + "=" + r->value;
+                });
+        });
+        break;
+    case Field::Type::Hotkey:
+        row.control = view_.add_keys(id, "", [this, r](const std::string& keys) {
+            entered(*r, keys);
+            view_.set_keys(r->control, r->value);  // what was kept: an invalid shortcut keeps the old one
+        });
+        break;
+    case Field::Type::Folder:  // the path, shortened in the middle when long; Open shows it in Explorer
+        row.control = view_.add_text(id, L"", 420, true);
+        view_.add_button(id, L"Open", [r] {
+            ShellExecuteW(nullptr, L"open", widen(r->value).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        });
+        view_.add_button(id, L"Change…", [this, r] { browse(*r); });
+        break;
+    case Field::Type::File:
+        row.control = view_.add_text(id, L"", 420, true);
+        view_.add_button(id, L"Choose file…", [this, r] { browse(*r); });
+        break;
     }
-    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    return id;
 }
 
-void PluginPage::on_scroll(UINT msg, WPARAM wp) {
-    SCROLLINFO si{sizeof si, SIF_ALL};
-    GetScrollInfo(wnd_, SB_VERT, &si);
-    int pos = scroll_, row_h = 36;
-    if (msg == WM_MOUSEWHEEL)
-        pos -= GET_WHEEL_DELTA_WPARAM(wp) * row_h / WHEEL_DELTA;
-    else
-        switch (LOWORD(wp)) {
-        case SB_LINEUP:
-            pos -= row_h;
-            break;
-        case SB_LINEDOWN:
-            pos += row_h;
-            break;
-        case SB_PAGEUP:
-            pos -= (int)si.nPage;
-            break;
-        case SB_PAGEDOWN:
-            pos += (int)si.nPage;
-            break;
-        case SB_THUMBTRACK:
-            pos = si.nTrackPos;
-            break;
-        case SB_TOP:
-            pos = 0;
-            break;
-        case SB_BOTTOM:
-            pos = si.nMax;
-            break;
+bool on_dialog_thread(const std::function<void()>& work) {
+    DWORD thread_id = 0;
+    HANDLE started = CreateEventW(nullptr, TRUE, FALSE, nullptr), done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread thread([&] {
+        thread_id = GetCurrentThreadId();
+        SetEvent(started);
+        HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        work();
+        if (SUCCEEDED(com)) CoUninitialize();
+        SetEvent(done);
+    });
+    WaitForSingleObject(started, INFINITE);  // its id is known before a quit can need it
+    CloseHandle(started);
+    bool quit = false;
+    int code = 0;
+    while (MsgWaitForMultipleObjects(1, &done, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {  // the work's thread doesn't see it: close its windows
+                quit = true, code = (int)msg.wParam;
+                EnumThreadWindows(thread_id, [](HWND w, LPARAM) { return PostMessageW(w, WM_CLOSE, 0, 0), TRUE; }, 0);
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
-    if (pos == scroll_) return;
-    scroll_ = pos;
-    arrange();  // clamps it
+    }
+    thread.join();
+    CloseHandle(done);
+    if (quit) PostQuitMessage(code);  // for the app's own message loop
+    return !quit;
 }
 
-void PluginPage::set_advanced(bool on) {
-    if (!advanced_box_) return;
-    advanced_ = on;
-    SendMessageW(advanced_box_, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-    arrange();
+/// A thread's COM mode, for dialog_check().
+/// @return "sta", "mta", "none" (COM not initialised) or "other".
+static std::string apartment() {
+    APTTYPE type;
+    APTTYPEQUALIFIER qualifier;
+    HRESULT r = CoGetApartmentType(&type, &qualifier);
+    if (r == CO_E_NOTINITIALIZED) return "none";
+    if (FAILED(r)) return "other";
+    return type == APTTYPE_STA || type == APTTYPE_MAINSTA ? "sta" : type == APTTYPE_MTA ? "mta" : "other";
+}
+
+std::string dialog_check() {
+    std::string made, thread;
+    on_dialog_thread([&] {
+        IFileOpenDialog* dlg = nullptr;
+        made = SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))
+                   ? "made"
+                   : "failed";
+        if (dlg) dlg->Release();
+        thread = apartment();
+    });
+    return "ok dialog=" + made + " thread=" + thread + " main=" + apartment();
+}
+
+void PluginPage::browse(Row& row) {
+    const Field& f = *row.field;
+    bool folder = f.type == Field::Type::Folder;
+    std::wstring value = widen(row.value), title = widen(f.label), filter = widen(f.filter), picked;
+    bool failed = false;
+    HWND owner = GetAncestor(view_.hwnd(), GA_ROOT);
+    // Modal for the user (the dialog disables its owner), but the app's windows keep answering meanwhile.
+    bool quit = !on_dialog_thread([&] {
+        IFileOpenDialog* dlg = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) {
+            failed = true;
+            return;
+        }
+        DWORD options = 0;
+        dlg->GetOptions(&options);
+        dlg->SetOptions(options | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+        dlg->SetTitle(title.c_str());
+        // "Name|*.a;*.b" from the field, then every file.
+        std::wstring name = filter.substr(0, filter.find(L'|'));
+        std::wstring spec = filter.find(L'|') == std::wstring::npos ? L"" : filter.substr(filter.find(L'|') + 1);
+        std::vector<COMDLG_FILTERSPEC> specs;
+        if (!folder && !spec.empty()) specs.push_back({name.c_str(), spec.c_str()});
+        if (!folder) specs.push_back({L"All files", L"*.*"});
+        if (!specs.empty()) dlg->SetFileTypes((UINT)specs.size(), specs.data());
+        if (!value.empty()) {  // starts where the value is
+            std::wstring at = folder ? value : value.substr(0, value.find_last_of(L"\\/"));
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(at.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+                dlg->SetFolder(item);
+                item->Release();
+            }
+        }
+        IShellItem* result = nullptr;
+        if (SUCCEEDED(dlg->Show(owner)) && SUCCEEDED(dlg->GetResult(&result))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(result->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                picked = path;
+                CoTaskMemFree(path);
+            }
+            result->Release();
+        }
+        dlg->Release();
+    });
+    // Pages are destroyed only after the app's message loop ends, which a quit reaches only once this returned.
+    if (quit) return;
+    if (failed) {
+        LOG_ERROR(log_, "can't open the %s dialog", folder ? "folder" : "file");
+        return;
+    }
+    if (picked.empty()) return;
+    entered(row, narrow(picked));
+    show(row);
+    view_.arrange();
 }
 
 void PluginPage::show(Row& row) {
+    if (!row.control) return;  // shown on Home, not here
     syncing_ = true;
-    switch (row.field->type) {
-    case Field::Type::Text:
+    const Field& f = *row.field;
+    if (!f.choices.empty() && (f.type == Field::Type::Choice || f.type == Field::Type::Int)) {
+        auto at = std::find(f.choices.begin(), f.choices.end(), row.value);
+        SendMessageW(row.control, CB_SETCURSEL, at == f.choices.end() ? (WPARAM)-1 : (WPARAM)(at - f.choices.begin()),
+                     0);
+        syncing_ = false;
+        return;
+    }
+    switch (f.type) {
     case Field::Type::Int:
+        if (is_slider(f)) {
+            SendMessageW(row.control, TBM_SETPOS, TRUE, std::atoi(row.value.c_str()));
+            view_.slider_moved(row.control);
+            break;
+        }
+        [[fallthrough]];
+    case Field::Type::Text:
+    case Field::Type::Choice:
+    case Field::Type::Folder:
         SetWindowTextW(row.control, widen(row.value).c_str());
+        break;
+    case Field::Type::File:
+        SetWindowTextW(row.control, row.value.empty() ? L"No file chosen" : widen(row.value).c_str());
         break;
     case Field::Type::Bool:
         SendMessageW(row.control, BM_SETCHECK, row.value == "true" ? BST_CHECKED : BST_UNCHECKED, 0);
-        break;
-    case Field::Type::Choice:
-        SendMessageW(row.control, CB_SETCURSEL,
-                     SendMessageW(row.control, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)widen(row.value).c_str()), 0);
+        InvalidateRect(row.control, nullptr, TRUE);
         break;
     case Field::Type::Color:
         InvalidateRect(row.control, nullptr, TRUE);
         break;
-    case Field::Type::Hotkey: {
-        hotkey::Combo c;
-        std::string why;
-        hotkey::parse(row.value, c, why);  // already checked
-        UINT ext = c.vk == VK_INSERT || c.vk == VK_DELETE || c.vk == VK_HOME || c.vk == VK_END || c.vk == VK_PRIOR ||
-                           c.vk == VK_NEXT || (c.vk >= VK_LEFT && c.vk <= VK_DOWN)
-                       ? HOTKEYF_EXT
-                       : 0;
-        UINT f = ext | (c.mods & MOD_CONTROL ? HOTKEYF_CONTROL : 0) | (c.mods & MOD_ALT ? HOTKEYF_ALT : 0) |
-                 (c.mods & MOD_SHIFT ? HOTKEYF_SHIFT : 0);  // the control has no Win key
-        SendMessageW(row.control, HKM_SETHOTKEY, MAKEWORD(c.vk, f), 0);
+    case Field::Type::Hotkey:
+        view_.set_keys(row.control, row.value);
         break;
-    }
     }
     syncing_ = false;
 }
 
-std::string PluginPage::read(const Row& row) const {
-    switch (row.field->type) {
-    case Field::Type::Hotkey: {
-        WORD k = (WORD)SendMessageW(row.control, HKM_GETHOTKEY, 0, 0);
-        BYTE f = HIBYTE(k);
-        hotkey::Combo c{(f & HOTKEYF_CONTROL ? (UINT)MOD_CONTROL : 0) | (f & HOTKEYF_ALT ? (UINT)MOD_ALT : 0) |
-                            (f & HOTKEYF_SHIFT ? (UINT)MOD_SHIFT : 0),
-                        LOBYTE(k)};
-        // shortcut: a key without a name in hotkey.h (e.g. ';') reads as "unnamed" and is refused, keeping the old
-        // value.
-        return c.vk && hotkey::format(c).empty() ? "unnamed" : hotkey::format(c);
-    }
-    case Field::Type::Bool:
-        return SendMessageW(row.control, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false";
-    case Field::Type::Choice: {
-        int sel = (int)SendMessageW(row.control, CB_GETCURSEL, 0, 0);
-        if (sel < 0) return row.value;
-        std::wstring text(SendMessageW(row.control, CB_GETLBTEXTLEN, sel, 0), L'\0');
-        SendMessageW(row.control, CB_GETLBTEXT, sel, (LPARAM)text.data());
-        return narrow(text);
-    }
-    default: {
-        std::wstring text(GetWindowTextLengthW(row.control), L'\0');
-        GetWindowTextW(row.control, text.data(), (int)text.size() + 1);
-        return narrow(text);
-    }
-    }
+void PluginPage::entered(Row& row, const std::string& value) {
+    std::string normal, why;
+    // Half-typed or out of range: keep the last valid value until the text is valid again.
+    if (check_value(*row.field, value, normal, why)) apply(row, normal, true);
 }
 
 void PluginPage::apply(Row& row, const std::string& value, bool announce) {
@@ -231,78 +338,77 @@ void PluginPage::apply(Row& row, const std::string& value, bool announce) {
     if (row.field->type == Field::Type::Color) InvalidateRect(row.control, nullptr, TRUE);
     if (announce) LOG_INFO(log_, "setting %s = %s", row.field->key.c_str(), value.c_str());
     page_.on_change(row.field->key, value);
+    if (on_update) on_update(row.field->key);
 }
 
-bool PluginPage::on_command(WORD code, HWND control) {
-    if (control && control == advanced_box_) {
-        if (code == BN_CLICKED) set_advanced(SendMessageW(advanced_box_, BM_GETCHECK, 0, 0) == BST_CHECKED);
-        return true;
-    }
-    for (auto& row : rows_) {
-        if (row.field->type == Field::Type::Color && control == row.extra) {
-            if (code != BN_CLICKED) return true;
-            color::Rgba initial;
-            color::parse(row.value, initial);
-            Row* r = &row;  // rows_ doesn't reallocate after the constructor
-            pick_color_(
-                widen(row.field->label), initial, [this, r](color::Rgba c) { apply(*r, color::format(c), false); },
-                [this, r](bool ok) {
-                    if (ok) LOG_INFO(log_, "setting %s = %s", r->field->key.c_str(), r->value.c_str());
-                    return r->field->key + "=" + r->value;
-                });
-            return true;
-        }
-        if (control != row.control) continue;
-        if (syncing_) return true;
-        bool changed = (row.field->type == Field::Type::Bool && code == BN_CLICKED) ||
-                       (row.field->type == Field::Type::Choice && code == CBN_SELCHANGE) ||
-                       ((row.field->type == Field::Type::Text || row.field->type == Field::Type::Int ||
-                         row.field->type == Field::Type::Hotkey) &&
-                        code == EN_CHANGE);
-        std::string value, why;
-        // Half-typed or out of range: keep the last valid value until the text is valid again.
-        if (changed && check_value(*row.field, read(row), value, why)) apply(row, value, true);
-        return true;
-    }
-    return false;
-}
-
-bool PluginPage::draw_item(const DRAWITEMSTRUCT& d, const Theme& theme) {
-    for (auto& row : rows_) {
-        if (row.field->type != Field::Type::Color || d.hwndItem != row.control) continue;
-        color::Rgba c;
-        color::parse(row.value, c);
-        paint_swatch(d.hDC, d.rcItem, c, theme);
-        return true;
-    }
-    return false;
-}
-
-void PluginPage::apply_theme(const wchar_t* explorer, const wchar_t* cfd) {
-    for (auto& row : rows_) {
-        bool field_style = row.field->type == Field::Type::Text || row.field->type == Field::Type::Int ||
-                           row.field->type == Field::Type::Choice;
-        SetWindowTheme(row.control, field_style ? cfd : explorer, nullptr);
-        if (row.extra) SetWindowTheme(row.extra, explorer, nullptr);
-    }
-    if (advanced_box_) SetWindowTheme(advanced_box_, explorer, nullptr);
-    SetWindowTheme(wnd_, explorer, nullptr);  // the scrollbar
-}
-
-bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices) {
+bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices,
+                             std::vector<std::string> labels) {
     for (size_t i = 0; i < rows_.size(); ++i) {
         Row& row = rows_[i];
         if (row.field->key != key || row.field->type != Field::Type::Choice) continue;
         if (std::find(choices.begin(), choices.end(), row.value) == choices.end()) choices.push_back(row.value);
         page_.fields[i].choices = choices;  // row.field points here
-        syncing_ = true;
-        SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
-        for (auto& c : choices) SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)widen(c).c_str());
-        syncing_ = false;
-        show(row);
+        page_.fields[i].choice_labels = std::move(labels);
+        if (row.control) {
+            syncing_ = true;
+            SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
+            for (size_t c = 0; c < choices.size(); ++c)
+                SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
+            syncing_ = false;
+            view_.fit_dropdown(row.control);
+            show(row);
+            view_.arrange();  // the drop-down fits its new items
+        }
+        if (on_update) on_update(key);
         return true;
     }
     return false;
+}
+
+void PluginPage::link_hotkeys(PluginPage& other) {
+    std::vector<std::pair<std::string, HWND>> chips;  // field key, chips here
+    for (auto& f : other.page_.fields) {
+        if (f.type != Field::Type::Hotkey) continue;
+        if (chips.empty()) view_.group(widen(other.title()));
+        std::string value;
+        other.get(f.key, value);
+        std::string key = f.key;
+        chips.push_back(
+            {key, view_.add_keys(view_.row(widen(f.label), L""), value, [this, &other, key](const std::string& keys) {
+                 std::string why, kept;
+                 other.set(key, keys, why);  // invalid: keeps the old one
+                 other.get(key, kept);
+                 for (auto& [k, c] : link_chips_)
+                     if (k == other.plugin() + "/" + key) view_.set_keys(c, kept);
+             })});
+    }
+    if (chips.empty()) return;
+    for (auto& [k, c] : chips) link_chips_.push_back({other.plugin() + "/" + k, c});
+    auto before = other.on_update;  // a change on its own page shows here
+    other.on_update = [this, &other, before](const std::string& key) {
+        if (before) before(key);
+        std::string value;
+        if (!other.get(key, value)) return;
+        for (auto& [k, c] : link_chips_)
+            if (k == other.plugin() + "/" + key) view_.set_keys(c, value);
+    };
+    view_.arrange();
+}
+
+bool PluginPage::capture_keys(const std::string& key, std::string& button) {
+    for (auto& row : rows_) {
+        if (row.field->key != key || row.field->type != Field::Type::Hotkey) continue;
+        button = narrow(view_.capture_keys(row.control));
+        return true;
+    }
+    return false;
+}
+
+std::vector<const Field*> PluginPage::primary_fields() const {
+    std::vector<const Field*> out;
+    for (auto& f : page_.fields)
+        if (f.primary) out.push_back(&f);
+    return out;
 }
 
 bool PluginPage::get(const std::string& key, std::string& out) const {
@@ -314,6 +420,12 @@ bool PluginPage::get(const std::string& key, std::string& out) const {
     return false;
 }
 
+const Field* PluginPage::field(const std::string& key) const {
+    for (auto& row : rows_)
+        if (row.field->key == key) return row.field;
+    return nullptr;
+}
+
 bool PluginPage::set(const std::string& key, const std::string& value, std::string& why) {
     for (auto& row : rows_) {
         if (row.field->key != key) continue;
@@ -321,6 +433,10 @@ bool PluginPage::set(const std::string& key, const std::string& value, std::stri
         if (!check_value(*row.field, value, normal, why)) return false;
         apply(row, normal, true);
         show(row);
+        // A toggle shows or hides the rows nested under it; a path's width follows its text.
+        if (row.field->type == Field::Type::Bool || row.field->type == Field::Type::Folder ||
+            row.field->type == Field::Type::File)
+            view_.arrange();
         return true;
     }
     why = "no field " + key;

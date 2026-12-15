@@ -12,14 +12,28 @@ build/r-tp0.exe --send "text Hello"    # quote commands with spaces
 
 `--send` connects to the running app, sends the command and prints the reply; it exits with an error if no app
 runs. A reply starts with `ok` or `err <why>`. The app is single-instance: a second copy finds the port taken, has the
-running one show its settings window (`debug show`) and exits.
+running one show its settings window (`settings show`) and exits.
+
+**Several copies.** `--ipc-port <n>` runs a copy on another port, beside the one on 47800, and
+`--ipc-port <n> --send <command>` talks to it: one copy per port. Off the default port the app registers no global
+shortcuts and shows no tray notifications, so test copies never clash or make a sound (the `shortcut` and `tray`
+commands still work), and it keeps its own `ipc-token-<n>`, `run-<n>.log` and `crash-<n>.dmp` in
+`%LOCALAPPDATA%\R-TP0`. Give each copy its own `--settings-dir` (and `--models-dir` if it downloads).
 
 **Security.** A connection first sends `token <hex>`, the token the running app wrote to
 `%LOCALAPPDATA%\R-TP0\ipc-token`, which only the same Windows user can read; a wrong token gets `err bad token` and
-the connection is closed. `--send` and the tests (`core/tests/app_test.h`, ipc_send()) do this for you. The port
-listens on the loopback address only.
+the connection is closed (cleanly, so that reply always arrives). `--send` and the tests (`core/tests/app_test.h`,
+ipc_send()) do this for you. `--send` says `err no running instance` (exit code 2) only when nothing listens on the
+port; an app that closes the connection without a reply gives `err the app closed the connection without a reply`.
+The port listens on the loopback address only.
 
 Commands that need the plugins reply `err still starting` until they are loaded.
+
+**Developer flags.** `--debug` adds the debug window (the Log page, `debug`, `debug-log-has`; the app tests start with
+it). `--dpi <n>` lays the app out as at that DPI on any screen (`--dpi 144`: 150 %), for screenshots; Windows still
+draws its own control parts at the real scaling. `--compat win10` takes the Windows 10 paths on any Windows (SPEC §5b: Segoe UI, Segoe MDL2 Assets, a flat square frame), for a Windows 10 screenshot. `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
+point the app at test folders and a test server. The first run (issue #81) opens by itself at the first start only
+without `--settings-dir`, so tests and tools never get it; `--first-run` opens it anyway.
 
 ## Commands
 
@@ -29,7 +43,8 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 |---|---|
 | `ping` | `ok pong` |
 | `version` | `ok 0.1.0` |
-| `state` | the subtitle window: visible, topmost, rect, whether the settings window is up, `exit_prompt` (0, 1: Esc again exits, 2: Esc again cancels the model download), its text |
+| `state` | the subtitle window: visible, topmost, rect, whether the settings window is up, its text (none: nothing is drawn, every click goes through) |
+| `pill [state\|end\|clear\|info <text>\|warning <text>\|progress <0..1> <text>]` | the message pill above the subtitle, the app's own messages, never sent to an output (SPEC §5): `ok none`, or `ok kind=<info\|progress\|warning> text=<text> [progress=<n>%] shown=<0\|1> height=<px>` (shown=0: hidden while one of the app's windows is in front, which shows the progress itself; height: its last drawing's, which follows the subtitle's size when that is under 16 px). Info goes after 8 s (4 s for the short ones), a warning after 15 s; progress stays until it ends. A short message over progress doesn't end it, and info doesn't replace a warning under 4 s old. `pill <kind> <text>` shows one, `end` ends the progress, `clear` everything (tests, screenshots) |
 | `quit` | closes the app (after the reply) |
 | `log-level [trace\|debug\|info\|warn\|error\|off]` | reports or sets the log level; `trace` also saves each clip as a WAV |
 | `verbosity [0-3]` | reports or sets how much each line shows: 0 the message, 1 + time and level, 2 + tags, 3 + file:line |
@@ -42,23 +57,40 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 | `text <text>` | shows the text; `\n` starts a new paragraph |
 | `result <partial\|final\|clear\|paragraph, joined by +> [text]` | a result as if an engine made it, through every output that's on |
 | `get <key>`, `set <key> <value>` | the subtitle's style: `font`, `font_size`, `text_color` (`#RRGGBBAA`), `text_border` (`true`/`false`), `text_border_width`, `background_border_color` ... (render.h: INT_FIELDS, COLOR_FIELDS, BOOL_FIELDS) |
-| `subtitle [place <x> <y> <width> \| hit <x> <y>]` | moves it, or asks what a point hits (`move`, `left`, `right`, `close`, `none`); no argument: its place, `editing`, `close` (the close button is up) and `highlight` (edit mode, mouse over it: its frame is lit in the Windows accent color) |
-| `subtitle hover`, `subtitle leave`, `subtitle click <x> <y>` | as if the mouse came over the subtitle (the close button shows 500 ms later), left it, or clicked a screen point |
+| `subtitle [place <x> <y> <width> \| hit <x> <y> \| under <x> <y>]` | moves it, or asks what a point hits (a button shown in full under the cursor: `move`, `settings`, `eye`; out of move mode `through`: the click goes to the game below; in move mode `move`, `left`, `right`, `none`); `under`: the class of the window a click there reaches (`rty-subtitle` only in move mode; `other:<class>` for another program's window, such as another copy of R-TP0). No argument: its place, `editing` (move mode), `highlight` (move mode, mouse over it: its frame is lit in the Windows accent color), `buttons` (`hidden`, `fading`, `shown`), `hot` (the button under the cursor or `-`), `side` (`right` or `left`: where the buttons sit beside the box, left only at the screen's right edge), `through` (click-through now), `noactivate` (a click never activates it), `keys` (move mode holds Esc and Enter; 0 out of move mode, or when another app has one) |
+| `subtitle move\|done\|cancel\|reset`, `subtitle key enter\|esc` | move mode, as the Subtitles page's Move (or the tray's "Move subtitles") starts it: a dashed frame, Done and Reset in a bar under the subtitle; `done` keeps the place, `cancel` puts it back where move mode began, `reset` puts it at its first place (saved at once outside move mode); `key` as if Enter (Done) or Esc (cancel) were pressed, through the hotkeys move mode holds (the real keys are hotkeys only while move mode is on); `subtitle idle` as if move mode had been left untouched 30 s (it cancels); each replies as `subtitle` |
+| `subtitle hover [move\|settings\|eye]`, `subtitle leave` | as if the mouse came over the subtitle (on a button) until `leave`: the buttons come 500 ms later with their icons dimmed, the one under it in full; while the subtitles are hidden only the eye's spot counts |
+| `subtitle click\|press\|release <move\|settings\|eye>` | a click on a button, or its two halves: `ok clicked`, `ok pressed`, or `ok ignored` (a dimmed one, still fading, or released off the pressed button) |
+| `subtitle tip <move\|settings\|eye>` | a button's tooltip text |
+| `tray` | the tray icon's state: `ok badge=<none\|update\|warning\|error> tip=<tooltip> balloon=<the last notification>`. One badge at a time, error (R-TP0 can't listen) > warning > update; it stays until its cause is fixed, even with Home's bar closed. Tooltip `R-TP0: listening`, `R-TP0: off`, `R-TP0: <the problem's title>` or `R-TP0: version <v> is out` |
+| `tray update <version>\|none`, `tray icon <path.png>` | as the update check (#115) would say a new version is out (`none`: it isn't); saves the icon as it shows, at the small icon size |
+| `tray menu` | its menu as it is now: `-` a separator, `[x]` checked, `(o)` the chosen one of several, `*...*` the default, `~...~` greyed out, `Setup > [...]` a submenu; `tray menu <id>` picks an entry (`problem`: the problem's line at the top, opens Home with its bar; `update`: "Update to …", opens About and help; `listen`, `subtitle`, `move`, `setup:<id>`, `settings`, `debug`, `report`, `quit`; not a greyed-out one), `tray menu open`/`close` opens or closes the real menu (for `screenshot menu`) |
+| `tray open` | as a double-click on the icon: opens the settings window |
+| `firstrun [state\|show\|next\|back\|skip\|pick <n>\|choose <key> <value>\|cancel]` | the first run's window (issue #81): shows it at Welcome, presses Next (Get started, Finish), Back or Skip setup, picks the step's n-th card (from 1; on What do you want to do? a card applies its setup at once, Something else changes nothing), sets a drop-down of the Languages step (the engine's setting `key`, e.g. `choose language ja`), or presses the Model step's Cancel. On the Model step Next downloads the picked model if it isn't on disk (the step stays, showing it); the state adds `model=<name>`, `downloading` and the advice as `info=`; on Try it, `start=waiting` while the model downloads. The Languages step is left out with an engine that has no language settings, the Model step with one that has no catalog. Replies with its state: `ok visible=<0\|1> step=<n>/6 title=<title> \| buttons=<shown buttons> \| <rows, as the settings pages describe them>`, on a step of cards `\| picked=<n>`, on Sound `\| meters=<sources being metered>` (the outputs at once, a microphone only once picked), and on Try it `\| summary=<its Ready line>`. Finish and Skip setup set `[app] first_run=done` |
 | `subtitle drag <x> <y> [free]`, `subtitle drop` | a drag's step that would put its top left there (it snaps to the anchor lines unless `free`, as with Alt held), then the drag's end (saves); `subtitle` reports `anchor_x`/`anchor_y`: `<line>:<start\|center\|end>` or `free` |
-| `key esc` | as if Esc was pressed on the subtitle: twice exits, or, while a model downloads, cancels the download |
-| `screenshot <subtitle\|debug\|picker\|anchors> <path.png>` | saves a window as PNG (a Windows path); `anchors`: the lines shown during a drag |
+| `screenshot <subtitle\|settings\|debug\|picker\|anchors\|pill\|menu\|buttons\|preview\|firstrun\|movebar\|report> <path.png>` | saves a window as PNG (a Windows path); `firstrun`: the first run's window; `report`: Report a problem's window; `movebar`: Done and Reset under the subtitle in move mode; `anchors`: the lines shown during a drag; `pill`: the message pill, with its transparency; `menu`: an open tray menu; `buttons`: the buttons on the subtitle as they show now, with their transparency; `preview`: the Subtitles page's preview of the subtitle over a plain scene (560 × 200 at 100 %) |
 
 **The settings window**
 
 | Command | Reply, what it does |
 |---|---|
-| `debug [show\|hide]` | shows, hides or toggles it |
-| `debug-tab [<name>]` | reports or selects a tab, by its name in lowercase (`input`, `settings`, `hello world`) |
-| `debug-control <key> [<value>]` | reads a control on the Settings tab, or types into it |
-| `debug-log-has <text>` | `ok` if the Log tab shows the text |
-| `theme [system\|dark\|light]` | reports or sets the theme |
+| `shell` | what the settings window was made with: `ok text_font=<family> \| icon_font=<family> \| frame=mica\|flat` (Segoe UI and Segoe MDL2 Assets and a flat frame on Windows 10 or with `--compat win10`) |
+| `settings [show\|hide\|close]` | shows, hides or toggles it; `close` as its close button (it hides, and the first time the tray says R-TP0 still runs). The reply adds `cues=hidden\|shown`: the focus ring shows only after keyboard use, and opening the window hides it again |
+| `settings-focus` | the control the keyboard is in, by its text (the name a screen reader says): `ok focus=<text>` |
+| `settings-key <down\|up\|tab\|esc\|back\|enter\|ctrl+f\|ctrl+e>` | a key press in the focused control, as if typed (it shows the focus cues); `ctrl+f` and `ctrl+e` put the keyboard in Find a setting |
+| `find <text>`, `find`, `find clear` | Find a setting, as if typed into its box (`clear` empties it): `ok <n> <name> (<place>) \| ... <footer>`, the hits as the list shows them (`Sound (Home › What to listen to · "mic" finds Sound)`), then its last line; `ok 0 No settings match ...` when nothing does |
+| `find open <n>` | opens the n-th hit (from 1), as Enter or a click: its page, the advanced settings on if it's one, its row scrolled to and flashed: `ok <page> row=<n>` |
+| `find focus` | whether the keyboard is in the box: `ok focus=box\|elsewhere` |
+| `settings-page [<name>\|next\|prev\|back\|up\|path\|list]` | reports or opens a page by its name in lowercase (`home`, `subtitles`, `listening`, `where subtitles go`, `speech model`, a plugin page's title such as `hello world`), or by its path (`subtitles › hello world`); the old `speech detection` opens Listening. Opening a page is remembered for `back` (← Back, Alt+←, the mouse's back button); `up` opens the page's parent as the link in its path does; `next`/`prev` step through the six navigation entries as Ctrl+Tab/Ctrl+Shift+Tab; `path` gives `ok path=<path> \| back=on\|off \| from=<plugin> <version>` (`from=-` for the app's own pages); `list` every page, each navigation entry followed by the pages under it |
+| `settings-control <key> [<value>]` | reads a control on the Subtitles page (a style key: `font`, `font_size`, `text_color`, ...), or sets it as the user would; a value the control can't take (past a slider's end, not one of a drop-down's steps) is an `err` |
+| `debug [show\|hide]` | the debug window (only with `--debug`, else `err`): shows, hides or toggles it |
+| `debug-log-has <text>` | `ok` if the debug window's Log page shows the text (only with `--debug`) |
+| `theme [<id>]` | reports or picks the theme: `system` (Light or Dark, following Windows), `light`, `dark` or a theme file's name; `ok theme=<id> name=<name> dark=true\|false`; kept in settings.ini's `[app] theme` |
+| `themes` | every theme offered, `id=Name`, the picked one as `*id=Name*`: Follow Windows, Light, Dark, then the theme files (the settings folder's `themes\`, each plugin's `themes\`) |
+| `subtitle-style [<id>]` | reports or picks the subtitle style: `theme` (From the theme), `classic`, `outline`, `contrast`; `ok subtitle-style=<id>`, `custom` once a detail was changed by hand. "From the theme" follows the theme while it's unchanged. Kept in `[app] subtitle_style` |
+| `subtitle-styles` | the styles offered, `id=Label`, the one in use as `*id=Label*`; `custom=Custom` only while it's in use |
 | `picker open\|mode\|type\|click\|state\|ok\|cancel ...` | drives the color picker |
-| `shortcut <name>` | as if the shortcut's keys were pressed (`debug`, `listen`, `subtitle`, `clear`) |
+| `shortcut <name>` | as if the shortcut's keys were pressed (`debug` = show/hide the settings window, `listen`, `subtitle`, `clear`) |
 
 **Plugins and outputs**
 
@@ -66,16 +98,31 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 |---|---|
 | `plugins` | every plugin found: `<name> engine\|output <version>`, or `<name> REJECTED <why>` |
 | `plugin-setting <plugin> <key> [<value>]` | reads or sets a field on a plugin's page, as the page would |
-| `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings" |
+| `plugin-field <plugin> <key>` | how a field is described: `ok type=.. \| label=.. \| description=.. \| group=.. \| unit=.. \| style=number\|slider \| depends_on=.. \| primary=0\|1 \| advanced=0\|1 \| choices=a;b \| labels=A;B \| filter=..` |
+| `plugin-info <plugin>` | a loaded plugin's plain name, description and icon: `ok display_name=.. \| description=.. \| icon=E8BD` |
+| `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings"; `subtitles` for the Subtitles page |
+| `keys <plugin> <key>` | a shortcut's "Change", as if clicked: its key chips take the next keys and the button says Cancel: `ok capturing button=Cancel` (`settings-key esc` cancels, `back` clears) |
+| `dropdown <row>` | how the drop-down on a row (its label, any case) of the settings page shown is drawn: `ok box=<height> item=<list item height> visible=<items before the list scrolls> owner-drawn\|native picked=<its text>`, heights at 100 % |
+| `scroll <row\|top\|bottom>` | scrolls the settings page shown so a row (its label, any case) is at the top, or to an end, for screenshots of what's below the fold: `ok scrolled=<row>` |
+| `warning [set <id>\|<title>\|<text>\|<action>[\|<details>] \| clear <id> \| click \| close \| details]` | the current warning (`ok <id> \| <title> \| <text> \| <action>` or `ok none`), shown on Home's bar until it's fixed, red for `listen` and `model` (R-TP0 can't listen), yellow for the rest; `set` and `clear` as the app does (`details`: the technical reason, folded under the bar's "Details"), `click`, `close` and `details` press the bar's button, ✕ and "Details" (`page home` then adds `details: <text>`) |
+| `page <plugin\|home\|speech model\|subtitles\|outputs>` | the rows the plugin's page (or Home, Speech model, Subtitles, "Where subtitles go") shows now, top to bottom: `ok <group> › <label>: <controls> \| ...`; a nested row starts with two spaces; controls are toggle, dropdown, slider, edit, number, text, path, button, drawn, control; on Subtitles, `block: <name>` for the preview and `cards: A* \| B` for the style cards (`*` the picked one) |
+| `dialog-check` | makes a folder dialog on the dialogs' own thread without showing it: `ok dialog=made\|failed thread=sta main=mta\|none`; the main thread must not be `sta`, or a lost audio device can't be reopened |
+| `about [link <name>\|autostart [on\|off]\|details\|copy\|run-setup]` | the About and help page: no argument, its rows as `page` lists them; `link <whats-new\|guide\|notices\|log-folder>` where that link leads (it opens nothing); `autostart` reads or sets Start with Windows (with `--settings-dir` a test key, never Windows' Run key); `details` what Copy details copies, its lines joined by ` \| `; `copy` copies it to the clipboard as the button does; `run-setup` presses Set up again's Start (opens the first run) |
+| `report [show\|close\|type "<text>"\|expand on\|off\|copy\|url ["<text>"]]` | the Report a problem window: no argument (and after `show`, `type`, `expand`, `copy`), `ok visible=0\|1 continue=on\|off \| <its rows as page lists them>` (`continue` also says whether Copy the report can be pressed; the line under the buttons, when there is one, is the last row); `show` opens it empty with the details folded, `type` fills What went wrong, `expand` opens or folds What's sent with it, `close` is Cancel. `copy` is Copy the report: it puts What went wrong and the details on the clipboard under their headings, whole, and the line under the buttons says "Copied. …" until the text changes; while the link can't hold it all, that line says so (and, once copied, "Copied, all of it. …"). `url` is the URL Continue on GitHub would open (it opens nothing); `url "<text>"` makes one for that text without the window: the bug form (`template=bug.yml`) with `title` (the first line, at most 80 characters), `version`, `what` and `details` (Copy details' text, Home's open warning on top) filled in by field id, percent-encoded, at most 6144 characters (the settings are cut first, ending in "(settings shortened)") |
+| `plugins-page [info\|advanced on\|off\|toggle <output> on\|off\|link <name>]` | the Plugins page: no argument, its rows as `page` lists them (`intro: ...` first); `info` the error bar for plugins that didn't load, its lines joined by ` \| `; `advanced` shows or hides Details; `toggle` switches an output as its row's toggle does; `link <plugin\|theme:<name>\|folder>` where that row leads (a settings page's name, or the plugins folder; it opens nothing) |
 | `plugin-test <engine>` | loads and runs an engine once on a second of silence: the whole ABI round trip |
 | `outputs` | every output: name, version, status |
-| `output <name> on\|off` | turns an output on or off |
+| `output <name> on\|off` | turns an output on or off, as its switch on "Where subtitles go" does |
+| `setups` | every ready-made setup (issue #80), in the order the app shows them: `<id> <name>: <description>`, `*` before the one in use; `custom` (My own settings) is last |
+| `setup [<id>]` | the setup in use (`custom` when the settings match none); with an id, applies it (source, outputs, detection; Meetings and calls also turns on Saving) and replies with the one in use after |
+| `home-setup` | what Home's "Use R-TP0 for" shows now (`ok Games and videos`), as drawn, without working it out again: it must always match `setup` |
 
 **Audio and engines**
 
 | Command | Reply, what it does |
 |---|---|
-| `devices` | the Input tab's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
+| `devices` | the Home page's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
+| `models` | every engine's model catalog and the graphics card, one JSON line: `ok {"gpu":{"name","total_bytes","free_bytes"} or null,"models":[{"engine","name","download_bytes","vram_bytes","license","on_disk"}]}`. `vram_bytes` is the graphics memory the model needs while transcribing (measured, issue #21); `free_bytes` is what Windows lets this process still use |
 | `fetch [state]` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done <model>, verified (SHA-256)`, `cancelled`, `err <why>` |
 | `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (its `.part` file is removed: the next one starts over) |
 | `model <engine> <model path>` | loads a model |
