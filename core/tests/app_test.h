@@ -62,12 +62,14 @@ inline bool log_has(const std::string& pattern) { return std::regex_search(run_l
 inline PROCESS_INFORMATION g_proc{};
 inline std::wstring g_settings;  // the running app's settings folder
 
-// Runs the app, on port() unless args name a port; returns its exit code if it ends within ms, else STILL_ACTIVE (it's
-// then the running app).
+// Runs the app, on port() unless args name a port, in English unless they name a language; returns its exit code if it
+// ends within ms, else STILL_ACTIVE (it's then the running app).
 inline DWORD launch(const std::wstring& args, DWORD ms) {
     bool own = port() != IPC_PORT && args.rfind(L"--ipc-port ", 0) != 0;
-    std::wstring line =
-        L"\"" + build_dir() + L"\\r-tp0.exe\" " + (own ? L"--ipc-port " + std::to_wstring(port()) + L" " : L"") + args;
+    bool english = args.find(L"--lang ") == std::wstring::npos && args.find(L"--send ") == std::wstring::npos;
+    std::wstring line = L"\"" + build_dir() + L"\\r-tp0.exe\" " +
+                        (own ? L"--ipc-port " + std::to_wstring(port()) + L" " : L"") + args +
+                        (english ? L" --lang en" : L"");
     STARTUPINFOW si{sizeof si};
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return 9999;
