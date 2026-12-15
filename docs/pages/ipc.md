@@ -124,7 +124,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | `devices` | the Home page's sources (grouped by driver: `WASAPI: Output: X`, `WASAPI: Microphone: X`, `DirectSound: Microphone: X`, `MME: Microphone: X`), local models and downloadable ones |
 | `models` | every engine's model catalog and the graphics card, one JSON line: `ok {"gpu":{"name","total_bytes","free_bytes"} or null,"models":[{"engine","name","download_bytes","vram_bytes","license","on_disk"}]}`. `vram_bytes` is the graphics memory the model needs while transcribing (measured, issue #21); `free_bytes` is what Windows lets this process still use |
 | `fetch [state]` | the model download: `idle`, `downloading <model>: <n>% of <MB> MB, <rate> MB/s, about <time> left`, `done <model>, verified (SHA-256)`, `cancelled`, `err <why>` |
-| `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (its `.part` file is removed: the next one starts over) |
+| `fetch start <model>`, `fetch cancel` | downloads a catalog model by its name (`echo-tiny`; listening isn't started), or cancels the download (what it got stays, as `<file>.part` and its record `<file>.part.json`: the next `fetch start` goes on there, or starts over if it can't and says why on the pill) |
 | `model <engine> <model path>` | loads a model |
 | `transcribe <engine> <audio file>` | runs a file through the engine as one clip: `ok language=.. text=..` |
 | `detect <engine> <audio file>` | runs a file through the whole pipeline, detector included (as r-tp0-bench does) |
