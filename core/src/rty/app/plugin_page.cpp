@@ -306,8 +306,10 @@ void PluginPage::show(Row& row) {
         [[fallthrough]];
     case Field::Type::Text:
     case Field::Type::Choice:
-    case Field::Type::Folder:
         SetWindowTextW(row.control, widen(row.value).c_str());
+        break;
+    case Field::Type::Folder:
+        SetWindowTextW(row.control, row.value.empty() ? L"No folder chosen" : widen(row.value).c_str());
         break;
     case Field::Type::File:
         SetWindowTextW(row.control, row.value.empty() ? L"No file chosen" : widen(row.value).c_str());

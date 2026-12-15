@@ -24,7 +24,7 @@ struct OutputLabel {
 };
 
 /// The "Where subtitles go" page (issue #79, design #54): a row per output with its plain name, what it does, its
-/// on/off switch and a › to its settings page; an output that couldn't start says why at the top. Built with the
+/// on/off switch and a › to its settings page; an output that couldn't start is named at the top. Built with the
 /// page kit (controls.h); the router does the switching.
 class OutputsPage {
 public:
@@ -52,7 +52,7 @@ public:
     /// Follows a theme change.
     /// @param palette The new colors.
     void set_palette(const Palette& palette) { view_.set_palette(palette); }
-    /// Shows the router's state again: the switches, and why an output couldn't start.
+    /// Shows the router's state again: the switches, and which outputs couldn't start.
     void refresh();
     /// For IPC `output`: turns an output on or off as its switch does.
     /// @param name The output's name.
