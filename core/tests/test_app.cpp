@@ -1678,6 +1678,22 @@ static void test_dropdown_under_a_resting_mouse() {
     SendMessageW(m.box, CB_SHOWDROPDOWN, FALSE, 0);
 }
 
+// Back disables itself on the first page: the keyboard goes to the menu, not nowhere.
+static void test_back_keeps_the_keyboard() {
+    start_app("back-focus");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    HWND back = nullptr, wnd = app_window(L"rty-settings");
+    while ((back = FindWindowExW(wnd, back, L"Button", L"Back")) && !IsWindowEnabled(back)) {}
+    TEST_ASSERT_NOT_NULL(back);
+    SendMessageW(back, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(5, 5));  // the keyboard goes there
+    EXPECT("ok focus=Back", "settings-focus");
+    SendMessageW(back, WM_LBUTTONUP, 0, MAKELPARAM(5, 5));
+    EXPECT("ok page=home", "settings-page");
+    TEST_ASSERT_FALSE(IsWindowEnabled(back));
+    EXPECT("ok focus=Navigation", "settings-focus");
+}
+
 // A drop-down's list is there at once: with Windows' slide its outline shows first, and opening takes about 170 ms.
 static void test_dropdown_opens_at_once() {
     start_app("dropdown-opens");
@@ -1896,6 +1912,7 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
               RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons);
               RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept); RUN_TEST(test_dropdown_opens_at_once);
-              RUN_TEST(test_dropdown_keys); RUN_TEST(test_dropdown_under_a_resting_mouse); RUN_TEST(test_pages_repaint);
+              RUN_TEST(test_dropdown_keys); RUN_TEST(test_dropdown_under_a_resting_mouse);
+              RUN_TEST(test_back_keeps_the_keyboard); RUN_TEST(test_pages_repaint);
               RUN_TEST(test_other_windows_repaint); RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
               RUN_TEST(test_picking_the_open_page_repaints_nothing); RUN_TEST(test_pages_change_without_flicker);)
