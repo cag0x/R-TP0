@@ -17,7 +17,7 @@ DOCS_PORT ?= 8000
 help:
 	@sed -n 's/^## //p' $(MAKEFILE_LIST)
 
-## build: the app, r-tp0-bench, the tests and the plugins in plugins/ (configures BUILD the first time)
+## build: the app, r-tp0-bench, the tests, the plugins in plugins/ and the examples (configures BUILD the first time)
 build: $(BUILD)/build.ninja
 	cmake --build $(BUILD)
 
