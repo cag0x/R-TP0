@@ -485,8 +485,14 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
                 "Downloading the speech model · " + std::to_string(percent) + "%" + (left.empty() ? "" : " · " + left),
                 0, total ? float(got) / float(total) : -1);
         };
+        auto begun = [&](uint64_t from, const std::string& over) {
+            if (from) LOG_INFO(g_log, "going on with the download of %s at %d MB", m.name.c_str(), int(from >> 20));
+            if (over.empty()) return;
+            LOG_INFO(g_log, "the download of %s starts over: %s", m.name.c_str(), over.c_str());
+            post_pill(hwnd, PillKind::Info, "The download starts over: " + over);
+        };
         std::string why;
-        rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why);
+        rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why, begun);
         PostMessageW(hwnd, WM_FETCH_DONE, 0,
                      (LPARAM) new std::string(why.empty() ? "" : "Couldn't download the model " + m.name + ": " + why));
         // The pill words it for people; IPC `fetch` and the log keep the model's name.
@@ -494,8 +500,7 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
     return true;
 }
 
-/// Stops the download, if one runs: waits for its thread (its .part file is removed) and says so on the subtitle.
-/// shortcut: always starts over next time; resuming the .part is issue #58.
+/// Stops the download, if one runs: waits for its thread and says so on the subtitle. The next one goes on there.
 /// @param hwnd The subtitle window.
 /// @return False if nothing was downloading.
 static bool cancel_fetch(HWND hwnd) {
@@ -3217,7 +3222,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     KillTimer(hwnd, LINGER_TIMER);
     KillTimer(hwnd, DEVICE_TIMER);
     g_on_screen = nullptr;
-    g_fetch_stop = true;  // a download in progress gives up; its .part file is removed
+    g_fetch_stop = true;  // a download in progress gives up; the next one goes on there
     if (g_fetch.joinable()) g_fetch.join();
     pipeline.stop();
     debug.set_outputs(nullptr);

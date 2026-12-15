@@ -34,17 +34,26 @@ private:
 };
 
 /// Fetches url into dest: written to dest + ".part", checked against sha256 (lowercase hex), then renamed, so dest is
-/// only ever a whole, checked file. false: why says what failed, and nothing is left behind. progress(got, total)
-/// at least 5 times a second (total 0 if the server didn't say); stop set: gives up, why is "stopped".
+/// only ever a whole, checked file. false: why says what failed; stop set: gives up, why is "stopped".
+///
+/// What a stopped or broken-off download (or a killed app) got stays in the .part file, and dest + ".part.json" says
+/// which ranges of it are in, so the next fetch to dest goes on there. It starts over when the server has no byte
+/// ranges, when the file there is another one (its size, ETag or Last-Modified, or the sha256 asked for) and when the
+/// .part or its record is damaged. Both files are removed once the file is in, when it turns out damaged and when the
+/// disk is full.
 /// @param url Where to fetch it from.
 /// @param sha256 The file's SHA-256, lowercase hex.
 /// @param dest Where to put it.
-/// @param progress Called as progress(got, total) at least 5 times a second, on the calling thread.
+/// @param progress Called as progress(got, total) at least 5 times a second, on the calling thread (total 0 if the
+///        server didn't say); got includes what was there already.
 /// @param stop Set it to give up.
 /// @param why What failed, when it failed.
+/// @param begun Called once before the first byte as begun(from, over): the bytes there already, and why an earlier
+///        download starts over, "" if it doesn't.
 /// @return True if dest is in place and checked.
 bool fetch(const std::string& url, const std::string& sha256, const std::wstring& dest,
-           const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why);
+           const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why,
+           const std::function<void(uint64_t, const std::string&)>& begun = nullptr);
 
 /// A download's rate over the last few seconds: reacts to changes without jumping with every read.
 class Rate {

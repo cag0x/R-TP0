@@ -53,6 +53,9 @@ public:
     int port = 0;
     std::atomic<bool> corrupt{false};  // byte size/2 is sent changed
     std::atomic<int> gets{0};          // GET requests so far
+    std::atomic<uint64_t> asked{0};    // the bytes they asked for
+    std::atomic<bool> page{false};     // a GET gets a web page instead, as from a hotel network's login
+    std::atomic<int> version{1};       // its ETag: another number, another file
 
 private:
     void serve(SOCKET c) {
@@ -61,6 +64,14 @@ private:
         for (int n; head.find("\r\n\r\n") == std::string::npos && (n = recv(c, buf, sizeof buf, 0)) > 0;)
             head.append(buf, n);
         bool get = head.rfind("GET ", 0) == 0;
+        if (get && page) {
+            std::string html(3000, '<');
+            html = "HTTP/1.1 200 OK\r\nContent-Length: 3000\r\nConnection: close\r\n\r\n" + html;
+            send(c, html.data(), int(html.size()), 0);
+            shutdown(c, SD_SEND);
+            closesocket(c);
+            return;
+        }
         uint64_t from = 0, to = size_ - 1;
         bool ranged = false;
         if (size_t r = head.find("Range: bytes="); ranges_ && r != std::string::npos) {
@@ -70,13 +81,14 @@ private:
         }
         std::string reply = std::string(ranged ? "HTTP/1.1 206 Partial Content" : "HTTP/1.1 200 OK") +
                             "\r\nContent-Length: " + std::to_string(to - from + 1) +
-                            (ranges_ ? "\r\nAccept-Ranges: bytes" : "") +
+                            (ranges_ ? "\r\nAccept-Ranges: bytes" : "") + "\r\nETag: \"" + std::to_string(version) +
+                            "\"" +
                             (ranged ? "\r\nContent-Range: bytes " + std::to_string(from) + "-" + std::to_string(to) +
                                           "/" + std::to_string(size_)
                                     : "") +
                             "\r\nConnection: close\r\n\r\n";
         bool ok = send(c, reply.data(), int(reply.size()), 0) == int(reply.size());
-        if (get) ++gets;
+        if (get) ++gets, asked += to - from + 1;
         const uint64_t chunk = 16 * 1024;
         std::vector<char> out(chunk);
         for (uint64_t at = from; ok && get && at <= to && !stop_; at += chunk) {
