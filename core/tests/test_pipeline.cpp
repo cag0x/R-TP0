@@ -95,6 +95,36 @@ static void test_posted_result_is_dropped() {
     TEST_ASSERT_EQUAL_STRING("", shown(p).c_str());
 }
 
+// A result's times are its clip's, in the audio stream: not the engine's own, which count from the clip's start.
+static void test_result_times() {
+    struct Timed : rty::models::Engine {
+        std::atomic<int> samples{0};
+        bool load(const std::wstring&) override { return true; }
+        void process(const float*, size_t count, std::vector<rty::models::Result>& out) override {
+            samples = (int)count;
+            rty::models::Result r;
+            r.text = "clip";
+            r.end_ms = 300;
+            out.push_back(r);
+        }
+    } engine;
+    Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
+    start(p, engine);
+    for (long long after : {0, 4000}) {  // talk() is 4 s long
+        engine.samples = 0;
+        hear(p);
+        TEST_ASSERT_TRUE(becomes([&] { return engine.samples > 0; }) && p.wait_idle(10000));
+        std::unique_ptr<rty::models::Result> r;
+        TEST_ASSERT_TRUE(becomes([&] {  // other messages say that the device is gone
+            MSG msg;
+            if (PeekMessageW(&msg, g_wnd, WM_RESULT, WM_RESULT, PM_REMOVE)) r.reset((rty::models::Result*)msg.lParam);
+            return r && (r->flags & rty::models::RESULT_FINAL);
+        }));
+        TEST_ASSERT_TRUE(r->start_ms >= after && r->start_ms <= after + 1000);
+        TEST_ASSERT_EQUAL(engine.samples / 16, r->end_ms - r->start_ms);
+    }
+}
+
 static void test_start_again_while_busy() {
     BusyEngine engine;
     Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
@@ -120,6 +150,7 @@ int main(int argc, char** argv) {
     UNITY_BEGIN();
     RUN_TEST(test_stop_does_not_wait_for_the_engine);
     RUN_TEST(test_posted_result_is_dropped);
+    RUN_TEST(test_result_times);
     RUN_TEST(test_start_again_while_busy);
     return UNITY_END();
 }
