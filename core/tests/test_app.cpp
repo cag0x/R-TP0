@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include "app_test.h"
+#include "rty/core/audio_file.h"
+#include "talk.h"
 #include "rty/app/pill.h"
 #include "rty/plugins/plugin_api.h"
 
@@ -395,14 +397,15 @@ static void test_stop_while_transcribing() {
         TEST_ASSERT_LESS_THAN_MESSAGE(2000, (int)(GetTickCount64() - t), command.c_str());
         return reply;
     };
-    auto feed = [] {
-        EXPECT("ok running=1",
-               "live feed " + rty::narrow(app_test::root_dir()) + "\\plugins\\whisper\\whisper.cpp\\samples\\jfk.wav");
+    std::string wav = tmp("app-talk.wav"), why;
+    auto feed = [&] {
+        EXPECT("ok running=1", "live feed " + wav);
         for (int i = 0; i < 50 && send("live state").find("clips=1") == std::string::npos; ++i) Sleep(100);
         EXPECT_HAS("clips=1 results=0", "live state");
     };
     SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", "6000");
-    start_app("stop-busy");
+    start_app("stop-busy");  // makes the tmp folder
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::write_wav(rty::widen(wav), talk(), why), why.c_str());
     SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", nullptr);
     EXPECT("ok running=1", "live start echo-engine");
     feed();
@@ -415,6 +418,22 @@ static void test_stop_while_transcribing() {
     feed();
     EXPECT("ok", "quit");
     TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(4500), "quitting waits for the engine");
+    EXPECT_LOG("exiting without waiting for the engine");
+}
+
+// Quitting while a model loads doesn't wait for the load either.
+static void test_quit_while_loading() {
+    std::wstring models = app_test::build_dir() + L"\\tmp\\app-quit-loading-models";
+    std::filesystem::create_directories(models);
+    TEST_ASSERT_TRUE(app_test::write_file(models + L"\\echo-tiny.bin", "x"));
+    SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", "15000");
+    start_app("quit-loading", false, L"test-plugins", L"--models-dir \"" + models + L"\"");
+    SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", nullptr);
+    EXPECT("ok model=echo-tiny.bin", "plugin-setting input model echo-tiny.bin");
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    Sleep(500);  // applied a moment later; the log line below says that it was loading
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(4500), "quitting waits for the load");
     EXPECT_LOG("exiting without waiting for the engine");
 }
 
@@ -1360,11 +1379,11 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
               RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_stop_while_transcribing);
-              RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
-              RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_home_page); RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_quit_while_loading); RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc);
+              RUN_TEST(test_subtitle_style); RUN_TEST(test_themes); RUN_TEST(test_style_presets);
+              RUN_TEST(test_subtitle_borders); RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting);
+              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
+              RUN_TEST(test_log_levels); RUN_TEST(test_home_page); RUN_TEST(test_home_warning);
+              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
+              RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons);
+              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)

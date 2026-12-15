@@ -196,6 +196,7 @@ static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
 static std::string g_fetch_state = "idle";        ///< for IPC `fetch`: idle, downloading ..., done ..., cancelled, err
 static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, load_key()
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
+static std::atomic<bool> g_load_busy{false};      ///< g_load is still at it
 /// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
 static const UINT WM_PLUGIN_FIELD = WM_APP + 15;
 static const UINT WM_RESULT_DELIVER = WM_APP + 16;  ///< lParam: a models::Result* the IPC proxy handed back
@@ -818,9 +819,11 @@ static void apply_input(HWND hwnd) {
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
         g_loaded_model.clear();
         pill(hwnd, PillKind::Progress, "Loading the speech model…");
+        g_load_busy = true;
         g_load = std::thread([hwnd, engine, path = *model, loaded] {
             g_pipeline->wait_idle();  // a clip from before may still be in the engine
             bool ok = engine->load(path);
+            g_load_busy = false;
             PostMessageW(hwnd, WM_MODEL_LOADED, ok, (LPARAM) new std::string(loaded));
         });
         return;
@@ -3220,13 +3223,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     debug.set_outputs(nullptr);
     router.on_switch = nullptr;  // quitting isn't the user turning outputs off
     router.stop_all();           // a transcript is written to its end
-    // The engine can't be interrupted, and a slow one holds its clip for half a minute: meanwhile R-TP0 couldn't be
-    // started again. Everything is saved by now, so Windows ends it and frees the graphics memory.
-    if (!pipeline.wait_idle(2000)) {
+    // The engine can't be interrupted, in a clip or in a load, and a slow one takes half a minute: meanwhile R-TP0
+    // couldn't be started again. Everything is saved by now, so Windows ends it and frees the graphics memory.
+    auto engine_busy = [&pipeline] { return g_load_busy || !pipeline.wait_idle(0); };
+    for (auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+         engine_busy() && std::chrono::steady_clock::now() < end;)
+        Sleep(10);
+    if (engine_busy()) {
         LOG_INFO(g_log, "exiting without waiting for the engine");
         TerminateProcess(GetCurrentProcess(), 0);
     }
-    if (g_load.joinable()) g_load.join();  // a load can't be stopped: wait for it, before the plugin goes
+    if (g_load.joinable()) g_load.join();
     g_pipeline = nullptr;
     g_router = nullptr;
     debug.clear_plugin_pages();

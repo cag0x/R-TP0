@@ -3,9 +3,9 @@
 #include "rty/app/pipeline.h"
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <vector>
 #include "rty_test.h"
+#include "talk.h"
 
 using rty::app::Pipeline;
 using Clock = std::chrono::steady_clock;
@@ -39,18 +39,6 @@ static bool becomes(F done) {
 
 static int ms_since(Clock::time_point t) {
     return (int)std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t).count();
-}
-
-// 1 s of near silence, 1 s of syllables, 2 s of near silence: one clip.
-static std::vector<float> talk() {
-    std::vector<float> s(16000 * 4);
-    uint32_t seed = 1;
-    for (size_t i = 0; i < s.size(); ++i) {
-        seed = seed * 1664525 + 1013904223;
-        s[i] = 0.0005f * ((seed >> 8) / 8388608.0f - 1);
-        if (i >= 16000 && i < 32000 && i % 4000 < 2400) s[i] += 0.2f * (float)std::sin(0.3927 * (double)i);
-    }
-    return s;
 }
 
 // Listens to a device that doesn't exist: the audio comes from hear_for_test() only.
