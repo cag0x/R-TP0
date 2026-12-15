@@ -425,6 +425,9 @@ private:
     /// A multi-line text box's procedure: paints its placeholder while it's empty.
     /// @subclassproc
     static LRESULT CALLBACK area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
+    /// A slider's procedure: the mouse wheel scrolls the page, it doesn't move the slider.
+    /// @subclassproc
+    static LRESULT CALLBACK slider_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
     /// Draws a toggle (custom draw).
     /// @param draw The control's custom draw.
     /// @return What custom draw returns.

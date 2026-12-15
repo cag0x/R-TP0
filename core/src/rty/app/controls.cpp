@@ -272,6 +272,7 @@ HWND Page::add_slider(RowId row, int min, int max, int value, std::function<std:
                       std::function<void(int)> changed) {
     Control c;
     c.wnd = make(TRACKBAR_CLASSW, text_of(rows_[row].label), WS_TABSTOP | TBS_NOTICKS | TBS_HORZ);
+    SetWindowSubclass(c.wnd, slider_proc, 2, (DWORD_PTR)this);
     SendMessageW(c.wnd, TBM_SETRANGEMIN, FALSE, min);
     SendMessageW(c.wnd, TBM_SETRANGEMAX, FALSE, max);
     SendMessageW(c.wnd, TBM_SETPAGESIZE, 0, std::max(1, (max - min) / 10));
@@ -282,6 +283,12 @@ HWND Page::add_slider(RowId row, int min, int max, int value, std::function<std:
     c.text = std::move(text);
     c.picked = std::move(changed);
     return add(row, std::move(c));
+}
+
+LRESULT CALLBACK Page::slider_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, slider_proc, id);
+    if (msg == WM_MOUSEWHEEL) return SendMessageW(((Page*)ref)->wnd_, msg, wp, lp);
+    return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
 void Page::slider_moved(HWND slider) {
@@ -1654,6 +1661,9 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
             TrackMouseEvent(&track);
             InvalidateRect(hwnd, nullptr, FALSE);
         }
+        break;
+    case WM_MOUSEWHEEL:  // closed, it would pick the next item: the page scrolls instead
+        if (!SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0)) return SendMessageW(self->wnd_, msg, wp, lp);
         break;
     case WM_MOUSELEAVE:
         if (c) {

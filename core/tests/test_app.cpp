@@ -1422,6 +1422,56 @@ static void test_pages_repaint() {
     TEST_ASSERT_TRUE_MESSAGE(stale.empty(), stale.c_str());
 }
 
+// The mouse wheel over a page's control scrolls the page: it never changes a setting (a closed drop-down and a slider
+// take the wheel themselves).
+static void test_wheel_changes_no_setting() {
+    start_app("wheel");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = settings_hwnd();
+    TEST_ASSERT_NOT_NULL(wnd);
+    SetWindowPos(wnd, nullptr, 0, 0, 1000, 480, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);  // the page has to scroll
+    EXPECT("ok page=echo output", "settings-page echo output");
+    auto settings = [] {
+        std::string all;
+        for (const char* key : {"prefix", "mood", "pause_ms", "repeat"})
+            all += send(std::string("plugin-setting echo-output ") + key) + "\n";
+        return all;
+    };
+    EXPECT("ok repeat=4", "plugin-setting echo-output repeat 4");  // off its end, so it could go either way
+    const std::string before = settings();
+    std::vector<HWND> controls;
+    EnumChildWindows(
+        wnd,
+        [](HWND w, LPARAM out) {
+            wchar_t cls[32] = L"", above[32] = L"";
+            GetClassNameW(w, cls, 32);
+            GetClassNameW(GetParent(w), above, 32);
+            bool takes = !_wcsicmp(cls, L"ComboBox") || !_wcsicmp(cls, L"Edit") || !_wcsicmp(cls, L"msctls_trackbar32");
+            if (takes && IsWindowVisible(w) && !wcscmp(above, L"rty-page")) ((std::vector<HWND>*)out)->push_back(w);
+            return TRUE;
+        },
+        (LPARAM)&controls);
+    TEST_ASSERT_EQUAL_MESSAGE(4, controls.size(), "the text box, two drop-downs and the slider");
+    auto top = [](HWND w) {
+        RECT r;
+        GetWindowRect(w, &r);
+        return r.top;
+    };
+    for (HWND w : controls) {
+        EXPECT("ok", "scroll top");
+        wchar_t cls[32] = L"";
+        GetClassNameW(w, cls, 32);
+        const std::string over = rty::narrow(cls);
+        const LONG at = top(w);
+        SendMessageW(w, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);  // each way: one would undo the other
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(before.c_str(), settings().c_str(), over.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(top(w) < at, ("the page didn't scroll over " + over).c_str());
+        SendMessageW(w, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(before.c_str(), settings().c_str(), over.c_str());
+        TEST_ASSERT_EQUAL(at, top(w));
+    }
+}
+
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_navigation);
               RUN_TEST(test_compat_win10); RUN_TEST(test_message_pill); RUN_TEST(test_tray);
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
@@ -1434,4 +1484,4 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
               RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
               RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);
-              RUN_TEST(test_pages_repaint);)
+              RUN_TEST(test_pages_repaint); RUN_TEST(test_wheel_changes_no_setting);)
