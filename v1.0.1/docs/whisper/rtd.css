@@ -1,0 +1,223 @@
+/* Read the Docs' layout and colors on doxygen-awesome-css (2.3.4, for Doxygen 1.9): the variables it offers first,
+   then the parts docs/rtd.js adds (breadcrumb bar, captions, Previous/Next, versions flyout, banner). Light, then
+   dark (html.dark-mode: the light/dark switch, or the system's setting until it is used). */
+html {
+    --side-nav-fixed-width: 300px;  /* = TREEVIEW_WIDTH in docs/Doxyfile */
+    --top-height: 150px;
+    --rtd-side: #343131;
+    --rtd-side-text: #d9d9d9;
+    --rtd-side-muted: #9b9b9b;
+    --rtd-side-hover: #4e4a4a;
+    --rtd-side-current: #fcfcfc;
+    --rtd-side-current-text: #404040;
+    --rtd-side-sub: #e3e3e3;
+    --rtd-side-sub-text: #404040;
+    --rtd-top: #1468d0;
+    --rtd-caption: #55a5d9;
+    --rtd-flyout: #272525;
+    --rtd-flyout-accent: #27ae60;
+    --rtd-code-text: #c7254e;
+    --rtd-banner: #fff4ce;
+
+    --primary-color: #1468d0;
+    --primary-dark-color: #0f4f9e;
+    --primary-light-color: #5a9be6;
+    --page-background-color: #fcfcfc;
+    --page-foreground-color: #404040;
+    --page-secondary-foreground-color: #6a6a6a;
+    --separator-color: #e1e4e5;
+    --font-family: Lato, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --font-family-monospace: "Cascadia Mono", Consolas, "Liberation Mono", ui-monospace, monospace;
+    --side-nav-background: var(--rtd-side);
+    --side-nav-foreground: var(--rtd-side-text);
+    --side-nav-arrow-opacity: 0.6;
+    --searchbar-background: #fff;
+    --searchbar-foreground: #404040;
+    --code-background: #fff;
+    --code-foreground: var(--rtd-code-text);
+    --fragment-background: #f8f8f8;
+    --fragment-foreground: #333;
+    --tablehead-background: #f0f0f0;
+    --odd-color: #f3f6f6;
+    --note-color: #e7f2fa;
+    --note-color-dark: #6ab0de;
+    --warning-color: #ffedcc;
+    --warning-color-dark: #f0b37e;
+}
+
+html.dark-mode {
+    --rtd-side: #17191c;
+    --rtd-side-text: #c9ccd1;
+    --rtd-side-muted: #8b9098;
+    --rtd-side-hover: #24282d;
+    --rtd-side-current: #262a30;
+    --rtd-side-current-text: #ffffff;
+    --rtd-side-sub: #1f2226;
+    --rtd-side-sub-text: #c9ccd1;
+    --rtd-top: #0f3f7c;
+    --rtd-caption: #6cb6ff;
+    --rtd-flyout: #101214;
+    --rtd-flyout-accent: #7ee787;
+    --rtd-code-text: #ff9e8a;
+    --rtd-banner: #3a3320;
+
+    --primary-color: #6cb6ff;
+    --primary-dark-color: #9ccbff;
+    --primary-light-color: #3d7ab8;
+    --page-background-color: #1e2126;
+    --page-foreground-color: #d4d7dc;
+    --page-secondary-foreground-color: #9aa0a8;
+    --separator-color: #353a41;
+    --searchbar-background: #2b2f36;
+    --searchbar-foreground: #d4d7dc;
+    --code-background: #2b2f36;
+    --fragment-background: #15171a;
+    --fragment-foreground: #e1e4e8;
+    --tablehead-background: #262a30;
+    --odd-color: #22262b;
+    --note-color: #1d2b3a;
+    --note-color-dark: #3d7ab8;
+    --warning-color: #3a2e1a;
+    --warning-color-dark: #b8862f;
+}
+
+/* The sidebar's top band: logo, name, version, search. */
+#top, #titlearea { background: var(--rtd-top) !important; }
+#projectname, #projectnumber { color: #fff !important; }
+#projectbrief { color: rgba(255, 255, 255, .8) !important; }
+#projectlogo img { width: 40px; height: 40px; max-height: none; }
+#MSearchBox { border: 1px solid #2472c8; }
+
+/* The tree: Read the Docs' dark sidebar, groups as captions, the current page in white. */
+#side-nav, #nav-tree { background: var(--rtd-side) !important; }
+#nav-tree a { color: var(--rtd-side-text) !important; }
+#nav-tree .item:hover { background: var(--rtd-side-hover); }
+#nav-tree .selected { background: var(--rtd-side-current) !important; }
+#nav-tree .selected a { color: var(--rtd-side-current-text) !important; font-weight: 700; }
+#nav-tree .selected::after { display: none; }
+#nav-tree li.rtd-opened > ul { background: var(--rtd-side-sub); }
+#nav-tree li.rtd-opened > ul a { color: var(--rtd-side-sub-text) !important; }
+#nav-tree li.rtd-opened > ul .item:hover { background: transparent; text-decoration: underline; }
+#nav-tree-contents > ul > li > div.item { display: none; }  /* the tree's root: the logo above stands for it */
+#nav-tree-contents > ul > li > ul > li.rtd-caption > div.item {
+    margin-top: 14px;
+    pointer-events: none;
+}
+#nav-tree-contents > ul > li > ul > li.rtd-caption > div.item a {
+    color: var(--rtd-caption) !important;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+#nav-tree-contents li.rtd-caption > div.item .arrow { visibility: hidden; }
+#nav-tree { padding-bottom: 44px; }
+.ui-resizable-e { background: transparent !important; }
+
+/* Above the page: the breadcrumb and the GitHub link; the older-version banner. */
+.rtd-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 16px;
+    max-width: var(--content-maxwidth);
+    margin: 0 auto;
+    padding: 14px var(--spacing-large) 10px;
+    border-bottom: 1px solid var(--separator-color);
+    font-size: 14px;
+    color: var(--page-secondary-foreground-color);
+}
+.rtd-bar a { color: var(--primary-color); text-decoration: none; }
+.rtd-edit::before { content: "✎ "; }
+.rtd-banner {
+    max-width: var(--content-maxwidth);
+    margin: 12px auto 0;
+    padding: 8px 14px;
+    border-radius: var(--border-radius-small);
+    background: var(--rtd-banner);
+    font-size: 14px;
+}
+.rtd-banner a { color: var(--primary-color); }
+
+/* Inline code: its own background and border (red on white, salmon on dark gray). */
+div.contents p code, div.contents li code, div.contents td code, div.contents dd code {
+    border: 1px solid var(--separator-color);
+    border-radius: 3px;
+    padding: 1px 5px;
+    background: var(--code-background);
+    color: var(--code-foreground);
+}
+div.contents a code, div.contents code a { color: var(--primary-color); }
+
+/* Doxygen's class diagrams are black on white images: a white plate keeps them readable in dark mode. */
+html.dark-mode div.dyncontent img, html.dark-mode div.image img, html.dark-mode .center img {
+    filter: none !important;  /* doxygen-awesome inverts them instead */
+    background: #fff;
+    padding: 8px;
+    border-radius: var(--border-radius-small);
+}
+
+/* Below a page: « Previous / Next ». */
+.rtd-prevnext {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 32px;
+    padding-top: 18px;
+    border-top: 1px solid var(--separator-color);
+}
+.rtd-prevnext a {
+    padding: 8px 14px;
+    border: 1px solid var(--separator-color);
+    border-radius: var(--border-radius-small);
+    color: var(--page-foreground-color);
+    text-decoration: none;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .1);
+}
+.rtd-prevnext a:hover { border-color: var(--primary-color); }
+.rtd-prevnext small { display: block; font-size: 12px; color: var(--page-secondary-foreground-color); }
+.rtd-next { text-align: right; }
+
+/* The versions flyout at the bottom of the sidebar. */
+.rtd-flyout {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    background: var(--rtd-flyout);
+    color: #fcfcfc;
+    font-size: 13px;
+}
+.rtd-flyout-bar {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    padding: 10px 16px;
+    border: 0;
+    background: none;
+    color: var(--rtd-flyout-accent);
+    font: inherit;
+    cursor: pointer;
+}
+.rtd-flyout-list { padding: 6px 16px 12px; border-bottom: 1px solid #444; }
+.rtd-flyout-list dl { margin: 0; }
+.rtd-flyout-list dt { margin-top: 6px; font-size: 12px; color: #808080; }
+.rtd-flyout-list dd { display: inline-block; margin: 2px 10px 0 0; font-size: 13px; }
+#side-nav .rtd-flyout-list a { color: #fcfcfc; }
+.rtd-flyout-list b { color: var(--rtd-flyout-accent); }
+
+/* Doxygen's own breadcrumb at the bottom: rtd.js shows it above the page instead. */
+#nav-path li.navelem { display: none; }
+@media screen and (min-width: 768px) {
+    #doc-content { padding-top: 0; }
+}
+
+/* The footer line under the page. */
+#nav-path li.footer, #nav-path li.footer a { color: var(--page-secondary-foreground-color); }
+@media screen and (max-width: 767px) {  /* a phone: the line wraps and scrolls with the page instead of covering it */
+    #nav-path { position: static; }
+    #doc-content { height: auto !important; overflow: visible !important; }  /* Doxygen sizes it to the window */
+    #nav-path ul { height: auto; overflow: visible; }
+    #nav-path li.footer { float: none; white-space: normal; line-height: 20px; padding: 6px 0; }
+}

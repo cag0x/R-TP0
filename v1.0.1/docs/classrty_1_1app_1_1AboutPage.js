@@ -1,0 +1,26 @@
+var classrty_1_1app_1_1AboutPage =
+[
+    [ "Setup", "structrty_1_1app_1_1AboutPage_1_1Setup.html", "structrty_1_1app_1_1AboutPage_1_1Setup" ],
+    [ "AboutPage", "classrty_1_1app_1_1AboutPage.html#a0a18d4b76758951c09fa4a0e09d87531", null ],
+    [ "~AboutPage", "classrty_1_1app_1_1AboutPage.html#afad0775a3dd3ec744b172f37c621ea28", null ],
+    [ "autostart", "classrty_1_1app_1_1AboutPage.html#ae23d6483bb424c705a5323b4d69fdd66", null ],
+    [ "copy_details", "classrty_1_1app_1_1AboutPage.html#a62e677b18b9d444117f05119339db77b", null ],
+    [ "describe", "classrty_1_1app_1_1AboutPage.html#ae3b7e5e69d4c9ec1802abc6758ed9743", null ],
+    [ "details", "classrty_1_1app_1_1AboutPage.html#a25bde5bfdabfed3e17849097ae7c5ac8", null ],
+    [ "details_note", "classrty_1_1app_1_1AboutPage.html#a9488b2026fab282f8804fa12d3e09cb8", null ],
+    [ "hwnd", "classrty_1_1app_1_1AboutPage.html#a070529ad02560021412e8f97f7a76e91", null ],
+    [ "open", "classrty_1_1app_1_1AboutPage.html#a18d7510faecc29525d19f366420348d6", null ],
+    [ "refresh", "classrty_1_1app_1_1AboutPage.html#ac75f70c44ef154a103b4ecababb589a6", null ],
+    [ "run_setup", "classrty_1_1app_1_1AboutPage.html#a1f6b977a55027a8ed98c77e947477ebe", null ],
+    [ "set_autostart", "classrty_1_1app_1_1AboutPage.html#a34d100d169751107a0594c41739516ba", null ],
+    [ "set_palette", "classrty_1_1app_1_1AboutPage.html#a1afb95fe936323d551e26bd6799677d1", null ],
+    [ "start_text", "classrty_1_1app_1_1AboutPage.html#af1613f4a6fec6db711cdd7746055211e", null ],
+    [ "target", "classrty_1_1app_1_1AboutPage.html#a9a6d9da032b7413cdbf0978c6ce25651", null ],
+    [ "autostart_", "classrty_1_1app_1_1AboutPage.html#a6cbc6de986b1f0f8a226aaf6fcff51d8", null ],
+    [ "details_note_", "classrty_1_1app_1_1AboutPage.html#a688ee95c643a2a413f233696247d4f6f", null ],
+    [ "details_row_", "classrty_1_1app_1_1AboutPage.html#a651a4aacffd2709c7bc719c802216fec", null ],
+    [ "logo_", "classrty_1_1app_1_1AboutPage.html#a212fe40141624445cd581af5c1f1b21d", null ],
+    [ "setup_", "classrty_1_1app_1_1AboutPage.html#a647eec515fc63f0a37f29bd58a27333d", null ],
+    [ "start_row_", "classrty_1_1app_1_1AboutPage.html#a3772d61935cf904235ca517248bb268b", null ],
+    [ "view_", "classrty_1_1app_1_1AboutPage.html#a66665502e6b5578c43d171e209fddbb3", null ]
+];
