@@ -42,9 +42,10 @@ build/r-tp0.exe --debug --settings-dir "$(wslpath -w build/tmp/try)" &
 ```
 
 `--settings-dir` keeps your trial settings away from the real ones in `%APPDATA%\R-TP0`; `--debug` adds the debug
-window with the log. With new settings the window **Set up R-TP0** opens first: go through it, or skip it, press
-Ctrl+Alt+U for the settings window and press Start on its Home page (Ctrl+Alt+L). Either way a speech model is
-downloaded into `%LOCALAPPDATA%\R-TP0\models` if it isn't there yet. Then play something with speech in it.
+window with the log. Press Ctrl+Alt+U for the settings window and press Start on its Home page (Ctrl+Alt+L): a
+speech model is downloaded into `%LOCALAPPDATA%\R-TP0\models` first if none is there. Then play something with speech
+in it. (The first start's window, Set up R-TP0, doesn't open by itself with `--settings-dir`; add `--first-run` to see
+it.)
 
 The app is single-instance. A second start, or another command, talks to the running one over its IPC port:
 

@@ -14,12 +14,12 @@ A plugin is a folder anywhere, with a `CMakeLists.txt` and its sources:
 
 ```
 examples/hello-world/
-    CMakeLists.txt     the build: one rty_add_plugin() line
+    CMakeLists.txt     the build: one rty_add_plugin() call
     hello_world.cpp    the plugin
     plugin.mk          optional: the plugin's own make targets
 ```
 
-The whole build is one line:
+The whole build is one call:
 
 @include hello-world/CMakeLists.txt
 
@@ -58,6 +58,9 @@ next to the app (`PLUGIN_OUT=<folder>` for another place). `make clean-plugin ex
 again. `make build` builds the examples too, into `build/example-plugins`, where the app doesn't look: they are there
 for their tests (`tests/test_examples.cpp`) and never part of a release.
 
+The app loads plugins only when it starts, and Windows doesn't let a build replace a DLL that is in use. So for the
+first build and after every change: quit the app (`build/r-tp0.exe --send quit`), build, and start it again.
+
 ## Try it
 
 Start the app with your trial settings and `--debug` (see @ref getting_started "Getting started"). It loads every DLL in
@@ -76,10 +79,13 @@ The settings window (Ctrl+Alt+U) has a "Hello world" page with the greeting: on 
 subtitles go", which also turns the output on and off, and click Hello world; the Plugins page leads there too. If the
 plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
 
+The greeting is saved: to go through the commands a second time, set it back to Hello first.
+
 ## Make it yours
 
-- **Copy the folder** and rename the plugin in `rty_add_plugin()`. Its name is how the app, the settings and the
-  logs know it: lowercase, with dashes.
+- **Copy the folder** to any place, rename the plugin in `rty_add_plugin()` and delete `plugin.mk` (its target belongs
+  to hello-world). Then build it with `make plugin <path to your folder>`. Its name is how the app, the settings and
+  the logs know it: lowercase, with dashes.
 - **An engine** instead of an output: `KIND engine`, and the object is an rty::models::Engine with load() and
   process(). An engine also defines its model catalog, `rty_plugin_models[]` and `rty_plugin_model_count`, which the
   Speech model page offers for download. `plugins/whisper` is the real one; the @ref plugin_reference "reference" lists
@@ -87,13 +93,15 @@ plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so
 - **A detector or a denoiser**: `KIND detector` (an rty::audio::Detector: where the speech is) or `KIND denoiser`
   (an rty::audio::Denoiser: cleaner audio for the detectors). The test plugins `core/tests/plugins/level_detector`
   and `delay_denoiser` are the smallest ones.
-- **Make targets** of your own go in `plugin.mk` (fetching data, a check): the root Makefile includes it, and
-  `make help` lists its targets. The rules: targets named `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a
-  `## <target>: <what>` line above each target, no `include`, `export` or `override`;
+- **Make targets** of your own go in `plugin.mk` (fetching data, a check): the root Makefile includes the ones in this
+  repository's `plugins/` and `examples/`, and `make help` lists their targets. The rules: targets named
+  `<folder>-<what>`, variables `<FOLDER>_<NAME>`, a `## <target>: <what>` line above each target, no `include`, `export` or `override`;
   `tools/check_plugin_mk.py` checks them. The example's `hello-world-check` builds it and checks the DLL; ctest's
   `build_plugin` test runs it.
-- **Tests:** put them in your plugin's `tests/` folder with rty_unit_test() (see @ref testing "Testing"). A plugin
-  inside this repository goes in `plugins/<name>/`, with its tests in `plugins/<name>/tests/`; CI runs them in a
-  job of their own.
+- **Inside this repository** a plugin goes in `plugins/<name>/`, with its tests in `plugins/<name>/tests/`, written with
+  rty_unit_test() (see @ref testing "Testing"); CI runs them in a job of their own. rty_unit_test() exists only in the
+  repository's own build, so add that folder as `plugins/vrchat-osc/CMakeLists.txt` does, or `make plugin` fails.
+- **Give it to others:** they put the DLL in `%LOCALAPPDATA%\R-TP0\plugins` and restart R-TP0. It loads only in an
+  R-TP0 with the plugin ABI and the compiler it was built with (see @ref plugin_reference "Loading").
 - **License:** a plugin shipped with R-TP0 must be under a permissive license (MIT, BSD, Apache-2.0, zlib), and so
   must everything it links. Its models may have their own license, listed in its catalog.

@@ -124,8 +124,8 @@ is registered (rty::plugins::check_page()): a bad one (an empty key, a default t
 rty::outputs::Output gets each rty::models::Result while the user has it on (the "Where subtitles go" page, or IPC
 `output <name> on`):
 
-- start(): when turned on; return false if it can't start (the reason goes in the log, and the "Where subtitles go" page shows it
-  failed).
+- start(): when turned on; return false if it can't start (log the reason: the "Where subtitles go" page only says
+  to see the log).
 - on_result(): each result. `flags` says what it is: rty::models::RESULT_PARTIAL (may still change; the next one
   replaces it), RESULT_FINAL (settled), RESULT_CLEAR (clear what is shown), RESULT_NEW_PARAGRAPH. Bits 16-31 are
   the engine's own; bits 4-15 are reserved.
