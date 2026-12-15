@@ -16,6 +16,11 @@ static bool exists(const wchar_t* path) {
     return f != nullptr;
 }
 
+// Nothing left of an earlier test, which may have failed halfway.
+static void clean() {
+    for (auto* path : {DEST, PART, RECORD}) _wremove(path);
+}
+
 // The served file's SHA-256.
 static std::string served_sha256(uint64_t size) {
     rty::download::Sha256 sha;
@@ -34,6 +39,7 @@ static void test_sha256_known_value() {
 }
 
 static void test_fetch_unreachable_says_why() {
+    clean();
     std::atomic<bool> stop{false};
     std::string why;
     TEST_ASSERT_FALSE(rty::download::fetch("http://127.0.0.1:1/model.bin", "00", DEST, nullptr, stop, why));
@@ -47,7 +53,7 @@ static void fetch_whole(bool ranges) {
     test_http::Server server(size, 64 << 20, ranges);
     std::atomic<bool> stop{false};
     std::string why;
-    _wremove(DEST);
+    clean();
     TEST_ASSERT_TRUE_MESSAGE(rty::download::fetch(server.url("m.bin"), served_sha256(size), DEST, nullptr, stop, why),
                              why.c_str());
     TEST_ASSERT_EQUAL(ranges ? 4 : 1, server.gets.load());
@@ -62,11 +68,6 @@ static const uint64_t FILE_SIZE = 4 << 20;
 static const char* const CHANGED = "the file on the server has changed";
 static const char* const DAMAGED = "the part downloaded before is damaged";
 static const char* const NO_RANGES = "the server can't continue a download";
-
-// Nothing left of an earlier test.
-static void clean() {
-    for (auto* path : {DEST, PART, RECORD}) _wremove(path);
-}
 
 // Downloads FILE_SIZE bytes from server and cancels at 30%: what's there stays, with its record.
 static void stop_at_30(test_http::Server& server) {
@@ -142,6 +143,27 @@ static void test_fetch_goes_on_after_a_crash() {
     fetch_rest(server, "");
 }
 
+// A login page comes instead of the file: none of it is kept, and what was there before still is.
+static void test_fetch_keeps_no_login_page() {
+    test_http::Server server(FILE_SIZE, 4 << 20);
+    std::atomic<bool> stop{false};
+    std::string why;
+    const std::string sha = served_sha256(FILE_SIZE);
+    const char* text = "the download broke off (the server sent something else)";
+    clean();
+    server.page = true;
+    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), sha, DEST, nullptr, stop, why));
+    ASSERT_STR(text, why);
+    TEST_ASSERT_FALSE(exists(PART));
+    server.page = false;
+    stop_at_30(server);
+    server.page = true;
+    TEST_ASSERT_FALSE(rty::download::fetch(server.url("m.bin"), sha, DEST, nullptr, stop, why));
+    ASSERT_STR(text, why);
+    server.page = false;
+    fetch_rest(server, "");
+}
+
 static void test_fetch_starts_over_without_ranges() {
     test_http::Server server(FILE_SIZE, 4 << 20), unranged(FILE_SIZE, 64 << 20, false);
     stop_at_30(server);
@@ -191,6 +213,7 @@ static void test_fetch_starts_over_when_the_part_is_damaged() {
 }
 
 static void test_fetch_damaged_file_refused() {
+    clean();
     const uint64_t size = 2 << 20;
     test_http::Server server(size, 64 << 20);
     server.corrupt = true;
@@ -238,8 +261,8 @@ static void test_time_left_in_words() {
 RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_says_why);
           RUN_TEST(test_fetch_ranged_whole_and_checked); RUN_TEST(test_fetch_unranged_whole_and_checked);
           RUN_TEST(test_fetch_goes_on_after_cancel); RUN_TEST(test_fetch_goes_on_after_breaking_off);
-          RUN_TEST(test_fetch_goes_on_after_a_crash); RUN_TEST(test_fetch_starts_over_without_ranges);
-          RUN_TEST(test_fetch_starts_over_when_the_file_changed);
+          RUN_TEST(test_fetch_goes_on_after_a_crash); RUN_TEST(test_fetch_keeps_no_login_page);
+          RUN_TEST(test_fetch_starts_over_without_ranges); RUN_TEST(test_fetch_starts_over_when_the_file_changed);
           RUN_TEST(test_fetch_starts_over_when_the_part_is_damaged); RUN_TEST(test_fetch_damaged_file_refused);
           RUN_TEST(test_rate_looks_back_a_few_seconds); RUN_TEST(test_describe_rate_and_time_left);
           RUN_TEST(test_time_left_in_words);)

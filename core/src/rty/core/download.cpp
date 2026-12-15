@@ -47,12 +47,13 @@ constexpr int kParts = 8;
 
 /// One range of the file, written into the .part file at its own offset.
 struct Part {
-    FILE* out;      ///< the .part file, shared: curl's multi interface calls back on one thread
-    uint64_t from;  ///< the range's first byte
-    uint64_t at;    ///< where the next byte goes
-    uint64_t end;   ///< one past the range's last byte; 0: the whole file, size unknown
-    uint64_t* got;  ///< the download's byte count, for progress
-    bool* full;     ///< set when a write fails
+    FILE* out;                ///< the .part file, shared: curl's multi interface calls back on one thread
+    uint64_t from;            ///< the range's first byte
+    uint64_t at;              ///< where the next byte goes
+    uint64_t end;             ///< one past the range's last byte; 0: the whole file, size unknown
+    uint64_t* got;            ///< the download's byte count, for progress
+    bool* full;               ///< set when a write fails
+    CURL* request = nullptr;  ///< the request that fetches it
 };
 
 /// curl's write callback: puts the bytes at the part's offset.
@@ -64,7 +65,11 @@ struct Part {
 size_t write_part(char* data, size_t one, size_t n, void* user) {
     auto& p = *static_cast<Part*>(user);
     size_t len = one * n;
-    if (p.end && p.at + len > p.end) return 0;  // more than the range asked for: the server ignored it
+    if (p.end) {  // only the range asked for, not a whole file or a login page of the network
+        long status = 0;
+        curl_easy_getinfo(p.request, CURLINFO_RESPONSE_CODE, &status);
+        if (status != 206 || p.at + len > p.end) return 0;
+    }
     if (_fseeki64(p.out, (long long)p.at, SEEK_SET) || fwrite(data, 1, len, p.out) != len) return *p.full = true, 0;
     p.at += len;
     *p.got += len;
@@ -78,8 +83,8 @@ struct Source {
     std::string version;  ///< the server's ETag, or Last-Modified; "" if it says neither
 };
 
-/// Writes the .part's record: which file it is and how far each range got. If that fails, the next download finds no
-/// usable record and starts over.
+/// Writes the .part's record: which file it is and how far each range got. If that fails, the one before stays: it
+/// says less than is there, or there's none and the next download starts over.
 /// @param path The record.
 /// @param source The file.
 /// @param parts Its ranges.
@@ -88,8 +93,12 @@ void save_record(const std::wstring& path, const Source& source, const std::vect
     for (auto& p : parts) ranges.push_back({p.from, p.at, p.end ? p.end : source.size});
     nlohmann::json j = {
         {"sha256", source.sha256}, {"size", source.size}, {"version", source.version}, {"ranges", ranges}};
-    std::ofstream(std::filesystem::path(path), std::ios::binary)
-        << j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    std::wstring temp = path + L".tmp";
+    std::ofstream out(std::filesystem::path(temp), std::ios::binary);
+    out << j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    out.close();
+    // Written whole first, so a crash mid-save leaves the old record.
+    if (!out || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) _wremove(temp.c_str());
 }
 
 /// Reads the .part's record back.
@@ -248,6 +257,7 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         if (ranged && part[i].at == part[i].end) continue;  // this one is in already
         ++running;
         auto& h = easy.emplace_back(curl_easy_init(), cleanup);
+        part[i].request = h.get();
         errors[i][0] = 0;
         setup(h.get(), target, proxy, errors[i].data());
         curl_easy_setopt(h.get(), CURLOPT_WRITEFUNCTION, write_part);
@@ -272,7 +282,10 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
             char* buf = nullptr;
             curl_easy_getinfo(m->easy_handle, CURLINFO_PRIVATE, &buf);
             why = full ? "can't write " + narrow(part_path) + " (disk full?)"
-                       : "the download broke off (" + reason(m->data.result, buf) + ")";
+                       : "the download broke off (" +
+                             (m->data.result == CURLE_WRITE_ERROR ? "the server sent something else"  // write_part()
+                                                                  : reason(m->data.result, buf)) +
+                             ")";
         }
         if (running && why.empty()) curl_multi_poll(multi.get(), nullptr, 0, 200, nullptr);
     }

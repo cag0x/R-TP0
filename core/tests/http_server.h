@@ -54,6 +54,7 @@ public:
     std::atomic<bool> corrupt{false};  // byte size/2 is sent changed
     std::atomic<int> gets{0};          // GET requests so far
     std::atomic<uint64_t> asked{0};    // the bytes they asked for
+    std::atomic<bool> page{false};     // a GET gets a web page instead, as from a hotel network's login
     std::atomic<int> version{1};       // its ETag: another number, another file
 
 private:
@@ -63,6 +64,14 @@ private:
         for (int n; head.find("\r\n\r\n") == std::string::npos && (n = recv(c, buf, sizeof buf, 0)) > 0;)
             head.append(buf, n);
         bool get = head.rfind("GET ", 0) == 0;
+        if (get && page) {
+            std::string html(3000, '<');
+            html = "HTTP/1.1 200 OK\r\nContent-Length: 3000\r\nConnection: close\r\n\r\n" + html;
+            send(c, html.data(), int(html.size()), 0);
+            shutdown(c, SD_SEND);
+            closesocket(c);
+            return;
+        }
         uint64_t from = 0, to = size_ - 1;
         bool ranged = false;
         if (size_t r = head.find("Range: bytes="); ranges_ && r != std::string::npos) {
