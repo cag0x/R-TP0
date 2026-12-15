@@ -47,6 +47,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <thread>
@@ -158,8 +159,9 @@ struct InputChoice {
 static InputChoice g_input;                         ///< the Input page as it is
 static InputChoice g_input_applied;                 ///< what the pipeline was last brought in line with
 static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all of wWinMain
-static std::string g_loaded_model;                  ///< "<engine>|<path>" last loaded, so a restart doesn't reload it
-static std::string g_default_output;                ///< the name of Windows' default output now (refresh_devices())
+static std::string g_loaded_model;                  ///< load_key() of the last load, so a restart doesn't reload it
+static std::map<std::string, std::string> g_engine_device;  ///< engine -> its "device" field, for engines with one
+static std::string g_default_output;  ///< the name of Windows' default output now (refresh_devices())
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
@@ -192,8 +194,9 @@ struct ModelFacts {
 static std::vector<ModelFacts> g_model_facts;     ///< every Model choice's facts, in the choices' order
 static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
 static std::string g_fetch_state = "idle";        ///< for IPC `fetch`: idle, downloading ..., done ..., cancelled, err
-static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, "<engine>|<path>"
+static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, load_key()
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
+static std::atomic<bool> g_load_busy{false};      ///< g_load is still at it
 /// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
 static const UINT WM_PLUGIN_FIELD = WM_APP + 15;
 static const UINT WM_RESULT_DELIVER = WM_APP + 16;  ///< lParam: a models::Result* the IPC proxy handed back
@@ -311,6 +314,9 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         const auto& m = *c.info;
         std::string url = m.url, file = url.substr(url.rfind('/') + 1);
         if (!g_catalog_url.empty()) url = g_catalog_url + "/" + file;
+        // A model picked before its download was saved as its download entry; now it's the file.
+        if (!c.path.empty() && g_settings->get("input", "model", "").rfind(std::string(m.name) + " (download ", 0) == 0)
+            g_settings->set("input", "model", rty::narrow(std::filesystem::path(c.path).filename()));
         if (g_models_dir.empty() || !c.path.empty()) continue;
         std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
                             m.license + " license)";
@@ -751,6 +757,14 @@ static rty::app::Warning no_model_warning() {
     return w;
 }
 
+/// What a load depends on: when it changes, the model is loaded again.
+/// @param engine The engine plugin.
+/// @param path The model file.
+/// @return "<engine>|<path>|<the engine's device>".
+static std::string load_key(const std::string& engine, const std::string& path) {
+    return engine + "|" + path + "|" + g_engine_device[engine];
+}
+
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
 /// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
@@ -776,7 +790,7 @@ static void apply_input(HWND hwnd) {
     if (fetchable && std::filesystem::exists(fetchable->path, ec)) model = &fetchable->path;
     rty::audio::Device chosen = source_device(g_input.source);
     const rty::audio::Device* device = g_input.source == DEFAULT_SOURCE ? nullptr : &chosen;
-    std::string loaded = g_input.engine + "|" + (model ? rty::narrow(*model) : "");
+    std::string loaded = load_key(g_input.engine, model ? rty::narrow(*model) : "");
     // The words are plain (Ada's messages spec); the technical reason goes to the log and Home's Details.
     if (!engine) {
         LOG_WARN(g_log, "no engine plugin is loaded");
@@ -805,8 +819,11 @@ static void apply_input(HWND hwnd) {
         if (g_load.joinable()) return;  // one at a time: when it's done the Input page is applied again
         g_loaded_model.clear();
         pill(hwnd, PillKind::Progress, "Loading the speech model…");
+        g_load_busy = true;
         g_load = std::thread([hwnd, engine, path = *model, loaded] {
+            g_pipeline->wait_idle();  // a clip from before may still be in the engine
             bool ok = engine->load(path);
+            g_load_busy = false;
             PostMessageW(hwnd, WM_MODEL_LOADED, ok, (LPARAM) new std::string(loaded));
         });
         return;
@@ -2262,7 +2279,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
     }
     if (name == "fetch") return "err usage: fetch [state] | fetch start <model> | fetch cancel";
-    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard` (text since the last call)
+    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard`...: docs/pages/ipc.md
         std::string why;
         if (arg.rfind("start ", 0) == 0) {
             auto* engine = instance(g_engines, arg.substr(6));
@@ -2277,10 +2294,17 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         if (arg == "heard") return "ok " + g_pipeline->take_heard();
         if (arg == "lose") return g_pipeline->lose_device_for_test(), "ok " + g_pipeline->state();  // as if unplugged
+        if (arg.rfind("feed ", 0) == 0) {  // a file's speech, silently, as if the device had played it all at once
+            std::vector<float> samples;
+            if (!g_pipeline->running()) return "err not listening";
+            if (!rty::audio::read_file(widen(arg.substr(5)), samples, why)) return "err " + why;
+            g_pipeline->hear_for_test(samples.data(), samples.size());
+            return "ok " + g_pipeline->state();
+        }
         if (arg == "stop")
             g_pipeline->stop();
         else if (arg != "state")
-            return "err usage: live start <engine>|stop|state|heard|lose";
+            return "err usage: live start <engine>|stop|state|heard|lose|feed <audio file>";
         return "ok " + g_pipeline->state();
     }
     if (name == "play") {  // `play <audio file>` on the default output, `play stop`
@@ -2400,7 +2424,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         std::wstring path = widen(arg.substr(sp2 + 1));
         if (name == "model") {
             if (!engine->load(path)) return "err not loaded, see the log";
-            g_loaded_model = arg.substr(0, sp2) + "|" + rty::narrow(path);
+            g_loaded_model = load_key(arg.substr(0, sp2), rty::narrow(path));
             return "ok loaded";
         }
         std::vector<float> samples;
@@ -2486,6 +2510,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         std::unique_ptr<std::string> loaded((std::string*)lp);
         g_load.join();
         g_pill.end_progress();
+        size_t path = loaded->find('|') + 1;
+        std::string file = loaded->substr(path, loaded->rfind('|') - path);
         if (wp) {
             g_loaded_model = *loaded;
             pill(hwnd, PillKind::Info, "Speech model ready", rty::app::Pill::SHORT_MS);
@@ -2493,11 +2519,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else {
             rty::app::set_warning({"model", L"The speech model didn't start",
                                    L"Pick a smaller one, or turn off \"Use the graphics card\".", L"Open Speech model",
-                                   widen("The engine couldn't load " + loaded->substr(loaded->find('|') + 1) + "."),
+                                   widen("The engine couldn't load " + file + "."),
                                    [] { g_window->select_page("speech model"); }});
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
-            LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", loaded->c_str());
+            LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", file.c_str());
             pill(hwnd, PillKind::Warning,
                  "The speech model didn't start. Pick a smaller one, or turn off \"Use the graphics card\".");
         }
@@ -2547,7 +2573,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
-        if (g_router) g_router->send(*r);
+        if (g_router && g_pipeline && g_pipeline->is_current(wp)) g_router->send(*r);  // not after a stop
         return 0;
     }
     case WM_PILL: {
@@ -2865,10 +2891,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 models.push_back({m.name, m.title ? widen(m.title) : L"", m.description ? widen(m.description) : L"",
                                   m.recommended});
             }
-            if (host->page())
-                debug.add_plugin_page(p.name, rty::plugins::persisted(*host->page(), host->store(), "settings", g_log),
-                                      models);
-            else
+            if (host->page()) {
+                auto page = rty::plugins::persisted(*host->page(), host->store(), "settings", g_log);
+                if (p.info->kind == Kind::Engine)
+                    page.on_change = [inner = page.on_change, hwnd, name = p.name](const std::string& key,
+                                                                                   const std::string& value) {
+                        inner(key, value);
+                        if (key != "device") return;
+                        g_engine_device[name] = value;
+                        // Engines use it at the next load: while listening that's now, else at the next start.
+                        if (!g_pipeline || !g_pipeline->running() || g_input.engine != name) return;
+                        g_input_applied = InputChoice{};
+                        PostMessageW(hwnd, WM_INPUT_APPLY, 0, 0);
+                    };
+                debug.add_plugin_page(p.name, page, models);
+            } else
                 debug.add_model_page(p.name, models);
         }
     }
@@ -3011,17 +3048,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     // The tray icon, always there (issue #54): every start shows something, even with the subtitle off.
-    rty::app::Tray tray(hwnd, tray_state().tip);
-    tray.menu = tray_menu;
-    tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
-    tray.on_open = [] { g_window->set_visible(true); };
-    tray.quiet = ipc_port() != IPC_PORT;    // a test copy makes no sound
+    std::optional<rty::app::Tray> tray(std::in_place, hwnd, tray_state().tip);
+    tray->menu = tray_menu;
+    tray->on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
+    tray->on_open = [] { g_window->set_visible(true); };
+    tray->quiet = ipc_port() != IPC_PORT;   // a test copy makes no sound
     debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");
-        tray.balloon(CLOSE_HINT);
+        tray->balloon(CLOSE_HINT);
     };
-    g_tray = &tray;
+    g_tray = &*tray;
     if (!start_hint.empty()) pill(hwnd, PillKind::Info, start_hint);
 
     // The first run (issue #81): at the first start, and again from About and help. Tests and tools pass
@@ -3169,7 +3206,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    g_tray = nullptr;  // the icon goes with this scope
+    // Nothing of the app stays on the screen while the rest ends.
+    g_tray = nullptr;
+    tray.reset();
+    for (HWND w : {debug.hwnd(), first_run.hwnd(), report.hwnd(), debug_window ? debug_window->hwnd() : nullptr})
+        if (w) ShowWindow(w, SW_HIDE);
     g_first_run = nullptr;
     for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
@@ -3178,12 +3219,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_on_screen = nullptr;
     g_fetch_stop = true;  // a download in progress gives up; its .part file is removed
     if (g_fetch.joinable()) g_fetch.join();
-    if (g_load.joinable()) g_load.join();  // a load can't be stopped: wait for it, before the plugin goes
-    pipeline.stop();                       // it calls into the engine plugin
-    g_pipeline = nullptr;
+    pipeline.stop();
     debug.set_outputs(nullptr);
     router.on_switch = nullptr;  // quitting isn't the user turning outputs off
-    router.stop_all();
+    router.stop_all();           // a transcript is written to its end
+    // The engine can't be interrupted, in a clip or in a load, and a slow one takes half a minute: meanwhile R-TP0
+    // couldn't be started again. Everything is saved by now, so Windows ends it and frees the graphics memory.
+    auto engine_busy = [&pipeline] { return g_load_busy || !pipeline.wait_idle(0); };
+    for (auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+         engine_busy() && std::chrono::steady_clock::now() < end;)
+        Sleep(10);
+    if (engine_busy()) {
+        LOG_INFO(g_log, "exiting without waiting for the engine");
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    if (g_load.joinable()) g_load.join();
+    g_pipeline = nullptr;
     g_router = nullptr;
     debug.clear_plugin_pages();
     g_outputs.clear();

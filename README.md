@@ -1,26 +1,41 @@
-<p align="center">
-  <img src="assets/logo/c2.svg" width="96" alt="">
-</p>
+<h1 align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.webp">
+  <img src="assets/readme/banner-light.webp" width="100%" alt="R-TP0: live subtitles for everything your PC plays">
+</picture>
+</h1>
 
-<h1 align="center">R-TP0</h1>
-
-<p align="center"><b>Live subtitles for everything your PC plays.</b><br>
-Games, calls, videos: R-TP0 listens and shows what is said, in English or in the language that's spoken.</p>
+<p align="center"><b>Somebody speaks Russian, Turkish or Japanese in a game, a call or a video. You read it in English, live on your screen.</b><br>
+It understands about 99 languages and runs on your own PC, not in a cloud.</p>
 
 <p align="center">
   <a href="https://github.com/cag0x/R-TP0/releases"><img src="https://img.shields.io/badge/Download_for_Windows-0067C0?style=for-the-badge&logo=windows&logoColor=white" alt="Download R-TP0 for Windows" height="44"></a>
   <br>
   <a href="https://github.com/cag0x/R-TP0/releases"><img src="https://img.shields.io/github/v/release/cag0x/R-TP0?include_prereleases&display_name=release&label=newest" alt="Newest version"></a>
-  · Free · Windows 10 and 11
+  · Free and open source · Windows 10 and 11
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/subtitle.png" width="100%" alt="An English subtitle at the bottom of the screen">
+  <img src="https://raw.githubusercontent.com/cag0x/R-TP0/docs/readme-assets/ship.jpg" width="100%" alt="A close view of two people in dark, shiny space costumes, without their faces. The subtitle says: Is the ship going to the left a little bit? What ship brother?">
 </p>
 
-- **Works with any sound:** a game, VRChat, a call, a video, or your microphone.
-- **About 99 languages**, shown in English or as spoken.
-- **Stays on your PC:** no account, no subscription, no cloud. Nothing you hear or say leaves your computer.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/cag0x/R-TP0/docs/readme-assets/tv.jpg" width="515" alt="A TV studio with blue and orange lights: a person in a dark suit walks in, seen from the waist down. The subtitle says: They found a worthy opponent. Welcome to the studio The 12th world champion in chess The international grandmaster">
+  <img src="https://raw.githubusercontent.com/cag0x/R-TP0/docs/readme-assets/friends.jpg" width="308" alt="A white uniform with a black tie and many medals, seen from the collar down. The subtitle says: Dear friends!"><br>
+  <sub>Real screenshots: Turkish and Russian, translated live by R-TP0 (<a href="#license">about the pictures</a>)</sub>
+</p>
+
+## Why R-TP0
+
+- **It works with any sound.** A game, VRChat, a call or a video: if you hear it on your PC, R-TP0 can too.
+  Or pick your microphone.
+- **It translates.** People speak Russian, Turkish or Japanese, and you read English. Or read what they said in their own
+  language.
+- **It's private.** No account, no cloud, no ads. Your own PC turns the speech into text, and what's said
+  stays on it, unless you send it to the VRChat chatbox yourself.
+- **It's free.** No subscription, and the code is open (MIT).
+- **It stays out of your way.** The subtitles never take the focus from a game, and clicks go through them.
+- **It looks the way you like.** Choose the size, font, colors and place.
 
 ## Install
 
@@ -47,13 +62,35 @@ unpack it anywhere and open `r-tp0.exe`.
 Skipped the setup? Open the settings and press **Start** on **Home**: the speech model is downloaded first. To go
 through the setup again, open **About and help** and press **Start** next to **Set up again**.
 
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/setup-dark.png">
+  <img src="assets/readme/setup-light.png" width="440" alt="The window Set up R-TP0, first step: Subtitles for everything you hear">
+</picture></p>
+
+## Every day
+
 R-TP0's icon is in the taskbar corner, next to the clock (it may be under the **^** arrow). Double-click it, or press
 **Ctrl+Alt+U**, to open the settings. To start or stop listening later, use the button on **Home**, press
 **Ctrl+Alt+L**, or right-click the icon.
 
-<img src="assets/screenshots/settings.png" width="560" alt="The settings window, Home">
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/home-dark.png">
+  <img src="assets/readme/home-light.png" width="720" alt="The settings window with the Home page: the Start button, what R-TP0 is for, the sound and the languages">
+</picture></p>
 
 Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**.
+
+| Press | To |
+|---|---|
+| Ctrl+Alt+U | open or close the settings |
+| Ctrl+Alt+L | start or stop listening |
+| Ctrl+Alt+S | show or hide the subtitle |
+| Ctrl+Alt+X | clear the subtitle |
+
+You can change them on the **Shortcuts** page. They work while a game is in front, too.
+
+<details>
+<summary><b>Move or hide the subtitle</b></summary>
 
 Rest the mouse on the subtitle and three buttons appear beside it: **Move**, **Settings** and an **eye**
 that hides the subtitles (the same as **Subtitles on screen** in the icon's menu). Hidden, the eye stays in that
@@ -65,14 +102,7 @@ taskbar corner and pick **Move subtitles**: drag it where you want it, drag its 
 press **Done** or Enter. Esc puts it back where it was; **Reset** puts it at its first place. Left untouched for 30
 seconds, it goes back where it was.
 
-| Press | To |
-|---|---|
-| Ctrl+Alt+U | open or close the settings |
-| Ctrl+Alt+L | start or stop listening |
-| Ctrl+Alt+S | show or hide the subtitle |
-| Ctrl+Alt+X | clear the subtitle |
-
-You can change them on the **Shortcuts** page. They work while a game is in front, too.
+</details>
 
 ## More things it can do
 
@@ -95,12 +125,15 @@ You can change them on the **Shortcuts** page. They work while a game is in fron
 | Accurate | 514 MB | 1.0 GB | more accurate |
 | Most accurate | 1031 MB | 1.6 GB | the most accurate, slower |
 
-A game needs graphics memory too, so pick a model that leaves it enough.
+A game needs graphics memory too, so pick a model that leaves it enough. If you don't see the subtitles over a game, set
+the game to borderless or windowed in its display settings.
 
 ## Your privacy
 
-R-TP0 hears only what you choose, and everything stays on your PC: your own graphics card turns the speech into
-text. The only thing it downloads is the speech model, once. There are no ads, accounts or usage statistics.
+R-TP0 hears only what you choose. Your own PC turns the speech into text, and everything stays on it. The one exception is
+the VRChat chatbox: if you turn it on, the subtitles go to VRChat, where other players can read them.
+
+The only thing R-TP0 downloads is the speech model, once. There are no ads, accounts or usage statistics.
 
 ## Mistakes in the subtitles
 
@@ -163,3 +196,6 @@ MIT, see [LICENSE](LICENSE).
 Third-party code (git submodules): whisper.cpp and ggml (MIT), miniaudio (public domain or MIT-0), inih
 (BSD-3-Clause), libcurl (curl license, MIT-like); in the transcriber plugin, nlohmann/json (MIT), inja (MIT) and
 miniz (MIT); for the tests only, Unity (MIT). The Whisper model weights are released by OpenAI under the MIT license.
+
+The screenshots with live translations at the top show other people's work. It belongs to its owners and isn't under the
+MIT license.

@@ -166,6 +166,23 @@ static void test_download_damaged_refused() {
     EXPECT("ok running=0", "live state");
 }
 
+// A model picked before its download is still the one picked at the next start, when it's a file and no longer offered.
+static void test_downloaded_model_stays_picked() {
+    test_http::Server server(FILE_SIZE, 64 << 20);
+    start_with(server, "download-kept");
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    std::string got = wait_for("fetch", done, 20000);
+    TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());
+    send("quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(5000));
+    // Another file, which is the default when nothing is saved.
+    std::wstring models = app_test::build_dir() + L"\\tmp\\app-download-kept-models";
+    TEST_ASSERT_TRUE(app_test::write_file(models + L"\\a-small.bin", "x"));
+    app_test::start_app("download-kept", true, L"test-plugins", L"--models-dir \"" + models + L"\"");
+    EXPECT("ok model=echo-tiny.bin", "plugin-setting input model");
+    TEST_ASSERT_FALSE(app_test::log_has("saved input\\.model"));
+}
+
 // `models`: the catalog with its sizes in bytes and whether each model is on disk, and the graphics card if any.
 static void test_models_ipc() {
     test_http::Server server(FILE_SIZE, 64 << 20);
@@ -189,4 +206,4 @@ static void test_models_ipc() {
 RTY_APP_TESTS(RUN_TEST(test_download_listen_off_and_on_again); RUN_TEST(test_download_quit_then_again);
               RUN_TEST(test_download_ipc_cancel_twice_and_again); RUN_TEST(test_download_cancel_then_quit);
               RUN_TEST(test_download_cancel_on_pill); RUN_TEST(test_download_damaged_refused);
-              RUN_TEST(test_models_ipc);)
+              RUN_TEST(test_downloaded_model_stays_picked); RUN_TEST(test_models_ipc);)

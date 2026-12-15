@@ -1,4 +1,7 @@
-// Test engine: reports how many samples it got. Exercises the plugin ABI without a model or GPU.
+// Test engine: reports how many samples it got. Exercises the plugin ABI without a model or GPU. With the environment
+// variable RTY_ECHO_DELAY_MS it takes that long for each clip and load, like a big model on a slow graphics card.
+#include <windows.h>
+#include <cstdlib>
 #include "rty/plugins/plugin_api.h"
 
 namespace {
@@ -8,9 +11,13 @@ public:
     explicit EchoEngine(rty::plugins::Host& host) : log_(host.log()) { LOG_INFO(log_, "created"); }
     ~EchoEngine() override { LOG_INFO(log_, "destroyed"); }
 
-    bool load(const std::wstring&) override { return true; }
+    bool load(const std::wstring&) override {
+        delay();
+        return true;
+    }
 
     void process(const float*, size_t count, std::vector<rty::models::Result>& out) override {
+        delay();
         rty::models::Result r;
         r.text = "echo " + std::to_string(count) + " samples";
         r.flags = rty::models::RESULT_FINAL;
@@ -21,6 +28,10 @@ public:
     }
 
 private:
+    static void delay() {
+        if (const char* ms = std::getenv("RTY_ECHO_DELAY_MS")) Sleep((DWORD)std::atoi(ms));
+    }
+
     rty::logging::Logger log_;
 };
 
