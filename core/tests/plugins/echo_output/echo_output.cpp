@@ -36,12 +36,14 @@ public:
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             if (key == "prefix") prefix_ = value;
+            if (key == "folder") no_folder_ = value.empty();
             if (key == "repeat") repeat_ = std::stoi(value);  // safe: the app only passes valid values
             LOG_INFO(log_, "on_change %s = %s", key.c_str(), value.c_str());
         };
         host.register_settings_page(page);
     }
     bool start() override {
+        if (no_folder_) return false;  // how a test gets an output that can't start
         LOG_INFO(log_, "started");
         return true;
     }
@@ -62,6 +64,7 @@ private:
     rty::logging::Logger log_;
     std::string prefix_;
     int repeat_ = 1;
+    bool no_folder_ = false;
 };
 
 }  // namespace

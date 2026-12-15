@@ -39,8 +39,9 @@ void OutputsPage::refresh() {
         if (!out) continue;
         SendMessageW(r.toggle, BM_SETCHECK, out->running ? BST_CHECKED : BST_UNCHECKED, 0);
         InvalidateRect(r.toggle, nullptr, TRUE);
-        if (!out->running && out->status != "off")  // why it couldn't start, in the output's own words
-            problems += (problems.empty() ? L"" : L"\n") + r.shown + L" couldn't start: " + widen(out->status);
+        if (!out->running && out->status != "off")  // it couldn't start: where to see why, in plain words
+            problems += (problems.empty() ? L"" : L"\n") + r.shown +
+                        L" couldn't start. To see why, open the log folder in About and help.";
     }
     syncing_ = false;
     view_.info(problems.empty() ? Page::Info::None : Page::Info::Error, problems);

@@ -519,6 +519,32 @@ static void test_outputs_get_results() {
     EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));
 }
 
+static HWND app_window(const wchar_t* cls) {
+    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, cls, nullptr));) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(w, &pid);
+        if (pid == app_test::g_proc.dwProcessId) return w;
+    }
+    return nullptr;
+}
+
+// #149: an output that can't start says so once, and a Folder setting without a folder isn't an empty row.
+static void test_texts_without_folder() {
+    start_app("no-folder");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=echo output", "settings-page echo output");
+    EXPECT("ok folder=", "plugin-setting echo-output folder ");
+    HWND page = nullptr, wnd = app_window(L"rty-settings");
+    while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+    TEST_ASSERT_NOT_NULL(FindWindowExW(page, nullptr, L"STATIC", L"No folder chosen"));
+    EXPECT("ok", "screenshot settings " + tmp("app-no-folder.png"));
+    EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
+    EXPECT_HAS("err", "output echo-output on");
+    EXPECT_HAS("echo-output 1.0 couldn't start, see the log", "outputs");
+    EXPECT_HAS("ok info: Echo couldn't start. To see why, open the log folder in About and help.: | ", "page outputs");
+    EXPECT("ok", "screenshot settings " + tmp("app-output-failed.png"));
+}
+
 // Themes (issue #80): built-in Light and Dark, theme files in the settings folder's themes\ (a 3-line one, a bad
 // one, one that tries to set the window font), the pick kept across a restart.
 static void test_themes() {
@@ -1399,15 +1425,6 @@ static std::vector<COLORREF> window_pixels(HWND wnd, int& w, int& h) {
     return out;
 }
 
-static HWND app_window(const wchar_t* cls) {
-    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, cls, nullptr));) {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(w, &pid);
-        if (pid == app_test::g_proc.dwProcessId) return w;
-    }
-    return nullptr;
-}
-
 // Waits until the app has painted what's pending. WM_NULL is answered between two messages, so never halfway a paint.
 static void finish_painting(HWND wnd) {
     for (int i = 0; i < 2; ++i) {
@@ -1758,14 +1775,14 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
               RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_stop_while_transcribing);
-              RUN_TEST(test_quit_while_loading); RUN_TEST(test_outputs_get_results); RUN_TEST(test_results_over_ipc);
-              RUN_TEST(test_subtitle_style); RUN_TEST(test_themes); RUN_TEST(test_style_presets);
-              RUN_TEST(test_subtitle_borders); RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting);
-              RUN_TEST(test_color_picker); RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page);
-              RUN_TEST(test_log_levels); RUN_TEST(test_home_page); RUN_TEST(test_home_warning);
-              RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
-              RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons);
-              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept); RUN_TEST(test_dropdown_opens_at_once);
-              RUN_TEST(test_pages_repaint); RUN_TEST(test_other_windows_repaint);
-              RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
+              RUN_TEST(test_quit_while_loading); RUN_TEST(test_outputs_get_results);
+              RUN_TEST(test_texts_without_folder); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
+              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
+              RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker);
+              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
+              RUN_TEST(test_home_page); RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page);
+              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
+              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors);
+              RUN_TEST(test_settings_are_kept); RUN_TEST(test_dropdown_opens_at_once); RUN_TEST(test_pages_repaint);
+              RUN_TEST(test_other_windows_repaint); RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
               RUN_TEST(test_picking_the_open_page_repaints_nothing); RUN_TEST(test_pages_change_without_flicker);)
