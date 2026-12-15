@@ -227,6 +227,23 @@ HWND Page::add_toggle(RowId row, bool on, std::function<void(bool)> changed) {
     return add(row, std::move(c));
 }
 
+/// Where the mouse was last, on the screen, for the one list that can be open.
+static POINT g_list_mouse;
+
+/// A drop-down's list: Windows says the mouse moved when the list opens or scrolls under it, and the item there would
+/// take the highlight. Only a mouse that did move gets through.
+/// @wndproc
+static LRESULT CALLBACK only_a_moving_mouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, only_a_moving_mouse, 1);
+    if (msg == WM_MOUSEMOVE) {
+        POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ClientToScreen(hwnd, &at);
+        if (at.x == g_list_mouse.x && at.y == g_list_mouse.y) return 0;
+        g_list_mouse = at;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
 HWND Page::add_dropdown(RowId row, const std::vector<std::wstring>& items, int selected,
                         std::function<void(int)> changed) {
     Control c;
@@ -247,6 +264,7 @@ HWND Page::add_dropdown(RowId row, const std::vector<std::wstring>& items, int s
         DWORD round_small = 3;  // DWMWCP_ROUNDSMALL: Windows 11's small corners; Windows 10 stays square
         if (frame_is_mica())    // DWMWA_WINDOW_CORNER_PREFERENCE
             DwmSetWindowAttribute(info.hwndList, 33, &round_small, sizeof round_small);
+        SetWindowSubclass(info.hwndList, only_a_moving_mouse, 1, 0);
     }
     if (palette_.dark) SetWindowTheme(c.wnd, L"DarkMode_Explorer", nullptr);
     SetWindowSubclass(c.wnd, dropdown_proc, 0, (DWORD_PTR)this);
@@ -1367,6 +1385,9 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             // While open, ODS_SELECTED is the item under the mouse or arrow keys: the bar stays on the pick.
             if (code == CBN_DROPDOWN) {
                 c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+                c->dropped = true;
+                c->escaped = false;
+                GetCursorPos(&g_list_mouse);
                 COMBOBOXINFO info{sizeof info};
                 RECT box;
                 if (GetComboBoxInfo(c->wnd, &info) && GetWindowRect(c->wnd, &box)) {
@@ -1378,7 +1399,17 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
             InvalidateRect(c->wnd, nullptr, FALSE);  // pressed or not
+            if (code == CBN_CLOSEUP && c->dropped) {
+                // Now it's picked: by Enter or a click, or where the keys left it on Tab or a click elsewhere, as in
+                // Windows' own drop-downs. Those keep it on Esc too.
+                c->dropped = false;
+                const int now = c->escaped ? c->picked_at : (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+                SendMessageW(c->wnd, CB_SETCURSEL, (WPARAM)now, 0);  // the next arrow key starts here, not at the mouse
+                c->settled = true;
+                if (now != c->picked_at && c->picked) c->picked(now);
+            }
         } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {
+            if (c->dropped || c->settled) return 0;  // only the highlight, or picked already
             InvalidateRect(c->wnd, nullptr, FALSE);
             if (c->picked) c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
         } else if ((c->kind == "edit" || c->kind == "number" || c->kind == "area") && code == EN_CHANGE && c->typed) {
@@ -1733,6 +1764,20 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         break;
     case WM_ERASEBKGND:
         return 1;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+    case WM_CHAR:
+        if (c) {
+            c->settled = false;
+            c->escaped = c->dropped && msg == WM_KEYDOWN && wp == VK_ESCAPE;
+        }
+        break;
+    case CB_SETCURSEL:  // from our side, also while the list is open: that's the pick then
+        if (c) {
+            c->settled = false;
+            if (c->dropped) c->picked_at = (int)wp;
+        }
+        break;
     case WM_MOUSEMOVE:  // a combo box doesn't say when the mouse is over it
         if (c && !c->hot) {
             c->hot = true;
@@ -1772,6 +1817,10 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         break;
     }
     return result;
+}
+
+int Page::picked_item(const Control& c) {
+    return c.dropped ? c.picked_at : (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0);
 }
 
 void Page::paint_dropdown(const Control& c, HDC dc) {
@@ -1819,7 +1868,7 @@ void Page::paint_dropdown(const Control& c, HDC dc) {
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, ink);
     HGDIOBJ old = SelectObject(dc, fonts_.text);
-    std::wstring text = item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0));
+    std::wstring text = item_text(c.wnd, picked_item(c));
     RECT tr = {px(11), 0, rc.right - px(34), rc.bottom};
     DrawTextW(dc, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, chevron_);
@@ -1886,8 +1935,7 @@ std::string Page::dropdown_state(const std::string& label) {
             return "box=" + at100(wr.bottom - wr.top) +
                    " item=" + at100((int)SendMessageW(c.wnd, CB_GETITEMHEIGHT, 0, 0)) +
                    " visible=" + std::to_string(SendMessageW(c.wnd, CB_GETMINVISIBLE, 0, 0)) +
-                   (drawn ? " owner-drawn" : " native") +
-                   " picked=" + narrow(item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0)));
+                   (drawn ? " owner-drawn" : " native") + " picked=" + narrow(item_text(c.wnd, picked_item(c)));
         }
     }
     return "";

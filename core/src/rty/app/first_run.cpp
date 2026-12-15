@@ -132,7 +132,8 @@ void FirstRun::listening_changed() {
 
 bool FirstRun::translate(MSG& msg) {
     if (!visible() || (msg.hwnd != wnd_ && !IsChild(wnd_, msg.hwnd))) return false;
-    if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {  // as ×: skip
+    const bool list_open = SendMessageW(msg.hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;  // Esc closes that first
+    if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && !list_open) {      // as ×: skip
         close(true);
         return true;
     }

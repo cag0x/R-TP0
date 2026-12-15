@@ -398,6 +398,7 @@ bool SubtitlesPage::set(const std::string& key, const std::string& value) {
     if (c.kind == "font") {
         auto at = std::find(fonts_list_.begin(), fonts_list_.end(), widen(value));
         if (at == fonts_list_.end()) return false;
+        SendMessageW(c.control, CB_SHOWDROPDOWN, FALSE, 0);
         SendMessageW(c.control, CB_SETCURSEL, at - fonts_list_.begin(), 0);
         SendMessageW(view_.hwnd(), WM_COMMAND, MAKEWPARAM(0, CBN_SELCHANGE), (LPARAM)c.control);
         return true;
@@ -409,6 +410,7 @@ bool SubtitlesPage::set(const std::string& key, const std::string& value) {
         auto& steps = steps_[key];
         auto at = std::find(steps.begin(), steps.end(), (int)v);
         if (at == steps.end()) return false;
+        SendMessageW(c.control, CB_SHOWDROPDOWN, FALSE, 0);
         SendMessageW(c.control, CB_SETCURSEL, at - steps.begin(), 0);
         SendMessageW(view_.hwnd(), WM_COMMAND, MAKEWPARAM(0, CBN_SELCHANGE), (LPARAM)c.control);
         return true;

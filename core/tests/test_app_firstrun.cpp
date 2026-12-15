@@ -109,6 +109,21 @@ static void test_summary_names_the_languages() {
     EXPECT("ok visible=1 step=4/6 title=Which languages? | buttons=Skip setup,Back,Next | ", "firstrun next");
     EXPECT_HAS("| People speak: dropdown | Show subtitles in: dropdown", "firstrun");
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-4.png"));
+    // Esc closes an open list and keeps the choice; only then does it skip the setup.
+    HWND wnd = nullptr, page = nullptr;
+    DWORD pid = 0;
+    do {
+        wnd = FindWindowExW(nullptr, wnd, L"rty-first-run", nullptr);
+        GetWindowThreadProcessId(wnd, &pid);
+    } while (wnd && pid != app_test::g_proc.dwProcessId);
+    while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+    HWND box = FindWindowExW(page, nullptr, L"ComboBox", nullptr);
+    TEST_ASSERT_NOT_NULL(box);
+    SendMessageW(box, CB_SHOWDROPDOWN, TRUE, 0);
+    PostMessageW(box, WM_KEYDOWN, VK_ESCAPE, 1);
+    for (int i = 0; i < 100 && SendMessageW(box, CB_GETDROPPEDSTATE, 0, 0); ++i) Sleep(20);
+    TEST_ASSERT_FALSE(SendMessageW(box, CB_GETDROPPEDSTATE, 0, 0));
+    EXPECT("ok visible=1 step=4/6", "firstrun");
     EXPECT("ok visible=1 step=5/6 title=Download the speech model", "firstrun next");
     // The pills: a size or ✓ Downloaded on each, and Recommended (a badge after the name) on the model the advice
     // picked, which follows the graphics card (Balanced on a gaming PC, Fast on CI's runner without one).
