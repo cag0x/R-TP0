@@ -117,11 +117,17 @@ static void test_heard_time() {
     t.drop_oldest();
     TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());
     t.drop_oldest();
-    t.apply(heard("New.", 22500, 22900));  // nothing but audio heard before
-    TEST_ASSERT_EQUAL(0, t.oldest_heard_ms());
-    t.drop_oldest();
     t.apply(heard("Again.", 500, 4500));  // listening started again: the stream's times start over
     TEST_ASSERT_EQUAL(4000, t.oldest_heard_ms());
+    t.drop_oldest();
+    t.apply(res(RESULT_CLEAR, ""));
+    t.apply(heard("One long clip.", 500, 30000));
+    t.drop_oldest();
+    t.apply(heard("Again.", 1000, 6000));  // started again, and later in the stream than the last clip did
+    TEST_ASSERT_EQUAL(5000, t.oldest_heard_ms());
+    t.drop_oldest();
+    t.apply(heard("Next.", 8000, 20000));
+    TEST_ASSERT_EQUAL(12000, t.oldest_heard_ms());
     t.drop_oldest();
     t.apply(res(RESULT_FINAL, "By a script."));  // no times
     TEST_ASSERT_EQUAL(-1, t.oldest_heard_ms());

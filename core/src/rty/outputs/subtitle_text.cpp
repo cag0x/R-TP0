@@ -38,7 +38,8 @@ static std::vector<std::pair<std::string, bool>> split_sentences(const std::stri
 
 int64_t SubtitleText::new_audio(const Result& r) {
     if (r.end_ms <= r.start_ms) return -1;
-    if (r.start_ms < last_start_ms_) last_start_ms_ = heard_until_ms_ = 0;  // listening started again: a new stream
+    // Each clip of a stream ends later than the one before: if not, listening started again with a new stream.
+    if (r.start_ms < last_start_ms_ || r.end_ms <= heard_until_ms_) last_start_ms_ = heard_until_ms_ = 0;
     return std::max<int64_t>(0, r.end_ms - std::max(r.start_ms, heard_until_ms_));
 }
 
