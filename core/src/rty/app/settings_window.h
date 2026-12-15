@@ -305,6 +305,9 @@ private:
     /// Draws ← Back, the path's parent link and "See all plugins".
     /// @param d The button's WM_DRAWITEM.
     void draw_link(const DRAWITEMSTRUCT& d);
+    /// The path's parent link's procedure: tracks the mouse over it.
+    /// @subclassproc
+    static LRESULT CALLBACK up_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
     /// The x where the page's title starts, right of ← Back.
     /// @return It, in client pixels.
     int title_left() const;
@@ -335,6 +338,7 @@ private:
     std::vector<std::string> history_;               ///< the pages Back returns to, by name, the last one last
     HWND back_ = nullptr;                            ///< ← Back, left of the title
     HWND up_ = nullptr;                              ///< the path's link to the parent page
+    bool up_hot_ = false;                            ///< the mouse is over up_
     HWND all_plugins_ = nullptr;                     ///< "See all plugins", on a plugin's page
     std::wstring from_;                              ///< "From the plugin Echo 1.0 · " on a plugin's page, else ""
     const plugins::Loader* loader_ = nullptr;        ///< from set_plugins(): each plugin's kind, name and version

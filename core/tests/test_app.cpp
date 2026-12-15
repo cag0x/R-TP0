@@ -1472,6 +1472,34 @@ static void test_wheel_changes_no_setting() {
     }
 }
 
+// The title's path (design/nav): the parent page is muted, not blue and underlined as the links under it.
+static void test_title_path() {
+    start_app("path");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = settings_hwnd();
+    TEST_ASSERT_NOT_NULL(wnd);
+    struct Look {
+        const char* theme;
+        COLORREF muted, accent;  // as the pixels are: 0xRRGGBB
+    };
+    for (Look look : {Look{"dark", 0xc5c5c5, 0x60cdff}, Look{"light", 0x5d5d5d, 0x005fb8}}) {
+        EXPECT("ok", std::string("theme ") + look.theme);
+        EXPECT("ok page=echo output", "settings-page echo output");
+        EXPECT("ok", std::string("screenshot settings ") + tmp(std::string("app-path-") + look.theme + ".png"));
+        auto has = [&](const wchar_t* link, COLORREF color) {
+            HWND button = FindWindowExW(wnd, nullptr, L"BUTTON", link);
+            TEST_ASSERT_NOT_NULL(button);
+            finish_painting(wnd);
+            int w = 0, h = 0;
+            auto pixels = window_pixels(button, w, h);
+            return std::count_if(pixels.begin(), pixels.end(), [&](COLORREF p) { return (p & 0xffffff) == color; }) > 0;
+        };
+        TEST_ASSERT_TRUE_MESSAGE(has(L"Subtitles", look.muted), look.theme);
+        TEST_ASSERT_FALSE_MESSAGE(has(L"Subtitles", look.accent), look.theme);
+        TEST_ASSERT_TRUE_MESSAGE(has(L"See all plugins", look.accent), look.theme);
+    }
+}
+
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_navigation);
               RUN_TEST(test_compat_win10); RUN_TEST(test_message_pill); RUN_TEST(test_tray);
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
@@ -1484,4 +1512,4 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
               RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
               RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);
-              RUN_TEST(test_pages_repaint); RUN_TEST(test_wheel_changes_no_setting);)
+              RUN_TEST(test_pages_repaint); RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);)

@@ -70,6 +70,7 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     back_ = link(L"Back");
     up_ = link(L"");
     all_plugins_ = link(L"See all plugins");
+    SetWindowSubclass(up_, up_proc, 0, (DWORD_PTR)this);
     ShowWindow(back_, SW_SHOW);
     EnableWindow(back_, FALSE);
     find_->items = [this] {
@@ -745,22 +746,27 @@ void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
     FillRect(d.hDC, &r, bg_brush_);
     SetBkMode(d.hDC, TRANSPARENT);
     bool back = d.hwndItem == back_;
-    SetTextColor(d.hDC, back ? ((d.itemState & ODS_DISABLED) ? palette_.muted : palette_.text) : palette_.accent);
-    HGDIOBJ old = SelectObject(d.hDC, back ? fonts_.icons : d.hwndItem == up_ ? fonts_.title : fonts_.text);
+    // The path's parent is part of the title: muted, and a link's look only under the mouse (design/nav).
+    const bool up = d.hwndItem == up_, hc = palette_.high_contrast;
+    COLORREF color = palette_.accent;
+    if (back) color = (d.itemState & ODS_DISABLED) ? palette_.muted : palette_.text;
+    if (up) color = hc ? GetSysColor(COLOR_HOTLIGHT) : up_hot_ ? palette_.text : palette_.muted;
+    SetTextColor(d.hDC, color);
+    HGDIOBJ old = SelectObject(d.hDC, back ? fonts_.icons : up ? fonts_.title : fonts_.text);
     const wchar_t* shown = back ? L"\uE72B" : text;  // Back's glyph; its name stays "Back" for screen readers
     RECT t = r;
     if (!back) t.left += px(4);  // the focus ring's room: the text lines up with what's beside it
     if (d.itemState & ODS_SELECTED) OffsetRect(&t, 0, 1);
     DrawTextW(d.hDC, shown, -1, &t,
               (back ? DT_CENTER : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    if (!back) {  // a link reads as one without color too (high contrast, color blindness)
+    if (up ? up_hot_ || hc : !back) {  // a link reads as one without color too (high contrast, color blindness)
         SIZE sz{};
         GetTextExtentPoint32W(d.hDC, text, (int)wcslen(text), &sz);
         TEXTMETRICW tm{};
         GetTextMetricsW(d.hDC, &tm);
         int base = (r.top + r.bottom + tm.tmHeight) / 2 - tm.tmDescent + px(2);
         RECT line{t.left, base, std::min<LONG>(t.left + sz.cx, r.right), base + std::max(1, px(1))};
-        HBRUSH b = CreateSolidBrush(palette_.accent);
+        HBRUSH b = CreateSolidBrush(color);
         FillRect(d.hDC, &line, b);
         DeleteObject(b);
     }
@@ -773,6 +779,19 @@ void SettingsWindow::draw_link(const DRAWITEMSTRUCT& d) {
         SelectObject(d.hDC, ob);
         DeleteObject(pen);
     }
+}
+
+LRESULT CALLBACK SettingsWindow::up_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    auto* self = (SettingsWindow*)ref;
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, up_proc, id);
+    // An owner-drawn button doesn't say when the mouse is over it. Hidden by its own click, it gets no WM_MOUSELEAVE.
+    if ((msg == WM_MOUSEMOVE && !self->up_hot_) || msg == WM_MOUSELEAVE || (msg == WM_SHOWWINDOW && !wp)) {
+        self->up_hot_ = msg == WM_MOUSEMOVE;
+        TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, hwnd, 0};
+        if (self->up_hot_) TrackMouseEvent(&track);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
 void SettingsWindow::set_visible(bool visible) {
@@ -979,11 +998,18 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 MapWindowPoints(nullptr, wnd_, (POINT*)&link, 2);
                 title.left = link.right - px(4);
             }
-            std::wstring text = e.parent >= 0 ? ARROW + e.name : e.title;
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, palette_.text);
             HGDIOBJ old = SelectObject(dc, fonts_.title);
-            DrawTextW(dc, text.c_str(), -1, &title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            if (e.parent >= 0) {
+                SIZE arrow{};
+                GetTextExtentPoint32W(dc, ARROW, (int)wcslen(ARROW), &arrow);
+                SetTextColor(dc, palette_.muted);
+                DrawTextW(dc, ARROW, -1, &title, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+                title.left += arrow.cx;
+            }
+            SetTextColor(dc, palette_.text);
+            DrawTextW(dc, (e.parent >= 0 ? e.name : e.title).c_str(), -1, &title,
+                      DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
             if (!from_.empty()) {  // "From the plugin Echo 1.0 · " before the See all plugins link
                 RECT from = {title_left(), px(64), rc.right - px(8), px(88)};
                 SelectObject(dc, fonts_.text);
