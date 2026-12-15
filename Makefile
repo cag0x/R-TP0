@@ -49,10 +49,10 @@ plugin:
 	    cmake --build "$(OUT_OF_TREE)" && echo "built into $(PLUGIN_OUT)"; \
 	else echo "no plugin $(NAME): not a folder in plugins/ nor a folder with a CMakeLists.txt"; exit 2; fi
 
-# The app's own outputs: the programs, and whatever the build puts in tests/, cross-tests/ and test-plugins/ (the
-# test programs and the tests' fixture plugins), as Ninja lists them.
+# The app's own outputs: the programs, and whatever the build puts in tests/, cross-tests/, test-plugins/ and
+# example-plugins/ (the test programs, the tests' fixture plugins and the example plugins), as Ninja lists them.
 CORE = r-tp0.exe r-tp0-bench.exe \
-       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^((cross-)?tests/[^/:]*\.exe|test-plugins/[^/:]*\.dll)')
+       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^((cross-)?tests/[^/:]*\.exe|(test|example)-plugins/[^/:]*\.dll)')
 
 ## clean: the app, r-tp0-bench and the tests; plugins keep their libraries (and only relink)
 clean:

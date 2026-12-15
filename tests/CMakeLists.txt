@@ -7,6 +7,8 @@ endif()
 rty_unit_test(vrchat_osc ws2_32 LABELS app)  # the chatbox plugin in the app, packets caught on a local port
 target_sources(test_vrchat_osc PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp
                                        ${CMAKE_SOURCE_DIR}/plugins/vrchat-osc/chatbox.cpp)
+rty_unit_test(examples ws2_32 LABELS app)  # the example plugins (examples/) in the app
+target_sources(test_examples PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
 add_test(NAME bench COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bench.sh $<TARGET_FILE:r-tp0-bench>)
 set_tests_properties(bench PROPERTIES LABELS gpu)
 # The example plugin built on its own with `make plugin <path>`, as an outside plugin author would (examples/hello-world/plugin.mk).
