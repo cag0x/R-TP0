@@ -1886,6 +1886,7 @@ void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
     const Palette& p = palette_;
     Control* c = find(d.hwndItem);  // the combo box, not its list
     const bool picked = c && (int)d.itemID == c->picked_at, under = (d.itemState & ODS_SELECTED) != 0;
+    const bool ring = under && c && focus_cues(c->wnd);  // where Enter picks, after keyboard use
     {
         Gdiplus::Graphics g(d.hDC);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -1899,7 +1900,7 @@ void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
             Gdiplus::Pen edge(gp(p.text), 1.0f);
             if (picked)
                 g.FillPath(&fill, &path);
-            else if (under)
+            else if (under && !ring)
                 g.DrawPath(&edge, &path);
         } else if (picked || under) {  // the item under the mouse lighter than the pick, so only one looks picked
             Gdiplus::SolidBrush fill(gp(mix(p.text, p.surface, picked ? 10 : 5)));
@@ -1911,6 +1912,13 @@ void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
                     bar);
             Gdiplus::SolidBrush brush(gp(p.high_contrast ? p.accent_text : p.accent));
             g.FillPath(&brush, &bar);
+        }
+        if (ring) {
+            const float w = (float)px(2);
+            Gdiplus::GraphicsPath edge;
+            rounded(Gdiplus::RectF(r.X + w / 2, r.Y + w / 2, r.Width - w, r.Height - w), (float)px(4) - w / 2, edge);
+            Gdiplus::Pen pen(gp(p.high_contrast && picked ? p.accent_text : p.text), w);
+            g.DrawPath(&pen, &edge);
         }
     }
     SetBkMode(d.hDC, TRANSPARENT);

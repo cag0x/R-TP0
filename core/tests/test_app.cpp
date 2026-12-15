@@ -1612,6 +1612,14 @@ static void test_dropdown_keys() {
             TEST_ASSERT_TRUE_MESSAGE(soon([&] { return at(1); }), way.how);
             SendMessageW(m.box, WM_NULL, 0, 0);
             TEST_ASSERT_TRUE_MESSAGE(open(), way.how);
+            // The ring around the item the keys are on can be told from its fill, in both themes.
+            int w = 0, h = 0;
+            finish_painting(m.list);
+            auto px = window_pixels(m.list, w, h);
+            const int dpi = (int)GetDpiForWindow(m.list), row = (int)SendMessageW(m.list, LB_GETITEMHEIGHT, 0, 0);
+            auto green = [&](int y) { return (int)(px[(size_t)(y * w + w / 2)] >> 8 & 0xff); };
+            TEST_ASSERT_GREATER_THAN_MESSAGE(100, std::abs(green(row + 3 * dpi / 96) - green(row + 6 * dpi / 96)),
+                                             way.how);
             EXPECT("ok mood=calm", "plugin-setting echo-output mood");
             EXPECT_HAS("picked=Calm", "dropdown mood");
             way.close();
