@@ -20,6 +20,7 @@
 #include "rty/pipeline/listening.h"
 #include "rty/pipeline/offline.h"
 #include "rty/core/hotkey.h"
+#include "rty/core/lang.h"
 #include "rty/core/presets.h"
 #include "rty/core/settings.h"
 #include "rty/plugins/fields.h"
@@ -124,10 +125,8 @@ static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; liv
 static rty::app::ReportWindow* g_report = nullptr;       ///< Report a problem's window; lives all of the message loop
 static rty::app::FirstRun* g_first_run = nullptr;        ///< the first run's window; lives all of the message loop
 static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
-/// The first-close notification (issue #54): closing the settings window doesn't quit, and nothing else says so.
-static const wchar_t CLOSE_HINT[] = L"R-TP0 is still running. Double-click its icon here to open the settings.";
-static rty::render::Image g_image;                 ///< what the subtitle window shows now
-static rty::plugins::Loader* g_plugins = nullptr;  ///< the loaded plugins; lives all of wWinMain
+static rty::render::Image g_image;                       ///< what the subtitle window shows now
+static rty::plugins::Loader* g_plugins = nullptr;        ///< the loaded plugins; lives all of wWinMain
 /// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
 static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;  ///< the plugins' outputs
@@ -1885,43 +1884,44 @@ static void tray_setup(const std::string& id) {
     std::wstring name;
     for (auto& s : rty::app::setups())
         if (s.id == id) name = widen(s.name);
-    std::wstring text = name + L": no subtitle on screen";
-    if (page_value("transcriber", "recording", saving) && saving == "true" &&
-        page_value("transcriber", "folder", folder))
-        text += L"; what's said is saved in " + widen(folder);
-    g_tray->balloon(text + L".");
+    bool saved = page_value("transcriber", "recording", saving) && saving == "true" &&
+                 page_value("transcriber", "folder", folder);
+    g_tray->balloon(saved ? rty::lang::text("tray.note_setup_saved", {{"setup", name}, {"folder", widen(folder)}})
+                          : rty::lang::text("tray.note_setup_hidden", {{"setup", name}}));
 }
 
 /// The tray menu, as it is now (issue #54's design; entries that would do nothing yet aren't there).
 /// @return Its entries.
 static std::vector<rty::app::TrayItem> tray_menu() {
+    using rty::lang::text;
     std::vector<rty::app::TrayItem> items;
     rty::app::TrayStatus state = refresh_tray();  // the problem first, then an update; each opens where it's fixed
     if (!state.problem.empty()) items.push_back({"problem", state.problem});
     if (!state.update.empty()) items.push_back({"update", state.update});
     if (!items.empty()) items.push_back({});
-    items.push_back({"listen", g_input.listen ? L"Stop listening" : L"Start listening",
+    items.push_back({"listen", text(g_input.listen ? "tray.stop_listening" : "tray.start_listening"),
                      widen(g_settings->get("shortcuts", "listen", default_keys("listen")))});
     const auto* on_screen = g_router ? g_router->find("on-screen") : nullptr;
-    items.push_back({"subtitle", L"Subtitles on screen", L"", on_screen && on_screen->running});
-    items.push_back({"move", L"Move subtitles"});
-    rty::app::TrayItem setup{"setup", L"Use R-TP0 for"};
+    items.push_back({"subtitle", text("tray.subtitles"), L"", on_screen && on_screen->running});
+    items.push_back({"move", text("tray.move_subtitles")});
+    rty::app::TrayItem setup{"setup", text("tray.setup")};
     std::string current = rty::app::current_setup();
     for (auto& s : rty::app::setups()) {
         bool custom = s.id == rty::app::CUSTOM_SETUP;
         if (custom) setup.sub.push_back({});
-        rty::app::TrayItem it{"setup:" + s.id, custom ? L"My own settings" : widen(s.name), L"", s.id == current};
+        rty::app::TrayItem it{"setup:" + s.id, custom ? text("tray.setup_custom") : widen(s.name), L"",
+                              s.id == current};
         it.radio = true;
         it.grayed = custom;  // only where you are: picking it would change nothing
         setup.sub.push_back(it);
     }
     items.push_back(setup);
     items.push_back({});
-    items.push_back({"settings", L"Settings", L"", false, true});
-    if (g_debug_window) items.push_back({"debug", L"Debug window"});
+    items.push_back({"settings", text("tray.settings"), L"", false, true});
+    if (g_debug_window) items.push_back({"debug", text("tray.debug")});
     items.push_back({});
-    items.push_back({"report", L"Report a problem\u2026"});
-    items.push_back({"quit", L"Quit R-TP0"});
+    items.push_back({"report", text("tray.report")});
+    items.push_back({"quit", text("tray.quit")});
     return items;
 }
 
@@ -2726,6 +2726,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--compat" && std::wstring(argv[i + 1]) == L"win10")
             rty::app::set_compat_win10(true);
+    // `--lang <language>`: that language for this run; also reads languages\<language>.ini in the settings folder.
+    std::string lang_why;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--lang")
+            rty::lang::set_language(narrow(argv[i + 1]), settings_dir + L"\\languages\\" + argv[i + 1] + L".ini",
+                                    lang_why);
     migrate_place(settings);
     // First start: a new user must learn how to reach the settings (issue #68); on the pill once the window is up.
     std::string start_hint = first_start
@@ -2840,6 +2846,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         MessageBoxW(hwnd, (L"Can't write the log file in " + dir).c_str(), L"R-TP0", MB_ICONWARNING);
     }
     LOG_INFO(g_log, "started, IPC on 127.0.0.1:%d", ipc_port());
+    if (!lang_why.empty()) LOG_WARN(g_log, "--lang: %s", lang_why.c_str());
     rty::app::install_crash_handler(dir + L"\\crash" + copy + L".dmp", g_log);
 
     // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
@@ -3053,10 +3060,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     tray->on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
     tray->on_open = [] { g_window->set_visible(true); };
     tray->quiet = ipc_port() != IPC_PORT;   // a test copy makes no sound
-    debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
+    debug.on_closed = [&tray, &settings] {  // the first close only (#54): say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");
-        tray->balloon(CLOSE_HINT);
+        tray->balloon(rty::lang::text("tray.note_still_running"));
     };
     g_tray = &*tray;
     if (!start_hint.empty()) pill(hwnd, PillKind::Info, start_hint);
