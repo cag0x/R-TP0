@@ -39,8 +39,8 @@ An ID that has no entry shows itself ("tray.nope"). A text missing in a language
 
 `tools/check_texts.py` runs on every commit and in CI. It fails on
 
-- a new text in the app's code or in `listening.cpp`, and code that changes the case of a text. If it isn't shown to the
-  user, such as an IPC command or a font's name, put `// not shown` on its line. `tools/hard_coded_texts.txt` has the
+- a new text in the code under `core/src/rty` (not the benchmark's), and code that changes the case of a text. If it
+  isn't shown to the user, such as an IPC command or a font's name, put `// not shown` on its line. `tools/hard_coded_texts.txt` has the
   number of old ones per file; after moving some, lower it with `tools/check_texts.py --update`.
 - an ID without an entry, or an entry that the code doesn't use. Write IDs whole, don't put them together.
 - another language's entry that `en.ini` doesn't have or that has other values, and in Turkish a suffix right after a

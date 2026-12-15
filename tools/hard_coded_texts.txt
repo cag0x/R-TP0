@@ -1,8 +1,8 @@
 # How many texts each file still has in the code instead of in core/lang/en.ini (tools/check_texts.py --list shows them).
 # The numbers may only go down: tools/check_texts.py --update lowers them after a file's texts have moved.
-  25 core/src/rty/app/about_page.cpp
-   3 core/src/rty/app/color_picker.cpp
-  19 core/src/rty/app/controls.cpp
+  26 core/src/rty/app/about_page.cpp
+   4 core/src/rty/app/color_picker.cpp
+  20 core/src/rty/app/controls.cpp
    4 core/src/rty/app/crash.cpp
    4 core/src/rty/app/debug_window.cpp
   15 core/src/rty/app/find.cpp
@@ -12,18 +12,35 @@
    1 core/src/rty/app/ipc.cpp
    3 core/src/rty/app/ipc_results.cpp
    1 core/src/rty/app/ipc_results.h
- 135 core/src/rty/app/main.cpp
+ 136 core/src/rty/app/main.cpp
    4 core/src/rty/app/model_page.cpp
-   3 core/src/rty/app/outputs_page.cpp
+   4 core/src/rty/app/outputs_page.cpp
    3 core/src/rty/app/pipeline.cpp
    1 core/src/rty/app/pipeline.h
    9 core/src/rty/app/plugin_page.cpp
-  35 core/src/rty/app/plugins_page.cpp
+  37 core/src/rty/app/plugins_page.cpp
    4 core/src/rty/app/report.cpp
   14 core/src/rty/app/report_window.cpp
   27 core/src/rty/app/settings_window.cpp
    6 core/src/rty/app/setups.cpp
-   9 core/src/rty/app/shell.cpp
-  43 core/src/rty/app/subtitles_page.cpp
+  10 core/src/rty/app/shell.cpp
+  44 core/src/rty/app/subtitles_page.cpp
    1 core/src/rty/app/warnings.cpp
-  43 core/src/rty/pipeline/listening.cpp
+   6 core/src/rty/core/audio_capture.cpp
+   4 core/src/rty/core/audio_file.cpp
+   2 core/src/rty/core/audio_play.cpp
+  19 core/src/rty/core/download.cpp
+   1 core/src/rty/core/glue.cpp
+  19 core/src/rty/core/hotkey.cpp
+   1 core/src/rty/core/lang.cpp
+  14 core/src/rty/core/presets.cpp
+   1 core/src/rty/core/presets.h
+  10 core/src/rty/core/render.cpp
+   6 core/src/rty/core/render.h
+   6 core/src/rty/core/settings.cpp
+   1 core/src/rty/outputs/router.cpp
+   1 core/src/rty/outputs/router.h
+  44 core/src/rty/pipeline/listening.cpp
+  16 core/src/rty/plugins/fields.cpp
+  12 core/src/rty/plugins/loader.cpp
+   1 core/src/rty/plugins/loader.h

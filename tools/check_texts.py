@@ -70,10 +70,19 @@ def strings(code):
 def is_text(text, before):
     """Whether a string looks like one the user sees: words, or one word with a capital letter. Log lines, IPC replies
     and names used by Windows or the code don't."""
-    if re.search(r"\bLOG_[A-Z]+\s*\(|^\s*#|\bstatic_assert\b|\bextern\b", before) or re.match(r"(ok|err)\b", text):
+    log = re.search(r"\bLOG_[A-Z]+\s*\((.*)", before, re.DOTALL)
+    if log:
+        rest = log[1]
+        while (shorter := re.sub(r"\([^()]*\)", "", rest)) != rest:
+            rest = shorter
+        if ")" not in rest:  # a ")" without its "(" ends the log call
+            return False
+    if re.search(r"^\s*#|\bstatic_assert\b|\bextern\b", before) or re.match(r"(ok|err)\b", text):
         return False
+    text = re.sub(r"\\u2019|’", "'", text)
     text = re.sub(r"\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|\\.|%[-+.0-9l]*[a-zA-Z]", " ", text)
-    return bool(re.search(r"[A-Za-z]{2,}[,.:;!?']? +[A-Za-z(]", text) or re.fullmatch(r"\W*[A-Z][a-z]{2,}\W*", text))
+    words = re.search(r"[A-Za-z](?:['-]?[A-Za-z])+[,.:;!?']? +[A-Za-z(]", text)
+    return bool(words or re.fullmatch(r"\W*(?:[A-Z][a-z]+(?:['-][A-Za-z]+)*|OK)\W*", text))
 
 
 def entries(ini, name, problems):
@@ -169,7 +178,7 @@ def read_left(text):
 
 
 def main(argv):
-    paths = [*sorted((ROOT / "core/src/rty/app").glob("*.[ch]*")), ROOT / "core/src/rty/pipeline/listening.cpp"]
+    paths = [p for p in sorted((ROOT / "core/src/rty").rglob("*.[ch]*")) if p.parent.name != "bench"]
     sources = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in paths}
     files = {p.stem: p.read_text(encoding="utf-8") for p in sorted(LANG.glob("*.ini"))}
     listed = LEFT.read_text(encoding="utf-8")
@@ -206,6 +215,11 @@ def self_test():
     assert run(use, left={"f.cpp": 1})[1]  # fewer than listed: only a note
     assert run(use + '\nshow(L"Hello there");  // not shown') == ([], [])
     assert run(use + '// "Hello there"\nLOG_INFO(log, "It is %s", x); return "err no such thing";') == ([], [])
+    assert run(use + 'LOG_WARN(log, "It is %s", x()), show("Hello there");')[0]
+    for shown in ("What's new", "Don\\u2019t ask", "Couldn't start", "See-through", "Wi-Fi", "On", "OK", "Start"):
+        assert run(use + f'show("{shown}");')[0], shown
+    for name in ("on-screen", "linger_ms", "SHA256", "%s: %d", "run.log"):
+        assert run(use + f'show("{name}");') == ([], []), name
     assert run(use + "char c = '\"'; int n = 1'000; show(\"Hello there\");")[0]  # neither starts a string
     assert run(use + "s[0] = towupper(s[0]);")[0]
     assert run(use + 'text("a.c");')[0] and run("")[0]  # no entry; an entry nobody uses
