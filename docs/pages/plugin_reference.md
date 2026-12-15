@@ -144,7 +144,8 @@ rty::models::Engine turns clips of speech into results:
   (or r-tp0-bench's), one clip at a time, and may take as long as the model needs: the app measures it.
 
 Live listening takes one clip's results as one settled text: it joins their texts, sends them as RESULT_FINAL with the
-clip's start, and drops the other flags. So an engine's partial results show in `r-tp0-bench` only (`partial`).
+clip's place in the stream, and drops the other flags. So don't return partial results for live listening yet: their
+text would show as settled. `r-tp0-bench` lists them apart (`partial`).
 
 The catalog's rty::models::ModelInfo entries are what the Speech model page and the first run offer to download: a
 name, an HTTPS URL, the file's SHA-256 (checked after the download), the model's license, its size and about how much
