@@ -100,11 +100,15 @@ only program that uses plugins' detectors and denoisers: the app loads them and 
 listening still has its own detector only.
 
 ```sh
-for p in fixed-text-engine level-detector noise-gate; do make plugin examples/$p; done
+make build  # puts every example into build/example-plugins
 printf 'Hello there.\nThis text is always the same.\n' > build/fixed-text-demo.bin
-build/r-tp0-bench.exe --engine fixed-text-engine --model "$(wslpath -w build/fixed-text-demo.bin)" \
+build/r-tp0-bench.exe --plugin-dir "$(wslpath -w build/example-plugins)" \
+    --engine fixed-text-engine --model "$(wslpath -w build/fixed-text-demo.bin)" \
     --detector level-detector --denoiser noise-gate "$(wslpath -w plugins/whisper/whisper.cpp/samples/jfk.wav)"
 ```
+
+Not with `make plugin`: that puts the engine into `build/plugins`, where it comes before Whisper's, so the app and the
+bench may take it as their default until `make clean-plugin examples/fixed-text-engine` removes it.
 
 What no example shows, and where to look instead:
 
