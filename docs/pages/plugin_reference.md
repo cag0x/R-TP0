@@ -137,7 +137,8 @@ All on the UI thread. `language`, `confidence`, `start_ms` and `end_ms` are fill
 
 rty::models::Engine turns clips of speech into results:
 
-- load(): loads a model file, before any process(); on any thread. Returns false if it can't (log why).
+- load(): loads a model file, before any process(); on any thread. Returns false if it can't (log why). It is called
+  again for another model, and when the engine's settings field with the key `device` changes (what the model runs on).
 - process(): one clip, 16 kHz mono float samples; append the results to `out`. It runs on the pipeline's thread
   (or r-tp0-bench's), one clip at a time, and may take as long as the model needs: the app measures it.
 

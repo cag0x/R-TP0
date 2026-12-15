@@ -23,6 +23,8 @@ rty_unit_test(tray_status rty_host)
 rty_unit_test(hotkey)
 rty_unit_test(report)
 target_sources(test_report PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/report.cpp)
+rty_unit_test(pipeline)
+target_sources(test_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/pipeline.cpp)
 
 # The IPC server and client on the app's port, without the app (issue #52: a refused connection's reply).
 rty_unit_test(ipc ws2_32)

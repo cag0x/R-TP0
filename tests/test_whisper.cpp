@@ -86,5 +86,24 @@ static void test_cpu_transcribes() {
     EXPECT_LOG("model unloaded, its memory freed");  // at exit too
 }
 
+// "Use the graphics card" changed while listening: the model moves at once, and listening goes on.
+static void test_device_change_reloads() {
+    start();
+    // Waits until the run log has text, then for listening to go on.
+    auto listening_after = [](const char* text) {
+        auto there = [&] { return app_test::run_log().find(text) != std::string::npos; };
+        for (int i = 0; i < 300 && !there(); ++i) Sleep(100);
+        TEST_ASSERT_TRUE_MESSAGE(there(), text);
+        for (int i = 0; i < 50 && !app_test::starts_with(send("live state"), "ok running=1"); ++i) Sleep(100);
+        EXPECT("ok running=1", "live state");
+    };
+    EXPECT("ok device=cpu", "plugin-setting whisper-engine device cpu");
+    EXPECT("ok model=ggml-small-q5_1.bin", "plugin-setting input model ggml-small-q5_1.bin");
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    listening_after("ggml-small-q5_1.bin on the CPU");
+    EXPECT("ok device=auto", "plugin-setting whisper-engine device auto");
+    listening_after("ggml-small-q5_1.bin on the GPU");
+}
+
 RTY_APP_TESTS(RUN_TEST(test_vram_guard); RUN_TEST(test_gpu_transcribes); RUN_TEST(test_second_gpu);
-              RUN_TEST(test_cpu_transcribes);)
+              RUN_TEST(test_cpu_transcribes); RUN_TEST(test_device_change_reloads);)
