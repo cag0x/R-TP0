@@ -89,9 +89,8 @@ static void test_settings_tour() {
     EXPECT("ok", "debug-log-has 2. Now: THE END");
     TEST_ASSERT_FALSE_MESSAGE(app_test::log_has("NOBODY"), "logged while paused");
 
-    EXPECT("ok", "output settings-tour off");  // keeps the last line in its own folder
-    ASSERT_STR("2. Now: THE END\r\n",
-               app_test::read_file(app_test::g_settings + L"\\plugins\\settings-tour\\last-line.txt"));
+    EXPECT("ok", "output settings-tour off");  // keeps the number of lines in its own folder
+    ASSERT_STR("3\r\n", app_test::read_file(app_test::g_settings + L"\\plugins\\settings-tour\\lines-logged.txt"));
     app_test::stop_app();
     start_examples("settings-tour", true);
     EXPECT("ok", "debug-log-has start number 2");
