@@ -65,8 +65,8 @@ FindBox::FindBox(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette&
     edit_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0, 0, field_,
                             nullptr, inst, nullptr);
     SendMessageW(edit_, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
-    SendMessageW(edit_, EM_SETCUEBANNER, TRUE, (LPARAM)L"Find a setting");  // TRUE: shown while focused too
-    SetWindowTextW(field_, L"Find a setting");                              // its name for screen readers
+    set_hint(edit_, L"Find a setting", palette_);
+    SetWindowTextW(field_, L"Find a setting");  // its name for screen readers
 
     list_panel_ = CreateWindowExW(0, L"rty-find-list", L"Settings found", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                   0, 0, 0, 0, parent, nullptr, inst, this);

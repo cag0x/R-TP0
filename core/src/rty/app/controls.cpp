@@ -335,7 +335,7 @@ HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
         SetWindowSubclass(c.wnd, area_proc, 1, (DWORD_PTR)this);
     } else {
         c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (number ? ES_NUMBER : 0));
-        if (!placeholder.empty()) SendMessageW(c.wnd, EM_SETCUEBANNER, TRUE, (LPARAM)placeholder.c_str());
+        if (!placeholder.empty()) set_hint(c.wnd, placeholder, palette_);
     }
     SendMessageW(c.wnd, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);  // the field around it pads it
     c.width = px(width);
