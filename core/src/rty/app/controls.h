@@ -355,13 +355,16 @@ private:
         std::function<void()> clicked;                                ///< a button's callback
         std::function<std::wstring(int)> text;                        ///< a slider's value text
         std::function<void(HDC, const RECT&, const Palette&)> paint;  ///< a drawn area
-        int shown_w = 0;      ///< its width as laid out: a drop-down or a path gives way to a long label
-        RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
-        int height = 0;       ///< a block's height at the current scaling
-        bool hidden = false;  ///< a card left out (show_card())
-        bool hot = false;     ///< a drop-down: the mouse is over it
-        int picked_at = -1;   ///< a drop-down: its pick when the list opened (the accent bar's item)
-        bool left = false;    ///< at the row's left (to_left())
+        int shown_w = 0;       ///< its width as laid out: a drop-down or a path gives way to a long label
+        RECT box{};            ///< edits: the field drawn around them, in page coordinates without scrolling
+        int height = 0;        ///< a block's height at the current scaling
+        bool hidden = false;   ///< a card left out (show_card())
+        bool hot = false;      ///< a drop-down: the mouse is over it
+        int picked_at = -1;    ///< a drop-down: its pick when the list opened (the accent bar's item)
+        bool dropped = false;  ///< a drop-down: its list is open, so a change is only the highlight's
+        bool escaped = false;  ///< a drop-down: Esc closes its list, the old pick stays
+        bool settled = false;  ///< a drop-down: picked as its list closed; a CBN_SELCHANGE may still follow
+        bool left = false;     ///< at the row's left (to_left())
     };
     /// A row.
     struct Row {
@@ -402,6 +405,10 @@ private:
     /// @param self The page.
     /// @return The message's result.
     static LRESULT CALLBACK dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR self);
+    /// A drop-down's pick, not the highlight in its open list.
+    /// @param c The drop-down.
+    /// @return The item's place, or -1.
+    static int picked_item(const Control& c);
     /// Paints a drop-down's box: field, edges, the pick's text, the chevron, the focus ring.
     /// @param c The drop-down.
     /// @param dc Where.
