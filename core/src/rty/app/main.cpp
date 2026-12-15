@@ -926,14 +926,14 @@ static void refresh_pill(HWND subtitle) {
     rty::render::PillLook look{rgba(p.surface), rgba(p.border), rgba(p.text),
                                rgba(m->kind == PillKind::Warning ? p.warn : p.accent), rgba(p.accent),
                                g_window->fonts().text_face, g_window->fonts().icon_face, rty::app::px(100) / 100.0f,
-                               // never bigger than the subtitle: its size is in points, 4/3 px each at 100 %
-                               std::min(16.0f, g_style.font_size * 4.0f / 3.0f)};
+                               // as the subtitle (points, 4/3 px each at 100 %), but never too small to read (Ada)
+                               std::clamp(g_style.font_size * 4.0f / 3.0f, 14.0f, 20.0f)};
     // Segoe Fluent Icons / MDL2 Assets: Info, Warning, Download.
     wchar_t icon = m->kind == PillKind::Warning ? 0xE7BA : m->progress >= 0 ? 0xE896 : 0xE946;
     RECT r;
     GetWindowRect(subtitle, &r);
-    // The subtitle's width, but no wider than 640 px at 100 % (Ben, Ada): a whole line over a game is long to read.
-    int width = std::min<int>(r.right - r.left, rty::app::px(640));
+    // The subtitle's width, but no wider than 40 times the text (Ben, Ada): a whole line over a game is long to read.
+    int width = std::min<int>(r.right - r.left, (int)std::lround(look.text_px * 40 * look.scale));
     int lines = m->kind == PillKind::Warning ? 2 : 1;  // a warning's fix comes last: it wraps rather than being cut
     rty::render::Image image = rty::render::draw_pill(widen(m->text), icon, m->progress, width, look, lines);
     if (!g_pill_window || !image.bitmap) return;
