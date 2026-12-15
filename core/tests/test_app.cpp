@@ -148,7 +148,7 @@ static void test_compat_win10() {
 // replace a young warning; a warning also goes to the tray; progress stays until it ends.
 static void test_message_pill() {
     start_app("pill");
-    // Never bigger than the subtitle: 16 px text at the default 28 pt, the subtitle's own size at the smallest, 8 pt.
+    // As the subtitle, within limits: 20 px text at the default 28 pt, 14 px (the least) at the smallest, 8 pt.
     // Each pill and the subtitle under it are saved for the PR, to be put together as they show.
     EXPECT("ok", "text Hello there");
     int heights[2];
