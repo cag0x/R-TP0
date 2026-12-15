@@ -3,3 +3,5 @@
 # outside author would: `make plugin examples/<name>`.
 set(RTY_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/example-plugins)
 add_subdirectory(hello-world)
+add_subdirectory(settings-tour)
+add_subdirectory(subtitle-file)
