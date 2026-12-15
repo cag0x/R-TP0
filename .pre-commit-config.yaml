@@ -77,7 +77,7 @@ repos:
         language: system
         pass_filenames: false
         verbose: true  # also what doesn't fail: texts a language lacks
-        files: ^(core/(lang|src/rty/app)/|core/src/rty/pipeline/listening\.cpp$|tools/(check_texts\.py|hard_coded_texts\.txt)$)
+        files: ^(core/(lang|src/rty)/|tools/(check_texts\.py|hard_coded_texts\.txt)$)
       - id: docs-check  # every symbol documented, no broken links: `make docs-check` (docs/Doxyfile)
         name: documentation builds without warnings
         entry: make --no-print-directory docs-check
