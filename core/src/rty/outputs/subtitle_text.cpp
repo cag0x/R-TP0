@@ -2,6 +2,7 @@
 /// Implementation of rty/outputs/subtitle_text.h.
 /// @ingroup core_text
 #include "rty/outputs/subtitle_text.h"
+#include <algorithm>
 #include <utility>
 
 namespace rty::outputs {
@@ -35,12 +36,20 @@ static std::vector<std::pair<std::string, bool>> split_sentences(const std::stri
     return out;
 }
 
+int64_t SubtitleText::new_audio(const Result& r) {
+    if (r.end_ms <= r.start_ms) return -1;
+    // Each clip of a stream ends later than the one before: if not, listening started again with a new stream.
+    if (r.start_ms < last_start_ms_ || r.end_ms <= heard_until_ms_) last_start_ms_ = heard_until_ms_ = 0;
+    return std::max<int64_t>(0, r.end_ms - std::max(r.start_ms, heard_until_ms_));
+}
+
 bool SubtitleText::apply(const Result& r) {
     std::string before = text();
     if (r.flags & RESULT_CLEAR) {
         sentences_.clear();
         partial_.clear();
         paragraph_pending_ = false;
+        last_start_ms_ = heard_until_ms_ = 0;  // a device that came back starts a new stream
     }
     if (r.flags & RESULT_NEW_PARAGRAPH) {
         paragraph_pending_ = !sentences_.empty();
@@ -48,13 +57,20 @@ bool SubtitleText::apply(const Result& r) {
     }
     if (r.flags & RESULT_PARTIAL) {
         partial_ = r.text;
+        partial_heard_ms_ = new_audio(r);
     } else if (!r.text.empty()) {  // final, or no flag: settled
+        const int64_t heard = new_audio(r);
+        if (heard >= 0) {
+            last_start_ms_ = r.start_ms;
+            heard_until_ms_ = std::max(heard_until_ms_, r.end_ms);
+        }
         for (auto& [piece, ended] : split_sentences(r.text)) {
             if (!sentences_.empty() && sentences_.back().open && !paragraph_pending_) {
                 sentences_.back().text += " " + piece;
                 sentences_.back().open = !ended;
+                if (heard >= 0) sentences_.back().heard_ms = std::max<int64_t>(0, sentences_.back().heard_ms) + heard;
             } else {
-                sentences_.push_back({piece, !ended, paragraph_pending_});
+                sentences_.push_back({piece, !ended, paragraph_pending_, heard});
                 paragraph_pending_ = false;
             }
         }

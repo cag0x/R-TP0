@@ -13,14 +13,17 @@ namespace rty::render {
 /// @addtogroup core_render
 /// @{
 
+constexpr int LINGER_BY_SPEECH = -1;  ///< Style::linger_ms: the time follows how long the sentence was heard
+
 /// How the subtitle looks; the Settings page's [style].
 struct Style {
-    std::wstring font = L"Segoe UI";              ///< the font family
-    int font_size = 28;                           ///< points
-    int line_spacing = 100;                       ///< percent of the font's line height
-    int paragraph_spacing = 12;                   ///< extra pixels between paragraphs
-    int sentences = 2;                            ///< newest whole sentences kept on screen
-    int linger_ms = 3000;                         ///< with no new text, the oldest sentence goes after this; 0: never
+    std::wstring font = L"Segoe UI";  ///< the font family
+    int font_size = 28;               ///< points
+    int line_spacing = 100;           ///< percent of the font's line height
+    int paragraph_spacing = 12;       ///< extra pixels between paragraphs
+    int sentences = 2;                ///< newest whole sentences kept on screen
+    int linger_ms = 3000;     ///< with no new text, the oldest sentence goes after this; 0: never; LINGER_BY_SPEECH
+    int linger_percent = 50;  ///< with LINGER_BY_SPEECH: the share of the time the sentence was heard
     color::Rgba text_color{255, 255, 255, 255};   ///< the text's color
     color::Rgba background_color{0, 0, 0, 200};   ///< the box's color, behind the text
     bool text_border = false;                     ///< an outline around the letters
@@ -45,7 +48,8 @@ inline const IntField INT_FIELDS[] = {
     {"line_spacing", &Style::line_spacing, 50, 300},
     {"paragraph_spacing", &Style::paragraph_spacing, 0, 200},
     {"sentences", &Style::sentences, 1, 10},
-    {"linger_ms", &Style::linger_ms, 0, 60000},
+    {"linger_ms", &Style::linger_ms, LINGER_BY_SPEECH, 60000},
+    {"linger_percent", &Style::linger_percent, 25, 200},
     {"text_border_width", &Style::text_border_width, 1, 10},  // PADDING leaves room for 10
     {"background_border_width", &Style::background_border_width, 1, 10},
 };
