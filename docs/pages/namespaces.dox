@@ -19,6 +19,9 @@
 /// @namespace rty::hotkey
 /// Global shortcuts and their text form, like "Ctrl+Alt+U".
 
+/// @namespace rty::lang
+/// The texts the user sees, by ID, in the app's language.
+
 /// @namespace rty::logging
 /// The log: loggers tagged by where they are, backends where the lines go.
 

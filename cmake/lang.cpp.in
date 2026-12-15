@@ -1,0 +1,12 @@
+// Generated from core/lang/*.ini by cmake/RtyCore.cmake. Do not edit.
+#include "rty/core/lang.h"
+
+namespace rty::lang {
+
+const std::vector<Builtin>& builtin() {
+    static const std::vector<Builtin> all = {
+@RTY_LANG_FILES@    };
+    return all;
+}
+
+}  // namespace rty::lang
