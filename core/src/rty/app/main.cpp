@@ -2850,7 +2850,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
     // replaces both.
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
-    plugins.subtitle = [] { return rty::plugins::Subtitle{g_style.sentences, g_style.linger_ms}; };
+    // shortcut: with LINGER_BY_SPEECH plugins get a fixed time; give them the share in the next plugin ABI (#132).
+    plugins.subtitle = [] {
+        bool by_speech = g_style.linger_ms == rty::render::LINGER_BY_SPEECH;
+        return rty::plugins::Subtitle{g_style.sentences,
+                                      by_speech ? rty::outputs::LINGER_UNKNOWN_MS : g_style.linger_ms};
+    };
     plugins.set_field = [hwnd](const std::string& plugin, const std::string& key, const std::string& value) {
         PostMessageW(hwnd, WM_PLUGIN_FIELD, 0, (LPARAM) new std::string(plugin + " " + key + " " + value));
     };

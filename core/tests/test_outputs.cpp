@@ -98,6 +98,80 @@ static void test_linger() {
     ASSERT_STR("Stays.", shown);  // linger 0: never times out
 }
 
+static Result heard(const std::string& text, int64_t start_ms, int64_t end_ms) {
+    Result r = res(RESULT_FINAL, text);
+    r.start_ms = start_ms;
+    r.end_ms = end_ms;
+    return r;
+}
+// How much audio each sentence came from: overlap counts once, a sentence over several clips adds them up.
+static void test_heard_time() {
+    outputs::SubtitleText t(3);
+    TEST_ASSERT_EQUAL(-1, t.oldest_heard_ms());
+    t.apply(heard("A long talk", 10000, 15500));
+    t.apply(heard("that goes on.", 15000, 20000));  // starts with the last 500 ms of the clip before
+    TEST_ASSERT_EQUAL(10000, t.oldest_heard_ms());
+    t.apply(heard("Short. Two.", 21000, 23000));  // two sentences of one clip: its length each
+    t.drop_oldest();
+    TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());
+    t.drop_oldest();
+    TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());
+    t.drop_oldest();
+    t.apply(heard("New.", 22500, 22900));  // nothing but audio heard before
+    TEST_ASSERT_EQUAL(0, t.oldest_heard_ms());
+    t.drop_oldest();
+    t.apply(heard("Again.", 500, 4500));  // listening started again: the stream's times start over
+    TEST_ASSERT_EQUAL(4000, t.oldest_heard_ms());
+    t.drop_oldest();
+    t.apply(res(RESULT_FINAL, "By a script."));  // no times
+    TEST_ASSERT_EQUAL(-1, t.oldest_heard_ms());
+    t.drop_oldest();
+    for (int s = 5; s <= 8; ++s) t.apply(heard("on", s * 1000, s * 1000 + 30000));  // a 30 s window, moved by 1 s
+    TEST_ASSERT_EQUAL(30000 + 3 * 1000, t.oldest_heard_ms());
+    t.apply(res(RESULT_CLEAR, ""));
+    Result partial = heard("still", 38000, 40000);
+    partial.flags = RESULT_PARTIAL;
+    t.apply(partial);
+    TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());  // only a line being heard
+}
+// LINGER_BY_SPEECH: a sentence stays for a share of the time it was heard, within limits; each one for its own.
+static void test_stays_for_its_share() {
+    render::Style style;
+    style.sentences = 2;
+    style.linger_ms = render::LINGER_BY_SPEECH;
+    int64_t now = 0;
+    std::string shown;
+    outputs::OnScreenOutput screen([&](const std::string& s) { shown = s; }, [](bool) {}, style, [&] { return now; });
+    auto gone_at = [&](int64_t ms, const std::string& before, const std::string& after) {
+        now = ms - 1;
+        screen.tick();
+        ASSERT_STR(before, shown);
+        now = ms;
+        screen.tick();
+        ASSERT_STR(after, shown);
+    };
+    screen.on_result(heard("Ten seconds.", 0, 10000));
+    gone_at(5000, "Ten seconds.", "");
+    now = 10000;
+    screen.on_result(heard("Eight seconds.", 20000, 28000));
+    screen.on_result(heard("Six seconds.", 30000, 36000));
+    gone_at(14000, "Eight seconds.\nSix seconds.", "Six seconds.");
+    gone_at(17000, "Six seconds.", "");
+    now = 20000;
+    screen.on_result(heard("Yes.", 40000, 41000));
+    gone_at(20000 + outputs::LINGER_SHORTEST_MS, "Yes.", "");
+    now = 30000;
+    screen.on_result(heard("A minute.", 50000, 110000));
+    gone_at(30000 + outputs::LINGER_LONGEST_MS, "A minute.", "");
+    now = 50000;
+    screen.on_result(res(RESULT_FINAL, "By a script."));
+    gone_at(50000 + outputs::LINGER_UNKNOWN_MS, "By a script.", "");
+    now = 60000;
+    style.linger_percent = 100;
+    screen.on_result(heard("Four seconds.", 120000, 124000));
+    gone_at(64000, "Four seconds.", "");
+}
+
 struct FakeOutput : outputs::Output {
     bool can_start = true;
     int starts = 0, stops = 0;
@@ -172,5 +246,6 @@ static void test_proxy_and_observe() {
 
 RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
           RUN_TEST(test_open_sentence_continued); RUN_TEST(test_sentence_ends);
-          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_router);
-          RUN_TEST(test_warns_only_on_failure); RUN_TEST(test_proxy_and_observe);)
+          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_heard_time);
+          RUN_TEST(test_stays_for_its_share); RUN_TEST(test_router); RUN_TEST(test_warns_only_on_failure);
+          RUN_TEST(test_proxy_and_observe);)

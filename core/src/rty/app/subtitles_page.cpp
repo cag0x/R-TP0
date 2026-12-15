@@ -18,7 +18,7 @@ namespace rty::app {
 /// The Theme choice that follows Windows' light or dark mode.
 static const wchar_t FOLLOW_WINDOWS[] = L"Follow Windows";
 /// "Clear old lines after": the steps offered, in ms; 0 is "Never".
-static const int LINGER_STEPS[] = {1000, 2000, 3000, 5000, 10000, 30000, 60000, 0};
+static const int LINGER_STEPS[] = {render::LINGER_BY_SPEECH, 1000, 2000, 3000, 5000, 10000, 30000, 60000, 0};
 /// "Lines on screen": 1-5 (greta: more covers the game).
 static const int LINE_STEPS[] = {1, 2, 3, 4, 5};
 
@@ -39,6 +39,7 @@ static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW* tm, DWORD ty
 /// @param ms The time.
 /// @return The words.
 static std::wstring time_words(int ms) {
+    if (ms == render::LINGER_BY_SPEECH) return L"Longer for longer lines";
     if (ms <= 0) return L"Never";
     if (ms % 60000 == 0) return std::to_wstring(ms / 60000) + (ms == 60000 ? L" minute" : L" minutes");
     wchar_t s[32];
@@ -232,6 +233,18 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
                                                     changed("linger_ms");
                                                 }),
                              "steps"};
+    share_row_ =
+        view_.row(L"Share of the speaking time",
+                  L"At 50%, a line that took 10 seconds to say stays for 5. Always between 2 and 10 seconds", row);
+    HWND share = view_.add_slider(
+        share_row_, 25, 200, style_.linger_percent, [](int v) { return std::to_wstring(v) + L"%"; },
+        [this](int v) {
+            style_.linger_percent = (v + 2) / 5 * 5;  // a drag stops at every 5: changed() moves the slider there
+            changed("linger_percent");
+        });
+    SendMessageW(share, TBM_SETLINESIZE, 0, 5);  // the arrow keys
+    SendMessageW(share, TBM_SETPAGESIZE, 0, 25);
+    details_["linger_percent"] = {share, "slider"};
 
     view_.group(L"Place on screen");
     row = view_.row(L"Move or resize the subtitles", L"Drag it where you want it, then press Done");
@@ -297,6 +310,7 @@ void SubtitlesPage::sync() {
                  0);
     fill_steps("sentences");
     fill_steps("linger_ms");
+    view_.show_row(share_row_, style_.linger_ms == render::LINGER_BY_SPEECH);
     view_.arrange();  // rows nested under a toggle show or hide
     redraw_samples();
     syncing_ = was;

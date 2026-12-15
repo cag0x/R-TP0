@@ -13,6 +13,16 @@ namespace rty::outputs {
 /// @addtogroup host
 /// @{
 
+constexpr int LINGER_SHORTEST_MS = 2000;  ///< the least a sentence stays by its share (Style::linger_percent)
+constexpr int LINGER_LONGEST_MS = 10000;  ///< the most it stays by its share
+constexpr int LINGER_UNKNOWN_MS = 3000;   ///< how long it stays if how long it was heard isn't known (IPC `result`)
+
+/// How long the oldest sentence stays without new text.
+/// @param style The subtitle style: a fixed time, or a share of the time it was heard (LINGER_BY_SPEECH).
+/// @param heard_ms SubtitleText::oldest_heard_ms().
+/// @return Milliseconds; 0: it never goes.
+int64_t linger_time(const render::Style& style, int64_t heard_ms);
+
 /// The built-in output: the subtitle window. Call tick() regularly (UI thread) for the linger time-out.
 class OnScreenOutput : public Output {
 public:
@@ -27,7 +37,7 @@ public:
     bool start() override;
     void on_result(const models::Result& r) override;
     void stop() override;
-    /// The linger time-out: the oldest sentence goes once the text has been unchanged for the style's linger time.
+    /// The linger time-out: the oldest sentence goes once the text has been unchanged for linger_time().
     void tick();
 
 private:
