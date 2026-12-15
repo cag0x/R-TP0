@@ -1548,6 +1548,32 @@ static void test_pages_change_without_flicker() {
     TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
 }
 
+// A drop-down's list is there at once: with Windows' slide its outline shows first, and opening takes about 170 ms.
+static void test_dropdown_opens_at_once() {
+    start_app("dropdown-opens");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    HWND page = nullptr, wnd = app_window(L"rty-settings");
+    while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+    HWND box = FindWindowExW(page, nullptr, L"ComboBox", nullptr);
+    TEST_ASSERT_NOT_NULL(box);
+    COMBOBOXINFO info{sizeof info};
+    TEST_ASSERT_TRUE(GetComboBoxInfo(box, &info));
+    ULONGLONG fastest = 10000;  // of five: a busy PC slows some
+    for (int i = 0; i < 5; ++i) {
+        ULONGLONG t = GetTickCount64();
+        SendMessageW(box, CB_SHOWDROPDOWN, TRUE, 0);
+        fastest = std::min(fastest, GetTickCount64() - t);
+        TEST_ASSERT_TRUE(IsWindowVisible(info.hwndList));
+        SendMessageW(box, CB_SHOWDROPDOWN, FALSE, 0);
+        TEST_ASSERT_FALSE(IsWindowVisible(info.hwndList));
+    }
+    BOOL animated = FALSE;
+    SystemParametersInfoW(SPI_GETCOMBOBOXANIMATION, 0, &animated, 0);
+    std::printf("  opened in %d ms, Windows' slide is %s\n", (int)fastest, animated ? "on" : "off");
+    TEST_ASSERT_LESS_THAN(100, (int)fastest);
+}
+
 // Opening, scrolling, resizing a page and showing its advanced settings repaint all of it, in both themes.
 static void test_pages_repaint() {
     start_app("repaint");
@@ -1735,6 +1761,7 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_log_levels); RUN_TEST(test_home_page); RUN_TEST(test_home_warning);
               RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page);
               RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons);
-              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept); RUN_TEST(test_pages_repaint);
-              RUN_TEST(test_other_windows_repaint); RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
+              RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept); RUN_TEST(test_dropdown_opens_at_once);
+              RUN_TEST(test_pages_repaint); RUN_TEST(test_other_windows_repaint);
+              RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
               RUN_TEST(test_picking_the_open_page_repaints_nothing); RUN_TEST(test_pages_change_without_flicker);)
