@@ -1,8 +1,9 @@
 # Writing a plugin {#writing_a_plugin}
 
-A plugin is a DLL that gives R-TP0 an engine (speech in, text out) or an output (text in, sent somewhere). This
-guide builds the example in `examples/hello-world`, an output that writes each subtitle line to the log, and then
-says what changes for your own. Every rule of the API is in the @ref plugin_reference "plugin reference".
+A plugin is a DLL that gives R-TP0 an engine (speech in, text out), an output (text in, sent somewhere), a detector
+(where the speech is) or a denoiser (cleaner audio for the detectors). This guide builds the example in
+`examples/hello-world`, an output that writes each subtitle line to the log, and then says what changes for your own.
+Every rule of the API is in the @ref plugin_reference "plugin reference".
 
 You need the build set up (@ref getting_started "Getting started"): a plugin is built with R-TP0's own toolchain
 and core, because C++ types cross the line between the app and the plugin.
@@ -40,7 +41,7 @@ What to notice:
   frees it. The app calls them once per run; the object lives until the app exits.
 - **The Host** is the plugin's way to the app: its logger (tagged `[hello-world][Plugins][App]`), its own settings,
   a folder for its files, and its settings page.
-- **The settings page** becomes a tab in the settings window, drawn like the app's own. The app keeps the values in
+- **The settings page** becomes a page in the settings window, drawn like the app's own. The app keeps the values in
   the plugin's own `settings.ini` and calls `on_change` with each saved value before start(), then on every change.
   It only ever passes valid values: an Int within its range, a Choice from its list.
 - **Threads.** An output's calls and `on_change` all come on the app's UI thread, so they need no lock, but they must
@@ -54,7 +55,8 @@ make plugin examples/hello-world
 
 This configures and builds the folder on its own, as anyone outside the repository would, into `build/plugins`
 next to the app (`PLUGIN_OUT=<folder>` for another place). `make clean-plugin examples/hello-world` removes it
-again. The example is never part of `make build` or a release.
+again. `make build` builds the examples too, into `build/example-plugins`, where the app doesn't look: they are there
+for their tests (`tests/test_examples.cpp`) and never part of a release.
 
 ## Try it
 
@@ -63,15 +65,16 @@ Start the app with your trial settings and `--debug` (see @ref getting_started "
 @ref ipc "IPC":
 
 ```sh
-build/r-tp0.exe --send plugins                          # ok whisper-engine engine 1.9.6 | hello-world output 1.0
+build/r-tp0.exe --send plugins                          # ok ... | hello-world output 1.0 | ...
 build/r-tp0.exe --send "output hello-world on"          # ok hello-world running
 build/r-tp0.exe --send "result final Testing one two"   # as if the engine had said it
 build/r-tp0.exe --send "debug-log-has Hello: Testing one two"    # ok
 build/r-tp0.exe --send "plugin-setting hello-world greeting Hi"  # ok greeting=Hi
 ```
 
-The settings window (Ctrl+Alt+U) has a "hello world" page under Plugins with the greeting, and its "Where subtitles
-go" page turns the output on and off. If the plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
+The settings window (Ctrl+Alt+U) has a "Hello world" page with the greeting: on the Subtitles page, open "Where
+subtitles go", which also turns the output on and off, and click Hello world; the Plugins page leads there too. If the
+plugin doesn't show up, `plugins` lists it as `REJECTED` with the reason, and so does the log.
 
 ## Make it yours
 
@@ -79,7 +82,7 @@ go" page turns the output on and off. If the plugin doesn't show up, `plugins` l
   logs know it: lowercase, with dashes.
 - **An engine** instead of an output: `KIND engine`, and the object is an rty::models::Engine with load() and
   process(). An engine also defines its model catalog, `rty_plugin_models[]` and `rty_plugin_model_count`, which the
-  Input page offers for download. `plugins/whisper` is the real one; the @ref plugin_reference "reference" lists
+  Speech model page offers for download. `plugins/whisper` is the real one; the @ref plugin_reference "reference" lists
   what each call must do.
 - **A detector or a denoiser**: `KIND detector` (an rty::audio::Detector: where the speech is) or `KIND denoiser`
   (an rty::audio::Denoiser: cleaner audio for the detectors). The test plugins `core/tests/plugins/level_detector`

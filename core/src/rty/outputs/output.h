@@ -13,7 +13,7 @@ class Output {
 public:
     virtual ~Output() = default;
     /// Starts sending; called when the user turns the output on.
-    /// @return False if it can't start; the reason is logged and shown on the Outputs page.
+    /// @return False if it can't start; log the reason, the "Where subtitles go" page only says to see the log.
     virtual bool start() = 0;
     /// One result from the engine. Must return quickly: no blocking I/O.
     /// @param result The result; only valid during the call.
