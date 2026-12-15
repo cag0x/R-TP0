@@ -1368,7 +1368,14 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             if (code == CBN_DROPDOWN) {
                 c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
                 COMBOBOXINFO info{sizeof info};
-                if (GetComboBoxInfo(c->wnd, &info)) SetWindowSubclass(info.hwndList, open_at_once, 0, 0);
+                RECT box;
+                if (GetComboBoxInfo(c->wnd, &info) && GetWindowRect(c->wnd, &box)) {
+                    // Opened where it was last, the list wouldn't be moved, and open_at_once would hear of it too late.
+                    // It never opens over its box: from there, placing it is always a move.
+                    SetWindowPos(info.hwndList, nullptr, box.left, box.top, 0, 0,
+                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    SetWindowSubclass(info.hwndList, open_at_once, 0, 0);
+                }
             }
             InvalidateRect(c->wnd, nullptr, FALSE);  // pressed or not
         } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {

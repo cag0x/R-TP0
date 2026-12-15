@@ -1559,19 +1559,23 @@ static void test_dropdown_opens_at_once() {
     TEST_ASSERT_NOT_NULL(box);
     COMBOBOXINFO info{sizeof info};
     TEST_ASSERT_TRUE(GetComboBoxInfo(box, &info));
-    ULONGLONG fastest = 10000;  // of five: a busy PC slows some
-    for (int i = 0; i < 5; ++i) {
+    int slow = 0;  // every time, also again in the same place; a busy PC may slow one
+    ULONGLONG slowest = 0;
+    for (int i = 0; i < 30; ++i) {
         ULONGLONG t = GetTickCount64();
         SendMessageW(box, CB_SHOWDROPDOWN, TRUE, 0);
-        fastest = std::min(fastest, GetTickCount64() - t);
+        const ULONGLONG took = GetTickCount64() - t;
+        slowest = std::max(slowest, took);
+        slow += took >= 100;
         TEST_ASSERT_TRUE(IsWindowVisible(info.hwndList));
         SendMessageW(box, CB_SHOWDROPDOWN, FALSE, 0);
         TEST_ASSERT_FALSE(IsWindowVisible(info.hwndList));
     }
     BOOL animated = FALSE;
     SystemParametersInfoW(SPI_GETCOMBOBOXANIMATION, 0, &animated, 0);
-    std::printf("  opened in %d ms, Windows' slide is %s\n", (int)fastest, animated ? "on" : "off");
-    TEST_ASSERT_LESS_THAN(100, (int)fastest);
+    std::printf("  %d of 30 slow, the slowest %d ms, Windows' slide is %s\n", slow, (int)slowest,
+                animated ? "on" : "off");
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(1, slow, "openings of 100 ms or more");
 }
 
 // Opening, scrolling, resizing a page and showing its advanced settings repaint all of it, in both themes.
