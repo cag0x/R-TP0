@@ -313,6 +313,9 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         const auto& m = *c.info;
         std::string url = m.url, file = url.substr(url.rfind('/') + 1);
         if (!g_catalog_url.empty()) url = g_catalog_url + "/" + file;
+        // A model picked before its download was saved as its download entry; now it's the file.
+        if (!c.path.empty() && g_settings->get("input", "model", "").rfind(std::string(m.name) + " (download ", 0) == 0)
+            g_settings->set("input", "model", rty::narrow(std::filesystem::path(c.path).filename()));
         if (g_models_dir.empty() || !c.path.empty()) continue;
         std::string label = std::string(m.name) + " (download " + std::to_string(m.download_bytes >> 20) + " MB, " +
                             m.license + " license)";
