@@ -287,18 +287,6 @@ HWND Page::add_slider(RowId row, int min, int max, int value, std::function<std:
     return add(row, std::move(c));
 }
 
-/// A control's WM_PAINT: it draws in memory and commits once. Windows' own wipes its place on screen first.
-/// @param control The control; it has to know WM_PRINTCLIENT.
-static void commit_control(HWND control) {
-    PAINTSTRUCT ps;
-    HDC dc = BeginPaint(control, &ps);
-    RECT rc;
-    GetClientRect(control, &rc);
-    draw_and_commit(dc, rc,
-                    [&](HDC mem) { SendMessageW(control, WM_PRINT, (WPARAM)mem, PRF_CLIENT | PRF_ERASEBKGND); });
-    EndPaint(control, &ps);
-}
-
 LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     switch (msg) {
     case WM_NCDESTROY:
@@ -309,6 +297,7 @@ LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
+        InvalidateRect(hwnd, nullptr, FALSE);  // all of it: a slider invalidates only its own, smaller thumb
         commit_control(hwnd);
         return 0;
     }
@@ -1491,7 +1480,12 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         SetBkColor((HDC)wp, palette_.surface);
         return (LRESULT)surface_;
     case WM_ERASEBKGND:
-        return 1;  // WM_PAINT fills it all
+        return 1;   // WM_PAINT fills it all
+    case WM_PRINT:  // the settings window commits the page with its own header
+        DefWindowProcW(wnd_, msg, wp, PRF_NONCLIENT);
+        draw_window(wnd_, (HDC)wp, [this](HDC mem) { paint(mem); });
+        redraw_all_ = false;
+        return 0;
     case WM_SHOWWINDOW:
         if (wp) redraw_all();
         break;
@@ -1575,45 +1569,7 @@ void Page::redraw_all() {
 
 void Page::commit_all() {
     redraw_all_ = false;
-    RECT rc;
-    GetClientRect(wnd_, &rc);
-    HideCaret(nullptr);  // a text box's caret isn't in the picture
-    struct Part {
-        HWND control;
-        RECT at;
-    };
-    std::vector<Part> parts;
-    HWND first = GetWindow(wnd_, GW_CHILD);
-    for (HWND w = first ? GetWindow(first, GW_HWNDLAST) : nullptr; w; w = GetWindow(w, GW_HWNDPREV)) {
-        RECT at, seen;
-        GetWindowRect(w, &at);
-        MapWindowPoints(nullptr, wnd_, (POINT*)&at, 2);
-        if ((GetWindowLongPtrW(w, GWL_STYLE) & WS_VISIBLE) && IntersectRect(&seen, &at, &rc)) parts.push_back({w, at});
-    }
-    HDC dc = GetDCEx(wnd_, nullptr, DCX_CACHE | DCX_CLIPSIBLINGS);  // over the controls; Find's list stays on top
-    draw_and_commit(dc, rc, [&](HDC mem) {
-        paint(mem);
-        for (auto& [control, at] : parts) {
-            SetViewportOrgEx(mem, at.left, at.top, nullptr);  // where its picture goes
-            draw_and_commit(mem, {0, 0, at.right - at.left, at.bottom - at.top}, [&](HDC own) {
-                SendMessageW(control, WM_PRINT, (WPARAM)own,
-                             PRF_CLIENT | PRF_NONCLIENT | PRF_ERASEBKGND | PRF_CHILDREN);
-            });
-            SetViewportOrgEx(mem, 0, 0, nullptr);
-        }
-        // Now and then (1 new page in about 50) Windows has cut the controls out of the DC meanwhile: then each gets
-        // its part of the picture by itself.
-        RECT clip;
-        if (GetClipBox(dc, &clip) != COMPLEXREGION) return;
-        for (auto& [control, at] : parts) {
-            HDC part = GetDC(control);
-            BitBlt(part, 0, 0, at.right - at.left, at.bottom - at.top, mem, at.left, at.top, SRCCOPY);
-            ReleaseDC(control, part);
-        }
-    });
-    ReleaseDC(wnd_, dc);
-    ShowCaret(nullptr);
-    RedrawWindow(wnd_, nullptr, nullptr, RDW_VALIDATE | RDW_ALLCHILDREN);  // the controls needn't paint again
+    commit_window(wnd_, [this](HDC mem) { paint(mem); });
 }
 
 void Page::paint(HDC dc) {

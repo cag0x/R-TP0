@@ -59,6 +59,25 @@ int px(int px);
 /// @param draw Draws on the memory DC it gets. It has to fill the area: the memory starts black.
 void draw_and_commit(HDC screen, const RECT& area, const std::function<void(HDC)>& draw);
 
+/// Draws a control in memory and commits it: the answer to its WM_PAINT, with WM_ERASEBKGND answered 1.
+/// @param control The control; it has to know WM_PRINTCLIENT.
+void commit_control(HWND control);
+
+/// Draws a window with its visible children in memory and commits it all in one step.
+/// @param wnd The window.
+/// @param paint Paints the window itself.
+/// @param keep Children that stay as they are on the screen.
+void commit_window(HWND wnd, const std::function<void(HDC)>& paint, const std::vector<HWND>& keep = {});
+
+/// Draws a window with its visible children, as commit_window() does, for a WM_PRINT.
+/// @param wnd The window.
+/// @param mem A memory DC, the window at 0,0.
+/// @param paint Paints the window itself.
+/// @param screen Where the children to keep are copied from.
+/// @param keep Those children.
+void draw_window(HWND wnd, HDC mem, const std::function<void(HDC)>& paint, HDC screen = nullptr,
+                 const std::vector<HWND>& keep = {});
+
 /// Lays out as if the screen had this DPI (the developer flag `--dpi 144`: 150 % screenshots on a 100 % screen).
 /// Call it before anything is made.
 /// @param dpi The DPI; 96 is 100 %.

@@ -308,6 +308,11 @@ private:
     /// Paints the window's background and the page's title on it: the path and the plugin it's from.
     /// @param dc Where.
     void paint_title(HDC dc);
+    /// Commits the menu, the header and the page in one step; Find's box and list stay as they are.
+    void commit_all();
+    /// Back's and the links' procedure: they draw in memory.
+    /// @subclassproc
+    static LRESULT CALLBACK link_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
     /// The path's parent link's procedure: tracks the mouse over it.
     /// @subclassproc
     static LRESULT CALLBACK up_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
@@ -342,6 +347,7 @@ private:
     HWND back_ = nullptr;                            ///< ← Back, left of the title
     HWND up_ = nullptr;                              ///< the path's link to the parent page
     bool up_hot_ = false;                            ///< the mouse is over up_
+    bool committing_ = false;                        ///< commit_all() is drawing
     HWND all_plugins_ = nullptr;                     ///< "See all plugins", on a plugin's page
     std::wstring from_;                              ///< "From the plugin Echo 1.0 · " on a plugin's page, else ""
     const plugins::Loader* loader_ = nullptr;        ///< from set_plugins(): each plugin's kind, name and version

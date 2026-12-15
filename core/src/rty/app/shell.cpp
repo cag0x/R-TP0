@@ -2,6 +2,7 @@
 /// Implementation of rty/app/shell.h.
 /// @ingroup app
 #include "rty/app/shell.h"
+#include <algorithm>
 #include <dwmapi.h>
 #include <oleacc.h>
 #include <cstdlib>
@@ -161,6 +162,87 @@ void draw_and_commit(HDC screen, const RECT& area, const std::function<void(HDC)
     }
     if (bmp) DeleteObject(bmp);
     if (mem) DeleteDC(mem);
+}
+
+void commit_control(HWND control) {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(control, &ps);
+    RECT rc;
+    GetClientRect(control, &rc);
+    draw_and_commit(dc, rc,
+                    [&](HDC mem) { SendMessageW(control, WM_PRINT, (WPARAM)mem, PRF_CLIENT | PRF_ERASEBKGND); });
+    EndPaint(control, &ps);
+}
+
+/// A child's place in its parent.
+/// @param parent The parent window.
+/// @param child The child.
+/// @return Its rectangle, from the parent's top left.
+static RECT place_in(HWND parent, HWND child) {
+    RECT at;
+    GetWindowRect(child, &at);
+    MapWindowPoints(nullptr, parent, (POINT*)&at, 2);
+    return at;
+}
+
+void draw_window(HWND wnd, HDC mem, const std::function<void(HDC)>& paint, HDC screen, const std::vector<HWND>& keep) {
+    RECT rc;
+    GetClientRect(wnd, &rc);
+    paint(mem);
+    HWND first = GetWindow(wnd, GW_CHILD);
+    for (HWND w = first ? GetWindow(first, GW_HWNDLAST) : nullptr; w; w = GetWindow(w, GW_HWNDPREV)) {
+        RECT at = place_in(wnd, w), seen;
+        if (!(GetWindowLongPtrW(w, GWL_STYLE) & WS_VISIBLE) || !IntersectRect(&seen, &at, &rc)) continue;
+        const int width = at.right - at.left, height = at.bottom - at.top;
+        if (std::find(keep.begin(), keep.end(), w) != keep.end()) {
+            BitBlt(mem, at.left, at.top, width, height, screen, at.left, at.top, SRCCOPY);
+            continue;
+        }
+        SetViewportOrgEx(mem, at.left, at.top, nullptr);  // where its picture goes
+        draw_and_commit(mem, {0, 0, width, height}, [&](HDC own) {
+            SendMessageW(w, WM_PRINT, (WPARAM)own, PRF_CLIENT | PRF_NONCLIENT | PRF_ERASEBKGND | PRF_CHILDREN);
+        });
+        SetViewportOrgEx(mem, 0, 0, nullptr);
+    }
+}
+
+void commit_window(HWND wnd, const std::function<void(HDC)>& paint, const std::vector<HWND>& keep) {
+    RECT rc;
+    GetClientRect(wnd, &rc);
+    if (IsRectEmpty(&rc)) return;
+    // Over the children; Find's list stays on top of a page.
+    auto get_dc = [&] { return GetDCEx(wnd, nullptr, DCX_CACHE | DCX_CLIPSIBLINGS); };
+    HideCaret(nullptr);  // a text box's caret isn't in the picture
+    HDC dc = get_dc(), mem = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
+    bool whole = false;
+    if (mem && bmp) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        draw_window(wnd, mem, paint, dc, keep);
+        // Windows resets a DC in use when any window on the desktop shows or moves, and then cuts the children out:
+        // a fresh DC for the commit, and another one if it happened even so.
+        for (int tries = 0; tries < 5 && !whole; ++tries) {
+            ReleaseDC(wnd, dc);
+            dc = get_dc();
+            BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+            RECT clip;
+            whole = GetClipBox(dc, &clip) != COMPLEXREGION;
+        }
+        SelectObject(mem, old);
+    }
+    ReleaseDC(wnd, dc);
+    if (bmp) DeleteObject(bmp);
+    if (mem) DeleteDC(mem);
+    ShowCaret(nullptr);
+    if (!whole) {  // or no memory for it: each paints itself
+        RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+        return;
+    }
+    // What's on the screen now needn't paint again.
+    RedrawWindow(wnd, nullptr, nullptr, RDW_VALIDATE | RDW_NOCHILDREN);
+    for (HWND w = GetWindow(wnd, GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT))
+        if (std::find(keep.begin(), keep.end(), w) == keep.end())
+            RedrawWindow(w, nullptr, nullptr, RDW_VALIDATE | RDW_NOFRAME | RDW_ALLCHILDREN);
 }
 
 HWND make_nav(HWND parent, HINSTANCE inst, const Fonts& fonts) {

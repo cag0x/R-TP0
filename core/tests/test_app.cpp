@@ -1448,32 +1448,52 @@ static void test_pages_change_without_flicker() {
     HWND wnd = app_window(L"rty-settings");
     TEST_ASSERT_NOT_NULL(wnd);
     SetWindowPos(wnd, nullptr, 0, 0, 1000, 700, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    std::string bad;
+    EXPECT("ok", "settings-key down");  // focus rings show from here on: the sliders get their keys directly
+    std::string bad, split;
     for (const char* theme : {"dark", "light"}) {
         EXPECT("ok", std::string("theme ") + theme);
         EXPECT("ok page=home", "settings-page home");
-        // The menu's pages, one under another (its header is taller) and out of it again, and the samples.
-        for (const char* step : {"settings-page subtitles", "subtitle-style classic", "subtitle-style theme",
-                                 "scroll bottom", "settings-page echo output", "settings-page listening",
-                                 "settings-page echo output", "settings-page back", "settings-page home"}) {
+        // The menu's pages, one under another (its header is taller) and out of it again, and the samples. The menu,
+        // the Back arrow, the title and its path change with the page, in the same picture.
+        for (const std::string step :
+             {"settings-page subtitles", "subtitle-style classic", "subtitle-style theme", "scroll bottom",
+              "settings-page home", "settings-page echo output", "settings-page listening", "settings-page echo output",
+              "settings-page back", "settings-page echo output", "settings-page up", "settings-page speech model",
+              "settings-page home", "settings-page home"}) {
             Change c = watch_change(wnd, step);
+            if (step.rfind("settings-page", 0) == 0 && c.between)
+                split += "\n" + std::string(theme) + ", " + step + ": " + std::to_string(c.between) + " pictures early";
             char line[160];
-            snprintf(line, sizeof line, "\n%s, %s: %.0f%% half-drawn, in %d pictures", theme, step, c.worst, c.between);
+            snprintf(line, sizeof line, "\n%s, %s: %.0f%% half-drawn, in %d pictures", theme, step.c_str(), c.worst,
+                     c.between);
             if (c.worst > 15) bad += line;  // before one commit per page: 30 to 130 %; now up to 7 %, the title
         }
-        // A slider moves, its value changes beside it and the samples follow, as one picture.
-        EXPECT("ok page=subtitles", "settings-page subtitles");
-        HWND page = nullptr;
-        while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
-        HWND slider = FindWindowExW(page, nullptr, L"msctls_trackbar32", nullptr);
-        TEST_ASSERT_NOT_NULL(slider);
-        for (WPARAM key : {VK_NEXT, VK_PRIOR}) {
-            const LRESULT was = SendMessageW(slider, TBM_GETPOS, 0, 0);
-            Change c = watch_change(wnd, [&] { SendMessageW(slider, WM_KEYDOWN, key, 0); });
-            TEST_ASSERT_TRUE(SendMessageW(slider, TBM_GETPOS, 0, 0) != was);
-            if (c.worst > 15) bad += std::string("\n") + theme + ", a slider: " + std::to_string(c.worst) + " %";
+        // A slider moves and its value changes beside it, as one picture, and nothing stays of the old knob. On
+        // Subtitles the samples follow too; a plugin's slider repaints by itself.
+        for (const char* name : {"subtitles", "echo output"}) {
+            EXPECT("ok", std::string("settings-page ") + name);
+            HWND page = nullptr;
+            while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+            HWND slider = FindWindowExW(page, nullptr, L"msctls_trackbar32", nullptr);
+            TEST_ASSERT_NOT_NULL(slider);
+            for (WPARAM key : {VK_RIGHT, VK_RIGHT, VK_LEFT, VK_LEFT}) {
+                const LRESULT was = SendMessageW(slider, TBM_GETPOS, 0, 0);
+                Change c = watch_change(wnd, [&] { SendMessageW(slider, WM_KEYDOWN, key, 0); });
+                TEST_ASSERT_TRUE(SendMessageW(slider, TBM_GETPOS, 0, 0) != was);
+                std::string wrong = stale_pixels(wnd);
+                if (c.worst > 15) wrong += " " + std::to_string(c.worst) + " % half-drawn";
+                if (!wrong.empty()) bad += std::string("\n") + theme + ", a slider on " + name + ": " + wrong;
+            }
+        }
+        // Through the menu by keyboard: its row keeps the focus ring when the page changes with it.
+        EXPECT("ok page=home", "settings-page home");
+        for (const char* key : {"down", "down", "up"}) {
+            EXPECT("ok", std::string("settings-key ") + key);
+            const std::string stale = stale_pixels(wnd);
+            if (!stale.empty()) bad += std::string("\n") + theme + ", menu key " + key + ": " + stale;
         }
     }
+    bad += split;
     TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
 }
 
