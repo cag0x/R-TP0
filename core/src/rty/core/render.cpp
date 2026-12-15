@@ -400,13 +400,16 @@ std::vector<std::wstring> pill_lines(const std::wstring& text, int max_width, in
 Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_width, const PillLook& look,
                 int max_lines) {
     auto px = [&](float v) { return v * look.scale; };
-    auto family = [](const std::wstring& name) {
+    auto family = [](const std::wstring& name, const wchar_t* fallback) {
         Gdiplus::FontFamily f(name.c_str());
-        return f.IsAvailable() ? name : std::wstring(L"Segoe UI");
+        return f.IsAvailable() ? name : std::wstring(fallback);
     };
-    float t = look.text_px;  // greta's sizes are at 16 px text; they all scale with it
-    Gdiplus::Font font(family(look.font).c_str(), px(t), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-    Gdiplus::Font glyph(family(look.icon_font).c_str(), px(t), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    float t = look.text_px;                                      // greta's sizes are at 16 px text; they scale with it
+    float icon_px = std::round(px(std::max(PILL_ICON_MIN, t)));  // whole pixels: thin lines stay sharp
+    Gdiplus::Font font(family(look.font, L"Segoe UI").c_str(), std::round(px(t)), Gdiplus::FontStyleRegular,
+                       Gdiplus::UnitPixel);
+    Gdiplus::Font glyph(family(look.icon_font, L"Segoe MDL2 Assets").c_str(), icon_px, Gdiplus::FontStyleRegular,
+                        Gdiplus::UnitPixel);
     Gdiplus::StringFormat one_line(Gdiplus::StringFormatFlagsNoWrap);
     one_line.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
     one_line.SetLineAlignment(Gdiplus::StringAlignmentCenter);
@@ -419,7 +422,7 @@ Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_
         return r.Width;
     };
     float need = width_of(text);
-    float pad = px(t * 14 / 16), icon_w = icon ? px(t) + px(t / 2) : 0;
+    float pad = px(t * 14 / 16), icon_w = icon ? icon_px + px(8) : 0;
     int line_height = (int)std::lround(px(t * 36 / 16));  // one line's pill; its round ends' radius is half of it
     int width = std::min(max_width, (int)std::ceil(pad + icon_w + need + pad));
     if (width < line_height) width = std::min(max_width, line_height);
@@ -470,7 +473,12 @@ Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_
     if (icon) {  // on the first line
         Gdiplus::SolidBrush brush(gdip(look.icon));
         wchar_t s[2] = {icon, 0};
-        g.DrawString(s, 1, &glyph, Gdiplus::RectF(pad, top, px(t), row), &one_line, &brush);
+        // Typographic: the normal format adds a margin at the left, so the box cut off the icon's right side.
+        Gdiplus::StringFormat whole(Gdiplus::StringFormat::GenericTypographic());
+        whole.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap | Gdiplus::StringFormatFlagsNoClip);
+        whole.SetAlignment(Gdiplus::StringAlignmentCenter);
+        whole.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        g.DrawString(s, 1, &glyph, Gdiplus::RectF(pad, top, icon_px, row), &whole, &brush);
     }
     Gdiplus::SolidBrush ink(gdip(look.text));
     float x = pad + icon_w;
