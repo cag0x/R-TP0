@@ -1774,6 +1774,9 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         break;
     case CB_SETCURSEL:  // from our side, also while the list is open: that's the pick then
         if (c) {
+            // A page sets its choices again when anything changes: the same one leaves the open list's highlight alone.
+            if (c->dropped && (int)wp == c->picked_at && DefSubclassProc(hwnd, CB_GETCURSEL, 0, 0) != CB_ERR)
+                return (LRESULT)wp;
             c->settled = false;
             if (c->dropped) c->picked_at = (int)wp;
         }

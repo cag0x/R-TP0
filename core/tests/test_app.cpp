@@ -1641,6 +1641,15 @@ static void test_dropdown_keys() {
     EXPECT("ok mood=calm", "plugin-setting echo-output mood");
     key(VK_ESCAPE);
     TEST_ASSERT_TRUE(soon([&] { return !open() && at(0); }));
+    // Pages set their choices again whenever something changes, such as listening on Home: the highlight stays.
+    SendMessageW(m.box, CB_SHOWDROPDOWN, TRUE, 0);
+    key(VK_DOWN);
+    TEST_ASSERT_TRUE(soon([&] { return at(1); }));
+    SendMessageW(m.box, CB_SETCURSEL, 0, 0);
+    TEST_ASSERT_TRUE_MESSAGE(at(1), "the same choice set again");
+    key(VK_RETURN);
+    TEST_ASSERT_TRUE(soon([] { return send("plugin-setting echo-output mood").rfind("ok mood=happy", 0) == 0; }));
+    EXPECT("ok mood=calm", "plugin-setting echo-output mood calm");
     // The mouse over an item, then a click elsewhere: nothing was picked.
     SendMessageW(m.box, CB_SHOWDROPDOWN, TRUE, 0);
     SendMessageW(m.list, WM_MOUSEMOVE, 0, over(2));
