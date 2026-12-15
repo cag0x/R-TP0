@@ -1328,6 +1328,25 @@ LRESULT CALLBACK Page::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return self && self->wnd_ ? self->handle(msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+/// Opens a drop-down's list at once, not with Windows' slide: the list's window has its full size from the start, so
+/// its outline and shadow stood there empty for 170 ms while the items slid in. On the list from CBN_DROPDOWN until the
+/// combo box has placed it: shown by us then, Windows has nothing left to animate.
+/// @wndproc
+static LRESULT CALLBACK open_at_once(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+    if (msg != WM_WINDOWPOSCHANGED && msg != WM_NCDESTROY) return result;
+    RemoveWindowSubclass(hwnd, open_at_once, 0);
+    if (msg == WM_WINDOWPOSCHANGED) {
+        const DWORD CLOAK = 13;  // DWMWA_CLOAK: off the screen until its items are painted
+        BOOL on = TRUE, off = FALSE;
+        DwmSetWindowAttribute(hwnd, CLOAK, &on, sizeof on);
+        ShowWindow(hwnd, SW_SHOWNA);
+        UpdateWindow(hwnd);
+        DwmSetWindowAttribute(hwnd, CLOAK, &off, sizeof off);
+    }
+    return result;
+}
+
 LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_COMMAND: {
@@ -1346,7 +1365,11 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             if (c->wnd != advanced_toggle_) arrange();  // rows nested under it show or hide
         } else if (c->kind == "dropdown" && (code == CBN_DROPDOWN || code == CBN_CLOSEUP)) {
             // While open, ODS_SELECTED is the item under the mouse or arrow keys: the bar stays on the pick.
-            if (code == CBN_DROPDOWN) c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+            if (code == CBN_DROPDOWN) {
+                c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+                COMBOBOXINFO info{sizeof info};
+                if (GetComboBoxInfo(c->wnd, &info)) SetWindowSubclass(info.hwndList, open_at_once, 0, 0);
+            }
             InvalidateRect(c->wnd, nullptr, FALSE);  // pressed or not
         } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {
             InvalidateRect(c->wnd, nullptr, FALSE);
