@@ -806,6 +806,7 @@ static void apply_input(HWND hwnd) {
         g_loaded_model.clear();
         pill(hwnd, PillKind::Progress, "Loading the speech model…");
         g_load = std::thread([hwnd, engine, path = *model, loaded] {
+            g_pipeline->wait_idle();  // a clip from before may still be in the engine
             bool ok = engine->load(path);
             PostMessageW(hwnd, WM_MODEL_LOADED, ok, (LPARAM) new std::string(loaded));
         });
@@ -2262,7 +2263,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
     }
     if (name == "fetch") return "err usage: fetch [state] | fetch start <model> | fetch cancel";
-    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard` (text since the last call)
+    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard`...: docs/pages/ipc.md
         std::string why;
         if (arg.rfind("start ", 0) == 0) {
             auto* engine = instance(g_engines, arg.substr(6));
@@ -2277,10 +2278,17 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         }
         if (arg == "heard") return "ok " + g_pipeline->take_heard();
         if (arg == "lose") return g_pipeline->lose_device_for_test(), "ok " + g_pipeline->state();  // as if unplugged
+        if (arg.rfind("feed ", 0) == 0) {  // a file's speech, silently, as if the device had played it all at once
+            std::vector<float> samples;
+            if (!g_pipeline->running()) return "err not listening";
+            if (!rty::audio::read_file(widen(arg.substr(5)), samples, why)) return "err " + why;
+            g_pipeline->hear_for_test(samples.data(), samples.size());
+            return "ok " + g_pipeline->state();
+        }
         if (arg == "stop")
             g_pipeline->stop();
         else if (arg != "state")
-            return "err usage: live start <engine>|stop|state|heard|lose";
+            return "err usage: live start <engine>|stop|state|heard|lose|feed <audio file>";
         return "ok " + g_pipeline->state();
     }
     if (name == "play") {  // `play <audio file>` on the default output, `play stop`
@@ -2547,7 +2555,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
-        if (g_router) g_router->send(*r);
+        if (g_router && g_pipeline && g_pipeline->is_current(wp)) g_router->send(*r);  // not after a stop
         return 0;
     }
     case WM_PILL: {
@@ -3011,17 +3019,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
 
     // The tray icon, always there (issue #54): every start shows something, even with the subtitle off.
-    rty::app::Tray tray(hwnd, tray_state().tip);
-    tray.menu = tray_menu;
-    tray.on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
-    tray.on_open = [] { g_window->set_visible(true); };
-    tray.quiet = ipc_port() != IPC_PORT;    // a test copy makes no sound
+    std::optional<rty::app::Tray> tray(std::in_place, hwnd, tray_state().tip);
+    tray->menu = tray_menu;
+    tray->on_pick = [hwnd](const std::string& id) { tray_pick(hwnd, id); };
+    tray->on_open = [] { g_window->set_visible(true); };
+    tray->quiet = ipc_port() != IPC_PORT;   // a test copy makes no sound
     debug.on_closed = [&tray, &settings] {  // the first close only: say the app still runs, and where it went
         if (settings.get("app", "close_hint_shown", "") == "true") return;
         settings.set("app", "close_hint_shown", "true");
-        tray.balloon(CLOSE_HINT);
+        tray->balloon(CLOSE_HINT);
     };
-    g_tray = &tray;
+    g_tray = &*tray;
     if (!start_hint.empty()) pill(hwnd, PillKind::Info, start_hint);
 
     // The first run (issue #81): at the first start, and again from About and help. Tests and tools pass
@@ -3169,7 +3177,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    g_tray = nullptr;  // the icon goes with this scope
+    // Nothing of the app stays on the screen while the rest ends.
+    g_tray = nullptr;
+    tray.reset();
+    for (HWND w : {debug.hwnd(), first_run.hwnd(), report.hwnd(), debug_window ? debug_window->hwnd() : nullptr})
+        if (w) ShowWindow(w, SW_HIDE);
     g_first_run = nullptr;
     for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
@@ -3178,12 +3190,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_on_screen = nullptr;
     g_fetch_stop = true;  // a download in progress gives up; its .part file is removed
     if (g_fetch.joinable()) g_fetch.join();
-    if (g_load.joinable()) g_load.join();  // a load can't be stopped: wait for it, before the plugin goes
-    pipeline.stop();                       // it calls into the engine plugin
-    g_pipeline = nullptr;
+    pipeline.stop();
     debug.set_outputs(nullptr);
     router.on_switch = nullptr;  // quitting isn't the user turning outputs off
-    router.stop_all();
+    router.stop_all();           // a transcript is written to its end
+    // The engine can't be interrupted, and a slow one holds its clip for half a minute: meanwhile R-TP0 couldn't be
+    // started again. Everything is saved by now, so Windows ends it and frees the graphics memory.
+    if (!pipeline.wait_idle(2000)) {
+        LOG_INFO(g_log, "exiting without waiting for the engine");
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    if (g_load.joinable()) g_load.join();  // a load can't be stopped: wait for it, before the plugin goes
+    g_pipeline = nullptr;
     g_router = nullptr;
     debug.clear_plugin_pages();
     g_outputs.clear();
