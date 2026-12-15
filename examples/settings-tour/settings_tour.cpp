@@ -1,7 +1,8 @@
 /// @file
 /// The settings-tour example plugin: a settings page with every kind of field and every option a field has, the
 /// plugin's own data, and a switch that the plugin's own shortcut flips. The output itself only logs what it hears.
-/// To make it yours: keep the fields you need in make_page(), then use their values where on_result() does.
+/// To make it yours: change its name in CMakeLists.txt first. Then keep the fields you need in make_page(), and use
+/// their values where on_result() does.
 #include <windows.h>
 #include <atomic>
 #include <fstream>
@@ -27,7 +28,7 @@ rty::plugins::SettingsPage make_page() {
     Field paused{"paused", "Pause", Field::Type::Bool, "false"};
     paused.description = "While on, nothing is logged";
     Field shortcut{"shortcut", "Pause or go on", Field::Type::Hotkey, ""};  // "": none until the user picks one
-    shortcut.description = "Works everywhere, also inside games";
+    shortcut.description = "Works everywhere, also inside games, while this output is on";
 
     Field prefix{"prefix", "Text before each line", Field::Type::Text, "Heard"};
     prefix.group = "Each line";
@@ -50,6 +51,7 @@ rty::plugins::SettingsPage make_page() {
     numbered.group = "Each line";
     Field first{"first", "First number", Field::Type::Int, "1"};
     first.group = "Each line";
+    first.description = "Counts from the next time this output is turned on";
     first.min = 0, first.max = 1000;
     first.depends_on = "numbered";  // shown under that switch while it's on
 
@@ -119,14 +121,14 @@ public:
         std::string line = values_["prefix"] + ": " + rty::narrow(text);
         if (values_["numbered"] == "true") line = std::to_string(number_++) + ". " + line;
         for (int i = std::stoi(values_["repeat"]); i > 0; --i) LOG_INFO(log_, "%s", line.c_str());
-        last_ = line;
+        ++logged_;
     }
 
-    /// Stops listening for the shortcut and keeps the last line in a file of the plugin's own.
+    /// Stops listening for the shortcut and keeps the number of lines logged in a file of the plugin's own.
     void stop() override {
         if (!keys_.joinable()) return;  // not started
         stop_keys();
-        std::ofstream(std::filesystem::path(host_.data_dir()) / L"last-line.txt") << last_ << "\n";
+        std::ofstream(std::filesystem::path(host_.data_dir()) / L"lines-logged.txt") << logged_ << "\n";
     }
 
 private:
@@ -163,7 +165,7 @@ private:
     std::map<std::string, std::string> values_;  ///< every field's value, by key
     std::atomic<bool> paused_{false};            ///< the Pause switch, for both threads
     int number_ = 0;                             ///< the next line's number
-    std::string last_;                           ///< the last line logged
+    int logged_ = 0;                             ///< how many lines were logged since the app started
     std::thread keys_;                           ///< listens for the shortcut while the output is on
     std::atomic<DWORD> keys_id_{0};              ///< that thread, once it can be sent messages
 };

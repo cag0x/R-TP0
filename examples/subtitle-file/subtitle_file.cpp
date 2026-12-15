@@ -1,8 +1,8 @@
 /// @file
-/// The subtitle-file example plugin: keeps a text file that holds exactly what the subtitle shows now. A streaming
-/// program such as OBS can show that file. It shows three things a real output needs: following the subtitle's own
-/// settings, slow work on a thread of its own, and a start() that fails with a reason.
-/// To make it yours: change write(), for example to send the text somewhere instead.
+/// The subtitle-file example plugin: keeps a text file with the same sentences as the subtitle. A streaming program
+/// such as OBS can show that file. It shows three things a real output needs: following the subtitle's own settings,
+/// slow work on a thread of its own, and a start() that fails with a reason. To make it yours: change its name in
+/// CMakeLists.txt first, then write(), for example to send the text somewhere instead.
 #include <windows.h>
 #include <chrono>
 #include <condition_variable>
@@ -74,8 +74,8 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         linger_ = std::chrono::milliseconds(subtitle.linger_ms);
         text_.set_keep(subtitle.sentences);
+        changed_ = Clock::now();  // every result restarts the linger time, as on the screen, also one without news
         if (!text_.apply(result)) return;
-        changed_ = Clock::now();
         dirty_ = true;
         wake_.notify_one();
     }
@@ -136,7 +136,7 @@ private:
     std::condition_variable wake_;        ///< wakes the thread: new text, or stop
     rty::outputs::SubtitleText text_;     ///< what the subtitle shows
     std::chrono::milliseconds linger_{};  ///< the subtitle's linger time; 0: sentences stay
-    Clock::time_point changed_;           ///< when the text last changed
+    Clock::time_point changed_;           ///< when the linger time last started
     bool dirty_ = false;                  ///< the file is behind the text
     bool stopping_ = false;               ///< the thread should end
 };
