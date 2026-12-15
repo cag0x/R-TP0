@@ -1141,7 +1141,8 @@ void Page::arrange() {
         }
     }
     EndDeferWindowPos(defer);
-    InvalidateRect(wnd_, nullptr, TRUE);
+    // The controls too: moving one copies its old pixels along, and InvalidateRect() leaves them (WS_CLIPCHILDREN).
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     if (height_ != height_was && height_changed) height_changed(height_);  // last: it may resize the page
 }
 

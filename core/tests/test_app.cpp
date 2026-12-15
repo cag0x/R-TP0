@@ -1323,6 +1323,105 @@ static void test_settings_are_kept() {
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
 
+// The settings window's pixels as they are on screen: read from the window, not drawn again as `screenshot` does.
+static std::vector<COLORREF> window_pixels(HWND wnd, int& w, int& h) {
+    RECT rc;
+    GetClientRect(wnd, &rc);
+    w = rc.right, h = rc.bottom;
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    HDC from = GetDC(wnd), dc = CreateCompatibleDC(nullptr);
+    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    BitBlt(dc, 0, 0, w, h, from, 0, 0, SRCCOPY);
+    GdiFlush();
+    std::vector<COLORREF> out((COLORREF*)bits, (COLORREF*)bits + (size_t)w * (size_t)h);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(wnd, from);
+    return out;
+}
+
+static HWND settings_hwnd() {
+    for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, L"rty-settings", nullptr));) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(w, &pid);
+        if (pid == app_test::g_proc.dwProcessId) return w;
+    }
+    return nullptr;
+}
+
+// Waits until the app has painted what's pending. WM_NULL is answered between two messages, so never halfway a paint.
+static void finish_painting(HWND wnd) {
+    for (int i = 0; i < 2; ++i) {
+        SendMessageW(wnd, WM_NULL, 0, 0);
+        RedrawWindow(wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+    }
+    SendMessageW(wnd, WM_NULL, 0, 0);
+}
+
+// After what's pending is painted, painting everything again changes no pixel: nothing stale is left on screen.
+static std::string stale_pixels(HWND wnd) {
+    int w = 0, h = 0;
+    finish_painting(wnd);
+    auto shown = window_pixels(wnd, w, h);
+    RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    finish_painting(wnd);
+    auto fresh = window_pixels(wnd, w, h);
+    if (shown.size() != fresh.size()) return "the window changed size";
+    RECT box = {w, h, 0, 0};
+    int n = 0;
+    for (int i = 0; i < (int)shown.size(); ++i)
+        if ((shown[(size_t)i] ^ fresh[(size_t)i]) & 0xffffff) {
+            ++n;
+            box = {std::min<LONG>(box.left, i % w), std::min<LONG>(box.top, i / w),
+                   std::max<LONG>(box.right, i % w + 1), std::max<LONG>(box.bottom, i / w + 1)};
+        }
+    if (!n) return "";
+    return std::to_string(n) + " stale pixels in " + std::to_string(box.left) + "," + std::to_string(box.top) + " - " +
+           std::to_string(box.right) + "," + std::to_string(box.bottom);
+}
+
+// Opening, scrolling, resizing a page and showing its advanced settings repaint all of it, in both themes.
+static void test_pages_repaint() {
+    start_app("repaint");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = settings_hwnd();
+    TEST_ASSERT_NOT_NULL(wnd);
+    auto size = [&](int w, int h) {
+        SetWindowPos(wnd, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    };
+    std::string stale;
+    auto check = [&](const std::string& what) {
+        std::string s = stale_pixels(wnd);
+        if (!s.empty()) stale += "\n" + what + ": " + s;
+    };
+    const std::string list = send("settings-page list").substr(3);
+    for (const char* theme : {"dark", "light"}) {
+        EXPECT("ok", std::string("theme ") + theme);
+        for (size_t at = 0; at < list.size();) {
+            size_t bar = std::min(list.find(" | ", at), list.size());
+            const std::string page = list.substr(at, bar - at), name = std::string(theme) + ", " + page;
+            at = bar + 3;
+            size(1000, 700);
+            EXPECT("ok", "settings-page " + page);
+            check(name + " opened");
+            send("scroll bottom");  // an error on a page that isn't built on the page kit
+            check(name + " scrolled");
+            size(1300, 600);
+            check(name + " resized");
+        }
+        for (const char* on : {"on", "off"}) {
+            EXPECT("ok page=subtitles", "settings-page subtitles");
+            EXPECT("ok advanced=", std::string("advanced subtitles ") + on);
+            check(std::string(theme) + ", advanced settings " + on);
+        }
+    }
+    TEST_ASSERT_TRUE_MESSAGE(stale.empty(), stale.c_str());
+}
+
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_navigation);
               RUN_TEST(test_compat_win10); RUN_TEST(test_message_pill); RUN_TEST(test_tray);
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
@@ -1334,4 +1433,5 @@ RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window)
               RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels); RUN_TEST(test_home_page);
               RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page); RUN_TEST(test_advanced_and_about);
               RUN_TEST(test_about_page); RUN_TEST(test_plugins_page); RUN_TEST(test_moving_the_subtitle);
-              RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);)
+              RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors); RUN_TEST(test_settings_are_kept);
+              RUN_TEST(test_pages_repaint);)
