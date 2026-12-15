@@ -37,13 +37,19 @@ unpack it anywhere and open `r-tp0.exe`.
 
 ## First start
 
-1. Start R-TP0 from the Start menu. A subtitle bar appears at the bottom of your screen and tells you how to open the
-   settings, and the R-TP0 icon appears in the taskbar corner, next to the clock (it may be under the **^** arrow).
-2. Double-click the icon, or press **Ctrl+Alt+U**, to open the settings.
-3. On **Home**, choose the **Sound** to listen to. The first time, the speech model is downloaded when you start
-   listening (181 MB); after that it's on your PC.
-4. Tick **Listening**, press **Ctrl+Alt+L**, or right-click the icon and choose **Start listening**. Subtitles appear
-   when someone speaks.
+1. Start R-TP0 from the Start menu. The window **Set up R-TP0** opens and asks what you want to do, where the voices
+   come from and which languages.
+2. At **Download the speech model**, click **Download**, then **Next**. The model is what understands speech, and
+   R-TP0 picks one that suits your PC. **Balanced** is 181 MB; it's downloaded once and stays on your PC.
+3. At **Try it**, the last step, press **Start** and play a video with speech. Subtitles appear at the bottom of your
+   screen.
+
+Skipped the setup? Open the settings and press **Start** on **Home**: the speech model is downloaded first. To go
+through the setup again, open **About and help** and press **Start** next to **Set up again**.
+
+R-TP0's icon is in the taskbar corner, next to the clock (it may be under the **^** arrow). Double-click it, or press
+**Ctrl+Alt+U**, to open the settings. To start or stop listening later, use the button on **Home**, press
+**Ctrl+Alt+L**, or right-click the icon.
 
 <img src="assets/screenshots/settings.png" width="560" alt="The settings window, Home">
 
@@ -70,12 +76,11 @@ You can change them on the **Shortcuts** page. They work while a game is in fron
 
 ## More things it can do
 
-- **Subtitles in the spoken language:** set **Show subtitles in** to **The spoken language** on the
-  **Speech model** page.
-- **VRChat chatbox:** shows the subtitle above your avatar. Turn it on under **Where subtitles go**, and in VRChat
-  turn on OSC once: Action Menu > Options > OSC > Enabled.
+- **Subtitles in the spoken language:** set **Show subtitles in** to **The spoken language** on **Home**.
+- **VRChat chatbox:** shows the subtitle above your avatar. Turn it on under **Subtitles > Where subtitles go**,
+  and in VRChat turn on OSC once: Action Menu > Options > OSC > Enabled.
 - **Save to a file:** writes what was said to a folder you choose, as text or as subtitles for a video. Turn it on
-  under **Where subtitles go**, then press **Ctrl+Alt+R** to start and stop saving.
+  under **Subtitles > Where subtitles go**, then press **Ctrl+Alt+R** to start and stop saving.
 - **Follows your headset:** unplug it and R-TP0 waits, then carries on when it's back.
 
 ## What your PC needs
@@ -85,9 +90,10 @@ You can change them on the **Shortcuts** page. They work while a game is in fron
 
 | Speech model (as the app lists it) | Download | Graphics memory (about) | |
 |---|---|---|---|
-| small-q5_1 (the default) | 181 MB | 0.5 GB | fast, good for clear speech |
-| medium-q5_0 | 514 MB | 1.0 GB | more accurate |
-| large-v3-q5_0 | 1031 MB | 1.6 GB | the most accurate, slower |
+| Fast | 56 MB | 0.3 GB | for older PCs |
+| Balanced (the usual choice) | 181 MB | 0.5 GB | fast, good for clear speech |
+| Accurate | 514 MB | 1.0 GB | more accurate |
+| Most accurate | 1031 MB | 1.6 GB | the most accurate, slower |
 
 A game needs graphics memory too, so pick a model that leaves it enough.
 
