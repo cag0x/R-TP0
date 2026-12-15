@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/shell.h"
 #include <algorithm>
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <oleacc.h>
 #include <cstdlib>
@@ -204,6 +205,52 @@ void draw_window(HWND wnd, HDC mem, const std::function<void(HDC)>& paint, HDC s
         });
         SetViewportOrgEx(mem, 0, 0, nullptr);
     }
+}
+
+/// A text box with a hint (set_hint()): paints it while it's empty.
+/// @wndproc
+/// @param id The subclass's id.
+/// @param ref The Palette.
+static LRESULT CALLBACK hint_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    auto empty = [&] { return DefSubclassProc(hwnd, WM_GETTEXTLENGTH, 0, 0) == 0; };
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, hint_proc, id);
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    const bool was_empty = empty();
+    if (was_empty && msg == WM_ERASEBKGND) return 1;
+    if (was_empty && msg == WM_PAINT) {
+        commit_control(hwnd);
+        return 0;
+    }
+    if (was_empty && msg == WM_PRINTCLIENT) {
+        const Palette& p = *(const Palette*)ref;
+        HDC dc = (HDC)wp;
+        wchar_t hint[128] = L"";
+        DefSubclassProc(hwnd, EM_GETCUEBANNER, (WPARAM)hint, (LPARAM)std::size(hint));
+        RECT all, text;
+        GetClientRect(hwnd, &all);
+        DefSubclassProc(hwnd, EM_GETRECT, 0, (LPARAM)&text);  // where the typed text goes
+        HBRUSH field = CreateSolidBrush(p.field);
+        FillRect(dc, &all, field);
+        DeleteObject(field);
+        HGDIOBJ old = SelectObject(dc, (HFONT)DefSubclassProc(hwnd, WM_GETFONT, 0, 0));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, p.muted);
+        DrawTextW(dc, hint, -1, &text, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, old);
+        return 0;
+    }
+    LRESULT out = DefSubclassProc(hwnd, msg, wp, lp);
+    // The text box draws some changes straight to the screen, Windows' hint with them: ours goes over it.
+    if (empty() != was_empty || (was_empty && (msg == WM_SETFOCUS || msg == WM_KILLFOCUS)))
+        InvalidateRect(hwnd, nullptr, TRUE);
+    return out;
+}
+
+void set_hint(HWND edit, const std::wstring& hint, const Palette& palette) {
+    SendMessageW(edit, EM_SETCUEBANNER, TRUE, (LPARAM)hint.c_str());  // TRUE: shown while focused too
+    SetWindowSubclass(edit, hint_proc, 0, (DWORD_PTR)&palette);
 }
 
 void commit_window(HWND wnd, const std::function<void(HDC)>& paint, const std::vector<HWND>& keep) {
