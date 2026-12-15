@@ -292,8 +292,16 @@ public:
 
     bool load(const std::wstring& model_path) override {
         std::unique_lock<std::shared_mutex> model(model_mutex_);
-        std::lock_guard<std::mutex> lock(mutex_);
-        free_model();
+        std::string device;
+        uint64_t reserve;
+        {
+            // Only this long: on_change needs mutex_ on the UI thread, and reading a big model takes seconds. The rest
+            // is safe with model_mutex_ alone: no transcription runs.
+            std::lock_guard<std::mutex> lock(mutex_);
+            free_model();
+            device = device_;
+            reserve = vram_reserve_;
+        }
         if (model_path.empty()) {
             LOG_ERROR(log_, "no model path");
             return false;
@@ -314,8 +322,8 @@ public:
         }
         whisper_context_params params = whisper_context_default_params();
         ggml_backend_dev_t gpu = nullptr;
-        params.use_gpu = device_ != "cpu";
-        if (params.use_gpu && !(gpu = pick_gpu(model_path, file_bytes, params.gpu_device))) {
+        params.use_gpu = device != "cpu";
+        if (params.use_gpu && !(gpu = pick_gpu(model_path, file_bytes, device, reserve, params.gpu_device))) {
             fclose(f);
             return false;  // pick_gpu logged why; the user picks a smaller model or turns the GPU off
         }
@@ -336,10 +344,13 @@ public:
             ctx_ = nullptr;
             return false;
         }
-        idle_.push_back(first);
-        states_ = 1;
-        gpu_ = gpu;
-        warned_parallel_ = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            idle_.push_back(first);
+            states_ = 1;
+            gpu_ = gpu;
+            warned_parallel_ = false;
+        }
         LOG_INFO(log_, "loaded %s on the %s", rty::narrow(model_path).c_str(), gpu ? "GPU" : "CPU");
         if (gpu) {
             ggml_backend_dev_memory(gpu, &free_after, &total);
@@ -594,9 +605,12 @@ private:
     /// gpu_device counts. Logs every device and the decision.
     /// @param path The model file.
     /// @param file_bytes Its size, for a model not in the catalog.
+    /// @param device The "device" setting.
+    /// @param reserve How much VRAM to leave free, bytes.
     /// @param index Gets the GPU's place among GPUs.
     /// @return The GPU, or nullptr for the CPU.
-    ggml_backend_dev_t pick_gpu(const std::wstring& path, uint64_t file_bytes, int& index) {
+    ggml_backend_dev_t pick_gpu(const std::wstring& path, uint64_t file_bytes, const std::string& device,
+                                uint64_t reserve, int& index) {
         uint64_t need = file_bytes + file_bytes / 4 + 300 * MiB;  // unknown model: file + buffers, roughly
         std::string name = rty::narrow(std::filesystem::path(path).filename());
         for (auto& m : rty_plugin_models)
@@ -617,25 +631,25 @@ private:
         }
         auto first = [&](auto match) { return std::find_if(gpus.begin(), gpus.end(), match); };
         auto chosen =
-            device_ != "auto"
-                ? first([&](ggml_backend_dev_t d) { return label(d) == device_; })
+            device != "auto"
+                ? first([&](ggml_backend_dev_t d) { return label(d) == device; })
                 : first([](ggml_backend_dev_t d) { return ggml_backend_dev_type(d) == GGML_BACKEND_DEVICE_TYPE_GPU; });
-        if (chosen == gpus.end() && device_ == "auto") chosen = gpus.begin();  // no discrete GPU: an integrated one
+        if (chosen == gpus.end() && device == "auto") chosen = gpus.begin();  // no discrete GPU: an integrated one
         if (chosen == gpus.end()) {
             LOG_ERROR(log_, "no GPU %s: choose another device in \"Run on\", or the CPU",
-                      device_ == "auto" ? "found" : ("named " + device_).c_str());
+                      device == "auto" ? "found" : ("named " + device).c_str());
             return nullptr;
         }
         ggml_backend_dev_t gpu = *chosen;
         index = (int)(chosen - gpus.begin());
         size_t free_bytes = 0, total = 0;
         ggml_backend_dev_memory(gpu, &free_bytes, &total);
-        if (free_bytes < need + vram_reserve_) {
+        if (free_bytes < need + reserve) {
             LOG_ERROR(log_,
                       "not loading on %s: needs ~%llu MB + %llu MB kept free, only %zu MB free. "
                       "Pick a smaller model, close other GPU apps, or choose another device in \"Run on\"",
                       ggml_backend_dev_description(gpu), (unsigned long long)(need / MiB),
-                      (unsigned long long)(vram_reserve_ / MiB), free_bytes / MiB);
+                      (unsigned long long)(reserve / MiB), free_bytes / MiB);
             return nullptr;
         }
         LOG_INFO(log_, "using %s: needs ~%llu MB, %zu MB free", ggml_backend_dev_description(gpu),
