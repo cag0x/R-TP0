@@ -71,6 +71,13 @@ repos:
         entry: python3 tools/check_plugin_mk.py
         language: system
         files: ^((core/tests/)?plugins|examples)/[^/]+/([^/]*\.mk|[Mm]akefile|GNUmakefile)$
+      - id: check-texts  # new texts go into core/lang/en.ini (docs/pages/texts.md)
+        name: texts the user sees have an entry
+        entry: python3 tools/check_texts.py
+        language: system
+        pass_filenames: false
+        verbose: true  # also what doesn't fail: texts a language lacks
+        files: ^(core/(lang|src/rty)/|tools/(check_texts\.py|hard_coded_texts\.txt)$)
       - id: docs-check  # every symbol documented, no broken links: `make docs-check` (docs/Doxyfile)
         name: documentation builds without warnings
         entry: make --no-print-directory docs-check
