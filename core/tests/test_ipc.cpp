@@ -53,4 +53,28 @@ static void test_wrong_token_always_gets_its_reply() {
     write_token(right);
 }
 
-RTY_TESTS(RUN_TEST(test_right_token_reaches_the_app); RUN_TEST(test_wrong_token_always_gets_its_reply);)
+// Nobody listens: known at once, not after Windows' 2 s of trying again.
+static void test_closed_port_is_known_at_once() {
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    SOCKET held = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);  // bound and never listening: nobody else can answer there
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int len = sizeof a;
+    TEST_ASSERT_EQUAL(0, bind(held, (sockaddr*)&a, sizeof a));
+    getsockname(held, (sockaddr*)&a, &len);
+    unsigned short port = ipc_port();
+    ipc_set_port(ntohs(a.sin_port));
+    std::string reply;
+    ULONGLONG t = GetTickCount64();
+    bool sent = ipc_send("ping", reply);
+    int ms = (int)(GetTickCount64() - t);
+    ipc_set_port(port);
+    closesocket(held);
+    TEST_ASSERT_FALSE(sent);
+    TEST_ASSERT_LESS_THAN(1000, ms);
+}
+
+RTY_TESTS(RUN_TEST(test_right_token_reaches_the_app); RUN_TEST(test_wrong_token_always_gets_its_reply);
+          RUN_TEST(test_closed_port_is_known_at_once);)
