@@ -3,6 +3,7 @@
 /// Model downloads: HTTPS through libcurl over several connections at once (with Windows' Schannel and proxy setting),
 /// SHA-256 through CNG.
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <utility>
@@ -54,6 +55,12 @@ private:
 bool fetch(const std::string& url, const std::string& sha256, const std::wstring& dest,
            const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& stop, std::string& why,
            const std::function<void(uint64_t, const std::string&)>& begun = nullptr);
+
+/// Removes what an unfinished download to dest left: the .part file and its record.
+/// @param dest Where the file would have gone.
+/// @param unused_for Only if nothing was added to it for this long.
+/// @return True if there was one and it's gone.
+bool discard(const std::wstring& dest, std::chrono::hours unused_for = std::chrono::hours(0));
 
 /// A download's rate over the last few seconds: reacts to changes without jumping with every read.
 class Rate {

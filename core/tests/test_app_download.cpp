@@ -162,6 +162,38 @@ RTY_APP_TEST(test_download_cancel_then_quit) {
     TEST_ASSERT_FALSE(model_on_disk("download-cancel-quit"));
 }
 
+// A cancelled download goes once another model is in.
+RTY_APP_TEST(test_download_unfinished_goes_after_another) {
+    test_http::Server server(FILE_SIZE, 512 << 10);
+    start_with(server, "download-other");
+    const std::wstring part = app_test::build_dir() + L"\\tmp\\app-download-other-models\\echo-tiny.bin.part";
+    EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
+    std::string got = wait_for("fetch", at_30, 10000);
+    TEST_ASSERT_TRUE_MESSAGE(at_30(got), got.c_str());
+    EXPECT("ok cancelled", "fetch cancel");
+    server.rate = 64 << 20;
+    EXPECT("ok downloading echo-other", "fetch start echo-other");
+    TEST_ASSERT_TRUE(std::filesystem::exists(part));  // not before the other one is in
+    const char* in = "ok done echo-other, verified (SHA-256)";
+    got = wait_for("fetch", [&](const std::string& f) { return f == in; }, 20000);
+    ASSERT_STR(in, got);
+    TEST_ASSERT_FALSE(std::filesystem::exists(part));
+    TEST_ASSERT_FALSE(std::filesystem::exists(part + L".json"));
+    EXPECT_LOG("removed the unfinished download of echo-tiny");
+}
+
+// One nobody went on with for two weeks goes at the app's start. (A newer one stays: test_download_quit_then_again.)
+RTY_APP_TEST(test_download_unfinished_goes_after_two_weeks) {
+    test_http::Server server(FILE_SIZE, 512 << 10);
+    const std::wstring part = app_test::build_dir() + L"\\tmp\\app-download-old-models\\echo-tiny.bin.part";
+    std::filesystem::remove_all(std::filesystem::path(part).parent_path());
+    std::filesystem::create_directories(std::filesystem::path(part).parent_path());
+    TEST_ASSERT_TRUE(app_test::write_file(part, "x"));
+    std::filesystem::last_write_time(part, std::filesystem::file_time_type::clock::now() - std::chrono::hours(15 * 24));
+    start_with(server, "download-old", true);
+    TEST_ASSERT_FALSE(std::filesystem::exists(part));
+}
+
 // A download's Cancel says so on the pill, and its progress goes; the app stays.
 RTY_APP_TEST(test_download_cancel_on_pill) {
     test_http::Server server(FILE_SIZE, 256 << 10);

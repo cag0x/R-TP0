@@ -42,8 +42,11 @@ const rty::models::ModelInfo rty_plugin_models[] = {
     {"echo-tiny", "https://example.invalid/echo-tiny.bin",
      "136c0a30d6325e8cdc39f61eb6fbab76666eb254877878fe7cc35d9b6ec584a7", "MIT", 16 << 20, 1, "Test model",
      "Echoes what it hears", true},
+    {"echo-other", "https://example.invalid/echo-other.bin",  // the same file, for a change of mind
+     "136c0a30d6325e8cdc39f61eb6fbab76666eb254877878fe7cc35d9b6ec584a7", "MIT", 16 << 20, 1, "Other test model",
+     "Echoes what it hears, too", false},
 };
-const size_t rty_plugin_model_count = 1;
+const size_t rty_plugin_model_count = 2;
 
 void* rty_plugin_create(rty::plugins::Host& host) { return static_cast<rty::models::Engine*>(new EchoEngine(host)); }
 void rty_plugin_destroy(void* object) { delete static_cast<rty::models::Engine*>(object); }

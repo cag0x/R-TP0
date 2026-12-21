@@ -1,5 +1,6 @@
 // The model downloader: the hash, that a failed download says why, that it goes on where it stopped or starts over, and
 // the rate and time left it shows. Downloads come from http_server.h on 127.0.0.1, so no internet.
+#include <filesystem>
 #include <cstdio>
 #include <memory>
 #include "http_server.h"
@@ -226,6 +227,18 @@ static void test_fetch_damaged_file_refused() {
     TEST_ASSERT_FALSE(exists(DEST));
 }
 
+// What an unfinished download left goes, but not before its time; without one there's nothing to do.
+static void test_discard() {
+    test_http::Server server(FILE_SIZE, 4 << 20);
+    stop_at_30(server);
+    TEST_ASSERT_FALSE(rty::download::discard(DEST, std::chrono::hours(1)));
+    TEST_ASSERT_TRUE(exists(PART) && exists(RECORD));
+    std::filesystem::last_write_time(PART, std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
+    TEST_ASSERT_TRUE(rty::download::discard(DEST, std::chrono::hours(1)));
+    TEST_ASSERT_FALSE(exists(PART) || exists(RECORD));
+    TEST_ASSERT_FALSE(rty::download::discard(DEST));
+}
+
 static void test_rate_looks_back_a_few_seconds() {
     rty::download::Rate rate(5);
     TEST_ASSERT_EQUAL_DOUBLE(0, rate.bytes_per_second());
@@ -264,5 +277,5 @@ RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_say
           RUN_TEST(test_fetch_goes_on_after_a_crash); RUN_TEST(test_fetch_keeps_no_login_page);
           RUN_TEST(test_fetch_starts_over_without_ranges); RUN_TEST(test_fetch_starts_over_when_the_file_changed);
           RUN_TEST(test_fetch_starts_over_when_the_part_is_damaged); RUN_TEST(test_fetch_damaged_file_refused);
-          RUN_TEST(test_rate_looks_back_a_few_seconds); RUN_TEST(test_describe_rate_and_time_left);
-          RUN_TEST(test_time_left_in_words);)
+          RUN_TEST(test_discard); RUN_TEST(test_rate_looks_back_a_few_seconds);
+          RUN_TEST(test_describe_rate_and_time_left); RUN_TEST(test_time_left_in_words);)
