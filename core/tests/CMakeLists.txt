@@ -30,6 +30,8 @@ rty_unit_test(prompt)
 target_sources(test_prompt PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/bench/prompt.cpp)
 rty_unit_test(report)
 target_sources(test_report PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/report.cpp)
+rty_unit_test(overlay)
+target_sources(test_overlay PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/overlay.cpp)
 rty_unit_test(pipeline)
 target_sources(test_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/pipeline.cpp)
 
