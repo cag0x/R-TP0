@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 packages=(
     cmake ninja-build make git g++ curl                             # build basics
     mingw-w64 g++-mingw-w64-x86-64-posix mingw-w64-tools            # cross-compiler for Windows
-    libvulkan-dev spirv-headers glslc                               # whisper.cpp Vulkan backend
+    libvulkan-dev spirv-headers glslc                               # whisper.cpp's and llama.cpp's Vulkan backend
     nsis                                                            # Windows installer
     librsvg2-bin                                                    # rsvg-convert: the app icon from assets/logo/
     python3-pil                                                     # Pillow: the installer's images as BMP
@@ -38,7 +38,7 @@ fi
 [[ -z "${WSL_DISTRO_NAME:-}" || -f /mnt/c/Windows/System32/vulkan-1.dll ]] ||
     echo "warning: vulkan-1.dll not found on Windows; install or update the GPU driver" >&2
 
-# Pinned third-party sources (whisper.cpp, miniaudio, inih, libcurl, json, inja, miniz, Unity) are git submodules.
+# Pinned third-party sources (whisper.cpp, llama.cpp, miniaudio, inih, libcurl, json, inja, miniz, Unity) are git submodules.
 git -C "$(dirname "$0")" submodule update --init
 
 # The Python tools (tools/baseline, tools/viewer), in a venv inside build/.

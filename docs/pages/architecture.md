@@ -22,7 +22,10 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
   includes only the first; see the @ref plugin_reference "plugin reference".
 - **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC
   and the crash handler.
-- **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out.
+- **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out. It can also give each
+  clip's text to a language model (`rty-llama.dll`, `plugins/llama`), which the app can't yet. whisper.cpp and llama.cpp
+  are built with one ggml, whisper.cpp's, each DLL with its own copy: update the two submodules together, to versions
+  with the same ggml (CMake refuses others).
 - **Plugins** (`plugins/`): the whisper engine, whisper.cpp on the GPU through Vulkan, the VRChat chatbox
   output (`vrchat-osc`, OSC over UDP) and the transcriber output (`transcriber`, the transcript as files). Outputs are plugins too; the on-screen subtitle is the one built in.
 

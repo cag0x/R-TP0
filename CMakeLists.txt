@@ -20,7 +20,7 @@ target_link_options(r-tp0 PRIVATE -municode)
 target_include_directories(r-tp0 PRIVATE third_party/json/single_include)  # IPC result streams speak JSON
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
-add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/bench.rc)
+add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/prompt.cpp core/src/rty/bench/bench.rc)
 target_link_libraries(r-tp0-bench PRIVATE rty_host)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
@@ -31,6 +31,10 @@ set(RTY_SHIPPED_PLUGINS vrchat-osc transcriber)
 if(RTY_WHISPER)
     add_subdirectory(plugins/whisper)
     list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine)
+endif()
+option(RTY_LLAMA "Build rty-llama.dll (llama.cpp + Vulkan), for r-tp0-bench --text-model; needs RTY_WHISPER" ON)
+if(RTY_LLAMA AND RTY_WHISPER)
+    add_subdirectory(plugins/llama)
 endif()
 add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
 add_subdirectory(plugins/transcriber)  # the transcript as files

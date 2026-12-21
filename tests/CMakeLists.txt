@@ -4,6 +4,9 @@ if(RTY_WHISPER)  # needs models\ggml-small-q5_1.bin (its cases are ignored witho
     rty_unit_test(whisper ws2_32 LABELS app gpu)
     target_sources(test_whisper PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
 endif()
+if(TARGET rty-llama)  # whisper.cpp and llama.cpp in one process; needs models of both (ignored without) and the GPU
+    rty_unit_test(text_model rty_host LABELS gpu)
+endif()
 rty_unit_test(vrchat_osc ws2_32 LABELS app)  # the chatbox plugin in the app, packets caught on a local port
 target_sources(test_vrchat_osc PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp
                                        ${CMAKE_SOURCE_DIR}/plugins/vrchat-osc/chatbox.cpp)
