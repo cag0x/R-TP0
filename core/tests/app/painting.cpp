@@ -1,5 +1,6 @@
 // What the windows paint: no stale pixels, no flicker, nothing painted for nothing.
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <thread>
 #include <vector>
@@ -36,6 +37,7 @@ static std::string stale_pixels(HWND wnd) {
 
 // What the window showed while a command changed it, read as fast as it goes: the frames that are neither the old
 // picture nor the finished new one, the share of changing pixels that were neither at worst, and how long it took.
+// It ends 150 ms after the last change, or after the command if nothing changed.
 struct Change {
     int frames = 0, between = 0;
     double worst = 0, ms = 0;
@@ -53,8 +55,11 @@ static Change watch_change(HWND wnd, const std::function<void()>& act) {
         return QueryPerformanceCounter(&now), (double)(now.QuadPart - start.QuadPart) * 1000 / (double)hz.QuadPart;
     };
     Change out;
-    std::thread user(act);
-    for (double changed = 0; ms() < 1500 && (shown.size() == 1 || ms() - changed < 150);) {
+    std::atomic<bool> acted{false};
+    std::thread user([&] { act(), acted = true; });
+    bool seen = false;
+    for (double changed = 0; ms() < 1500 && (!seen || ms() - changed < 150);) {
+        if (!seen && acted) seen = true, changed = ms();
         auto px = window_pixels(wnd, w, h);
         ++out.frames;
         if (px == shown.back()) continue;
