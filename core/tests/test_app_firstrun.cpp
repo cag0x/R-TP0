@@ -146,9 +146,9 @@ RTY_APP_TEST(test_summary_names_the_languages) {
 }
 
 // The Model step's download: Next starts it and the step shows it; Cancel stops it; Try it's Start waits for it;
-// closing the window doesn't stop it. echo-tiny, 16 MiB over 8 connections of 256 KiB/s: about 8 s.
+// closing the window doesn't stop it. echo-tiny, 16 MiB over 8 connections of 512 KiB/s: about 4 s.
 RTY_APP_TEST(test_model_download) {
-    test_http::Server server(16 << 20, 256 << 10);
+    test_http::Server server(16 << 20, 512 << 10);
     start_app("firstrun-model", false, L"test-plugins",
               L"--debug --catalog-url http://127.0.0.1:" + std::to_wstring(server.port) + L" --models-dir \"" +
                   models_dir("firstrun-model", {}) + L"\"");
