@@ -34,6 +34,7 @@ if(RTY_WHISPER)
 endif()
 add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
 add_subdirectory(plugins/transcriber)  # the transcript as files
+add_subdirectory(examples)  # the example plugins, for their tests only: never shipped
 
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")

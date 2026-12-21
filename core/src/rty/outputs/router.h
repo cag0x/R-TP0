@@ -16,7 +16,7 @@ namespace rty::outputs {
 /// UI thread only: the live pipeline posts its results to the UI thread.
 class Router {
 public:
-    /// One output, as the Outputs page lists it.
+    /// One output, as "Where subtitles go" lists it.
     struct Row {
         std::string name;            ///< the output's name: a plugin's, or a built-in one's
         std::string version;         ///< its version

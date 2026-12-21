@@ -1,7 +1,8 @@
 /// @file
 /// The hello-world example plugin: an output that writes each settled subtitle line to the log, after a greeting set
 /// on its own settings page. The plugin-development guide (docs/pages/writing_a_plugin.md) walks through it. It is
-/// built only on its own, `make plugin examples/hello-world`, never with the app, and never shipped.
+/// built on its own with `make plugin examples/hello-world`, and never shipped. To make it yours, change its name in
+/// CMakeLists.txt first, then what on_result() does with the text.
 #include <string>
 #include "rty/plugins/plugin_api.h"  // all a plugin includes: the Host, settings fields, Output and Engine
 

@@ -94,9 +94,10 @@ struct Field {
     std::string filter;
 };
 
-/// A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.
+/// A plugin's settings page: the app shows it as a page of its own in the settings window, drawn and themed like
+/// the app's.
 struct SettingsPage {
-    std::string title;          ///< the tab's name
+    std::string title;          ///< the page's name
     std::vector<Field> fields;  ///< the controls, top to bottom
     /// Called on the UI thread: once per field when the page is registered (with its value), then on every change.
     /// Must return quickly.
