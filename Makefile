@@ -89,19 +89,23 @@ distclean:
 	@echo "deleted $(BUILD). Set up again with ./bootstrap.sh (the git hooks need its venv)."
 
 FIX_HOOKS = clang-format-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer
+PRE_COMMIT = build/venv/bin/pre-commit
+NEED_PRE_COMMIT = @test -x $(PRE_COMMIT) || { echo "make $@: no $(PRE_COMMIT) (get it with ./bootstrap.sh)" >&2; exit 1; }
 
 ## format: fixes what the git hooks report (clang-format, ruff, whitespace, final newlines) in the branch's files only: changed since origin/dev, uncommitted or untracked
 format:
+	$(NEED_PRE_COMMIT)
 	@base=$$(git merge-base origin/dev HEAD) || { echo "make format: no origin/dev to compare with (git fetch origin)" >&2; exit 1; }; \
 	 for hook in $(FIX_HOOKS); do \
 	    { git diff -z --name-only --diff-filter=d "$$base" --; git ls-files -z --others --exclude-standard; } | \
-	    xargs -0r build/venv/bin/pre-commit run --hook-stage manual "$$hook" --files >/dev/null || true; done
+	    xargs -0r $(PRE_COMMIT) run --hook-stage manual "$$hook" --files >/dev/null || true; done
 	@git status --short
 
 ## format-all: the same fixes in every file of the repository, not only the branch's
 format-all:
+	$(NEED_PRE_COMMIT)
 	@for hook in $(FIX_HOOKS); do \
-	    build/venv/bin/pre-commit run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
+	    $(PRE_COMMIT) run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
 	@git status --short
 
 # Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.

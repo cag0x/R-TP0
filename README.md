@@ -110,7 +110,8 @@ seconds, it goes back where it was.
 - **VRChat chatbox:** shows the subtitle above your avatar. Turn it on under **Subtitles > Where subtitles go**,
   and in VRChat turn on OSC once: Action Menu > Options > OSC > Enabled.
 - **Save to a file:** writes what was said to a folder you choose, as text or as subtitles for a video. Turn it on
-  under **Subtitles > Where subtitles go**, then press **Ctrl+Alt+R** to start and stop saving.
+  under **Subtitles > Where subtitles go**, then press **Ctrl+Alt+R** to start and stop saving. In subtitle files each
+  sentence is a line of its own. When several were said without a pause, their times are estimates.
 - **Follows your headset:** unplug it and R-TP0 waits, then carries on when it's back.
 
 ## What your PC needs

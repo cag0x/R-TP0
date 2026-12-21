@@ -43,15 +43,22 @@ RTY_APP_TEST(test_records_while_toggled_on) {
     EXPECT("ok", "result final Hello there.");
     EXPECT("ok", "result partial not settled");
     EXPECT("ok", "result final Second line.");
+    EXPECT("ok",
+           "result final This third one is far too long for one line of a subtitle, so it is cut in two. The text file "
+           "keeps it whole.");
     EXPECT("ok recording=false", "plugin-setting transcriber recording false");
     EXPECT("ok", "result final Not recorded any more.");
-    std::string written = "ok";  // the writer is on its own thread: wait for its pass with both cues
-    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 2 cues")) != "ok"; ++i) Sleep(50);
+    std::string written = "ok";  // the writer is on its own thread: wait for its pass with all cues
+    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 3 cues")) != "ok"; ++i) Sleep(50);
     ASSERT_STR("ok", written);
-    ASSERT_STR("Hello there.\nSecond line.\n", read_file(dir, ".txt"));
+    ASSERT_STR(
+        "Hello there.\nSecond line.\nThis third one is far too long for one line of a subtitle, so it is cut in two. "
+        "The text file keeps it whole.\n",
+        read_file(dir, ".txt"));
     std::string srt = read_file(dir, ".srt");
     TEST_ASSERT_TRUE_MESSAGE(srt.rfind("1\n00:00:", 0) == 0, srt.c_str());
     TEST_ASSERT_TRUE_MESSAGE(srt.find("Hello there.\n\n2\n") != std::string::npos, srt.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(srt.find("so it is cut in two.\n\n4\n") != std::string::npos, srt.c_str());
     TEST_ASSERT_TRUE(read_file(dir, ".vtt").rfind("WEBVTT\n\n", 0) == 0);
     TEST_ASSERT_TRUE(read_file(dir, ".jsonl").find("\"text\":\"Second line.\"}\n") != std::string::npos);
     TEST_ASSERT_TRUE(read_file(dir, ".ass").find(",,Hello there.\n") != std::string::npos);
@@ -84,9 +91,12 @@ static std::vector<std::pair<int, int>> srt_of_live(const std::string& folder, c
     }
     EXPECT("ok recording=false", "plugin-setting transcriber recording false");
     TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(lines, out.size(), srt.c_str());
-    for (size_t i = 0; i < out.size(); ++i) {
+    // The sound is heard all at once, so by the clock the first clip began long before the recording: it starts at 0,
+    // and only the lines after it have their full length.
+    TEST_ASSERT_EQUAL_MESSAGE(0, out[0].first, srt.c_str());
+    for (size_t i = 1; i < out.size(); ++i) {
         TEST_ASSERT_GREATER_THAN_MESSAGE(out[i].first + 500, out[i].second, srt.c_str());  // a line has a length
-        if (i) TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(out[i - 1].second, out[i].first, srt.c_str());
+        TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(out[i - 1].second, out[i].first, srt.c_str());
     }
     return out;
 }
@@ -109,8 +119,8 @@ RTY_APP_TEST(test_live_times) {
     EXPECT("ok transcriber running", "output transcriber on");
     EXPECT_HAS("ok running=1", "live start echo-engine");
     auto first = srt_of_live("transcripts-live", wav, 4);
-    TEST_ASSERT_INT_WITHIN(100, 4000, first[1].first - first[0].first);  // as far apart as they were heard
+    TEST_ASSERT_INT_WITHIN(100, 4000, first[2].first - first[1].first);  // as far apart as they were heard
     auto later = srt_of_live("transcripts-live-later", wav, 4);          // 16 s into the stream
-    TEST_ASSERT_LESS_THAN(8000, later[0].first);                         // near the start of its own recording
+    TEST_ASSERT_LESS_THAN(8000, later[1].first);                         // near the start of its own recording
     EXPECT_HAS("ok running=0", "live stop");
 }

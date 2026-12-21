@@ -15,7 +15,7 @@ PORT = 47800
 
 
 def connect(command):
-    """Opens a connection with the running app's token and sends command; returns the connection's file.
+    """Opens a connection with the running app's token and sends command; returns its file: closing that closes it.
 
     Raises ConnectionError if the app refuses the command (another proxy is connected, a bad timeout).
     """
@@ -24,20 +24,21 @@ def connect(command):
         token = f.read().strip()
     conn = socket.create_connection(("127.0.0.1", PORT))
     stream = conn.makefile("rw", encoding="utf-8", newline="\n")
+    conn.close()  # the file keeps the connection open, until it is closed itself
     stream.write(f"token {token}\n{command}\n")
     stream.flush()
     reply = stream.readline().strip()
     if reply != "ok":
-        conn.close()
+        stream.close()
         raise ConnectionError(reply or "the app closed the connection")
     return stream
 
 
 def listen():
     """Yields every result the outputs get, as a dict, until the app closes."""
-    stream = connect("results listen")
-    for line in stream:
-        yield json.loads(line)
+    with connect("results listen") as stream:
+        for line in stream:
+            yield json.loads(line)
 
 
 def proxy(handler, timeout_ms=1000):
@@ -46,10 +47,10 @@ def proxy(handler, timeout_ms=1000):
     handler(result) returns the result to pass on (the same dict, or a changed one), or None to drop it. A result
     it takes longer than timeout_ms on goes on unchanged.
     """
-    stream = connect(f"results proxy {timeout_ms}")
-    for line in stream:
-        result = json.loads(line)
-        out = handler(dict(result))
-        reply = {"id": result["id"], "drop": True} if out is None else {**out, "id": result["id"]}
-        stream.write(json.dumps(reply) + "\n")
-        stream.flush()
+    with connect(f"results proxy {timeout_ms}") as stream:  # closed however it ends: an open one holds up every result
+        for line in stream:
+            result = json.loads(line)
+            out = handler(dict(result))
+            reply = {"id": result["id"], "drop": True} if out is None else {**out, "id": result["id"]}
+            stream.write(json.dumps(reply) + "\n")
+            stream.flush()

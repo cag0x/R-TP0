@@ -21,7 +21,8 @@ struct Cue {
 
 /// Collects a recording's final results as cues timed from the recording's start (the toggle), not from the audio
 /// stream. The first cue, and the first after the stream starts over (listening restarted), is placed by the clock:
-/// it ends when it arrives. The cues after it keep the stream's own spacing.
+/// it ends when it arrives, and starts at 0 if it began before the recording. The cues after it keep the stream's own
+/// spacing.
 class Transcript {
 public:
     /// Starts a recording with no cues.
@@ -43,6 +44,13 @@ private:
     std::vector<Cue> cues_;        ///< the cues
 };
 
+/// The cues as short lines for subtitles: each sentence is a cue of its own, and one too long to read in two lines is
+/// cut between words. A cue's time is shared among its lines by their length, so the times inside it are estimates;
+/// they never overlap and never leave the cue. A line too short to be read stays with its neighbor.
+/// @param cues The cues.
+/// @return The lines, with the language and confidence of their cue. The cues as they are if Windows has no ICU
+///         (before Windows 10 1903).
+std::vector<Cue> split_sentences(const std::vector<Cue>& cues);
 /// A time as SubRip and WebVTT write it.
 /// @param ms Milliseconds, 0 or more.
 /// @param decimal ',' for SubRip, '.' for WebVTT.
