@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/ipc.h"
 #include <winsock2.h>
+#include <mstcpip.h>
 #include <bcrypt.h>
 #include <cstdio>
 #include <filesystem>
@@ -110,7 +111,7 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
     if (!wsa_init()) return false;
     SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in a = loopback();
-    if (ls == INVALID_SOCKET || bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 4) != 0) {
+    if (ls == INVALID_SOCKET || bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, SOMAXCONN) != 0) {
         closesocket(ls);
         return false;
     }
@@ -148,6 +149,10 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
 bool ipc_send(const std::string& line, std::string& reply) {
     if (!wsa_init()) return false;
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    // Nobody listens: say so at once. By default Windows tries for 2 s, which every start of an app test paid.
+    TCP_INITIAL_RTO_PARAMETERS once{TCP_INITIAL_RTO_UNSPECIFIED_RTT, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS};
+    DWORD n;
+    WSAIoctl(s, SIO_TCP_INITIAL_RTO, &once, sizeof once, nullptr, 0, &n, nullptr, nullptr);
     sockaddr_in a = loopback();
     bool ok = s != INVALID_SOCKET && connect(s, (sockaddr*)&a, sizeof a) == 0;
     if (ok) {

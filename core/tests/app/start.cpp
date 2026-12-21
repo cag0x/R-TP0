@@ -70,7 +70,8 @@ RTY_APP_TEST(test_second_copy_on_its_own_port) {
     PROCESS_INFORMATION second = app_test::g_proc;
     app_test::g_proc = first;
     ipc_set_port(port);
-    for (int i = 0; i < 100 && send("ping") != "ok pong"; ++i) Sleep(100);
+    for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < app_test::START_MS && send("ping") != "ok pong";)
+        Sleep(100);
     std::string pong = send("ping");
     DWORD sent = app_test::launch(L"--ipc-port " + b + L" --send ping", 10000);
     std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-" + b);

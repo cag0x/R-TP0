@@ -60,6 +60,7 @@ inline bool write_file(const std::wstring& path, const std::string& text) {
 inline std::string run_log() { return read_file(local_dir() + L"\\run" + suffix() + L".log"); }
 inline bool log_has(const std::string& pattern) { return std::regex_search(run_log(), std::regex(pattern)); }
 
+inline constexpr ULONGLONG START_MS = 60000;  // how long an app may take to answer: a busy PC once took 23 s
 inline PROCESS_INFORMATION g_proc{};
 inline std::wstring g_settings;  // the running app's settings folder
 
@@ -105,7 +106,8 @@ inline void start_app(const std::string& name, bool keep = false, const std::wst
                                      0),
                               "the app didn't start");
     auto alive = [] { return g_proc.hProcess && WaitForSingleObject(g_proc.hProcess, 0) == WAIT_TIMEOUT; };
-    for (int i = 0; i < 100 && alive() && send("ping") != "ok pong"; ++i) Sleep(100);
+    for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < START_MS && alive() && send("ping") != "ok pong";)
+        Sleep(100);
     // It ended at once (its port taken): nothing more is sent, so no other copy is driven or quit.
     if (!alive()) {
         CloseHandle(g_proc.hProcess);

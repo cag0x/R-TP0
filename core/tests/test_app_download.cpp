@@ -56,7 +56,7 @@ static uint64_t asked_until_done(test_http::Server& server, uint64_t before) {
 // Turning Listening off at ~30% cancels the download; on again goes on there, only the rest is fetched, and listening
 // starts.
 RTY_APP_TEST(test_download_listen_off_and_on_again) {
-    test_http::Server server(FILE_SIZE, 256 << 10);
+    test_http::Server server(FILE_SIZE, 512 << 10);
     start_with(server, "download-again");
     EXPECT("ok listen=true", "plugin-setting input listen true");
     std::string got = wait_for("fetch", at_30, 10000);
@@ -80,7 +80,7 @@ RTY_APP_TEST(test_download_listen_off_and_on_again) {
 
 // Quitting partway: the app ends at once, and the next run goes on with the download there.
 RTY_APP_TEST(test_download_quit_then_again) {
-    test_http::Server server(FILE_SIZE, 256 << 10);
+    test_http::Server server(FILE_SIZE, 512 << 10);
     start_with(server, "download-quit");
     EXPECT("ok listen=true", "plugin-setting input listen true");
     std::string got = wait_for("fetch", at_30, 10000);
@@ -97,7 +97,7 @@ RTY_APP_TEST(test_download_quit_then_again) {
 
 // The file on the server changed after a cancel: the download starts over, and the pill and the log say so.
 RTY_APP_TEST(test_download_changed_starts_over) {
-    test_http::Server server(FILE_SIZE, 256 << 10);
+    test_http::Server server(FILE_SIZE, 512 << 10);
     start_with(server, "download-changed");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
     std::string got = wait_for("fetch", at_30, 10000);
@@ -149,7 +149,7 @@ RTY_APP_TEST(test_download_ipc_cancel_twice_and_again) {
 
 // Cancelled, then quit: the app ends at once; what was downloaded stays, but never as the model.
 RTY_APP_TEST(test_download_cancel_then_quit) {
-    test_http::Server server(FILE_SIZE, 256 << 10);
+    test_http::Server server(FILE_SIZE, 512 << 10);
     start_with(server, "download-cancel-quit");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
     wait_for("fetch", at_30, 10000);
