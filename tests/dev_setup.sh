@@ -75,6 +75,12 @@ make --no-print-directory format-all >/dev/null
 [[ "$(git status --porcelain)" == "$tree" ]] || fail "make format-all changed files the hooks accept"
 ok "make format-all leaves a tree the hooks accept as it is"
 
+for target in format format-all; do
+    if said=$(m "$target" PRE_COMMIT="$B/no-such-tool" 2>&1); then fail "make $target should fail without pre-commit"; fi
+    [[ "$said" == *./bootstrap.sh* ]] || fail "make $target does not say how to get pre-commit: $said"
+done
+ok "make format and format-all fail without their tools and say how to get them"
+
 m distclean
 [[ ! -e "$B" ]] || fail "$B is still there"
 ok "make distclean deletes the build folder"
