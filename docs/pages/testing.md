@@ -29,7 +29,7 @@ its own port; the second-copy test uses that port + 100.
 
 | Folder | What | Built into |
 |---|---|---|
-| `core/tests/` | the core's unit tests, its app tests (`test_app.cpp`), `crash.sh`, and the loader's fixture plugins (`plugins/`: echo, bad-*, and copies of two examples) | `build/tests` |
+| `core/tests/` | the core's unit tests, its app tests (`app/`, a file per area, and `test_app_*.cpp`), `crash.sh`, and the loader's fixture plugins (`plugins/`: echo, bad-*, and copies of two examples) | `build/tests` |
 | `plugins/<name>/tests/` | one plugin's own tests, without the app | `build/plugins/<name>/tests` |
 | `tests/` | only what needs several modules: the core with a plugin, the whole repository (`test_whisper`, `test_vrchat_osc`, the example plugins in `test_examples`, `bench.sh`, `dev_setup.sh`, `build_plugin`) | `build/cross-tests` |
 
@@ -63,7 +63,9 @@ the next build.
 
 `core/tests/app_test.h` starts the real app and talks to it: `start_app()`, then `send("command")` and checks on the
 reply; the app is quit after each test, even after a failed check. A test registers itself where it is written, so
-there is no list to add it to and no `main()` to write:
+there is no list to add it to and no `main()` to write. The app's own tests are in `core/tests/app/`, one file per area
+(`subtitle.cpp`, `pages.cpp`, `dropdowns.cpp`...). Put a new one beside the test it is closest to, not simply at the end
+of the file: two pull requests that add at the same spot still conflict. A new file there is found by the next build.
 
 ```cpp
 RTY_APP_TEST(test_text_shows) {
@@ -73,11 +75,10 @@ RTY_APP_TEST(test_text_shows) {
 }
 ```
 
-A new feature gets an IPC command and an app test that uses it, as `test_app.cpp` does for the subtitle, the settings window
-and the plugins. `test_app_download.cpp` drives
-model downloads: `http_server.h` serves the echo engine's catalog model from inside the test (slowed down, with byte
-ranges, with one byte changed, or as another version of the file), and the app gets it through `--catalog-url` into
-its own `--models-dir`.
+A new feature gets an IPC command and an app test that uses it, as those do for the subtitle, the settings window and
+the plugins. `test_app_download.cpp` drives model downloads: `http_server.h` serves the echo engine's catalog model from
+inside the test (slowed down, with byte ranges, with one byte changed, or as another version of the file), and the app
+gets it through `--catalog-url` into its own `--models-dir`.
 
 ## What CI runs
 
