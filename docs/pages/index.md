@@ -13,6 +13,7 @@ documented.
 - @ref writing_a_plugin "Writing a plugin": the hello-world example plugin, built and run step by step.
 - @ref plugin_reference "Plugin reference": what a plugin exports, what the app checks, and the rules of each call.
 - @ref architecture "Architecture": the modules, the path from sound to subtitle, the threads, where data lives.
+- @ref texts "Texts": where the words on screen come from, how to add one, values and plurals.
 - @ref testing "Testing": unit, app and build tests, where each goes, and what CI runs.
 - @ref ipc "IPC": every command for driving the app, and how to add one.
 - @ref debugging "Debugging": the log, saved clips, the detector's trace viewer, crash dumps.

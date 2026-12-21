@@ -7,6 +7,7 @@ The developer guides, in reading order.
 - @subpage writing_a_plugin
 - @subpage plugin_reference
 - @subpage architecture
+- @subpage texts
 - @subpage testing
 - @subpage ipc
 - @subpage debugging

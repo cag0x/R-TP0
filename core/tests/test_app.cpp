@@ -256,6 +256,26 @@ static void test_tray() {
     EXPECT("ok badge=none tip=R-TP0: off balloon=", "tray");
 }
 
+// --lang (issue #132): longer English, a language from the settings folder's file, and a broken one, which is logged.
+static void test_lang() {
+    start_app("lang", false, L"test-plugins", L"--lang long");
+    EXPECT_HAS("| *Settings lon* | - | ", "tray menu");
+    EXPECT("ok badge=none tip=R-TP0: off lon balloon=", "tray");
+    app_test::stop_app();
+    std::filesystem::create_directory(app_test::g_settings + L"\\languages");
+    std::wstring file = app_test::g_settings + L"\\languages\\de.ini";
+    TEST_ASSERT_TRUE(app_test::write_file(file, "[tray]\nstart_listening = Zuhören\ntip_update = {version} ist da\n"));
+    start_app("lang", true, L"test-plugins", L"--lang de");
+    EXPECT_HAS("ok Zuhören (Ctrl+Alt+L) | [x] Subtitles on screen | ", "tray menu");  // the rest from English
+    EXPECT("ok", "tray update 0.2.0");
+    EXPECT("ok badge=update tip=0.2.0 ist da balloon=", "tray");
+    app_test::stop_app();
+    TEST_ASSERT_TRUE(app_test::write_file(file, "[tray]\nquit = Beenden\nno equals sign\n"));
+    start_app("lang", true, L"test-plugins", L"--lang de");
+    EXPECT_HAS("| Quit R-TP0", "tray menu");
+    EXPECT_LOG("--lang: can't read line 3 of .*de\\.ini");
+}
+
 // A place saved before the app was DPI aware is in pixels at 100 %: scaled once to real ones (here 150 %, --dpi 144).
 static void test_place_migrates() {
     std::wstring dir = app_test::build_dir() + L"\\tmp\\app-migrate";
@@ -1933,7 +1953,7 @@ static void test_title_path() {
 }
 
 RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_navigation);
-              RUN_TEST(test_compat_win10); RUN_TEST(test_message_pill); RUN_TEST(test_tray);
+              RUN_TEST(test_compat_win10); RUN_TEST(test_message_pill); RUN_TEST(test_tray); RUN_TEST(test_lang);
               RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
               RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
               RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_stop_while_transcribing);
