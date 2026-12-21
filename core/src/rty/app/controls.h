@@ -74,6 +74,10 @@ public:
     /// @param icon A glyph of the icon font (Segoe Fluent Icons or MDL2 Assets) before the label; 0 for none.
     /// @return The row.
     RowId row(const std::wstring& label, const std::wstring& description, RowId parent = -1, wchar_t icon = 0);
+    /// Names a row for code that looks for it (Find a setting), whatever language its label is in.
+    /// @param row The row.
+    /// @param id Its ID: a setting's key, `<page>.<key>` for a plugin page's, or the plugin the row stands for.
+    void set_id(RowId row, const std::string& id) { rows_[row].id = id; }
 
     /// A toggle switch with "On"/"Off" beside it.
     /// @param row Its row.
@@ -274,6 +278,7 @@ public:
     /// A row as Find a setting searches it (SPEC section 1a).
     struct Entry {
         int row = 0;                        ///< its place, for reveal()
+        std::string id;                     ///< what set_id() gave it, or ""
         std::wstring group;                 ///< its group's heading, or ""
         std::wstring label;                 ///< its name (cards: their heading)
         std::wstring description;           ///< its description, or ""
@@ -370,6 +375,7 @@ private:
     struct Row {
         int group = 0;                  ///< its group's place
         int parent = -1;                ///< the row it's nested under, or -1
+        std::string id;                 ///< what set_id() gave it, or ""
         HWND label = nullptr;           ///< its label
         HWND description = nullptr;     ///< its description, or nullptr
         HWND icon = nullptr;            ///< its icon before the label, or nullptr

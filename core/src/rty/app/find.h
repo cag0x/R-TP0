@@ -18,6 +18,8 @@ struct Item {
     bool advanced = false;              ///< shown only with "Show advanced settings"
     int page_index = 0;                 ///< which page, for whoever opens it
     int row = -1;                       ///< which row on it; -1 for the page itself
+    std::vector<std::string> path;      ///< the IDs of the page's path ("subtitles", "vrchat chatbox")
+    std::string id;                     ///< the row's ID, or ""; for a page and for a row standing for it: its ID
 };
 
 /// One result, as the list shows it: the setting's name over where it is.

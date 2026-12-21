@@ -31,8 +31,9 @@ public:
         std::vector<Theme> themes;                              ///< themes from plugins' folders
         std::wstring plugins_dir;                               ///< where the user puts plugins (Open plugins folder)
         std::function<bool(const std::string& plugin)> in_use;  ///< an engine or detector the app uses now
-        std::function<std::string(const std::string& plugin)> page_of;          ///< its own page's title, or ""
-        std::function<void(const std::string& page)> go;                        ///< shows a settings page, by its name
+        std::function<std::string(const std::string& plugin)> page_of;          ///< its own page's ID, or ""
+        std::function<std::wstring(const std::string& plugin)> title_of;        ///< its own page's title, or ""
+        std::function<void(const std::string& page)> go;                        ///< shows a settings page, by its ID
         std::function<void(const std::string& output, bool on)> switch_output;  ///< as Where subtitles go does
     };
 
@@ -70,7 +71,7 @@ public:
     /// @param on On or off.
     /// @return False if the page has no toggle for it.
     bool toggle(const std::string& output, bool on);
-    /// Where a row's › leads: a settings page's name, or the plugins folder for `folder`.
+    /// Where a row's › leads: a settings page's ID, or the plugins folder for `folder`.
     /// @param name A plugin's name, `theme:<theme name>` or `folder`.
     /// @return It, or "" if the row leads nowhere.
     std::string target(const std::string& name) const;

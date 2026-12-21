@@ -9,6 +9,7 @@
 #include <objidl.h>  // before gdiplus.h: it needs PROPID
 #include <gdiplus.h>
 #include "rty/app/color_picker.h"
+#include "rty/app/page_ids.h"
 #include "rty/app/settings_window.h"
 #include "rty/core/presets.h"
 #include "rty/core/utf8.h"
@@ -99,6 +100,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     syncing_ = true;
     view_.group(L"");
     auto row = view_.row(L"Theme", L"Colors of this window and of the subtitles");
+    view_.set_id(row, "theme");
     theme_ = view_.add_dropdown(row, {}, -1, [this](int i) {
         if (syncing_ || i < 0 || i >= (int)theme_ids_.size()) return;
         window_.set_theme(theme_ids_[(size_t)i]);  // the window calls set_palette() and sync()
@@ -106,7 +108,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     sync_themes();
     // shortcut: a link to its own page until the outputs' group moves here (B3).
     view_.add_link(view_.row(L"Where subtitles go", L"Subtitles on screen and where else they're sent"),
-                   [this] { window_.select_page("where subtitles go"); });
+                   [this] { window_.select_page(page_id::OUTPUTS); });
 
     preview_ = view_.block(150, L"Subtitle preview", [this](HDC dc, const RECT& rc, const Palette& pal) {
         blit(dc, rc, window_.preview(rc.right - rc.left, rc.bottom - rc.top),
@@ -137,6 +139,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
 
     view_.group(L"Text");
     row = view_.row(L"Size", L"How big the letters are");
+    view_.set_id(row, "font_size");
     details_["font_size"] = {view_.add_slider(
                                  row, 8, 144, style_.font_size, [](int v) { return std::to_wstring(v); },
                                  [this](int v) {
@@ -152,6 +155,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     ReleaseDC(nullptr, dc);
     fonts_list_.assign(fonts_found.begin(), fonts_found.end());
     row = view_.row(L"Font", L"");
+    view_.set_id(row, "font");
     details_["font"] = {view_.add_dropdown(row, fonts_list_, -1,
                                            [this](int i) {
                                                if (i < 0 || i >= (int)fonts_list_.size()) return;
