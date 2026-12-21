@@ -32,10 +32,11 @@ bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
     std::string line = one_line(r.text);
     if (line.empty()) return false;
     if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_)  // the first, or listening restarted: by the clock
-        offset_ = std::max<int64_t>(now_ms - start_ - (r.end_ms - r.start_ms), 0) - r.start_ms;
+        offset_ = now_ms - start_ - r.end_ms;
     last_stream_ms_ = r.start_ms;
     Cue c{r.start_ms + offset_, r.end_ms + offset_, line, r.language, r.confidence};
-    if (!cues_.empty()) c.start_ms = std::max(c.start_ms, cues_.back().end_ms);  // clips overlap: no cue does
+    // Clips overlap, cues don't; and a clip already going when recording started counts from 0.
+    c.start_ms = std::max<int64_t>(c.start_ms, cues_.empty() ? 0 : cues_.back().end_ms);
     c.end_ms = std::max(c.end_ms, c.start_ms);
     cues_.push_back(c);
     return true;

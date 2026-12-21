@@ -84,9 +84,12 @@ static std::vector<std::pair<int, int>> srt_of_live(const std::string& folder, c
     }
     EXPECT("ok recording=false", "plugin-setting transcriber recording false");
     TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(lines, out.size(), srt.c_str());
-    for (size_t i = 0; i < out.size(); ++i) {
+    // The sound is heard all at once, so by the clock the first clip began long before the recording: it starts at 0,
+    // and only the lines after it have their full length.
+    TEST_ASSERT_EQUAL_MESSAGE(0, out[0].first, srt.c_str());
+    for (size_t i = 1; i < out.size(); ++i) {
         TEST_ASSERT_GREATER_THAN_MESSAGE(out[i].first + 500, out[i].second, srt.c_str());  // a line has a length
-        if (i) TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(out[i - 1].second, out[i].first, srt.c_str());
+        TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(out[i - 1].second, out[i].first, srt.c_str());
     }
     return out;
 }
@@ -109,8 +112,8 @@ RTY_APP_TEST(test_live_times) {
     EXPECT("ok transcriber running", "output transcriber on");
     EXPECT_HAS("ok running=1", "live start echo-engine");
     auto first = srt_of_live("transcripts-live", wav, 4);
-    TEST_ASSERT_INT_WITHIN(100, 4000, first[1].first - first[0].first);  // as far apart as they were heard
+    TEST_ASSERT_INT_WITHIN(100, 4000, first[2].first - first[1].first);  // as far apart as they were heard
     auto later = srt_of_live("transcripts-live-later", wav, 4);          // 16 s into the stream
-    TEST_ASSERT_LESS_THAN(8000, later[0].first);                         // near the start of its own recording
+    TEST_ASSERT_LESS_THAN(8000, later[1].first);                         // near the start of its own recording
     EXPECT_HAS("ok running=0", "live stop");
 }

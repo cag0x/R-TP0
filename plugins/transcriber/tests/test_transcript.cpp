@@ -23,6 +23,23 @@ static void test_first_cue_ends_when_it_arrives() {
     TEST_ASSERT_EQUAL(3000, t.cues()[0].start_ms);
     TEST_ASSERT_EQUAL(5000, t.cues()[0].end_ms);
 }
+static void test_saving_that_starts_mid_sentence() {
+    Transcript t;
+    t.start(100000);
+    t.on_result(final_at("One.", 50000, 56000), 101000);  // 6 s long, 5 of them before the start
+    t.on_result(final_at("Two.", 57000, 59000), 104000);  // spoken 2 to 4 s into the recording
+    TEST_ASSERT_EQUAL(0, t.cues()[0].start_ms);
+    TEST_ASSERT_EQUAL(1000, t.cues()[0].end_ms);
+    TEST_ASSERT_EQUAL(2000, t.cues()[1].start_ms);
+    TEST_ASSERT_EQUAL(4000, t.cues()[1].end_ms);
+    t.start(200000);
+    t.on_result(final_at("A long one.", 0, 26000), 202000);  // the longest clip, nearly all of it before the start
+    t.on_result(final_at("Next.", 27000, 29000), 205000);
+    TEST_ASSERT_EQUAL(0, t.cues()[0].start_ms);
+    TEST_ASSERT_EQUAL(2000, t.cues()[0].end_ms);
+    TEST_ASSERT_EQUAL(3000, t.cues()[1].start_ms);
+    TEST_ASSERT_EQUAL(5000, t.cues()[1].end_ms);
+}
 static void test_later_cues_keep_the_streams_spacing() {
     Transcript t;
     t.start(0);
@@ -116,7 +133,8 @@ static void test_text_template() {
     ASSERT_STR(".txt", transcriber::template_extension("plain.j2"));
 }
 
-RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_later_cues_keep_the_streams_spacing);
-          RUN_TEST(test_overlapping_clips_dont_overlap_cues); RUN_TEST(test_restarted_stream_is_placed_by_the_clock);
-          RUN_TEST(test_only_final_text_counts); RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass);
-          RUN_TEST(test_rst); RUN_TEST(test_docx); RUN_TEST(test_text_template);)
+RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_saving_that_starts_mid_sentence);
+          RUN_TEST(test_later_cues_keep_the_streams_spacing); RUN_TEST(test_overlapping_clips_dont_overlap_cues);
+          RUN_TEST(test_restarted_stream_is_placed_by_the_clock); RUN_TEST(test_only_final_text_counts);
+          RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass); RUN_TEST(test_rst); RUN_TEST(test_docx);
+          RUN_TEST(test_text_template);)
