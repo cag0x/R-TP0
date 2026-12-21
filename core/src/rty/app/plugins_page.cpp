@@ -28,23 +28,22 @@ static wchar_t glyph(const char* hex) {
 /// Why the advanced part, where the loader's own words are.
 static const wchar_t* const SEE_WHY = L"Turn on Show advanced settings at the bottom of this page to see why.";
 
-std::wstring PluginsPage::plain_reason(const std::string& error) {
-    if (error.rfind("built for plugin ABI", 0) == 0 || error.rfind("built with compiler", 0) == 0)
+std::wstring PluginsPage::plain_reason(plugins::LoadError error) {
+    if (error == plugins::LoadError::OtherVersion)
         return L"made for another version of R-TP0. Look for a newer version.";
-    if (error.rfind("not an R-TP0 plugin", 0) == 0)
+    if (error == plugins::LoadError::NotAPlugin)
         return L"not an R-TP0 plugin. You can take it out of the plugins folder.";
-    if (error.find("is already loaded") != std::string::npos)
-        return L"in the plugins folders twice. The first one found is used.";
+    if (error == plugins::LoadError::Twice) return L"in the plugins folders twice. The first one found is used.";
     return L"couldn't load. " + std::wstring(SEE_WHY);
 }
 
-std::wstring PluginsPage::plain_error(const std::string& plugin, const std::string& error) {
+std::wstring PluginsPage::plain_error(const std::string& plugin, plugins::LoadError error) {
     std::wstring who = L"\"" + widen(plugin) + L"\" ";
-    if (error.rfind("built for plugin ABI", 0) == 0 || error.rfind("built with compiler", 0) == 0)
+    if (error == plugins::LoadError::OtherVersion)
         return who + L"couldn't start. It was made for another version of R-TP0. Look for a newer version of it.";
-    if (error.rfind("not an R-TP0 plugin", 0) == 0)
+    if (error == plugins::LoadError::NotAPlugin)
         return who + L"isn't an R-TP0 plugin. You can take it out of the plugins folder.";
-    if (error.find("is already loaded") != std::string::npos)
+    if (error == plugins::LoadError::Twice)
         return who + L"is in the plugins folders twice. The first one found is used.";
     return who + L"couldn't start. " + SEE_WHY;
 }
@@ -60,14 +59,14 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
     for (auto& pl : setup_.loader->plugins())
         if (!pl.info) failed.push_back(&pl);
     if (failed.size() == 1) {
-        info_ = plain_error(failed[0]->name, failed[0]->error);
+        info_ = plain_error(failed[0]->name, failed[0]->reason);
         p.info(Page::Info::Error, info_);
     }
     if (failed.size() > 1) {
         std::wstring title = std::to_wstring(failed.size()) + L" plugins couldn't start", text;
         for (auto* pl : failed)
             text += (text.empty() ? L"" : L"\n") + std::wstring(L"\u2022 ") + widen(pl->name) + L": " +
-                    plain_reason(pl->error);
+                    plain_reason(pl->reason);
         p.info(Page::Info::Error, text, title);  // the count in bold, a line each under it
         info_ = title + L"\n" + text;
     }

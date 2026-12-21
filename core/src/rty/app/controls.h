@@ -356,6 +356,7 @@ private:
         std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
         std::function<void(const std::wstring&)> typed;               ///< an edit's callback
         std::function<void(const std::string&)> keyed;                ///< key chips' callback
+        std::string keys;                                             ///< key chips: the keys, "" for none
         bool capturing = false;                                       ///< key chips are taking keys
         std::function<void()> clicked;                                ///< a button's callback
         std::function<std::wstring(int)> text;                        ///< a slider's value text

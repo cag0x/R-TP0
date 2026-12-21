@@ -80,11 +80,11 @@ public:
     /// @param plugin The plugin's name (its file name when it didn't load).
     /// @param error The loader's reason.
     /// @return The sentence.
-    static std::wstring plain_error(const std::string& plugin, const std::string& error);
+    static std::wstring plain_error(const std::string& plugin, plugins::LoadError error);
     /// The same for a line of the list when several failed: no name, a short reason.
     /// @param error The loader's reason.
     /// @return The reason in plain words.
-    static std::wstring plain_reason(const std::string& error);
+    static std::wstring plain_reason(plugins::LoadError error);
 
 private:
     /// An output's row: its toggle and its Details row.

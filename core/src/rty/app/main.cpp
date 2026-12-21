@@ -165,7 +165,7 @@ static std::string g_loaded_model;                  ///< load_key() of the last 
 static std::map<std::string, std::string> g_engine_device;  ///< engine -> its "device" field, for engines with one
 static std::string g_default_output;  ///< the name of Windows' default output now (refresh_devices())
 static rty::audio::DeviceWatch* g_device_watch = nullptr;  ///< lists the devices; lives while the plugins do
-static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
+static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< source_id() -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
 static const char* const DEFAULT_SOURCE_LABEL = "Sound on this PC (what you hear)";  ///< what it shows (#79)
@@ -260,23 +260,24 @@ static std::mutex g_listen_mutex;  ///< guards g_listen
 /// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
 static rty::audio::CfarConfig g_listen;
 
-/// A device's Listen to label, grouped by driver: "WASAPI: Output: Speakers", "MME: Microphone: Mic".
+/// A device's ID, as `input.source` saves it and IPC names it: "WASAPI: Output: Speakers", "MME: Microphone: Mic". The
+/// same in every language: source_device() reads it back.
 /// @param d The device.
-/// @return The label.
-static std::string source_label(const rty::audio::Device& d) {
+/// @return The ID.
+static std::string source_id(const rty::audio::Device& d) {
     return std::string(rty::audio::driver_name(d.driver)) + (d.output ? ": Output: " : ": Microphone: ") + d.name;
 }
 
 /// The Sound choices users see: Sound on this PC, then each device by its Windows name, as the first run shows them.
 /// The other drivers list the same devices again; a saved pick of theirs is kept as it is (IPC `capture` uses them).
-/// @param choices Out: the saved values (source_label()).
+/// @param choices Out: the saved values (source_id()).
 /// @param labels Out: what each shows.
 static void source_choices(std::vector<std::string>& choices, std::vector<std::string>& labels) {
     choices = {DEFAULT_SOURCE};
     labels = {DEFAULT_SOURCE_LABEL};
-    for (auto& [label, d] : g_sources)
+    for (auto& [id, d] : g_sources)
         if (d.driver == rty::audio::Driver::Wasapi) {
-            choices.push_back(label);
+            choices.push_back(id);
             labels.push_back(d.name);  // greta: no "WASAPI: Microphone: "
         }
 }
@@ -294,7 +295,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
     // Usually there by now. A slow audio service doesn't hold up the start: refresh_devices() adds the devices then.
     if (auto listing = g_device_watch->take(1000)) {
         for (auto& d : listing->devices) {
-            g_sources.push_back({source_label(d), d});
+            g_sources.push_back({source_id(d), d});
             if (d.output && d.is_default) g_default_output = d.name;
         }
         if (!listing->why.empty()) LOG_WARN(g_log, "%s", listing->why.c_str());
@@ -719,20 +720,20 @@ static std::string about_command(const std::string& arg) {
     return "err usage: about [link <name>|autostart [on|off]|details|copy|run-setup]";
 }
 
-/// The audio device a source choice means; one away now is remembered from its label, so listening can wait for it.
-/// @param label The Listen to choice's label.
-/// @return The device; for one not listed now, its name, kind and driver come from the label.
-static rty::audio::Device source_device(const std::string& label) {
+/// The audio device a source choice means; one away now is remembered from its ID, so listening can wait for it.
+/// @param id The choice's saved value (source_id()).
+/// @return The device; for one not listed now, its name, kind and driver come from the ID.
+static rty::audio::Device source_device(const std::string& id) {
     for (auto& s : g_sources)
-        if (s.first == label) return s.second;
+        if (s.first == id) return s.second;
     rty::audio::Device d;
     for (auto driver : {rty::audio::Driver::Wasapi, rty::audio::Driver::DirectSound, rty::audio::Driver::Mme})
         for (bool output : {true, false}) {
             d = {"", output, driver};
-            std::string prefix = source_label(d);
-            if (label.rfind(prefix, 0) == 0) return d.name = label.substr(prefix.size()), d;
+            std::string prefix = source_id(d);
+            if (id.rfind(prefix, 0) == 0) return d.name = id.substr(prefix.size()), d;
         }
-    return {label, false, rty::audio::Driver::Wasapi};  // not a device label: listening waits for it in vain
+    return {id, false, rty::audio::Driver::Wasapi};  // not a device ID: listening waits for it in vain
 }
 
 /// Devices come and go: g_device_watch lists them every second, and the Input page's choices follow the list.
@@ -741,7 +742,7 @@ static void refresh_devices() {
     if (!listing) return;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
     for (auto& d : listing->devices) {
-        now.push_back({source_label(d), d});
+        now.push_back({source_id(d), d});
         if (d.output && d.is_default) g_default_output = d.name;
     }
     auto same = [](auto& a, auto& b) { return a.first == b.first; };
@@ -3056,8 +3057,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     };
     hooks.sources = [] {  // the default output, then each device through WASAPI (the other drivers list them again)
         std::vector<rty::app::FirstRunSource> out{{DEFAULT_SOURCE, L"Sound on this PC", false, true, std::nullopt}};
-        for (auto& [label, d] : g_sources)  // the devices Home's Sound lists (source_choices())
-            if (d.driver == rty::audio::Driver::Wasapi) out.push_back({label, widen(d.name), !d.output, false, d});
+        for (auto& [id, d] : g_sources)  // the devices Home's Sound lists (source_choices())
+            if (d.driver == rty::audio::Driver::Wasapi) out.push_back({id, widen(d.name), !d.output, false, d});
         return out;
     };
     hooks.source = [] { return g_input.source.empty() ? std::string(DEFAULT_SOURCE) : g_input.source; };
