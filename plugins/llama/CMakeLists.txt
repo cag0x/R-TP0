@@ -7,6 +7,9 @@
 if(NOT TARGET ggml)
     message(FATAL_ERROR "plugins/llama uses the ggml of plugins/whisper: turn RTY_WHISPER on, or RTY_LLAMA off")
 endif()
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/CMakeLists.txt)
+    message(FATAL_ERROR "llama.cpp isn't checked out. Run:\n  git submodule update --init plugins/llama/llama.cpp")
+endif()
 file(GLOB_RECURSE ggml_files RELATIVE ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml
      ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/include/*.h
      ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/src/*)
