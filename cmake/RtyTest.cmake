@@ -50,6 +50,7 @@ function(rty_unit_test name)
     set(app_dir ${CMAKE_CURRENT_BINARY_DIR})
     if("app" IN_LIST T_LABELS)
         target_sources(test_${name} PRIVATE ${CMAKE_SOURCE_DIR}/core/tests/app_main.cpp)
+        target_link_libraries(test_${name} PRIVATE dbghelp)  # app_test.h dumps an app that hangs
         cmake_path(GET app_dir PARENT_PATH up)
         if(NOT up STREQUAL CMAKE_BINARY_DIR)
             set(app_dir ${CMAKE_BINARY_DIR}/tests)

@@ -146,7 +146,7 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
     return true;
 }
 
-bool ipc_send(const std::string& line, std::string& reply) {
+bool ipc_send(const std::string& line, std::string& reply, int limit_ms) {
     if (!wsa_init()) return false;
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     // Nobody listens: say so at once. By default Windows tries for 2 s, which every start of an app test paid.
@@ -156,8 +156,14 @@ bool ipc_send(const std::string& line, std::string& reply) {
     sockaddr_in a = loopback();
     bool ok = s != INVALID_SOCKET && connect(s, (sockaddr*)&a, sizeof a) == 0;
     if (ok) {
+        DWORD wait = (DWORD)limit_ms;  // 0: no limit
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
         send_all(s, "token " + read_token() + "\n" + line + "\n");
-        if (!read_line(s, reply)) reply = "err the app closed the connection without a reply";  // running, though
+        WSASetLastError(0);        // a closed connection sets none: not an earlier call's
+        if (!read_line(s, reply))  // running, though
+            reply = WSAGetLastError() == WSAETIMEDOUT
+                        ? "err no reply to `" + line + "` within " + std::to_string(limit_ms) + " ms"
+                        : "err the app closed the connection without a reply";
     }
     closesocket(s);
     return ok;

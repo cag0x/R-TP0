@@ -25,6 +25,11 @@ several copies). The app tests use the default port unless `RTY_IPC_PORT` is set
 `crash.sh` start the app on that port (and read its `run-<port>.log`), so several test runs can go at once, each on
 its own port; the second-copy test uses that port + 100.
 
+An app that hangs fails its test: a command without a reply for 2 minutes, or a test that takes 5. The test ends the
+app and keeps its log and a dump of its threads as `build/tmp/hang-<test>.log` and `.dmp`, which CI uploads;
+`tools/readdump.py <dump> <build>` names where each thread was, with the build it came from: for CI's, the run's
+`app-tests` artifact.
+
 ## Where tests go
 
 | Folder | What | Built into |

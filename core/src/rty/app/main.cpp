@@ -3145,6 +3145,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    LOG_INFO(g_log, "quitting");  // up to "exiting": a hang in between is one at quit (#162)
     // Nothing of the app stays on the screen while the rest ends.
     g_tray = nullptr;
     tray.reset();

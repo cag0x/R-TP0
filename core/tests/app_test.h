@@ -4,6 +4,7 @@
 // destructor would). The app is single-instance per IPC port: these run one at a time, and fail if the user's own copy
 // is up; with RTY_IPC_PORT set they use that port instead (port()), so several test runs can go at once.
 #include <windows.h>
+#include <dbghelp.h>
 #include <cstdio>
 #include <filesystem>
 #include <regex>
@@ -37,11 +38,6 @@ inline unsigned short port() {
 inline std::wstring suffix() { return port() == IPC_PORT ? L"" : L"-" + std::to_wstring(port()); }
 inline std::string tmp(const std::string& name) { return rty::narrow(build_dir()) + "\\tmp\\" + name; }
 
-inline std::string send(const std::string& line) {
-    std::string reply;
-    return ipc_send(line, reply) ? reply : "err no running instance";
-}
-
 inline std::string read_file(const std::wstring& path) {
     std::string out;
     if (FILE* f = _wfopen(path.c_str(), L"rb")) {
@@ -63,6 +59,36 @@ inline bool log_has(const std::string& pattern) { return std::regex_search(run_l
 inline constexpr ULONGLONG START_MS = 60000;  // how long an app may take to answer: a busy PC once took 23 s
 inline PROCESS_INFORMATION g_proc{};
 inline std::wstring g_settings;  // the running app's settings folder
+
+constexpr int REPLY_LIMIT_MS = 2 * 60 * 1000;  // no command of the app tests takes nearly that long
+constexpr int TEST_LIMIT_MS = 5 * 60 * 1000;   // nor does a whole test
+constexpr int QUIT_LIMIT_MS = 30 * 1000;       // quitting takes 2 s at most, more on a busy PC
+
+// Ends an app that hangs (issue #162), and keeps what tells why: its log and a dump of its threads, in
+// build\tmp\hang-<test>.log and .dmp. CI uploads both.
+inline void end_hung_app() {
+    if (!g_proc.hProcess) return;
+    std::wstring to = build_dir() + L"\\tmp\\hang-" + rty::widen(Unity.CurrentTestName);
+    CopyFileW((local_dir() + L"\\run" + suffix() + L".log").c_str(), (to + L".log").c_str(), FALSE);
+    HANDLE file = CreateFileW((to + L".dmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        MiniDumpWriteDump(g_proc.hProcess, g_proc.dwProcessId, file, MiniDumpNormal, nullptr, nullptr, nullptr);
+        CloseHandle(file);
+    }
+    TerminateProcess(g_proc.hProcess, 1);
+    WaitForSingleObject(g_proc.hProcess, 10000);
+    CloseHandle(g_proc.hProcess);
+    g_proc = {};
+}
+
+// Sends the app a command. An app that doesn't reply in time hangs: it's ended, so the test fails here, not in CI's
+// time limit hours later, and the reply names the command.
+inline std::string send(const std::string& line, int limit_ms = REPLY_LIMIT_MS) {
+    std::string reply;
+    if (!ipc_send(line, reply, limit_ms)) return "err no running instance";
+    if (reply.rfind("err no reply to ", 0) == 0) end_hung_app();
+    return reply;
+}
 
 // Runs the app, on port() unless args name a port, in English unless they name a language; returns its exit code if it
 // ends within ms, else STILL_ACTIVE (it's then the running app).
@@ -106,8 +132,11 @@ inline void start_app(const std::string& name, bool keep = false, const std::wst
                                      0),
                               "the app didn't start");
     auto alive = [] { return g_proc.hProcess && WaitForSingleObject(g_proc.hProcess, 0) == WAIT_TIMEOUT; };
-    for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < START_MS && alive() && send("ping") != "ok pong";)
+    std::string reply;
+    for (ULONGLONG t = GetTickCount64();
+         GetTickCount64() - t < START_MS && alive() && (reply = send("ping")) != "ok pong";)
         Sleep(100);
+    if (reply.rfind("err no reply to ", 0) == 0) TEST_FAIL_MESSAGE(("starting: " + reply).c_str());
     // It ended at once (its port taken): nothing more is sent, so no other copy is driven or quit.
     if (!alive()) {
         CloseHandle(g_proc.hProcess);
@@ -127,15 +156,14 @@ inline DWORD wait_exit(DWORD ms) {
     return code;
 }
 
-// Quits the running app (tearDown): asks, then forces it after 10 s.
+// Quits the running app (tearDown). One that doesn't end hangs, and fails the test.
 inline void stop_app() {
     if (!g_proc.hProcess) return;
-    send("quit");
-    if (wait_exit(10000) == STILL_ACTIVE) {
-        TerminateProcess(g_proc.hProcess, 1);
-        CloseHandle(g_proc.hProcess);
-        g_proc = {};
-    }
+    std::string reply = send("quit");
+    if (reply.rfind("err no reply to ", 0) == 0) TEST_FAIL_MESSAGE(reply.c_str());
+    if (wait_exit(QUIT_LIMIT_MS) != STILL_ACTIVE) return;
+    end_hung_app();
+    TEST_FAIL_MESSAGE("the app didn't end after `quit`");
 }
 
 // What RTY_APP_TEST registered, in all of the program's files.
