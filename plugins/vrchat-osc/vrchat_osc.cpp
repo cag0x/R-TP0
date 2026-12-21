@@ -141,7 +141,7 @@ private:
         while (!stopping_) {
             std::string text = chatbox_.poll(now_ms(), linger_ms_, interval_ms_);
             if (!text.empty()) {
-                std::string packet = rty::vrchat::chatbox_packet(text, send_now_, sound_);
+                std::string packet = rty::vrchat::chatbox_packet(text, send_now_, sound_ && chatbox_.first());
                 std::string host = host_name_, port = port_;
                 lock.unlock();
                 send(host, port, packet);

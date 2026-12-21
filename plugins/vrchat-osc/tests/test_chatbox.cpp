@@ -41,6 +41,55 @@ static void test_sends_at_once_then_newest_after_interval() {
     ASSERT_STR("", box.poll(1000, 0, 1500));  // too soon: it waits, not queued
     ASSERT_STR("Two.\nThree.", box.poll(1500, 0, 1500));
 }
+// A clip that came to nothing ends too: the next one gets its sound.
+static void test_sound_after_a_clip_without_words() {
+    Chatbox box;
+    models::Result update;
+    update.flags = models::RESULT_PARTIAL;
+    update.text = "Thank you.";
+    box.on_result(update, 2, 0);
+    TEST_ASSERT_TRUE(!box.poll(0, 0, 1500).empty() && box.first());
+    update.text = "";
+    box.on_result(update, 2, 1000);
+    update.text = "Hello";
+    box.on_result(update, 2, 2000);
+    TEST_ASSERT_TRUE(!box.poll(2000, 0, 1500).empty() && box.first());
+    update.text = "Hello there";
+    box.on_result(update, 2, 4000);
+    TEST_ASSERT_TRUE(!box.poll(4000, 0, 1500).empty() && !box.first());
+}
+// Text comes every second while someone talks: no more messages than the interval allows, one sound for all of them.
+static void test_updates_dont_flood() {
+    Chatbox box;
+    models::Result update;
+    update.flags = models::RESULT_PARTIAL;
+    int sent = 0, sounds = 0;
+    std::string last;
+    auto poll = [&](int64_t now) {
+        std::string text = box.poll(now, 3000, 1500);
+        if (text.empty()) return;
+        ++sent;
+        sounds += box.first();
+        last = text;
+    };
+    for (int64_t now = 0; now < 20000; now += 50) {  // as the plugin's thread
+        if (now % 1000 == 0) {
+            update.text += update.text.empty() ? "word" : " word";
+            box.on_result(update, 2, now);
+        }
+        poll(now);
+    }
+    TEST_ASSERT_LESS_OR_EQUAL(20000 / 1500 + 1, sent);
+    TEST_ASSERT_GREATER_THAN(8, sent);
+    TEST_ASSERT_EQUAL(1, sounds);
+    box.on_result(final_text("All of it."), 2, 20000);
+    for (int64_t now = 20000; now < 21600; now += 50) poll(now);
+    ASSERT_STR("All of it.", last);
+    TEST_ASSERT_EQUAL(1, sounds);  // the same clip
+    box.on_result(final_text("Next."), 2, 22000);
+    for (int64_t now = 22000; now < 23600; now += 50) poll(now);
+    TEST_ASSERT_EQUAL(2, sounds);
+}
 static void test_nothing_new_sends_nothing() {
     Chatbox box;
     ASSERT_STR("", box.poll(0, 0, 1500));  // never an empty box
@@ -68,4 +117,5 @@ static void test_starts_over_when_the_box_is_gone() {
 RTY_TESTS(RUN_TEST(test_fit_keeps_newest_whole_lines); RUN_TEST(test_fit_cuts_a_long_line_at_a_word);
           RUN_TEST(test_fit_counts_utf16_and_keeps_pairs_whole); RUN_TEST(test_packet_bytes);
           RUN_TEST(test_sends_at_once_then_newest_after_interval); RUN_TEST(test_nothing_new_sends_nothing);
+          RUN_TEST(test_updates_dont_flood); RUN_TEST(test_sound_after_a_clip_without_words);
           RUN_TEST(test_lingers_like_the_subtitle); RUN_TEST(test_starts_over_when_the_box_is_gone);)

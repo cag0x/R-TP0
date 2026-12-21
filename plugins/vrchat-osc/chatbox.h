@@ -44,11 +44,18 @@ public:
     /// @param interval_ms The least time between messages.
     /// @return The text to send now, or "" for nothing.
     std::string poll(int64_t now, int linger_ms, int interval_ms);
+    /// Whether the message poll() last returned is the first of its clip: only that one plays the sound, not each
+    /// update of a clip's provisional text.
+    /// @return True if it is.
+    bool first() const { return first_; }
 
 private:
     outputs::SubtitleText text_;  ///< what the subtitle would show
     int64_t last_change_ = 0;     ///< when text_ last changed, for the linger time-out
     int64_t last_sent_ = 0;       ///< when the last message went
+    bool ended_ = true;           ///< the last result was settled: the next one is a new clip's
+    bool fresh_ = false;          ///< a new clip's text came, and no message since
+    bool first_ = false;          ///< see first()
     std::string sent_;            ///< what the box shows; "" once it's gone
 };
 
