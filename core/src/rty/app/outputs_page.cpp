@@ -20,6 +20,7 @@ OutputsPage::OutputsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         std::wstring about = label.description;  // SPEC section 3: no final period (a plugin's text may have one)
         if (!about.empty() && about.back() == L'.') about.pop_back();
         auto id = view_.row(r->shown, about);
+        view_.set_id(id, out.name);
         r->toggle = view_.add_toggle(id, out.running, [this, r](bool on) {
             if (syncing_) return;
             if (!router_.set_enabled(r->name, on)) LOG_WARN(log_, "%s couldn't start", r->name.c_str());

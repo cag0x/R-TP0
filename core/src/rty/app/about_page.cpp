@@ -43,6 +43,7 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
 
     p.group(L"Starting");
     start_row_ = p.row(L"Start with Windows", start_text());
+    p.set_id(start_row_, "autostart");
     autostart_ = p.add_toggle(start_row_, autostart(), [this](bool on) { set_autostart(on); });
 
     p.group(L"Licenses");

@@ -1213,6 +1213,7 @@ std::vector<Page::Entry> Page::entries() const {
         const Row& r = rows_[i];
         Entry e;
         e.row = (int)i;
+        e.id = r.id;
         e.advanced = groups_[r.group].advanced;
         if (!r.controls.empty() && r.controls[0].kind == "block") continue;
         bool link = false, only = true;  // a row that only opens another page: that page is found itself

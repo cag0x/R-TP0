@@ -5,6 +5,7 @@
 #include "rty/core/color.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/settings_window.h"
+#include "rty/app/page_ids.h"
 #include "rty/app/report.h"
 #include "rty/app/report_window.h"
 #include "rty/app/tray.h"
@@ -668,7 +669,6 @@ static std::string plugins_page_command(const std::string& arg) {
     }
     if (arg.rfind("link ", 0) == 0) {
         std::string t = page->target(arg.substr(5));
-        for (auto& c : t) c = (char)tolower((unsigned char)c);  // the page's name, as settings-page reports it
         return t.empty() ? "err no link for " + arg.substr(5) : "ok " + t;
     }
     return "err usage: plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]";
@@ -762,7 +762,7 @@ static rty::app::Warning no_model_warning() {
                         L"R-TP0 needs one to turn speech into text. Download one in Speech model.",
                         L"Open Speech model",
                         L"",
-                        [] { g_window->select_page("speech model"); }};
+                        [] { g_window->select_page(rty::app::page_id::SPEECH_MODEL); }};
     for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
         for (auto& offered : g_catalog)
             if (c.info->recommended && c.info->title && offered.name == c.info->name) {
@@ -1870,7 +1870,7 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
     else if (id == "settings")
         g_window->set_visible(true);
     else if (id == "problem" || id == "update") {  // Home's bar for the problem; About and help for the update
-        g_window->select_page(id == "problem" ? "home" : "about and help");
+        g_window->select_page(id == "problem" ? rty::app::page_id::HOME : rty::app::page_id::ABOUT);
         g_window->set_visible(true);
     } else if (id == "debug" && g_debug_window)
         g_debug_window->set_visible(true);
@@ -2051,7 +2051,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "settings-page") {  // no argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link
         if (arg == "list") {
             std::string out = "ok";
-            for (auto& n : g_window->page_names()) out += (out == "ok" ? " " : " | ") + n;
+            for (auto& n : g_window->page_ids()) out += (out == "ok" ? " " : " | ") + n;
             return out;
         }
         if (arg == "path") return "ok " + g_window->page_heading();
@@ -2453,7 +2453,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             rty::app::set_warning({"model", L"The speech model didn't start",
                                    L"Pick a smaller one, or turn off \"Use the graphics card\".", L"Open Speech model",
                                    widen("The engine couldn't load " + file + "."),
-                                   [] { g_window->select_page("speech model"); }});
+                                   [] { g_window->select_page(rty::app::page_id::SPEECH_MODEL); }});
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
             LOG_WARN(g_log, "the engine couldn't load %s (its own log lines say why)", file.c_str());
@@ -2974,7 +2974,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         };
         debug.set_plugins(std::move(setup));
     }
-    debug.select_page("home", false);  // what a user comes for first; nothing to go back to
+    debug.select_page(rty::app::page_id::HOME, false);  // what a user comes for first; nothing to go back to
     rty::app::SetupTarget target;
     target.get = page_value;
     target.set = [](const std::string& page, const std::string& key, const std::string& value, std::string& why) {
@@ -3047,15 +3047,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     hooks.source = [] { return g_input.source.empty() ? std::string(DEFAULT_SOURCE) : g_input.source; };
     hooks.set_source = [](const std::string& id) { g_window->plugin_setting("input source " + id); };
     hooks.default_output = [] { return widen(g_default_output); };
-    // The engine's language settings: its "Languages" group's main drop-downs (Whisper: People speak, Show
-    // subtitles in).
+    // The engine's language settings, those Home shows too (Whisper: People speak, Show subtitles in).
     hooks.languages = [] {
         std::vector<rty::app::FirstRunChoice> out;
         for (auto& e : g_engines) {
             const auto* page = e.host->name() == g_input.engine ? e.host->page() : nullptr;
             for (size_t i = 0; page && i < page->fields.size(); ++i) {
                 const auto& f = page->fields[i];
-                if (f.group != "Languages" || !f.primary || f.type != rty::plugins::Field::Type::Choice) continue;
+                if (!f.primary || f.type != rty::plugins::Field::Type::Choice) continue;
                 rty::app::FirstRunChoice c{f.key,
                                            widen(f.label),
                                            widen(f.description),

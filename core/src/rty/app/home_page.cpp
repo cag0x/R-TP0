@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/home_page.h"
 #include <algorithm>
+#include "rty/app/page_ids.h"
 #include "rty/app/setups.h"
 #include "rty/app/warnings.h"
 #include "rty/core/utf8.h"
@@ -62,15 +63,15 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
     struct Link {
         const wchar_t* label;
         const wchar_t* description;
-        const char* page;
+        std::string page;
     };
-    for (const Link& l : {Link{L"Listening", L"When R-TP0 hears speech, and when a new line starts", "listening"},
-                          Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
-                               "speech model"},
-                          Link{L"Shortcuts", L"Keys that work everywhere, also inside games", "shortcuts"}}) {
+    for (const Link& l :
+         {Link{L"Listening", L"When R-TP0 hears speech, and when a new line starts", page_id::LISTENING},
+          Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
+               page_id::SPEECH_MODEL},
+          Link{L"Shortcuts", L"Keys that work everywhere, also inside games", page_id::SHORTCUTS}}) {
         Page::RowId r = view_.row(l.label, l.description);
-        std::string page = l.page;
-        view_.add_link(r, [this, page] { go_(page); });
+        view_.add_link(r, [this, page = l.page] { go_(page); });
     }
 
     input_.on_update = [this](const std::string&) { refresh(); };
@@ -85,6 +86,7 @@ HomePage::~HomePage() {
 
 void HomePage::add_choice(PluginPage& page, const Field& f) {
     Page::RowId r = view_.row(widen(f.label), widen(f.description));
+    view_.set_id(r, page.plugin() + "." + f.key);
     std::vector<std::wstring> items;
     for (size_t i = 0; i < f.choices.size(); ++i) items.push_back(choice_label(f, i));
     PluginPage* p = &page;
@@ -115,7 +117,7 @@ void HomePage::refresh() {
                 if (act)
                     act();
                 else if (id.rfind("shortcut:", 0) == 0)
-                    go_("shortcuts");
+                    go_(page_id::SHORTCUTS);
                 else  // listen, download: listening again loads, downloads or opens the device again
                     input_.set("listen", "true", why);
             },

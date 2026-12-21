@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <shellapi.h>
 #include <filesystem>
+#include "rty/app/page_ids.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -95,10 +96,15 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         if (!desc.empty() && desc.back() == L'.') desc.pop_back();  // no final period (greta, D16)
         auto add_sentence = [&](const wchar_t* s) { desc += (desc.empty() ? L"" : L". ") + std::wstring(s); };
         std::string name = pl.name;
+        // Its page's name as the user reads it. shortcut: every engine's settings are on Speech model.
+        std::wstring page_title = info.kind == plugins::Kind::Engine ? L"Speech model"
+                                  : setup_.title_of                  ? setup_.title_of(name)
+                                                                     : L"";
         switch (info.kind) {
         case plugins::Kind::Output: {
             add_sentence(L"On Subtitles \u203a Where subtitles go");
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
+            p.set_id(r, name);
             HWND t = p.add_toggle(r, false, [this, name](bool on) {
                 if (setup_.switch_output) setup_.switch_output(name, on);
             });
@@ -110,14 +116,13 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         case plugins::Kind::Detector:
         case plugins::Kind::Denoiser: {
             // Where its settings are; detectors and noise filters aren't in the live chain until #66.
-            std::string page = target(name);
-            if (!page.empty()) add_sentence((L"Settings: Listening \u203a " + widen(page)).c_str());
+            if (!page_title.empty()) add_sentence((L"Settings: Listening \u203a " + page_title).c_str());
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
             // shortcut: detectors and noise filters can't be put in the live chain until #66; then In use / Not in use.
             p.add_text(r, info.kind != plugins::Kind::Engine     ? L"Can't be used yet"
                           : setup_.in_use && setup_.in_use(name) ? L"In use"
                                                                  : L"Not in use");
-            if (!page.empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
+            if (!target(name).empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
             break;
         }
         }
@@ -128,7 +133,7 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
             from = pl->info->display_name;
         Page::RowId r = p.row(widen(t.name), L"A theme from " + widen(from) + L". Pick it on Subtitles", -1, 0xE790);
         p.add_text(r, L"Theme");
-        p.add_link(r, [this] { setup_.go("subtitles"); });
+        p.add_link(r, [this] { setup_.go(page_id::SUBTITLES); });
     }
 
     p.group(L"Add plugins");
@@ -184,12 +189,12 @@ bool PluginsPage::toggle(const std::string& output, bool on) {
 
 std::string PluginsPage::target(const std::string& name) const {
     if (name == "folder") return narrow(setup_.plugins_dir);
-    if (name.rfind("theme:", 0) == 0) return "Subtitles";
+    if (name.rfind("theme:", 0) == 0) return page_id::SUBTITLES;
     const plugins::Plugin* pl = setup_.loader->find(name);
     if (!pl || !pl->info) return "";
     switch (pl->info->kind) {
     case plugins::Kind::Engine:
-        return "Speech model";
+        return page_id::SPEECH_MODEL;
     case plugins::Kind::Detector:
     case plugins::Kind::Denoiser:
     case plugins::Kind::Output:

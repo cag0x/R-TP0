@@ -100,6 +100,7 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
     const Field& f = *row.field;
     Row* r = &row;
     Page::RowId id = view_.row(widen(f.label), widen(f.description), parent);
+    view_.set_id(id, plugin_ + "." + f.key);
     auto pick = [this, r](int i) {
         if (!syncing_ && i >= 0 && i < (int)r->field->choices.size()) entered(*r, r->field->choices[i]);
     };
