@@ -7,7 +7,7 @@
    4 core/src/rty/app/debug_window.cpp
    2 core/src/rty/app/find.cpp
    7 core/src/rty/app/find_box.cpp
-  63 core/src/rty/app/first_run.cpp
+  59 core/src/rty/app/first_run.cpp
   19 core/src/rty/app/home_page.cpp
    1 core/src/rty/app/ipc.cpp
    3 core/src/rty/app/ipc_results.cpp

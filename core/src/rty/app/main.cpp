@@ -204,7 +204,7 @@ struct ModelFacts {
 };
 static std::vector<ModelFacts> g_model_facts;     ///< every Model choice's facts, in the choices' order
 static std::mutex g_fetch_mutex;                  ///< guards g_fetch_state
-static std::string g_fetch_state = "idle";        ///< for IPC `fetch`: idle, downloading ..., done ..., cancelled, err
+static rty::app::Download g_fetch_state;          ///< the download, for IPC `fetch` and the first run
 static const UINT WM_MODEL_LOADED = WM_APP + 14;  ///< wParam: loaded; lParam: a std::string*, load_key()
 static std::thread g_load;                        ///< a model loading, so the windows stay responsive
 static std::atomic<bool> g_load_busy{false};      ///< g_load is still at it
@@ -476,7 +476,7 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
     g_fetch_stop = false;
     {
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
-        g_fetch_state = "downloading " + m.name + ": starting";
+        g_fetch_state = {rty::app::Download::Phase::Running, m.name};
     }
     g_fetch = std::thread([hwnd, m] {
         std::error_code ec;
@@ -496,7 +496,7 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
             std::string state = m.name + ": " + rty::download::describe(got, total, rate.bytes_per_second());
             {
                 std::lock_guard<std::mutex> lock(g_fetch_mutex);
-                g_fetch_state = "downloading " + state;
+                g_fetch_state = {rty::app::Download::Phase::Running, m.name, got, total, rate.bytes_per_second()};
             }
             if (percent / 10 != logged) {  // every 10%: the rate and the size are for the log, not the pill
                 logged = percent / 10;
@@ -517,11 +517,29 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
         };
         std::string why;
         rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why, begun);
-        PostMessageW(hwnd, WM_FETCH_DONE, 0,
-                     (LPARAM) new std::string(why.empty() ? "" : "Couldn't download the model " + m.name + ": " + why));
-        // The pill words it for people; IPC `fetch` and the log keep the model's name.
+        PostMessageW(hwnd, WM_FETCH_DONE, 0, (LPARAM) new std::string(why));
     });
     return true;
+}
+
+/// The download in IPC `fetch`'s words, which never change with the language.
+/// @param d The download.
+/// @return The reply.
+static std::string fetch_reply(const rty::app::Download& d) {
+    using Phase = rty::app::Download::Phase;
+    switch (d.phase) {
+    case Phase::Running:
+        return "ok downloading " + d.model + ": " +
+               (d.got || d.total ? rty::download::describe(d.got, d.total, d.bytes_per_second) : "starting");
+    case Phase::Done:
+        return "ok done " + d.model + ", verified (SHA-256)";
+    case Phase::Cancelled:
+        return "ok cancelled";
+    case Phase::Failed:
+        return "err " + d.error;
+    default:
+        return "ok idle";
+    }
 }
 
 /// Stops the download, if one runs: waits for its thread and says so on the subtitle. The next one goes on there.
@@ -537,7 +555,7 @@ static bool cancel_fetch(HWND hwnd) {
     LOG_INFO(g_log, "cancelled the download of %s", g_fetching.c_str());
     {
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
-        g_fetch_state = "cancelled";
+        g_fetch_state = {rty::app::Download::Phase::Cancelled, g_fetching};
     }
     // Its progress still queued is old now: dropped, so it can't come back after "Download cancelled".
     MSG queued;
@@ -2216,7 +2234,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "fetch" && arg == "cancel") return cancel_fetch(hwnd) ? "ok cancelled" : "err nothing is downloading";
     if (name == "fetch" && (arg.empty() || arg == "state")) {  // idle, downloading <model>: ..., done ..., err <why>
         std::lock_guard<std::mutex> lock(g_fetch_mutex);
-        return g_fetch_state.rfind("err ", 0) == 0 ? g_fetch_state : "ok " + g_fetch_state;
+        return fetch_reply(g_fetch_state);
     }
     if (name == "fetch") return "err usage: fetch [state] | fetch start <model> | fetch cancel";
     if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard`...: docs/pages/ipc.md
@@ -2487,7 +2505,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_fetch.join();
         {
             std::lock_guard<std::mutex> lock(g_fetch_mutex);
-            g_fetch_state = why->empty() ? "done " + g_fetching + ", verified (SHA-256)" : "err " + *why;
+            g_fetch_state = {why->empty() ? rty::app::Download::Phase::Done : rty::app::Download::Phase::Failed,
+                             g_fetching};
+            // IPC `fetch`, the first run and the log name the model; the pill doesn't.
+            if (!why->empty()) g_fetch_state.error = "Couldn't download the model " + g_fetching + ": " + *why;
         }
         g_pill.end_progress();
         g_pill.end_download_news();
@@ -2498,13 +2519,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             discard_downloads();  // the user settled on this model
         }
         if (!why->empty()) {
-            LOG_WARN(g_log, "%s", why->c_str());
+            LOG_WARN(g_log, "Couldn't download the model %s: %s", g_fetching.c_str(), why->c_str());
             g_input.listen = false;
             g_window->plugin_setting("input listen false");
-            std::string reason = why->substr(why->find(": ") + 2);  // without the model's name
-            pill(hwnd, PillKind::Warning,
-                 "Couldn't download the speech model: " + reason + ". Press Start to try again.", 0, -1, true);
-            std::wstring line = widen(reason);
+            pill(hwnd, PillKind::Warning, "Couldn't download the speech model: " + *why + ". Press Start to try again.",
+                 0, -1, true);
+            std::wstring line = widen(*why);
             if (!line.empty()) line[0] = towupper(line[0]);
             rty::app::set_warning({"download", L"Couldn't download the speech model", line + L".", L"Try again"});
         }
