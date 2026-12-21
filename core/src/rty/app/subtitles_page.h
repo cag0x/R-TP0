@@ -116,6 +116,7 @@ private:
     std::map<std::string, Detail> details_;          ///< by style key
     std::vector<std::wstring> fonts_list_;           ///< the Font drop-down's items
     std::map<std::string, std::vector<int>> steps_;  ///< a drop-down's values now, by style key
+    Page::RowId share_row_ = -1;                     ///< "Share of the speaking time", under "Clear old lines after"
     HWND see_through_ = nullptr;                     ///< the box color's alpha, as "see-through"
     bool syncing_ = false;                           ///< true while sync() sets controls: not the user's changes
 };
