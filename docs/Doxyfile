@@ -13,7 +13,7 @@ OUTPUT_DIRECTORY       = $(RTY_DOCS_OUT)
 INPUT                  = docs/pages core/src/rty plugins CONTRIBUTING.md SECURITY.md
 FILE_PATTERNS          = *.h *.cpp *.md *.dox
 RECURSIVE              = YES
-EXCLUDE                = plugins/whisper/whisper.cpp
+EXCLUDE                = plugins/whisper/whisper.cpp plugins/llama/llama.cpp
 EXCLUDE_PATTERNS       = */tests/*
 USE_MDFILE_AS_MAINPAGE = docs/pages/index.md
 # The guides' examples (@include): the example plugins, shown whole.

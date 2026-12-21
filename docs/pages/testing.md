@@ -8,7 +8,7 @@ Every feature can be checked without a person: unit tests for the code, app test
 ```sh
 ctest --test-dir build -L unit            # headless unit tests
 ctest --test-dir build -L app             # start the app and drive it; close your own copy first
-ctest --test-dir build -L gpu             # need a GPU and a model (models/ggml-small-q5_1.bin)
+ctest --test-dir build -L gpu             # need a GPU and models (models/ggml-small-q5_1.bin; any models/*.gguf)
 ctest --test-dir build -L device          # app tests that need a real audio device (an output to record)
 ctest --test-dir build -L build           # build something, like the example plugin on its own
 ctest --test-dir build                    # all of them

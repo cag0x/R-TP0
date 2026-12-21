@@ -42,6 +42,23 @@ comma-separated (`--detector cfar,level-detector`: speech where either says so);
 plugin in front of the detectors, and `--denoise all` gives the engine its cleaned audio too (by default only the
 detectors hear it). Detector and denoiser plugins run one file at a time (`--parallel 1`).
 
+### A language model on the text
+
+`--text-model <file.gguf>` gives each clip's text to a language model after the engine, for example to translate it, in
+the prompt from `--text-prompt <file>`:
+
+```sh
+build/r-tp0-bench.exe --model ... --text-model translator.gguf --text-prompt prompt.txt --text-context 3 speech.wav
+build/r-tp0-bench.exe --text-model translator.gguf --text-prompt prompt.txt --text-list sentences.tsv
+```
+
+Each clip gets an `answer` with its text, the time it took and when it would show, and the line says how much graphics
+memory the process uses (`gpu_bytes`). `--text-context <n>` also gives the model the `n` clips before, with its answers;
+`--text-tokens <n>` cuts an answer (300). The second form needs no sound: `--text-list` has one `<id>\t<text>` per line,
+and lines with the same id in a row are one talk (all at 0 ms, so `emit_ms` adds up the answers' times). `emit_ms`
+assumes that the engine and the language model don't slow each other down; live they share the graphics card. The prompt file goes to the model as it is, with the model's own chat
+markers; rty::bench::Prompt describes its gaps.
+
 ## What the detector did: the trace viewer
 
 ```sh

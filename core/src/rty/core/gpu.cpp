@@ -18,8 +18,10 @@ std::optional<Gpu> gpu_info() {
             IDXGIAdapter3* a3 = nullptr;
             if (SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&a3)))) {
                 DXGI_QUERY_VIDEO_MEMORY_INFO m;
-                if (SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &m)))
+                if (SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &m))) {
                     g.free_bytes = m.Budget > m.CurrentUsage ? m.Budget - m.CurrentUsage : 0;
+                    g.used_bytes = m.CurrentUsage;
+                }
                 a3->Release();
             }
             best = g;
