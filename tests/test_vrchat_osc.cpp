@@ -36,7 +36,7 @@ static int64_t ms_since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t).count();
 }
 
-static void test_chatbox_mirrors_the_subtitle() {
+RTY_APP_TEST(test_chatbox_mirrors_the_subtitle) {
     app_test::start_app("vrchat-osc", false, L"plugins");
     listen_and_point_plugin();
     EXPECT("ok linger_ms=2000", "set linger_ms 2000");  // the plugin follows the subtitle's settings
@@ -56,5 +56,3 @@ static void test_chatbox_mirrors_the_subtitle() {
     EXPECT("ok", "result final New.");
     ASSERT_STR("New.", next_text(1000));  // started over: nothing from before
 }
-
-RTY_APP_TESTS(RUN_TEST(test_chatbox_mirrors_the_subtitle);)

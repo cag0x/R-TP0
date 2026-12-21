@@ -1,0 +1,192 @@
+// The settings window around its pages: the menu, the path, Back, Find a setting, the mouse wheel.
+#include <algorithm>
+#include <vector>
+#include "app_test.h"
+#include "window.h"
+
+using app_test::send;
+using app_test::start_app;
+using app_test::tmp;
+
+// The settings window (issue #77): its navigation, in #54's order; the debug window only with --debug.
+RTY_APP_TEST(test_settings_window) {
+    start_app("window", false, L"test-plugins", L"");  // without --debug
+    EXPECT("err no debug window: start R-TP0 with --debug", "debug show");
+    EXPECT("err no debug window: start R-TP0 with --debug", "debug-log-has started");
+    EXPECT("ok settings=visible cues=hidden", "settings show");  // no focus ring for mouse users
+    EXPECT("ok page=home", "settings-page");
+    EXPECT("ok", "settings-key down");  // the keyboard moves in the navigation and shows the focus ring
+    EXPECT("ok page=subtitles", "settings-page");
+    EXPECT("ok settings=hidden cues=shown", "settings hide");
+    EXPECT("ok settings=visible cues=hidden", "settings show");  // reopening hides it again
+    EXPECT("ok page=home", "settings-page home");
+    // nav v4: six entries, each followed by the pages under it (plugin pages by their job)
+    const std::string pages = send("settings-page list");
+    auto listed = [](const std::string& plugins) {  // in the order the folder lists the plugins
+        return "ok home | subtitles | where subtitles go | echo output | listening | speech model | " + plugins +
+               " | shortcuts | plugins | about and help";
+    };
+    TEST_ASSERT_TRUE_MESSAGE(
+        pages == listed("level detector | noise gate") || pages == listed("noise gate | level detector"),
+        pages.c_str());
+    EXPECT("ok page=subtitles", "settings-page next");  // Ctrl+Tab: the navigation's entries only
+    EXPECT("ok page=listening", "settings-page next");
+    EXPECT("ok page=subtitles", "settings-page prev");
+    EXPECT("ok page=home", "settings-page prev");
+    EXPECT("ok page=about and help", "settings-page prev");  // round the end
+    EXPECT("ok page=plugins", "settings-page plugins");
+    EXPECT_HAS("| *Settings* | - | Report a problem\u2026 | Quit R-TP0", "tray menu");  // no Debug window
+    EXPECT("ok", "screenshot settings " + tmp("app-window-plugins.png"));
+    EXPECT("ok settings=hidden", "settings hide");
+}
+
+// nav v4 (B2): a page under another shows its path with the parent as a link, ← Back goes back the way it came, and
+// a plugin's page says which plugin it's from.
+RTY_APP_TEST(test_navigation) {
+    start_app("nav");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=home", "settings-page");
+    EXPECT("ok path=Home | back=off | from=-", "settings-page path");
+    EXPECT("err no page to go back to", "settings-page back");
+    EXPECT("err this page has no parent", "settings-page up");
+    EXPECT_HAS("Where subtitles go: link", "page subtitles");  // Subtitles leads to its pages
+    EXPECT_HAS("ok Speech model: link | ", "page listening");  // Listening to the speech model, at the top
+    std::string rows = send("page listening");
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("Speech model", 4) == std::string::npos, rows.c_str());  // once (ada)
+    EXPECT("ok page=echo output", "settings-page echo output");
+    EXPECT("ok path=Subtitles \u203a Echo output | back=on | from=Echo ", "settings-page path");  // output: Subtitles
+    EXPECT("ok", "screenshot settings " + tmp("app-nav-plugin-page.png"));
+    EXPECT("ok page=subtitles", "settings-page up");  // the path's link
+    EXPECT("ok page=echo output", "settings-page back");
+    EXPECT("ok page=home", "settings-page back");
+    EXPECT("err no page to go back to", "settings-page back");
+    EXPECT("ok page=level detector", "settings-page listening \u203a level detector");                // by its path
+    EXPECT("ok path=Listening \u203a Level detector | back=on | from=Level ", "settings-page path");  // a detector
+    EXPECT("ok page=where subtitles go", "settings-page where subtitles go");
+    EXPECT("ok path=Subtitles \u203a Where subtitles go | back=on | from=-", "settings-page path");
+    EXPECT("ok page=listening", "settings-page speech detection");  // the old name still works (#120, #121)
+    EXPECT("ok settings=hidden", "settings hide");
+}
+
+/// Find a setting (issue #79, SPEC section 1a): Ctrl+F, hits from every page, everyday words, no results, Esc twice,
+/// and opening a hit: its page, the advanced settings on, its row flashed.
+RTY_APP_TEST(test_find_a_setting) {
+    start_app("find-a-setting");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok focus=elsewhere", "find focus");
+    EXPECT("ok", "settings-key ctrl+f");
+    EXPECT("ok focus=box", "find focus");
+    EXPECT("ok 0 ", "find m");                                          // one letter: no list
+    EXPECT_HAS(" Subtitles | Size (Subtitles › Text) |", "find size");  // an everyday word first, then a name
+    EXPECT("ok 1 Shortcuts | 1 setting · ↑↓ choose · Enter opens · Esc clears", "find hotkey");  // not Home's link too
+    EXPECT("ok 0 No settings match \"qwzx\". Try a shorter word, like \"sound\" or \"size\".", "find qwzx");
+    EXPECT_HAS("Line spacing (Subtitles › Spacing · advanced) |", "find line spa");
+    EXPECT("ok advanced=off", "advanced subtitles");
+    EXPECT_HAS("ok subtitles row=", "find open 1");  // Enter's way: the page, the row flashed
+    EXPECT("ok advanced=on", "advanced subtitles");
+    EXPECT("ok 0 ", "find");  // the box is cleared, the list closed
+    EXPECT_HAS("ok 1 Frame color (Subtitles › Box behind the text) |", "find frame co");
+    EXPECT("ok", "settings-key down");
+    EXPECT("ok", "settings-key enter");
+    EXPECT("ok page=subtitles", "settings-page");
+    EXPECT("ok", "settings-key ctrl+e");
+    EXPECT_HAS(" Sound (Home › What to listen to) |", "find mic");
+    EXPECT("ok", "settings-key esc");  // Esc clears the box...
+    EXPECT("ok focus=box", "find focus");
+    EXPECT("ok 0 ", "find");
+    EXPECT("ok", "settings-key esc");  // ...a second Esc goes back to the page
+    EXPECT("ok focus=elsewhere", "find focus");
+}
+
+// Back disables itself on the first page: the keyboard goes to the menu, not nowhere.
+RTY_APP_TEST(test_back_keeps_the_keyboard) {
+    start_app("back-focus");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    HWND back = nullptr, wnd = app_window(L"rty-settings");
+    while ((back = FindWindowExW(wnd, back, L"Button", L"Back")) && !IsWindowEnabled(back)) {}
+    TEST_ASSERT_NOT_NULL(back);
+    // Pressed and released in one go: in between, any window on the desktop could take the mouse and cancel it.
+    SendMessageW(back, BM_CLICK, 0, 0);
+    EXPECT("ok page=home", "settings-page");
+    TEST_ASSERT_FALSE(IsWindowEnabled(back));
+    EXPECT("ok focus=Navigation", "settings-focus");
+}
+
+// The mouse wheel over a page's control scrolls the page: it never changes a setting (a closed drop-down and a slider
+// take the wheel themselves).
+RTY_APP_TEST(test_wheel_changes_no_setting) {
+    start_app("wheel");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = app_window(L"rty-settings");
+    TEST_ASSERT_NOT_NULL(wnd);
+    SetWindowPos(wnd, nullptr, 0, 0, 1000, 480, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);  // the page has to scroll
+    EXPECT("ok page=echo output", "settings-page echo output");
+    auto settings = [] {
+        std::string all;
+        for (const char* key : {"prefix", "mood", "pause_ms", "repeat"})
+            all += send(std::string("plugin-setting echo-output ") + key) + "\n";
+        return all;
+    };
+    EXPECT("ok repeat=4", "plugin-setting echo-output repeat 4");  // off its end, so it could go either way
+    const std::string before = settings();
+    std::vector<HWND> controls;
+    EnumChildWindows(
+        wnd,
+        [](HWND w, LPARAM out) {
+            wchar_t cls[32] = L"", above[32] = L"";
+            GetClassNameW(w, cls, 32);
+            GetClassNameW(GetParent(w), above, 32);
+            bool takes = !_wcsicmp(cls, L"ComboBox") || !_wcsicmp(cls, L"Edit") || !_wcsicmp(cls, L"msctls_trackbar32");
+            if (takes && IsWindowVisible(w) && !wcscmp(above, L"rty-page")) ((std::vector<HWND>*)out)->push_back(w);
+            return TRUE;
+        },
+        (LPARAM)&controls);
+    TEST_ASSERT_EQUAL_MESSAGE(4, controls.size(), "the text box, two drop-downs and the slider");
+    auto top = [](HWND w) {
+        RECT r;
+        GetWindowRect(w, &r);
+        return r.top;
+    };
+    for (HWND w : controls) {
+        EXPECT("ok", "scroll top");
+        wchar_t cls[32] = L"";
+        GetClassNameW(w, cls, 32);
+        const std::string over = rty::narrow(cls);
+        const LONG at = top(w);
+        SendMessageW(w, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);  // each way: one would undo the other
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(before.c_str(), settings().c_str(), over.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(top(w) < at, ("the page didn't scroll over " + over).c_str());
+        SendMessageW(w, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(before.c_str(), settings().c_str(), over.c_str());
+        TEST_ASSERT_EQUAL(at, top(w));
+    }
+}
+
+// The title's path (design/nav): the parent page is muted, not blue and underlined as the links under it.
+RTY_APP_TEST(test_title_path) {
+    start_app("path");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = app_window(L"rty-settings");
+    TEST_ASSERT_NOT_NULL(wnd);
+    struct Look {
+        const char* theme;
+        COLORREF muted, accent;  // as the pixels are: 0xRRGGBB
+    };
+    for (Look look : {Look{"dark", 0xc5c5c5, 0x60cdff}, Look{"light", 0x5d5d5d, 0x005fb8}}) {
+        EXPECT("ok", std::string("theme ") + look.theme);
+        EXPECT("ok page=echo output", "settings-page echo output");
+        EXPECT("ok", std::string("screenshot settings ") + tmp(std::string("app-path-") + look.theme + ".png"));
+        auto has = [&](const wchar_t* link, COLORREF color) {
+            HWND button = FindWindowExW(wnd, nullptr, L"BUTTON", link);
+            TEST_ASSERT_NOT_NULL(button);
+            finish_painting(wnd);
+            int w = 0, h = 0;
+            auto pixels = window_pixels(button, w, h);
+            return std::count_if(pixels.begin(), pixels.end(), [&](COLORREF p) { return (p & 0xffffff) == color; }) > 0;
+        };
+        TEST_ASSERT_TRUE_MESSAGE(has(L"Subtitles", look.muted), look.theme);
+        TEST_ASSERT_FALSE_MESSAGE(has(L"Subtitles", look.accent), look.theme);
+        TEST_ASSERT_TRUE_MESSAGE(has(L"See all plugins", look.accent), look.theme);
+    }
+}

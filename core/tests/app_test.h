@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <regex>
 #include <string>
+#include <vector>
 #include "rty/app/ipc.h"
 #include "rty/core/utf8.h"
 #include "rty_test.h"
@@ -135,6 +136,19 @@ inline void stop_app() {
     }
 }
 
+// What RTY_APP_TEST registered, in all of the program's files.
+struct Test {
+    void (*run)();
+    const char* name;
+    const char* file;
+    int line;
+};
+inline std::vector<Test>& tests() {
+    static std::vector<Test> all;
+    return all;
+}
+inline bool add_test(const Test& t) { return tests().push_back(t), true; }
+
 inline bool starts_with(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
 
 }  // namespace app_test
@@ -156,13 +170,9 @@ inline bool starts_with(const std::string& s, const std::string& prefix) { retur
     } while (0)
 #define EXPECT_LOG(pattern) TEST_ASSERT_TRUE_MESSAGE(app_test::log_has(pattern), "run.log lacks: " pattern)
 
-// Like RTY_TESTS, but tearDown quits the app a test case started.
-#define RTY_APP_TESTS(...)                                \
-    void setUp(void) {}                                   \
-    void tearDown(void) { app_test::stop_app(); }         \
-    int main(int argc, char** argv) {                     \
-        if (UnityParseOptions(argc, argv) != 0) return 2; \
-        UNITY_BEGIN();                                    \
-        __VA_ARGS__                                       \
-        return UNITY_END();                               \
-    }
+// An app test, registered where it's written: RTY_APP_TEST(test_x) { ... }. app_main.cpp runs them, and tearDown quits
+// the app a test started. There is no list to add it to.
+#define RTY_APP_TEST(func)                                                                                   \
+    static void func();                                                                                      \
+    [[maybe_unused]] static const bool func##_added = app_test::add_test({func, #func, __FILE__, __LINE__}); \
+    static void func()

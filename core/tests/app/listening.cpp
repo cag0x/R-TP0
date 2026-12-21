@@ -1,0 +1,107 @@
+// Listening: the devices, a lost one, and stopping in the middle of a clip.
+#include "app_test.h"
+#include "rty/core/audio_file.h"
+#include "talk.h"
+
+using app_test::send;
+using app_test::start_app;
+using app_test::tmp;
+
+RTY_APP_TEST(test_capture_loopback) {
+    start_app("capture");
+    EXPECT("ok recording", "capture start");  // the default output, silent or not
+    Sleep(1000);
+    std::string got = send("capture take echo-engine");
+    TEST_ASSERT_TRUE_MESSAGE(std::regex_search(got, std::regex(R"(seconds=(0\.[89]|1\.\d).*text=echo 1\d{4} samples)")),
+                             got.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(app_test::log_has("text=echo"), "run.log keeps what was heard at info");
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("ok recording", "capture start");
+    Sleep(1000);
+    EXPECT("ok seconds=1", "capture save " + tmp("app-capture.wav"));
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("err usage: capture", "capture sideways");
+}
+
+RTY_APP_TEST(test_devices_by_driver) {
+    start_app("drivers");
+    std::string got = send("devices");
+    TEST_ASSERT_TRUE_MESSAGE(got.find(" | WASAPI: Output: ") != std::string::npos, got.c_str());
+    // Grouped: every WASAPI source, then DirectSound, then MME, each driver's microphone opened through it.
+    const char* drivers[] = {"WASAPI", "DirectSound", "MME"};
+    bool recorded[3] = {};
+    size_t last_group = 0;
+    std::regex source(R"( \| (\w+): (Output|Microphone): ([^|]*[^ |]))");
+    std::smatch m;
+    for (auto it = got.cbegin(); std::regex_search(it, got.cend(), m, source); it = m[0].second) {
+        size_t group = std::find(drivers, drivers + 3, m[1].str()) - drivers;
+        TEST_ASSERT_TRUE_MESSAGE(group < 3 && group >= last_group, got.c_str());
+        last_group = group;
+        if (m[2] != "Microphone" || recorded[group]) continue;
+        recorded[group] = true;  // the first microphone of each driver records through it
+        EXPECT("ok recording", "capture start " + m[1].str() + ": Microphone: " + m[3].str());
+        Sleep(1500);
+        EXPECT("ok seconds=1", "capture save " + tmp("app-capture-" + m[1].str() + ".wav"));
+    }
+    EXPECT("ok stopped", "capture stop");
+    EXPECT("err no source MME: Microphone: nothing", "capture start MME: Microphone: nothing");
+}
+
+RTY_APP_TEST(test_listening_and_lost_device) {
+    start_app("listen");
+    EXPECT("ok |", "devices");
+    EXPECT("ok source=Default output", "plugin-setting input source");
+    EXPECT("ok engine=echo-engine", "plugin-setting input engine");
+    EXPECT("ok listen=false", "plugin-setting input listen");
+    if (send("plugin-setting input model").find(".bin") != std::string::npos) {  // a model file to listen with
+        EXPECT("ok listen=true", "plugin-setting input listen true");
+        Sleep(500);
+        EXPECT("ok running=1", "live state");
+        EXPECT("ok", "live heard");
+        EXPECT("ok listen=false", "plugin-setting input listen false");
+        Sleep(500);
+        EXPECT("ok running=0", "live state");
+    }
+    // A device that goes away (unplugged, disabled): listening waits and carries on by itself when it's back.
+    EXPECT("ok running=1 waiting=0", "live start echo-engine");
+    EXPECT("ok running=1", "live lose");
+    Sleep(1500);
+    EXPECT("ok running=1 waiting=0", "live state");
+    EXPECT_HAS(" wait_p99=", "live state");  // how long audio waits for the detector
+    EXPECT_LOG("the default output is gone: waiting for it");
+    EXPECT_LOG("the default output is back: listening again");
+    EXPECT("ok running=0", "live stop");
+}
+
+// The engine is in the middle of a long clip: the app still answers at once, the clip's text never shows, and
+// listening again, loading a model and quitting don't hang on it.
+RTY_APP_TEST(test_stop_while_transcribing) {
+    auto quick = [](const std::string& command) {
+        ULONGLONG t = GetTickCount64();
+        std::string reply = send(command);
+        TEST_ASSERT_LESS_THAN_MESSAGE(2000, (int)(GetTickCount64() - t), command.c_str());
+        return reply;
+    };
+    std::string wav = tmp("app-talk.wav"), why;
+    auto feed = [&] {
+        EXPECT("ok running=1", "live feed " + wav);
+        for (int i = 0; i < 50 && send("live state").find("clips=1") == std::string::npos; ++i) Sleep(100);
+        EXPECT_HAS("clips=1 results=0", "live state");
+    };
+    SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", "6000");
+    start_app("stop-busy");  // makes the tmp folder
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::write_wav(rty::widen(wav), talk(), why), why.c_str());
+    SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", nullptr);
+    EXPECT("ok running=1", "live start echo-engine");
+    feed();
+    ASSERT_STR("ok running=0", quick("live stop").substr(0, 12).c_str());
+    EXPECT_LOG("stopped; the engine finishes its clip");
+    ASSERT_STR("ok running=1", quick("live start echo-engine").substr(0, 12).c_str());
+    Sleep(7000);  // past the first clip's end
+    EXPECT_HAS("results=0", "live state");
+    TEST_ASSERT_TRUE_MESSAGE(send("state").find("echo") == std::string::npos, "the stopped clip's text is shown");
+    feed();
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(4500), "quitting waits for the engine");
+    EXPECT_LOG("exiting without waiting for the engine");
+}
