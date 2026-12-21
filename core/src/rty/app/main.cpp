@@ -33,6 +33,7 @@
 #include "rty/app/setups.h"
 #include "rty/app/warnings.h"
 #include "rty/core/audio_capture.h"
+#include "rty/core/device_watch.h"
 #include "rty/core/audio_file.h"
 #include "rty/core/cfar.h"
 #include <mutex>
@@ -140,7 +141,7 @@ static rty::outputs::Router* g_router = nullptr;             ///< sends results 
 static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, when it runs
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
 static const UINT_PTR LINGER_TIMER = 40;                     ///< drives the subtitle's linger time-out
-static const UINT_PTR DEVICE_TIMER = 41;                     ///< re-reads the audio device list
+static const UINT WM_DEVICES = WM_APP + 18;                  ///< g_device_watch has a new device list
 static const UINT WM_PIPELINE_RESULT = WM_APP + 10;          ///< lParam: a models::Result* for the outputs
 static const UINT WM_INPUT_APPLY = WM_APP + 11;  ///< the Input page changed: start, stop or restart listening
 
@@ -163,6 +164,7 @@ static rty::settings::Store* g_settings = nullptr;  ///< settings.ini; lives all
 static std::string g_loaded_model;                  ///< load_key() of the last load, so a restart doesn't reload it
 static std::map<std::string, std::string> g_engine_device;  ///< engine -> its "device" field, for engines with one
 static std::string g_default_output;  ///< the name of Windows' default output now (refresh_devices())
+static rty::audio::DeviceWatch* g_device_watch = nullptr;  ///< lists the devices; lives while the plugins do
 static std::vector<std::pair<std::string, rty::audio::Device>> g_sources;    ///< choice label -> device
 static std::vector<std::pair<std::string, std::wstring>> g_models;           ///< choice label -> model file
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
@@ -289,12 +291,16 @@ static void source_choices(std::vector<std::string>& choices, std::vector<std::s
 static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_dir,
                                              const rty::plugins::Loader& plugins) {
     using F = rty::plugins::Field;
-    std::string why;
-    for (auto& d : rty::audio::list_devices(why)) {
-        g_sources.push_back({source_label(d), d});
-        if (d.output && d.is_default) g_default_output = d.name;
+    // Usually there by now. A slow audio service doesn't hold up the start: refresh_devices() adds the devices then.
+    if (auto listing = g_device_watch->take(1000)) {
+        for (auto& d : listing->devices) {
+            g_sources.push_back({source_label(d), d});
+            if (d.output && d.is_default) g_default_output = d.name;
+        }
+        if (!listing->why.empty()) LOG_WARN(g_log, "%s", listing->why.c_str());
+    } else {
+        LOG_WARN(g_log, "Windows' audio service is slow: starting without the device list");
     }
-    if (!why.empty()) LOG_WARN(g_log, "%s", why.c_str());
     // Models: next to the .exe, its parent (a build folder in the source tree), then the user's
     // %LOCALAPPDATA%\R-TP0\models. Everything is per user: nothing machine-wide.
     std::vector<std::wstring> dirs = {exe_dir + L"\\models", exe_dir + L"\\..\\models"};
@@ -729,12 +735,12 @@ static rty::audio::Device source_device(const std::string& label) {
     return {label, false, rty::audio::Driver::Wasapi};  // not a device label: listening waits for it in vain
 }
 
-/// Devices come and go: every second, the list is read again and the Input page's choices follow it.
-/// shortcut: polls (a WASAPI enumeration, ~1 ms); IMMNotificationClient would be instant, if a second is too slow.
+/// Devices come and go: g_device_watch lists them every second, and the Input page's choices follow the list.
 static void refresh_devices() {
-    std::string why;
+    auto listing = g_device_watch->take();
+    if (!listing) return;
     std::vector<std::pair<std::string, rty::audio::Device>> now;
-    for (auto& d : rty::audio::list_devices(why)) {
+    for (auto& d : listing->devices) {
         now.push_back({source_label(d), d});
         if (d.output && d.is_default) g_default_output = d.name;
     }
@@ -2531,6 +2537,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                L"Change shortcut"});
         return 0;
     }
+    case WM_DEVICES:
+        if (g_plugins && g_device_watch) refresh_devices();
+        return 0;
     case WM_TIMER:
         if (wp == QUIT_TIMER) DestroyWindow(hwnd);
         if (wp == PILL_TIMER) refresh_pill(hwnd);
@@ -2538,7 +2547,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // shortcut: the tooltip follows listening on this 250 ms timer; a hook where listening changes would be exact.
         if (wp == LINGER_TIMER) refresh_tray();
         if (wp == LINGER_TIMER && g_first_run) g_first_run->listening_changed();
-        if (wp == DEVICE_TIMER && g_plugins) refresh_devices();
         if (wp == POINTER_TIMER) follow_pointer(hwnd);
         if (wp == ROW_HOVER_TIMER) {
             KillTimer(hwnd, ROW_HOVER_TIMER);
@@ -2662,6 +2670,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     for (int i = 1; i + 1 < argc; ++i)
         if (std::wstring(argv[i]) == L"--compat" && std::wstring(argv[i + 1]) == L"win10")
             rty::app::set_compat_win10(true);
+    // `--slow-devices <ms>`, for tests: Windows' audio service takes that long to list the devices.
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::wstring(argv[i]) == L"--slow-devices") rty::audio::slow_devices_for_test(_wtoi(argv[i + 1]));
     // `--lang <language>`: that language for this run; also reads languages\<language>.ini in the settings folder.
     std::string lang_why;
     for (int i = 1; i + 1 < argc; ++i)
@@ -2786,6 +2797,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (!lang_why.empty()) LOG_WARN(g_log, "--lang: %s", lang_why.c_str());
     rty::app::install_crash_handler(dir + L"\\crash" + copy + L".dmp", g_log);
 
+    // Multithreaded, for every thread that lists or opens audio devices; on this one, as it lasts as long as the app.
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    // The devices are listed while the plugins load, never on this thread.
+    rty::audio::DeviceWatch device_watch([hwnd] { PostMessageW(hwnd, WM_DEVICES, 0, 0); });
+    g_device_watch = &device_watch;
+
     // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
     // replaces both.
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
@@ -2908,7 +2925,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         g_style);
     g_on_screen = &on_screen;
     SetTimer(hwnd, LINGER_TIMER, 250, nullptr);
-    SetTimer(hwnd, DEVICE_TIMER, 1000, nullptr);
     rty::outputs::Router router(g_log);
     router.add("on-screen", "built-in", &on_screen);
     for (auto& o : g_outputs) router.add(o.host->name(), plugins.find(o.host->name())->info->version, o.object.get());
@@ -3164,7 +3180,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     for (size_t i = 0; i < std::size(SHORTCUTS); ++i) UnregisterHotKey(hwnd, (int)i + 1);
     // Plugin code goes away with the Loader at the end of this scope: everything that calls into it goes first.
     KillTimer(hwnd, LINGER_TIMER);
-    KillTimer(hwnd, DEVICE_TIMER);
+    g_device_watch = nullptr;
     g_on_screen = nullptr;
     g_fetch_stop = true;  // a download in progress gives up; the next one goes on there
     if (g_fetch.joinable()) g_fetch.join();

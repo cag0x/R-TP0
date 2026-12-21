@@ -2,7 +2,10 @@
 /// Implementation of rty/core/audio_capture.h.
 /// @ingroup core_audio
 #include "rty/core/audio_capture.h"
+#include <algorithm>
+#include <atomic>
 #include <mutex>
+#include <thread>
 #include "rty/core/audio_file.h"
 #include "miniaudio.h"
 
@@ -60,23 +63,44 @@ static ma_context* context(Driver driver, std::string& why) {
     return ok[i] ? &ctx[i] : nullptr;
 }
 
+/// A driver's devices, copied: ma_context_get_devices() returns a buffer that the next call, on any thread, reuses.
+struct Found {
+    std::vector<ma_device_info> outputs;  ///< the outputs
+    std::vector<ma_device_info> inputs;   ///< the inputs
+};
+
+/// Lists a driver's devices.
+/// @param ctx The driver's context.
+/// @param found Gets them.
+/// @return False if they can't be listed.
+static bool find_devices(ma_context* ctx, Found& found) {
+    auto add = [](ma_context*, ma_device_type type, const ma_device_info* info, void* to) -> ma_bool32 {
+        auto* f = (Found*)to;
+        (type == ma_device_type_playback ? f->outputs : f->inputs).push_back(*info);
+        return MA_TRUE;
+    };
+    return ma_context_enumerate_devices(ctx, add, &found) == MA_SUCCESS;
+}
+
+static std::atomic<int> s_slow_ms{0};  ///< slow_devices_for_test()
+
+void slow_devices_for_test(int ms) { s_slow_ms = ms; }
+
 std::vector<Device> list_devices(std::string& why) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(s_slow_ms));
     std::vector<Device> out;
     for (Driver driver : {Driver::Wasapi, Driver::DirectSound, Driver::Mme}) {
         std::string failed;
         ma_context* ctx = context(driver, failed);
-        ma_device_info *outputs, *inputs;
-        ma_uint32 n_outputs, n_inputs;
-        if (!ctx || ma_context_get_devices(ctx, &outputs, &n_outputs, &inputs, &n_inputs) != MA_SUCCESS) {
+        Found found;
+        if (!ctx || !find_devices(ctx, found)) {
             why += (why.empty() ? "" : "; ") +
                    (failed.empty() ? std::string("can't list the ") + driver_name(driver) + " devices" : failed);
             continue;
         }
         if (driver == Driver::Wasapi)  // loopback exists only on WASAPI
-            for (ma_uint32 i = 0; i < n_outputs; ++i)
-                out.push_back({outputs[i].name, true, driver, outputs[i].isDefault != 0});
-        for (ma_uint32 i = 0; i < n_inputs; ++i)
-            out.push_back({inputs[i].name, false, driver, inputs[i].isDefault != 0});
+            for (auto& d : found.outputs) out.push_back({d.name, true, driver, d.isDefault != 0});
+        for (auto& d : found.inputs) out.push_back({d.name, false, driver, d.isDefault != 0});
     }
     return out;
 }
@@ -88,15 +112,12 @@ bool Capture::start(const Device* device, std::string& why, Sink sink) {
     if (!ctx) return false;
     ma_device_id id;
     if (device) {  // found by name: ids aren't kept across listings
-        ma_device_info *outputs, *inputs;
-        ma_uint32 n_outputs, n_inputs;
-        if (ma_context_get_devices(ctx, &outputs, &n_outputs, &inputs, &n_inputs) != MA_SUCCESS)
-            return why = "can't list the audio devices", false;
-        ma_device_info* list = device->output ? outputs : inputs;
-        ma_uint32 n = device->output ? n_outputs : n_inputs, i = 0;
-        while (i < n && device->name != list[i].name) ++i;
-        if (i == n) return why = "no audio device named " + device->name, false;
-        id = list[i].id;
+        Found found;
+        if (!find_devices(ctx, found)) return why = "can't list the audio devices", false;
+        auto& list = device->output ? found.outputs : found.inputs;
+        auto it = std::find_if(list.begin(), list.end(), [&](auto& d) { return device->name == d.name; });
+        if (it == list.end()) return why = "no audio device named " + device->name, false;
+        id = it->id;
     }
     ma_device_config config =
         ma_device_config_init(!device || device->output ? ma_device_type_loopback : ma_device_type_capture);

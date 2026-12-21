@@ -73,6 +73,26 @@ RTY_APP_TEST(test_listening_and_lost_device) {
     EXPECT("ok running=0", "live stop");
 }
 
+// Windows' audio service takes a minute for each device list (#178): the app starts, answers and quits meanwhile.
+// A program's first start on a PC can take 25 s by itself.
+RTY_APP_TEST(test_slow_audio_service) {
+    ULONGLONG t = GetTickCount64();
+    auto since = [&t] { return (int)(GetTickCount64() - t); };
+    start_app("slow-devices", false, L"test-plugins", L"--slow-devices 60000");
+    int started = since();
+    int slowest = 0;
+    for (int i = 0; i < 25; ++i, Sleep(100)) {
+        t = GetTickCount64();
+        EXPECT("ok pong", "ping");
+        slowest = std::max(slowest, since());
+    }
+    printf("started in %d ms, slowest answer %d ms\n", started, slowest);
+    TEST_ASSERT_LESS_THAN_MESSAGE(40000, started, "starting waits for the device list");
+    TEST_ASSERT_LESS_THAN_MESSAGE(1000, slowest, "the app stands still while the devices are listed");
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(3000), "quitting waits for the device list");
+}
+
 // The engine is in the middle of a long clip: the app still answers at once, the clip's text never shows, and
 // listening again, loading a model and quitting don't hang on it.
 RTY_APP_TEST(test_stop_while_transcribing) {
