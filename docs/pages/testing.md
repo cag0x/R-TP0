@@ -108,23 +108,22 @@ every pull request.
 ## Accuracy and speed
 
 Tests say whether something works; how well the speech pipeline works is measured with `r-tp0-bench` and
-`tools/baseline/`: `fetch.sh` downloads public test sets, `run.sh <model>` runs them and prints word error rate and
-delay per set, and the jank metrics (`jank.py`, from the subtitle's timeline): words changed while shown per minute,
-how long a replaced word was on screen, and each word's lag from being spoken to taking its final form. Run it before
-and after a change to the detector or an engine, and put the numbers in the pull request. `ctest -R jank` runs
-`jank.py`'s self-test. On the LibriSpeech sets the score also has the detector's share: seconds of speech inside its
-clips (measured against the clean copy of each file) and seconds of clips with no speech (false alarms).
-Every score comes with a 95% confidence interval from resampling the set's utterances (`stats.py`, bootstrap,
-`ctest -R baseline_stats` runs its self-test), and a second table spreads the WER over the utterances (mean, sd,
-median, p90). To say whether a change helps, compare the two runs on the same utterances:
-`build/venv/bin/python -I tools/baseline/score.py --compare <results A> <results B>` prints B minus A with a paired
-interval; put that table in the pull request.
-Every set is split once into a tuning part and a held-out test part (`split.py`: 30% test, by a hash of each file's
-id, so a file and its noise copies are always in the same part; `ctest -R baseline_split`). Tune on
-`PART=tune run.sh <model>` (with `SAMPLE=<n> SEED=<s>`, a fresh random n files of each set per run, so no setting fits
-the same few), and accept a change on `PART=test`, whose numbers go in the pull request.
-`SETS=<dir> run.sh` runs other copies of the sets, and `ENGINE_SETS=<dir>` gives the engine those while the detector
-hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
+`tools/baseline/`: `fetch.sh` downloads public test sets (or only those named: `fetch.sh librispeech fleurs-tr
+fleurs-en`), `run.sh <model>` runs them and prints word error rate and delay per set, and the jank metrics (`jank.py`,
+from the subtitle's timeline): words changed while shown per minute, how long a replaced word was on screen, and each
+word's lag from being spoken to taking its final form. Run it before and after a change to the detector or an engine,
+and put the numbers in the pull request. `ctest -R jank` runs `jank.py`'s self-test. On the LibriSpeech sets the score
+also has the detector's share: seconds of speech inside its clips (measured against the clean copy of each file) and
+seconds of clips with no speech (false alarms). Every score comes with a 95% confidence interval from resampling the
+set's utterances (`stats.py`, bootstrap, `ctest -R baseline_stats` runs its self-test), and a second table spreads the
+WER over the utterances (mean, sd, median, p90). To say whether a change helps, compare the two runs on the same
+utterances: `build/venv/bin/python -I tools/baseline/score.py --compare <results A> <results B>` prints B minus A with
+a paired interval; put that table in the pull request. Every set is split once into a tuning part and a held-out test
+part (`split.py`: 30% test, by a hash of each file's id, so a file and its noise copies are always in the same part;
+`ctest -R baseline_split`). Tune on `PART=tune run.sh <model>` (with `SAMPLE=<n> SEED=<s>`, a fresh random n files of
+each set per run, so no setting fits the same few), and accept a change on `PART=test`, whose numbers go in the pull
+request. `SETS=<dir> run.sh` runs other copies of the sets, and `ENGINE_SETS=<dir>` gives the engine those while the
+detector hears `SETS`. `tools/baseline/denoise/` tries noise-reduction networks in front of the detector (issue #51):
 `fetch.sh` gets them, `denoise.py <name>` writes a denoised copy of the sets, `matrix.sh <model>` runs every
 combination and `summary.py <model>` prints the tables. Results and what they mean go in `tools/baseline/RESULTS.md`.
 
