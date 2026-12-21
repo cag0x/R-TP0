@@ -34,6 +34,10 @@ struct Device {
 /// @param why Why some or all can't be listed, when they can't.
 /// @return The devices, in that order.
 std::vector<Device> list_devices(std::string& why);
+/// Makes every list_devices() take this much longer, as with a slow Windows audio service (the developer flag
+/// `--slow-devices`).
+/// @param ms How much longer, in ms.
+void slow_devices_for_test(int ms);
 
 /// Records a device as 16 kHz mono samples (through miniaudio).
 class Capture {
