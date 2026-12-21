@@ -247,14 +247,15 @@ private:
                 bool last = !recording_;  // the write after a stop
                 std::string tmpl = template_;
                 lock.unlock();
-                if (srt) write(base + ".srt", rty::transcriber::srt(cues));
-                if (vtt) write(base + ".vtt", rty::transcriber::vtt(cues));
+                auto lines = rty::transcriber::split_sentences(cues);  // for the files with a time on every line
+                if (srt) write(base + ".srt", rty::transcriber::srt(lines));
+                if (vtt) write(base + ".vtt", rty::transcriber::vtt(lines));
                 if (txt) write(base + ".txt", rty::transcriber::text(cues));
-                if (jsonl) write(base + ".jsonl", rty::transcriber::jsonl(cues));
-                if (ass) write(base + ".ass", rty::transcriber::ass(cues));
+                if (jsonl) write(base + ".jsonl", rty::transcriber::jsonl(lines));
+                if (ass) write(base + ".ass", rty::transcriber::ass(lines));
                 if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
                 if (docx) write(base + ".docx", rty::transcriber::docx(cues, title));
-                if (!tmpl.empty()) write_template(tmpl, base, cues, title);
+                if (!tmpl.empty()) write_template(tmpl, base, lines, title);
                 if (last) LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
                 lock.lock();
             }

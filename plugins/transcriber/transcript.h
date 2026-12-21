@@ -44,6 +44,13 @@ private:
     std::vector<Cue> cues_;        ///< the cues
 };
 
+/// The cues as short lines for subtitles: each sentence is a cue of its own, and one too long to read in two lines is
+/// cut between words. A cue's time is shared among its lines by their length, so the times inside it are estimates;
+/// they never overlap and never leave the cue. A line too short to be read stays with its neighbor.
+/// @param cues The cues.
+/// @return The lines, with the language and confidence of their cue. The cues as they are if Windows has no ICU
+///         (before Windows 10 1903).
+std::vector<Cue> split_sentences(const std::vector<Cue>& cues);
 /// A time as SubRip and WebVTT write it.
 /// @param ms Milliseconds, 0 or more.
 /// @param decimal ',' for SubRip, '.' for WebVTT.

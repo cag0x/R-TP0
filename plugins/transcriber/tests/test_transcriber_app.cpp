@@ -43,15 +43,22 @@ RTY_APP_TEST(test_records_while_toggled_on) {
     EXPECT("ok", "result final Hello there.");
     EXPECT("ok", "result partial not settled");
     EXPECT("ok", "result final Second line.");
+    EXPECT("ok",
+           "result final This third one is far too long for one line of a subtitle, so it is cut in two. The text file "
+           "keeps it whole.");
     EXPECT("ok recording=false", "plugin-setting transcriber recording false");
     EXPECT("ok", "result final Not recorded any more.");
-    std::string written = "ok";  // the writer is on its own thread: wait for its pass with both cues
-    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 2 cues")) != "ok"; ++i) Sleep(50);
+    std::string written = "ok";  // the writer is on its own thread: wait for its pass with all cues
+    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 3 cues")) != "ok"; ++i) Sleep(50);
     ASSERT_STR("ok", written);
-    ASSERT_STR("Hello there.\nSecond line.\n", read_file(dir, ".txt"));
+    ASSERT_STR(
+        "Hello there.\nSecond line.\nThis third one is far too long for one line of a subtitle, so it is cut in two. "
+        "The text file keeps it whole.\n",
+        read_file(dir, ".txt"));
     std::string srt = read_file(dir, ".srt");
     TEST_ASSERT_TRUE_MESSAGE(srt.rfind("1\n00:00:", 0) == 0, srt.c_str());
     TEST_ASSERT_TRUE_MESSAGE(srt.find("Hello there.\n\n2\n") != std::string::npos, srt.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(srt.find("so it is cut in two.\n\n4\n") != std::string::npos, srt.c_str());
     TEST_ASSERT_TRUE(read_file(dir, ".vtt").rfind("WEBVTT\n\n", 0) == 0);
     TEST_ASSERT_TRUE(read_file(dir, ".jsonl").find("\"text\":\"Second line.\"}\n") != std::string::npos);
     TEST_ASSERT_TRUE(read_file(dir, ".ass").find(",,Hello there.\n") != std::string::npos);

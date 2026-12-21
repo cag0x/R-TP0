@@ -74,6 +74,65 @@ static void test_only_final_text_counts() {
     t.start(200);  // a new recording starts empty
     TEST_ASSERT_EQUAL(0, t.cues().size());
 }
+// The lines a text of 26 s, the longest clip, is split into, joined with "|". Their times are checked on the way: none
+// is empty or overlaps, and together they fill the clip.
+static std::string split(const std::string& text) {
+    std::vector<Cue> whole = {{1000, 27000, text, "xx", 0.5f}};
+    std::string out;
+    int64_t at = 1000;
+    for (auto& line : transcriber::split_sentences(whole)) {
+        TEST_ASSERT_EQUAL(at, line.start_ms);
+        TEST_ASSERT_GREATER_THAN(line.start_ms, line.end_ms);
+        ASSERT_STR("xx", line.language);
+        at = line.end_ms;
+        out += (out.empty() ? "" : "|") + line.text;
+    }
+    TEST_ASSERT_EQUAL(27000, at);
+    return out;
+}
+static void test_sentence_ends() {
+    ASSERT_STR("One sentence.", split("One sentence."));
+    ASSERT_STR("no punctuation", split("no punctuation"));
+    ASSERT_STR("Really?|Yes!|Then we go.", split("Really? Yes! Then we go."));
+    // abbreviations, initials, numbers, dots, a quote that goes on
+    ASSERT_STR("Dr. Smith paid 3.5 million.|Mr. Brown left.", split("Dr. Smith paid 3.5 million. Mr. Brown left."));
+    ASSERT_STR("J. R. Tolkien lived in the U.S. until 1990.|Then he left.",
+               split("J. R. Tolkien lived in the U.S. until 1990. Then he left."));
+    ASSERT_STR("Am 3. Mai kam Hr. Meier, z.B. mit Dr. Kurz.|Gut.",
+               split("Am 3. Mai kam Hr. Meier, z.B. mit Dr. Kurz. Gut."));
+    ASSERT_STR("Wait... what?|Well...|I see.", split("Wait... what? Well... I see."));
+    ASSERT_STR("\"Go!\" he said.|We went.", split("\"Go!\" he said. We went."));
+}
+static void test_other_scripts() {
+    ASSERT_STR("你好。|你在哪里？|我在家！", split("你好。你在哪里？我在家！"));                        // Chinese
+    ASSERT_STR("はい。|「そうです。」|値段は3.5です。", split("はい。「そうです。」値段は3.5です。"));  // Japanese
+    ASSERT_STR("नमस्ते।|आप कैसे हैं?|ठीक।", split("नमस्ते। आप कैसे हैं? ठीक।"));                                    // Hindi
+    ASSERT_STR("مرحبا.|كيف حالك؟|بخير.", split("مرحبا. كيف حالك؟ بخير."));                              // Arabic
+    // a clip cut off after an opening bracket: nothing gets lost
+    ASSERT_STR("One.|Two.|He moved to the U.S. 「", split("One. Two. He moved to the U.S. 「"));
+    ASSERT_STR("はい。|そうです。「", split("はい。そうです。「"));
+}
+static void test_long_sentences_are_cut_between_words() {
+    ASSERT_STR(
+        "so i went to the store and then i saw this guy who was carrying a|huge box and he asked me whether i could "
+        "help him with it,|and of course i said yes because he looked really tired and it was hot",
+        split("so i went to the store and then i saw this guy who was carrying a huge box and he asked me whether i "
+              "could help him with it, and of course i said yes because he looked really tired and it was hot"));
+    // no spaces: after a comma, else where the language breaks a line
+    ASSERT_STR(
+        "私は昨日友達と一緒に新しい映画を見ました、|そのあと家に帰って晩ご飯を作りながら音楽を聞いていました。",
+        split("私は昨日友達と一緒に新しい映画を見ました、そのあと家に帰って晩ご飯を作りながら音楽を聞いていました。"));
+    std::string word(200, 'a');
+    ASSERT_STR(word, split(word));  // one word stays whole
+}
+static void test_lines_too_short_to_read_stay_together() {
+    std::vector<Cue> cues = {{0, 1500, "Yes. No. Of course."}, {2000, 2000, "One. Two."}};  // 1.5 s, and no time at all
+    auto lines = transcriber::split_sentences(cues);
+    TEST_ASSERT_EQUAL(2, lines.size());
+    ASSERT_STR("Yes. No. Of course.", lines[0].text);
+    ASSERT_STR("One. Two.", lines[1].text);
+    TEST_ASSERT_EQUAL(0, transcriber::split_sentences({}).size());
+}
 static void test_formats() {
     std::vector<Cue> cues = {{0, 1500, "Hello."}, {3723004, 3724000, "a --> b"}};
     ASSERT_STR("01:02:03,004", transcriber::timestamp(3723004, ','));
@@ -136,5 +195,7 @@ static void test_text_template() {
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_saving_that_starts_mid_sentence);
           RUN_TEST(test_later_cues_keep_the_streams_spacing); RUN_TEST(test_overlapping_clips_dont_overlap_cues);
           RUN_TEST(test_restarted_stream_is_placed_by_the_clock); RUN_TEST(test_only_final_text_counts);
+          RUN_TEST(test_sentence_ends); RUN_TEST(test_other_scripts);
+          RUN_TEST(test_long_sentences_are_cut_between_words); RUN_TEST(test_lines_too_short_to_read_stay_together);
           RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass); RUN_TEST(test_rst); RUN_TEST(test_docx);
           RUN_TEST(test_text_template);)
