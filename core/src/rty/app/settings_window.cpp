@@ -754,6 +754,7 @@ void SettingsWindow::show_page(int index, bool remember) {
             show(all_plugins_, true);
         }
     }
+    if (history_.empty() && GetFocus() == back_) SetFocus(nav_);  // disabled, it would keep the keyboard
     silently(back_, [&] { EnableWindow(back_, !history_.empty()); });
     layout();
 }
@@ -912,6 +913,7 @@ bool SettingsWindow::back() {
             return true;
         }
     }
+    if (GetFocus() == back_) SetFocus(nav_);
     EnableWindow(back_, FALSE);
     return false;
 }
