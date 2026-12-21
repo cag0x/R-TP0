@@ -137,11 +137,13 @@ bool FirstRun::translate(MSG& msg) {
         close(true);
         return true;
     }
+    // Held down, Enter goes one step on, not through all of them (nothing here takes repeated ones).
+    if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && (msg.lParam & (1 << 30))) return true;
     if (msg.message == WM_KEYDOWN && !keyboard_) {  // the focus ring from now on, as in Windows' own dialogs
         keyboard_ = true;
         for (HWND b : {skip_, back_, next_}) InvalidateRect(b, nullptr, FALSE);
     }
-    return IsDialogMessageW(wnd_, &msg) != FALSE;
+    return enter_presses(msg) || IsDialogMessageW(wnd_, &msg);
 }
 
 FirstRun::Step FirstRun::neighbour(bool ahead) const {
@@ -155,6 +157,7 @@ FirstRun::Step FirstRun::neighbour(bool ahead) const {
 
 void FirstRun::go(Step step) {
     step_ = step;
+    const bool keyboard_here = IsChild(wnd_, GetFocus()) != FALSE;
     KillTimer(wnd_, METER_TIMER);
     meters_.clear();  // their captures stop
     cards_.clear();
@@ -209,6 +212,8 @@ void FirstRun::go(Step step) {
     name_next();
     ShowWindow(back_, step == WELCOME ? SW_HIDE : SW_SHOW);
     ShowWindow(skip_, last ? SW_HIDE : SW_SHOW);
+    // It was on the old step's page, or on a button this step doesn't have.
+    if (keyboard_here && !IsChild(wnd_, GetFocus())) SetFocus(next_);
     layout();
     InvalidateRect(wnd_, nullptr, TRUE);
 }
@@ -794,6 +799,8 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         break;
+    case DM_GETDEFID:  // Enter elsewhere, such as on a card: without this it's IDOK, which is ID_SKIP
+        return MAKELRESULT(ID_NEXT, DC_HASDEFID);
     case WM_CLOSE:  // ×: skip
         close(true);
         return 0;

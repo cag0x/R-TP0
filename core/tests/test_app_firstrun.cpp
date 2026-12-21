@@ -145,6 +145,47 @@ RTY_APP_TEST(test_summary_names_the_languages) {
     EXPECT_HAS(" | summary=Sound on this PC · 日本語 · Japanese ·", "firstrun next");
 }
 
+// Enter presses the button the keyboard is on; on anything else, such as a card, it's Next. It never skips the setup.
+RTY_APP_TEST(test_enter_goes_on) {
+    start_app("firstrun-enter", false, L"test-plugins",
+              L"--debug --models-dir \"" + models_dir("firstrun-enter", {"echo-tiny.bin"}) + L"\"");
+    EXPECT("ok visible=1 step=1/6", "firstrun show");
+    HWND wnd = nullptr;
+    DWORD pid = 0;
+    do {
+        wnd = FindWindowExW(nullptr, wnd, L"rty-first-run", nullptr);
+        GetWindowThreadProcessId(wnd, &pid);
+    } while (wnd && pid != app_test::g_proc.dwProcessId);
+    TEST_ASSERT_NOT_NULL(wnd);
+    auto enter = [&](const char* want) {
+        GUITHREADINFO info{sizeof info};
+        TEST_ASSERT_TRUE(GetGUIThreadInfo(GetWindowThreadProcessId(wnd, nullptr), &info));
+        PostMessageW(info.hwndFocus, WM_KEYDOWN, VK_RETURN, 1);
+        std::string got = wait_for("firstrun", want, 2000);
+        TEST_ASSERT_TRUE_MESSAGE(got.find(want) != std::string::npos, got.c_str());
+    };
+    enter("visible=1 step=2/6");  // the keyboard starts on Next
+    HWND page = nullptr;
+    while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+    HWND card = FindWindowExW(page, nullptr, L"Button", L"Something else");
+    TEST_ASSERT_NOT_NULL(card);
+    SendMessageW(card, BM_CLICK, 0, 0);  // the keyboard is on it now
+    enter("visible=1 step=3/6");
+    enter("visible=1 step=5/6");  // the card is gone: the keyboard is on Next
+    SendMessageW(FindWindowExW(wnd, nullptr, L"Button", L"Back"), BM_CLICK, 0, 0);
+    EXPECT("ok visible=1 step=3/6", "firstrun");
+    enter("visible=1 step=2/6");
+    enter("visible=1 step=1/6");
+    enter("visible=1 step=2/6");  // the first step has no Back: on Next again
+    // Enter held down: one step, not all of them.
+    HWND next = FindWindowExW(wnd, nullptr, L"Button", L"Next");
+    SendMessageW(next, BM_CLICK, 0, 0);
+    EXPECT("ok visible=1 step=3/6", "firstrun");
+    PostMessageW(next, WM_KEYDOWN, VK_RETURN, 0x40000001);
+    enter("visible=1 step=5/6");  // handled after the held one, so that one did nothing
+    EXPECT("ok visible=1 step=5/6", "firstrun");
+}
+
 // The Model step's download: Next starts it and the step shows it; Cancel stops it; Try it's Start waits for it;
 // closing the window doesn't stop it. echo-tiny, 16 MiB over 8 connections of 512 KiB/s: about 4 s.
 RTY_APP_TEST(test_model_download) {
