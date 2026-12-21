@@ -90,7 +90,7 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 |---|---|
 | `core/src/rty/core` | rty_core: logging, settings, audio, the CFAR detector, rendering, hotkeys, downloads |
 | `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin API and loader, settings fields, the listening pipeline |
-| `core/src/rty/graphs` | the drawing of graphs over time, without a window (in rty_host) |
+| `core/src/rty/graphs` | graphs over time, without a window: their data and their drawing (in rty_host) |
 | `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
 | `core/src/rty/bench` | `r-tp0-bench` |
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/vrchat-osc`: the VRChat chatbox, `plugins/transcriber`: the transcript as files). `plugins/llama` isn't one yet: llama.cpp for `r-tp0-bench` |
