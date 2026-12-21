@@ -13,7 +13,7 @@ check() { grep -qE "$2" "$dir/run$sfx.log" && echo "pass: $1" || { echo "FAIL: $
 for kind in "" cpp; do
     rm -f "$dir/crash$sfx.dmp"
     "$exe" "${port[@]}" --settings-dir "$(wslpath -w "$(dirname "$exe")/tmp/crash-settings")" & pid=$!
-    for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
+    for ((end = SECONDS + 60; SECONDS < end;)); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
     send crash $kind >/dev/null
     wait $pid; code=$?
     echo "crash ${kind:-av}: exit code $code"

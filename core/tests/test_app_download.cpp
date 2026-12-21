@@ -135,6 +135,7 @@ RTY_APP_TEST(test_download_ipc_cancel_twice_and_again) {
     EXPECT("ok cancelled", "fetch cancel");
     EXPECT("err nothing is downloading", "fetch cancel");
     EXPECT("ok cancelled", "fetch state");
+    server.rate = 64 << 20;  // the rest is in at once: "Download cancelled" must not outlast it (issue #163)
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
     got = wait_for("fetch", done, 20000);
     TEST_ASSERT_TRUE_MESSAGE(done(got), got.c_str());

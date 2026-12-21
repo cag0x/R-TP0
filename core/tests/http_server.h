@@ -21,7 +21,7 @@ class Server {
 public:
     // size: the file's length; bytes_per_second: each connection's speed; ranges: says Accept-Ranges and serves them.
     Server(uint64_t size, uint64_t bytes_per_second, bool ranges = true)
-        : size_(size), rate_(bytes_per_second), ranges_(ranges) {
+        : rate(bytes_per_second), size_(size), ranges_(ranges) {
         WSADATA d;
         WSAStartup(MAKEWORD(2, 2), &d);
         listen_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -51,6 +51,7 @@ public:
     std::string url(const std::string& name) const { return "http://127.0.0.1:" + std::to_string(port) + "/" + name; }
 
     int port = 0;
+    std::atomic<uint64_t> rate;        // each connection's bytes per second, also of those running
     std::atomic<bool> corrupt{false};  // byte size/2 is sent changed
     std::atomic<int> gets{0};          // GET requests so far
     std::atomic<uint64_t> asked{0};    // the bytes they asked for
@@ -95,13 +96,13 @@ private:
             uint64_t n = std::min(chunk, to - at + 1);
             for (uint64_t i = 0; i < n; ++i) out[i] = char(file_byte(at + i) ^ (corrupt && at + i == size_ / 2));
             ok = send(c, out.data(), int(n), 0) == int(n);  // fails once the client gave up
-            Sleep(DWORD(n * 1000 / rate_));
+            Sleep(DWORD(n * 1000 / rate));
         }
         shutdown(c, SD_SEND);
         closesocket(c);
     }
 
-    uint64_t size_, rate_;
+    uint64_t size_;
     bool ranges_;
     SOCKET listen_;
     std::atomic<bool> stop_{false};

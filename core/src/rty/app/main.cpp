@@ -411,7 +411,10 @@ static const UINT WM_PILL = WM_APP + 17;  ///< lParam: a PillMessage* from any t
 /// @param text What it says.
 /// @param ms How long it stays; 0: its kind's time (Pill).
 /// @param progress For progress: how far, 0..1, for its bar; negative: no bar.
-static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms = 0, float progress = -1);
+/// @param download It's about a download: outdated once one starts or ends.
+static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms = 0, float progress = -1,
+                 bool download = false);
+static void refresh_pill(HWND subtitle);
 
 /// pill() from any thread.
 /// @param subtitle The subtitle window.
@@ -419,8 +422,10 @@ static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms =
 /// @param text What it says.
 /// @param ms How long it stays; 0: its kind's time.
 /// @param progress For progress: how far, 0..1; negative: no bar.
-static void post_pill(HWND subtitle, PillKind kind, const std::string& text, int ms = 0, float progress = -1) {
-    PostMessageW(subtitle, WM_PILL, (WPARAM)ms, (LPARAM) new rty::app::PillMessage{kind, text, progress});
+/// @param download It's about a download: outdated once one starts or ends.
+static void post_pill(HWND subtitle, PillKind kind, const std::string& text, int ms = 0, float progress = -1,
+                      bool download = false) {
+    PostMessageW(subtitle, WM_PILL, (WPARAM)ms, (LPARAM) new rty::app::PillMessage{kind, text, progress, download});
 }
 
 /// The Input page's Model choice for a catalog model: its download entry, or its file's name if it was on disk at
@@ -443,11 +448,13 @@ static std::string model_choice(const std::string& name) {
 static bool start_fetch(HWND hwnd, const CatalogModel& m) {
     if (g_fetch.joinable()) {
         LOG_INFO(g_log, "not downloading %s: %s is already downloading", m.name.c_str(), g_fetching.c_str());
-        pill(hwnd, PillKind::Info, "The speech model is already downloading", rty::app::Pill::SHORT_MS);
+        pill(hwnd, PillKind::Info, "The speech model is already downloading", rty::app::Pill::SHORT_MS, -1, true);
         return false;
     }
     LOG_INFO(g_log, "downloading the model %s from %s", m.name.c_str(), m.url.c_str());
     g_fetching = m.name;
+    g_pill.end_download_news();  // of the one before: cancelled, or failed
+    refresh_pill(hwnd);
     if (g_window) g_window->refresh_models();
     g_fetch_stop = false;
     {
@@ -489,7 +496,7 @@ static bool start_fetch(HWND hwnd, const CatalogModel& m) {
             if (from) LOG_INFO(g_log, "going on with the download of %s at %d MB", m.name.c_str(), int(from >> 20));
             if (over.empty()) return;
             LOG_INFO(g_log, "the download of %s starts over: %s", m.name.c_str(), over.c_str());
-            post_pill(hwnd, PillKind::Info, "The download starts over: " + over);
+            post_pill(hwnd, PillKind::Info, "The download starts over: " + over, 0, -1, true);
         };
         std::string why;
         rty::download::fetch(m.url, m.sha256, m.path, progress, g_fetch_stop, why, begun);
@@ -522,9 +529,9 @@ static bool cancel_fetch(HWND hwnd) {
         std::unique_ptr<rty::app::PillMessage> m((rty::app::PillMessage*)queued.lParam);
         if (m && m->kind != PillKind::Progress) others.push_back(*m);
     }
-    for (auto& m : others) pill(hwnd, m.kind, m.text, 0, m.progress);
+    for (auto& m : others) pill(hwnd, m.kind, m.text, 0, m.progress, m.download);
     g_pill.end_progress();
-    pill(hwnd, PillKind::Info, "Download cancelled", rty::app::Pill::SHORT_MS);
+    pill(hwnd, PillKind::Info, "Download cancelled", rty::app::Pill::SHORT_MS, -1, true);
     g_fetching.clear();
     return true;
 }
@@ -969,8 +976,8 @@ static void refresh_pill(HWND subtitle) {
     SetWindowPos(g_pill_window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
-static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, float progress) {
-    if (!g_pill.show({kind, text, progress}, (int64_t)GetTickCount64(), ms)) return;
+static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, float progress, bool download) {
+    if (!g_pill.show({kind, text, progress, download}, (int64_t)GetTickCount64(), ms)) return;
     if (kind == PillKind::Warning) {  // also where it's seen after the pill is gone
         LOG_WARN(g_log, "told the user: %s", text.c_str());
     }
@@ -2467,7 +2474,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_fetch_state = why->empty() ? "done " + g_fetching + ", verified (SHA-256)" : "err " + *why;
         }
         g_pill.end_progress();
+        g_pill.end_download_news();
         if (why->empty()) {
+            refresh_pill(hwnd);  // failed: the warning below does it, without a blink before
             rty::app::clear_warning("download");
             LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
         }
@@ -2477,7 +2486,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_window->plugin_setting("input listen false");
             std::string reason = why->substr(why->find(": ") + 2);  // without the model's name
             pill(hwnd, PillKind::Warning,
-                 "Couldn't download the speech model: " + reason + ". Press Start to try again.");
+                 "Couldn't download the speech model: " + reason + ". Press Start to try again.", 0, -1, true);
             std::wstring line = widen(reason);
             if (!line.empty()) line[0] = towupper(line[0]);
             rty::app::set_warning({"download", L"Couldn't download the speech model", line + L".", L"Try again"});
@@ -2495,7 +2504,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_PILL: {
         std::unique_ptr<rty::app::PillMessage> m((rty::app::PillMessage*)lp);
-        if (m) pill(hwnd, m->kind, m->text, (int)wp, m->progress);
+        if (m) pill(hwnd, m->kind, m->text, (int)wp, m->progress, m->download);
         return 0;
     }
     case WM_HOTKEY:
