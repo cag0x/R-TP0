@@ -26,7 +26,7 @@ static void start() {
     EXPECT("ok log-level=debug", "log-level debug");
 }
 
-static void test_vram_guard() {
+RTY_APP_TEST(test_vram_guard) {
     start();
     // Asking to keep more free than the card has must refuse the GPU load.
     EXPECT("ok vram_reserve_mb=16384", "plugin-setting whisper-engine vram_reserve_mb 16384");
@@ -34,7 +34,7 @@ static void test_vram_guard() {
     EXPECT_LOG("not loading on .*kept free");
 }
 
-static void test_gpu_transcribes() {
+RTY_APP_TEST(test_gpu_transcribes) {
     start();
     EXPECT("ok loaded", "model whisper-engine " + model());
     EXPECT_LOG(R"(device Vulkan0: .*MB free of \d+ MB)");
@@ -56,7 +56,7 @@ static void test_gpu_transcribes() {
            "transcribe whisper-engine " + rty::narrow(app_test::root_dir()) + "\\CMakeLists.txt");
 }
 
-static void test_second_gpu() {
+RTY_APP_TEST(test_second_gpu) {
     start();
     std::smatch m;
     std::string log = app_test::run_log();
@@ -68,7 +68,7 @@ static void test_second_gpu() {
     assert_jfk(send("transcribe whisper-engine " + sample("jfk.wav")));
 }
 
-static void test_cpu_transcribes() {
+RTY_APP_TEST(test_cpu_transcribes) {
     start();
     EXPECT("err device must be one of: auto cpu", "plugin-setting whisper-engine device Vulkan9: no such card");
     EXPECT("ok loaded", "model whisper-engine " + model());
@@ -87,7 +87,7 @@ static void test_cpu_transcribes() {
 }
 
 // "Use the graphics card" changed while listening: the model moves at once, and listening goes on.
-static void test_device_change_reloads() {
+RTY_APP_TEST(test_device_change_reloads) {
     start();
     // Waits until the run log has text, then for listening to go on.
     auto listening_after = [](const char* text) {
@@ -104,6 +104,3 @@ static void test_device_change_reloads() {
     EXPECT("ok device=auto", "plugin-setting whisper-engine device auto");
     listening_after("ggml-small-q5_1.bin on the GPU");
 }
-
-RTY_APP_TESTS(RUN_TEST(test_vram_guard); RUN_TEST(test_gpu_transcribes); RUN_TEST(test_second_gpu);
-              RUN_TEST(test_cpu_transcribes); RUN_TEST(test_device_change_reloads);)

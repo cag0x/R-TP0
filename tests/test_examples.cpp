@@ -24,7 +24,7 @@ static void wait_for(const std::string& want, Get get) {
 }
 
 // The steps of the guide (docs/pages/writing_a_plugin.md, "Try it"), in its order; then off, and a restart.
-static void test_hello_world() {
+RTY_APP_TEST(test_hello_world) {
     start_examples("hello-world");
     EXPECT_HAS("hello-world output 1.0", "plugins");
     EXPECT("ok hello-world running", "output hello-world on");
@@ -59,7 +59,7 @@ static void press_plugin_shortcut() {
 
 // Every kind of field is on the page and takes a value, the values do what the page says, the shortcut flips the Pause
 // switch, and the plugin's own data is kept.
-static void test_settings_tour() {
+RTY_APP_TEST(test_settings_tour) {
     start_examples("settings-tour");
     EXPECT("ok", "debug-log-has start number 1");
     EXPECT("ok shortcut=", "plugin-setting settings-tour shortcut");  // none by default: it can't clash with a game's
@@ -102,7 +102,7 @@ static void test_settings_tour() {
 
 // The file holds what the subtitle shows, follows the subtitle's settings, and is gone when the output is off. Without
 // a folder, or with a file that's already there, the output doesn't start, says why, and leaves that file alone.
-static void test_subtitle_file() {
+RTY_APP_TEST(test_subtitle_file) {
     start_examples("subtitle-file");
     EXPECT("err", "output subtitle-file on");
     EXPECT("ok", "debug-log-has no folder yet: choose one");
@@ -178,7 +178,7 @@ static size_t count_of(const std::string& text, const std::string& part) {
     return n;
 }
 
-static void test_fixed_text_engine() {
+RTY_APP_TEST(test_fixed_text_engine) {
     std::filesystem::create_directory(app_test::build_dir() + L"\\tmp");
     std::wstring models = app_test::build_dir() + L"\\tmp\\examples-models";
     std::filesystem::create_directory(models);
@@ -216,7 +216,7 @@ static void test_fixed_text_engine() {
 
 // The detector finds the four beeps and only them; set below the hiss it takes everything, unless the gate turns the
 // hiss down first. The gate's delay is taken out: the beeps stay where they are.
-static void test_level_detector_and_noise_gate() {
+RTY_APP_TEST(test_level_detector_and_noise_gate) {
     std::filesystem::create_directory(app_test::build_dir() + L"\\tmp");
     const std::string model = app_test::tmp("examples-one-line.bin");
     TEST_ASSERT_TRUE(app_test::write_file(rty::widen(model), "Beep.\n"));
@@ -241,6 +241,3 @@ static void test_level_detector_and_noise_gate() {
     std::string wrong = bench(base + "--set level-detector.level=0");  // the page's own limits hold here too
     TEST_ASSERT_TRUE_MESSAGE(wrong.find("must be a whole number from 1 to 100") != std::string::npos, wrong.c_str());
 }
-
-RTY_APP_TESTS(RUN_TEST(test_hello_world); RUN_TEST(test_settings_tour); RUN_TEST(test_subtitle_file);
-              RUN_TEST(test_fixed_text_engine); RUN_TEST(test_level_detector_and_noise_gate);)

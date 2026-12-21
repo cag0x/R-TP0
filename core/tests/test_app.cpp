@@ -27,7 +27,7 @@ static bool is_png(const std::string& path) {
     return app_test::read_file(rty::widen(path)).rfind("\x89PNG\r\n\x1a\n", 0) == 0;
 }
 
-static void test_starts_with_plugins() {
+RTY_APP_TEST(test_starts_with_plugins) {
     EXPECT("err no running instance", "ping");
     start_app("start");
     EXPECT("ok " RTY_VERSION, "version");
@@ -59,7 +59,7 @@ static void test_starts_with_plugins() {
 }
 
 // The settings window (issue #77): its navigation, in #54's order; the debug window only with --debug.
-static void test_settings_window() {
+RTY_APP_TEST(test_settings_window) {
     start_app("window", false, L"test-plugins", L"");  // without --debug
     EXPECT("err no debug window: start R-TP0 with --debug", "debug show");
     EXPECT("err no debug window: start R-TP0 with --debug", "debug-log-has started");
@@ -92,7 +92,7 @@ static void test_settings_window() {
 
 // nav v4 (B2): a page under another shows its path with the parent as a link, ← Back goes back the way it came, and
 // a plugin's page says which plugin it's from.
-static void test_navigation() {
+RTY_APP_TEST(test_navigation) {
     start_app("nav");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=home", "settings-page");
@@ -128,7 +128,7 @@ static void wait_subtitle(const std::string& want) {
 }
 
 // The Windows 10 paths (SPEC §5b), forced on any Windows with --compat win10: Segoe UI, MDL2 Assets, a flat frame.
-static void test_compat_win10() {
+RTY_APP_TEST(test_compat_win10) {
     start_app("win10", false, L"test-plugins", L"--compat win10");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok text_font=Segoe UI | icon_font=Segoe MDL2 Assets | frame=flat", "shell");
@@ -150,7 +150,7 @@ static void test_compat_win10() {
 
 // The message pill above the subtitle (SPEC §5): each kind in both themes, for the PR's screenshots; info doesn't
 // replace a young warning; a warning also goes to the tray; progress stays until it ends.
-static void test_message_pill() {
+RTY_APP_TEST(test_message_pill) {
     start_app("pill");
     // As the subtitle, within limits: 20 px text at the default 28 pt, 14 px (the least) at the smallest, 8 pt.
     // Each pill and the subtitle under it are saved for the PR, to be put together as they show.
@@ -199,7 +199,7 @@ static void test_message_pill() {
 
 // The tray icon (issue #77): always there, its menu follows the app, double-click opens the settings, and the first
 // close of the settings window says the app still runs.
-static void test_tray() {
+RTY_APP_TEST(test_tray) {
     start_app("tray");
     EXPECT("ok badge=none tip=R-TP0: off balloon=", "tray");
     EXPECT("ok", "tray icon " + tmp("tray-none.png"));
@@ -261,7 +261,7 @@ static void test_tray() {
 }
 
 // --lang (issue #132): longer English, a language from the settings folder's file, and a broken one, which is logged.
-static void test_lang() {
+RTY_APP_TEST(test_lang) {
     start_app("lang", false, L"test-plugins", L"--lang long");
     EXPECT_HAS("| *Settings lon* | - | ", "tray menu");
     EXPECT("ok badge=none tip=R-TP0: off lon balloon=", "tray");
@@ -281,7 +281,7 @@ static void test_lang() {
 }
 
 // A place saved before the app was DPI aware is in pixels at 100 %: scaled once to real ones (here 150 %, --dpi 144).
-static void test_place_migrates() {
+RTY_APP_TEST(test_place_migrates) {
     std::wstring dir = app_test::build_dir() + L"\\tmp\\app-migrate";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
@@ -295,7 +295,7 @@ static void test_place_migrates() {
     EXPECT_HAS("x=150 y=300 width=600", "subtitle");
 }
 
-static void test_ipc_token() {
+RTY_APP_TEST(test_ipc_token) {
     start_app("token");
     std::wstring file = app_test::local_dir() + L"\\ipc-token" + app_test::suffix();
     std::string token = app_test::read_file(file);
@@ -311,7 +311,7 @@ static void test_ipc_token() {
 // Issue #124: a second copy on its own IPC port runs beside the first; both answer, --send reaches each, and the second
 // keeps its own token and log. Everything about the second copy is read before any check, so a failed check (which
 // leaves the test) never leaves it running.
-static void test_second_copy_on_its_own_port() {
+RTY_APP_TEST(test_second_copy_on_its_own_port) {
     start_app("port-a");
     PROCESS_INFORMATION first = app_test::g_proc;
     unsigned short port = (unsigned short)(app_test::port() + 100);  // still clear of another test run's port
@@ -350,7 +350,7 @@ static void test_second_copy_on_its_own_port() {
     TEST_ASSERT_TRUE(app_test::log_has("IPC on 127.0.0.1:" + std::to_string(app_test::port())));
 }
 
-static void test_capture_loopback() {
+RTY_APP_TEST(test_capture_loopback) {
     start_app("capture");
     EXPECT("ok recording", "capture start");  // the default output, silent or not
     Sleep(1000);
@@ -366,7 +366,7 @@ static void test_capture_loopback() {
     EXPECT("err usage: capture", "capture sideways");
 }
 
-static void test_devices_by_driver() {
+RTY_APP_TEST(test_devices_by_driver) {
     start_app("drivers");
     std::string got = send("devices");
     TEST_ASSERT_TRUE_MESSAGE(got.find(" | WASAPI: Output: ") != std::string::npos, got.c_str());
@@ -390,7 +390,7 @@ static void test_devices_by_driver() {
     EXPECT("err no source MME: Microphone: nothing", "capture start MME: Microphone: nothing");
 }
 
-static void test_listening_and_lost_device() {
+RTY_APP_TEST(test_listening_and_lost_device) {
     start_app("listen");
     EXPECT("ok |", "devices");
     EXPECT("ok source=Default output", "plugin-setting input source");
@@ -418,7 +418,7 @@ static void test_listening_and_lost_device() {
 
 // The engine is in the middle of a long clip: the app still answers at once, the clip's text never shows, and
 // listening again, loading a model and quitting don't hang on it.
-static void test_stop_while_transcribing() {
+RTY_APP_TEST(test_stop_while_transcribing) {
     auto quick = [](const std::string& command) {
         ULONGLONG t = GetTickCount64();
         std::string reply = send(command);
@@ -450,7 +450,7 @@ static void test_stop_while_transcribing() {
 }
 
 // Quitting while a model loads doesn't wait for the load either.
-static void test_quit_while_loading() {
+RTY_APP_TEST(test_quit_while_loading) {
     std::wstring models = app_test::build_dir() + L"\\tmp\\app-quit-loading-models";
     std::filesystem::create_directories(models);
     TEST_ASSERT_TRUE(app_test::write_file(models + L"\\echo-tiny.bin", "x"));
@@ -473,7 +473,7 @@ static std::string subtitle_has(const std::string& part) {
     return "";
 }
 
-static void test_results_over_ipc() {
+RTY_APP_TEST(test_results_over_ipc) {
     start_app("results");
     std::string line;
     uintptr_t listener = ipc_open("results listen");
@@ -516,7 +516,7 @@ static void test_results_over_ipc() {
     ipc_close(listener);
 }
 
-static void test_outputs_get_results() {
+RTY_APP_TEST(test_outputs_get_results) {
     start_app("outputs");
     EXPECT("ok on-screen built-in running | echo-output 1.0 off", "outputs");  // the subtitle on, plugins off
     EXPECT("ok", "result final hello from the app");
@@ -553,7 +553,7 @@ static HWND app_window(const wchar_t* cls) {
 }
 
 // #149: an output that can't start says so once, and a Folder setting without a folder isn't an empty row.
-static void test_texts_without_folder() {
+RTY_APP_TEST(test_texts_without_folder) {
     start_app("no-folder");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=echo output", "settings-page echo output");
@@ -571,7 +571,7 @@ static void test_texts_without_folder() {
 
 // Themes (issue #80): built-in Light and Dark, theme files in the settings folder's themes\ (a 3-line one, a bad
 // one, one that tries to set the window font), the pick kept across a restart.
-static void test_themes() {
+RTY_APP_TEST(test_themes) {
     std::wstring dir = app_test::build_dir() + L"\\tmp\\app-themes";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
@@ -601,7 +601,7 @@ static void test_themes() {
 
 // Subtitle styles (issue #80): the built-in ones, "custom" after a change by hand, "From the theme" following the
 // theme, screenshots of the subtitle and the Subtitles page's preview in each, the pick kept across a restart.
-static void test_style_presets() {
+RTY_APP_TEST(test_style_presets) {
     std::wstring dir = app_test::build_dir() + L"\\tmp\\app-styles";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
@@ -638,7 +638,7 @@ static void test_style_presets() {
     EXPECT("ok text_border=true", "get text_border");
 }
 
-static void test_subtitle_style() {
+RTY_APP_TEST(test_subtitle_style) {
     start_app("style");
     EXPECT("ok", "text héllo wörld, 你好");
     EXPECT_HAS("text=héllo wörld, 你好", "state");  // UTF-8 round-trips
@@ -682,7 +682,7 @@ static void test_subtitle_style() {
 // drop-downs take their steps (and a value set by hand besides), sliders stop at their ends.
 /// Find a setting (issue #79, SPEC section 1a): Ctrl+F, hits from every page, everyday words, no results, Esc twice,
 /// and opening a hit: its page, the advanced settings on, its row flashed.
-static void test_find_a_setting() {
+RTY_APP_TEST(test_find_a_setting) {
     start_app("find-a-setting");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok focus=elsewhere", "find focus");
@@ -710,7 +710,7 @@ static void test_find_a_setting() {
     EXPECT("ok focus=elsewhere", "find focus");
 }
 
-static void test_subtitles_page() {
+RTY_APP_TEST(test_subtitles_page) {
     start_app("subtitles-page");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=subtitles", "settings-page subtitles");
@@ -748,7 +748,7 @@ static void test_subtitles_page() {
 
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
 // page; in move mode the mouse over the subtitle highlights its frame, even with the borders off.
-static void test_subtitle_borders() {
+RTY_APP_TEST(test_subtitle_borders) {
     start_app("borders");
     EXPECT("ok", "text Borders");
     EXPECT("ok text_border=false", "get text_border");
@@ -785,7 +785,7 @@ static void test_subtitle_borders() {
     EXPECT("ok background_border=false", "get background_border");
 }
 
-static void test_color_picker() {
+RTY_APP_TEST(test_color_picker) {
     start_app("picker");
     EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
     EXPECT("ok settings=visible", "settings show");
@@ -820,7 +820,7 @@ static void test_color_picker() {
     EXPECT("ok", "debug-log-has [Settings][App]");
 }
 
-static void test_theme_follows_windows() {
+RTY_APP_TEST(test_theme_follows_windows) {
     start_app("theme");
     DWORD light = 1, size = sizeof light;
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
@@ -833,7 +833,7 @@ static void test_theme_follows_windows() {
     EXPECT(system, "theme system");
 }
 
-static void test_plugin_settings_page() {
+RTY_APP_TEST(test_plugin_settings_page) {
     start_app("plugin-page");
     EXPECT("ok page=echo output", "settings-page Echo output");
     // #79: the fields as rows of the page kit, by group; the advanced ones after "Show advanced settings"
@@ -929,7 +929,7 @@ static void test_plugin_settings_page() {
     EXPECT("err the settings window is hidden", "screenshot settings " + tmp("app-hidden.png"));
 }
 
-static void test_log_levels() {
+RTY_APP_TEST(test_log_levels) {
     start_app("log");
     EXPECT("err unknown command: bogus", "bogus");
     EXPECT("ok log-level=info", "log-level");
@@ -947,7 +947,7 @@ static void test_log_levels() {
 }
 
 // #79: Home shows the "input" page's fields on the kit, and follows them whoever changes them.
-static void test_home_page() {
+RTY_APP_TEST(test_home_page) {
     start_app("home");
     EXPECT(
         "ok R-TP0 is off: accent | What it's for \u203a Use R-TP0 for: dropdown | What to listen to \u203a Sound: "
@@ -974,7 +974,7 @@ static void test_home_page() {
 }
 
 // #79: a warning shows on Home until it's fixed or closed; an older one comes back; its button fixes it.
-static void test_home_warning() {
+RTY_APP_TEST(test_home_warning) {
     start_app("home-warning");
     EXPECT("ok none", "warning");
     EXPECT("ok R-TP0 is off", "page home");
@@ -1014,7 +1014,7 @@ static void test_home_warning() {
     EXPECT("ok none", "warning clear model");
 }
 
-static void test_shortcuts_page() {
+RTY_APP_TEST(test_shortcuts_page) {
     start_app("shortcuts");
     EXPECT("ok debug=Ctrl+Alt+U", "plugin-setting shortcuts debug");
     EXPECT("ok debug=Ctrl+Alt+F11", "plugin-setting shortcuts debug alt+ctrl+f11");
@@ -1048,7 +1048,7 @@ static void test_shortcuts_page() {
     EXPECT("err no shortcut nope", "shortcut nope");
 }
 
-static void test_advanced_and_about() {
+RTY_APP_TEST(test_advanced_and_about) {
     start_app("advanced");
     EXPECT("ok advanced=off", "advanced listening");  // technical settings wait behind the page's checkbox
     EXPECT("ok advanced=on", "advanced listening on");
@@ -1075,7 +1075,7 @@ static std::wstring run_value(const wchar_t* key) {
 
 // About and help (issue #79): its rows, where its links lead (opening nothing), Start with Windows in a test key
 // (never Windows' own Run key), and Copy details' text: nothing that can name the user.
-static void test_about_page() {
+RTY_APP_TEST(test_about_page) {
     const wchar_t* real_run = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const wchar_t* test_run = L"Software\\R-TP0\\test\\Run";
     std::wstring real_before = run_value(real_run);
@@ -1170,7 +1170,7 @@ static void test_about_page() {
 
 // The Plugins page (issue #79): a row per plugin leading to its settings, plugins that didn't load in plain words,
 // the themes plugins bring (not the user's own), and outputs switched as on Where subtitles go.
-static void test_plugins_page() {
+RTY_APP_TEST(test_plugins_page) {
     std::wstring plugin_themes = app_test::build_dir() + L"\\test-plugins\\echo-output\\themes";
     std::error_code ec;
     std::filesystem::create_directories(plugin_themes, ec);
@@ -1222,7 +1222,7 @@ static void test_plugins_page() {
     EXPECT("ok", "screenshot settings " + tmp("app-plugins.png"));
 }
 
-static void test_moving_the_subtitle() {
+RTY_APP_TEST(test_moving_the_subtitle) {
     start_app("place");
     EXPECT("ok settings=hidden", "settings hide");
     std::smatch m;
@@ -1265,7 +1265,7 @@ static void test_moving_the_subtitle() {
 // 500 ms ghosts Move, Settings and the eye; only a press and a release on a button shown in full click it; the eye
 // is the tray's "Subtitles on screen", and its spot stays while they're hidden; move mode untouched for 30 s
 // cancels.
-static void test_subtitle_buttons() {
+RTY_APP_TEST(test_subtitle_buttons) {
     start_app("buttons");
     EXPECT("ok settings=hidden", "settings hide");
     EXPECT("ok", "text Hello there");
@@ -1361,7 +1361,7 @@ static void test_subtitle_buttons() {
 
 // A drag snaps the subtitle's center and edges to the anchor lines and holds it there for SNAP_REACH (10 px); Alt
 // (free) doesn't snap. A place on a line is saved against the line and comes back from it.
-static void test_sticky_anchors() {
+RTY_APP_TEST(test_sticky_anchors) {
     start_app("anchors");
     EXPECT("ok settings=visible", "settings show");
     std::smatch m;
@@ -1402,7 +1402,7 @@ static void test_sticky_anchors() {
 }
 
 // Settings outlive the app, in settings.ini and each plugin's own folder.
-static void test_settings_are_kept() {
+RTY_APP_TEST(test_settings_are_kept) {
     start_app("kept");
     EXPECT("ok font_size=33", "set font_size 33");
     EXPECT("ok repeat=4", "plugin-setting echo-output repeat 4");
@@ -1541,7 +1541,7 @@ static Change watch_change(HWND wnd, const std::string& command) {
 }
 
 // A change on screen goes from the old picture to the finished one: never a blank or half-drawn page in between.
-static void test_pages_change_without_flicker() {
+RTY_APP_TEST(test_pages_change_without_flicker) {
     start_app("flicker");
     EXPECT("ok settings=visible", "settings show");
     HWND wnd = app_window(L"rty-settings");
@@ -1620,7 +1620,7 @@ static bool soon(const std::function<bool()>& done) {  // posted keys go through
 }
 
 // In an open list the keys only move the highlight; how it closes decides. Closed, they pick as ever.
-static void test_dropdown_keys() {
+RTY_APP_TEST(test_dropdown_keys) {
     start_app("dropdown-keys");
     Mood m = mood_dropdown();
     auto open = [&] { return SendMessageW(m.box, CB_GETDROPPEDSTATE, 0, 0) != 0; };
@@ -1710,7 +1710,7 @@ static void test_dropdown_keys() {
 }
 
 // A list opening under the mouse starts at the picked item; the highlight follows the mouse once it moves.
-static void test_dropdown_under_a_resting_mouse() {
+RTY_APP_TEST(test_dropdown_under_a_resting_mouse) {
     start_app("dropdown-mouse");
     Mood m = mood_dropdown();
     auto at = [&] { return (int)SendMessageW(m.list, LB_GETCURSEL, 0, 0); };
@@ -1744,7 +1744,7 @@ static void test_dropdown_under_a_resting_mouse() {
 }
 
 // Back disables itself on the first page: the keyboard goes to the menu, not nowhere.
-static void test_back_keeps_the_keyboard() {
+RTY_APP_TEST(test_back_keeps_the_keyboard) {
     start_app("back-focus");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=subtitles", "settings-page subtitles");
@@ -1759,7 +1759,7 @@ static void test_back_keeps_the_keyboard() {
 }
 
 // A drop-down's list is there at once: with Windows' slide its outline shows first, and opening takes about 170 ms.
-static void test_dropdown_opens_at_once() {
+RTY_APP_TEST(test_dropdown_opens_at_once) {
     start_app("dropdown-opens");
     EXPECT("ok settings=visible", "settings show");
     EXPECT("ok page=subtitles", "settings-page subtitles");
@@ -1789,7 +1789,7 @@ static void test_dropdown_opens_at_once() {
 }
 
 // Opening, scrolling, resizing a page and showing its advanced settings repaint all of it, in both themes.
-static void test_pages_repaint() {
+RTY_APP_TEST(test_pages_repaint) {
     start_app("repaint");
     EXPECT("ok settings=visible", "settings show");
     HWND wnd = app_window(L"rty-settings");
@@ -1827,7 +1827,7 @@ static void test_pages_repaint() {
 }
 
 // The other windows built on the same pages: the first start, and Report a problem with its text box's hint.
-static void test_other_windows_repaint() {
+RTY_APP_TEST(test_other_windows_repaint) {
     std::wstring models = app_test::build_dir() + L"\\tmp\\app-repaint-models";  // a model on disk: no download
     std::filesystem::create_directories(models);
     app_test::write_file(models + L"\\echo-tiny.bin", "");
@@ -1856,7 +1856,7 @@ static void test_other_windows_repaint() {
 }
 
 // Picking the page that's already open repaints nothing: a mark drawn over its pixels stays.
-static void test_picking_the_open_page_repaints_nothing() {
+RTY_APP_TEST(test_picking_the_open_page_repaints_nothing) {
     start_app("same-page");
     EXPECT("ok settings=visible", "settings show");
     HWND wnd = app_window(L"rty-settings");
@@ -1896,7 +1896,7 @@ static double contrast(COLORREF a, COLORREF b) {
 }
 
 // The search box's hint can be read in both themes, with and without the keyboard in it, and after typing.
-static void test_hint_contrast() {
+RTY_APP_TEST(test_hint_contrast) {
     start_app("hint");
     EXPECT("ok settings=visible", "settings show");
     HWND field = FindWindowExW(app_window(L"rty-settings"), nullptr, L"rty-find-field", nullptr);
@@ -1941,7 +1941,7 @@ static void test_hint_contrast() {
 
 // The mouse wheel over a page's control scrolls the page: it never changes a setting (a closed drop-down and a slider
 // take the wheel themselves).
-static void test_wheel_changes_no_setting() {
+RTY_APP_TEST(test_wheel_changes_no_setting) {
     start_app("wheel");
     EXPECT("ok settings=visible", "settings show");
     HWND wnd = app_window(L"rty-settings");
@@ -1990,7 +1990,7 @@ static void test_wheel_changes_no_setting() {
 }
 
 // The title's path (design/nav): the parent page is muted, not blue and underlined as the links under it.
-static void test_title_path() {
+RTY_APP_TEST(test_title_path) {
     start_app("path");
     EXPECT("ok settings=visible", "settings show");
     HWND wnd = app_window(L"rty-settings");
@@ -2016,22 +2016,3 @@ static void test_title_path() {
         TEST_ASSERT_TRUE_MESSAGE(has(L"See all plugins", look.accent), look.theme);
     }
 }
-
-RTY_APP_TESTS(RUN_TEST(test_starts_with_plugins); RUN_TEST(test_settings_window); RUN_TEST(test_navigation);
-              RUN_TEST(test_compat_win10); RUN_TEST(test_message_pill); RUN_TEST(test_tray); RUN_TEST(test_lang);
-              RUN_TEST(test_place_migrates); RUN_TEST(test_ipc_token); RUN_TEST(test_second_copy_on_its_own_port);
-              RUN_TEST(test_capture_loopback); RUN_TEST(test_devices_by_driver);
-              RUN_TEST(test_listening_and_lost_device); RUN_TEST(test_stop_while_transcribing);
-              RUN_TEST(test_quit_while_loading); RUN_TEST(test_outputs_get_results);
-              RUN_TEST(test_texts_without_folder); RUN_TEST(test_results_over_ipc); RUN_TEST(test_subtitle_style);
-              RUN_TEST(test_themes); RUN_TEST(test_style_presets); RUN_TEST(test_subtitle_borders);
-              RUN_TEST(test_subtitles_page); RUN_TEST(test_find_a_setting); RUN_TEST(test_color_picker);
-              RUN_TEST(test_theme_follows_windows); RUN_TEST(test_plugin_settings_page); RUN_TEST(test_log_levels);
-              RUN_TEST(test_home_page); RUN_TEST(test_home_warning); RUN_TEST(test_shortcuts_page);
-              RUN_TEST(test_advanced_and_about); RUN_TEST(test_about_page); RUN_TEST(test_plugins_page);
-              RUN_TEST(test_moving_the_subtitle); RUN_TEST(test_subtitle_buttons); RUN_TEST(test_sticky_anchors);
-              RUN_TEST(test_settings_are_kept); RUN_TEST(test_dropdown_opens_at_once); RUN_TEST(test_dropdown_keys);
-              RUN_TEST(test_dropdown_under_a_resting_mouse); RUN_TEST(test_back_keeps_the_keyboard);
-              RUN_TEST(test_pages_repaint); RUN_TEST(test_other_windows_repaint); RUN_TEST(test_hint_contrast);
-              RUN_TEST(test_wheel_changes_no_setting); RUN_TEST(test_title_path);
-              RUN_TEST(test_picking_the_open_page_repaints_nothing); RUN_TEST(test_pages_change_without_flicker);)

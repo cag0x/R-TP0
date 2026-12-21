@@ -22,7 +22,7 @@ static std::string read_txt(const std::string& dir) {
     return "";
 }
 
-static void test_setups() {
+RTY_APP_TEST(test_setups) {
     start_app("setups", false, L"plugins");
     std::string dir = tmp("setup-transcripts");
     std::error_code ec;
@@ -69,7 +69,7 @@ static void test_setups() {
 }
 
 // Home's "Use R-TP0 for" shows the setup the settings match at all times, whichever page changed them (greta, S-g).
-static void test_home_follows_the_setup() {
+RTY_APP_TEST(test_home_follows_the_setup) {
     start_app("home-setup", false, L"plugins");
     EXPECT("ok", "settings show");
     EXPECT("ok page=home", "settings-page home");
@@ -88,5 +88,3 @@ static void test_home_follows_the_setup() {
     EXPECT("ok", "theme dark");  // a theme isn't part of a setup
     EXPECT("ok Games and videos", "home-setup");
 }
-
-RTY_APP_TESTS(RUN_TEST(test_setups); RUN_TEST(test_home_follows_the_setup);)

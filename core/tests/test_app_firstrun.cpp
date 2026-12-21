@@ -28,7 +28,7 @@ static std::string wait_for(const std::string& command, const std::string& text,
     return got;
 }
 
-static void test_walk_and_skip() {
+RTY_APP_TEST(test_walk_and_skip) {
     // --settings-dir: not shown by itself. echo-tiny on disk: the Model step goes on without downloading.
     start_app("firstrun", false, L"test-plugins",
               L"--debug --models-dir \"" + models_dir("firstrun", {"echo-tiny.bin"}) + L"\"");
@@ -92,14 +92,14 @@ static void test_walk_and_skip() {
     EXPECT("err usage: firstrun", "firstrun sideways");
 }
 
-static void test_first_start_shows_it() {
+RTY_APP_TEST(test_first_start_shows_it) {
     start_app("firstrun-start", false, L"test-plugins", L"--debug --first-run");
     EXPECT("ok visible=1 step=1/6", "firstrun");
 }
 
 // The Languages step, with the shipped Whisper engine: its drop-downs set the engine's settings; Try it names all
 // three choices: the source, the languages as the engine's page names them, the model.
-static void test_summary_names_the_languages() {
+RTY_APP_TEST(test_summary_names_the_languages) {
     // The shipped Whisper engine; Balanced on disk, so the Model step picks it and doesn't download.
     start_app("firstrun-summary", false, L"plugins",
               L"--debug --models-dir \"" + models_dir("firstrun-summary", {"ggml-small-q5_1.bin"}) + L"\"");
@@ -147,7 +147,7 @@ static void test_summary_names_the_languages() {
 
 // The Model step's download: Next starts it and the step shows it; Cancel stops it; Try it's Start waits for it;
 // closing the window doesn't stop it. echo-tiny, 16 MiB over 8 connections of 256 KiB/s: about 8 s.
-static void test_model_download() {
+RTY_APP_TEST(test_model_download) {
     test_http::Server server(16 << 20, 256 << 10);
     start_app("firstrun-model", false, L"test-plugins",
               L"--debug --catalog-url http://127.0.0.1:" + std::to_wstring(server.port) + L" --models-dir \"" +
@@ -189,7 +189,7 @@ static void test_model_download() {
 
 // Every step in the light theme, for the PR's screenshots and to see the theme reach every step; then the Model step
 // as Windows 10 draws it (--compat win10: Segoe UI, Segoe MDL2 Assets, a flat frame).
-static void test_light_and_windows_10() {
+RTY_APP_TEST(test_light_and_windows_10) {
     for (bool win10 : {false, true}) {
         std::string name = win10 ? "firstrun-win10" : "firstrun-light";
         if (win10) app_test::stop_app();  // one copy runs at a time: the next start would hand over to it
@@ -209,7 +209,3 @@ static void test_light_and_windows_10() {
         }
     }
 }
-
-RTY_APP_TESTS(RUN_TEST(test_walk_and_skip); RUN_TEST(test_first_start_shows_it);
-              RUN_TEST(test_summary_names_the_languages); RUN_TEST(test_model_download);
-              RUN_TEST(test_light_and_windows_10);)

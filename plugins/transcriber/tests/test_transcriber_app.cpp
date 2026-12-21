@@ -24,7 +24,7 @@ static std::string read_file(const std::string& dir, const std::string& ext) {
     return "";
 }
 
-static void test_records_while_toggled_on() {
+RTY_APP_TEST(test_records_while_toggled_on) {
     start_app("transcriber", false, L"plugins");
     std::string dir = tmp("transcripts");
     std::error_code ec;
@@ -92,7 +92,7 @@ static std::vector<std::pair<int, int>> srt_of_live(const std::string& folder, c
 }
 
 // Live listening (issue #153): the lines have their clips' lengths, also when saving starts after a while.
-static void test_live_times() {
+RTY_APP_TEST(test_live_times) {
     // The shipped transcriber with the test engine, in a folder of their own.
     std::wstring plugins = app_test::build_dir() + L"\\tmp\\transcriber-live-plugins";
     std::filesystem::create_directories(plugins);
@@ -114,5 +114,3 @@ static void test_live_times() {
     TEST_ASSERT_LESS_THAN(8000, later[0].first);                         // near the start of its own recording
     EXPECT_HAS("ok running=0", "live stop");
 }
-
-RTY_APP_TESTS(RUN_TEST(test_records_while_toggled_on); RUN_TEST(test_live_times);)

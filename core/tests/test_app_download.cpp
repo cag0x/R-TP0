@@ -55,7 +55,7 @@ static uint64_t asked_until_done(test_http::Server& server, uint64_t before) {
 
 // Turning Listening off at ~30% cancels the download; on again goes on there, only the rest is fetched, and listening
 // starts.
-static void test_download_listen_off_and_on_again() {
+RTY_APP_TEST(test_download_listen_off_and_on_again) {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-again");
     EXPECT("ok listen=true", "plugin-setting input listen true");
@@ -79,7 +79,7 @@ static void test_download_listen_off_and_on_again() {
 }
 
 // Quitting partway: the app ends at once, and the next run goes on with the download there.
-static void test_download_quit_then_again() {
+RTY_APP_TEST(test_download_quit_then_again) {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-quit");
     EXPECT("ok listen=true", "plugin-setting input listen true");
@@ -96,7 +96,7 @@ static void test_download_quit_then_again() {
 }
 
 // The file on the server changed after a cancel: the download starts over, and the pill and the log say so.
-static void test_download_changed_starts_over() {
+RTY_APP_TEST(test_download_changed_starts_over) {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-changed");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
@@ -116,7 +116,7 @@ static void test_download_changed_starts_over() {
 // IPC: fetch start, a second start while it runs, cancel (twice), start again, done; then it's on disk. The download's
 // lines (progress, already downloading, cancelled) are on the pill only: an output (echo-output, as a
 // VRChat chatbox would) never gets them.
-static void test_download_ipc_cancel_twice_and_again() {
+RTY_APP_TEST(test_download_ipc_cancel_twice_and_again) {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-ipc");
     EXPECT("ok echo-output running", "output echo-output on");
@@ -148,7 +148,7 @@ static void test_download_ipc_cancel_twice_and_again() {
 }
 
 // Cancelled, then quit: the app ends at once; what was downloaded stays, but never as the model.
-static void test_download_cancel_then_quit() {
+RTY_APP_TEST(test_download_cancel_then_quit) {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-cancel-quit");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
@@ -162,7 +162,7 @@ static void test_download_cancel_then_quit() {
 }
 
 // A download's Cancel says so on the pill, and its progress goes; the app stays.
-static void test_download_cancel_on_pill() {
+RTY_APP_TEST(test_download_cancel_on_pill) {
     test_http::Server server(FILE_SIZE, 256 << 10);
     start_with(server, "download-cancel-pill");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
@@ -176,7 +176,7 @@ static void test_download_cancel_on_pill() {
 }
 
 // A file with one byte changed is refused, and no model is loaded.
-static void test_download_damaged_refused() {
+RTY_APP_TEST(test_download_damaged_refused) {
     test_http::Server server(FILE_SIZE, 4 << 20);
     server.corrupt = true;
     start_with(server, "download-damaged");
@@ -194,7 +194,7 @@ static void test_download_damaged_refused() {
 }
 
 // A model picked before its download is still the one picked at the next start, when it's a file and no longer offered.
-static void test_downloaded_model_stays_picked() {
+RTY_APP_TEST(test_downloaded_model_stays_picked) {
     test_http::Server server(FILE_SIZE, 64 << 20);
     start_with(server, "download-kept");
     EXPECT("ok downloading echo-tiny", "fetch start echo-tiny");
@@ -211,7 +211,7 @@ static void test_downloaded_model_stays_picked() {
 }
 
 // `models`: the catalog with its sizes in bytes and whether each model is on disk, and the graphics card if any.
-static void test_models_ipc() {
+RTY_APP_TEST(test_models_ipc) {
     test_http::Server server(FILE_SIZE, 64 << 20);
     start_with(server, "models");
     const char* tiny = R"({"download_bytes":16777216,"engine":"echo-engine","license":"MIT","name":"echo-tiny",)"
@@ -229,9 +229,3 @@ static void test_models_ipc() {
     got = send("models");
     TEST_ASSERT_TRUE_MESSAGE(got.find(std::string(tiny) + R"(true,"vram_bytes":1})") != std::string::npos, got.c_str());
 }
-
-RTY_APP_TESTS(RUN_TEST(test_download_listen_off_and_on_again); RUN_TEST(test_download_quit_then_again);
-              RUN_TEST(test_download_changed_starts_over); RUN_TEST(test_download_ipc_cancel_twice_and_again);
-              RUN_TEST(test_download_cancel_then_quit); RUN_TEST(test_download_cancel_on_pill);
-              RUN_TEST(test_download_damaged_refused); RUN_TEST(test_downloaded_model_stays_picked);
-              RUN_TEST(test_models_ipc);)
