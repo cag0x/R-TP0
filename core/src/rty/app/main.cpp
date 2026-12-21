@@ -183,6 +183,14 @@ static const UINT WM_FETCH_DONE = WM_APP + 13;  ///< lParam: a std::string*, why
 static std::thread g_fetch;                     ///< the model download, one at a time
 static std::atomic<bool> g_fetch_stop{false};   ///< asks the download to stop (cancelled, or the app is closing)
 static std::string g_fetching;                  ///< the catalog name of the model downloading, while g_fetch runs
+/// Removes the unfinished downloads of the models on offer: they take up to several GB, and nothing shows them.
+/// @param unused_for Only those nobody went on with for this long.
+static void discard_downloads(std::chrono::hours unused_for = std::chrono::hours(0)) {
+    for (auto& c : g_catalog)
+        if (rty::download::discard(c.path, unused_for))
+            LOG_INFO(g_log, "removed the unfinished download of %s", c.name.c_str());
+}
+static const std::chrono::hours UNFINISHED_KEPT(14 * 24);  ///< how long one waits for its next start
 /// A model the Speech model page shows: what it is and what it costs.
 struct ModelFacts {
     std::string value;        ///< its Model choice
@@ -323,6 +331,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
         g_catalog.push_back({label, m.name, url, m.sha256, g_models_dir + L"\\" + widen(file)});
         g_model_facts.push_back({label, m.name, m.download_bytes, m.vram_bytes, g_catalog.back().path});
     }
+    discard_downloads(UNFINISHED_KEPT);
     F source{"source",
              "Sound",
              F::Type::Choice,
@@ -2479,6 +2488,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             refresh_pill(hwnd);  // failed: the warning below does it, without a blink before
             rty::app::clear_warning("download");
             LOG_INFO(g_log, "downloaded the model %s, verified (SHA-256)", g_fetching.c_str());
+            discard_downloads();  // the user settled on this model
         }
         if (!why->empty()) {
             LOG_WARN(g_log, "%s", why->c_str());
