@@ -33,6 +33,71 @@ static void test_partial_after_open_sentence() {
     lines.apply(res(RESULT_PARTIAL, "Next"));
     ASSERT_STR("Done.\nStill going.\nNext", lines.text());  // after a full stop, a new line
 }
+// Long talk's provisional text takes no more sentences than settled text does, so the subtitle doesn't grow and shrink.
+static void test_long_partial_keeps_the_newest() {
+    outputs::SubtitleText t(2);
+    t.apply(res(RESULT_FINAL, "One. Two"));
+    t.apply(res(RESULT_PARTIAL, "more. Three. Fo"));
+    ASSERT_STR("Three.\nFo", t.text());
+    t.apply(res(RESULT_PARTIAL, "more."));  // the model changed its mind: what was hidden is back
+    ASSERT_STR("One.\nTwo more.", t.text());
+    t.apply(res(RESULT_FINAL, "more. Three. Four."));
+    ASSERT_STR("Three.\nFour.", t.text());
+}
+// How unsure provisional words are: in the flags' reserved bits.
+static void test_unsure() {
+    Result r = res(RESULT_PARTIAL | 1u << 12 | 1u << 20, "x");
+    TEST_ASSERT_EQUAL(0, unsure(r));
+    for (int v : {1, 200, 255, 0}) {
+        set_unsure(r, v);
+        TEST_ASSERT_EQUAL(v, unsure(r));
+        TEST_ASSERT_EQUAL_HEX32(RESULT_PARTIAL | 1u << 12 | 1u << 20, r.flags & ~(uint32_t)RESULT_UNSURE);
+    }
+    set_unsure(r, 999);
+    TEST_ASSERT_EQUAL(255, unsure(r));
+    outputs::SubtitleText t(2);
+    t.apply(r);
+    ASSERT_STR("x", t.text());  // the other bits change nothing
+}
+// Which part is settled: the rest is drawn paler, up to the moment it's final, also when no word changes then.
+static void test_settled_part() {
+    outputs::SubtitleText t(2);
+    auto sure = [&] {
+        size_t n = 99;
+        std::string all = t.text(&n);
+        return all.substr(0, n);
+    };
+    ASSERT_STR("", sure());
+    t.apply(res(RESULT_PARTIAL, "One."));
+    ASSERT_STR("", sure());
+    TEST_ASSERT_TRUE(t.apply(res(RESULT_FINAL, "One.")));  // the same words, now settled: a change to show
+    ASSERT_STR("One.", sure());
+    TEST_ASSERT_FALSE(t.apply(res(RESULT_FINAL, "")));
+    t.apply(res(RESULT_FINAL, "Two"));
+    t.apply(res(RESULT_PARTIAL, "more. Thr"));
+    ASSERT_STR("Two more.\nThr", t.text());
+    ASSERT_STR("Two", sure());
+    t.apply(res(RESULT_PARTIAL, "more. Three. Four"));
+    ASSERT_STR("", sure());  // only provisional sentences are left on screen
+}
+// While someone talks the next update is about a second away: however short the time, the line doesn't blink.
+static void test_stays_while_someone_talks() {
+    render::Style style;
+    style.linger_ms = 500;
+    int64_t now = 0;
+    std::string shown;
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
+                                   [&] { return now; });
+    screen.on_result(res(RESULT_FINAL, "One."));
+    screen.on_result(res(RESULT_PARTIAL, "Two"));
+    now = 1500;
+    screen.tick();
+    ASSERT_STR("One.\nTwo", shown);
+    screen.on_result(res(RESULT_FINAL, "Two."));
+    now = 2000;
+    screen.tick();
+    ASSERT_STR("Two.", shown);  // settled: its own time again
+}
 static void test_open_sentence_continued() {
     outputs::SubtitleText open(2);
     open.apply(res(RESULT_FINAL, "And so my fellow"));
@@ -77,7 +142,8 @@ static void test_linger() {
     style.linger_ms = 3000;
     int64_t now = 0;
     std::string shown;
-    outputs::OnScreenOutput screen([&](const std::string& s) { shown = s; }, [](bool) {}, style, [&] { return now; });
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
+                                   [&] { return now; });
     screen.on_result(res(RESULT_FINAL, "First. Second."));
     now = 2999;
     screen.tick();
@@ -147,7 +213,8 @@ static void test_stays_for_its_share() {
     style.linger_ms = render::LINGER_BY_SPEECH;
     int64_t now = 0;
     std::string shown;
-    outputs::OnScreenOutput screen([&](const std::string& s) { shown = s; }, [](bool) {}, style, [&] { return now; });
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
+                                   [&] { return now; });
     auto gone_at = [&](int64_t ms, const std::string& before, const std::string& after) {
         now = ms - 1;
         screen.tick();
@@ -251,7 +318,8 @@ static void test_proxy_and_observe() {
 }
 
 RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
-          RUN_TEST(test_open_sentence_continued); RUN_TEST(test_sentence_ends);
+          RUN_TEST(test_open_sentence_continued); RUN_TEST(test_long_partial_keeps_the_newest); RUN_TEST(test_unsure);
+          RUN_TEST(test_settled_part); RUN_TEST(test_stays_while_someone_talks); RUN_TEST(test_sentence_ends);
           RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_heard_time);
           RUN_TEST(test_stays_for_its_share); RUN_TEST(test_router); RUN_TEST(test_warns_only_on_failure);
           RUN_TEST(test_proxy_and_observe);)

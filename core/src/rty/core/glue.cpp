@@ -76,4 +76,17 @@ std::string drop_overlap(const std::string& previous, const std::string& next, i
     return next;
 }
 
+int changed(const std::string& before, const std::string& now) {
+    auto a = words(before), b = words(now);
+    if (b.empty()) return 0;
+    std::vector<size_t> row(b.size() + 1, 0);  // the longest common subsequence, as in alike()
+    for (auto& word : a)
+        for (size_t j = 0, diag = 0; j < b.size(); ++j) {
+            size_t up = row[j + 1];
+            row[j + 1] = word.key == b[j].key ? diag + 1 : std::max(up, row[j]);
+            diag = up;
+        }
+    return 1 + (int)(254 * (b.size() - row.back()) / b.size());
+}
+
 }  // namespace rty::text

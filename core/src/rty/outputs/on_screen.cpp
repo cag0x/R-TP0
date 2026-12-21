@@ -16,8 +16,8 @@ int64_t linger_time(const render::Style& style, int64_t heard_ms) {
     return std::clamp<int64_t>(heard_ms * style.linger_percent / 100, LINGER_SHORTEST_MS, LINGER_LONGEST_MS);
 }
 
-OnScreenOutput::OnScreenOutput(std::function<void(const std::string&)> show, std::function<void(bool)> set_visible,
-                               const render::Style& style, Clock now)
+OnScreenOutput::OnScreenOutput(std::function<void(const std::string&, size_t)> show,
+                               std::function<void(bool)> set_visible, const render::Style& style, Clock now)
     : text_(style.sentences),
       show_(std::move(show)),
       set_visible_(std::move(set_visible)),
@@ -35,15 +35,23 @@ bool OnScreenOutput::start() {
 
 void OnScreenOutput::on_result(const Result& r) {
     text_.set_keep(style_.sentences);
-    if (text_.apply(r)) show_(text_.text());
+    if (text_.apply(r)) show();
     last_change_ = now_();
 }
 
 void OnScreenOutput::tick() {
     int64_t linger = linger_time(style_, text_.oldest_heard_ms());
+    if (linger > 0 && text_.provisional())  // someone talks: the next update comes, so nothing goes just before it
+        linger = std::max<int64_t>(linger, LINGER_SHORTEST_MS);
     if (linger <= 0 || text_.empty() || now_() - last_change_ < linger) return;
-    if (text_.drop_oldest()) show_(text_.text());
+    if (text_.drop_oldest()) show();
     last_change_ = now_();  // the next sentence gets its own linger time
+}
+
+void OnScreenOutput::show() {
+    size_t settled = 0;
+    std::string text = text_.text(&settled);
+    show_(text, settled);
 }
 
 void OnScreenOutput::stop() { set_visible_(false); }

@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include "rty/core/lang.h"
+#include "rty/core/utf8.h"
 
 namespace rty::pipeline {
 
@@ -18,6 +20,7 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
         f.unit = unit;
         return f;
     };
+    const char* const clips = "Clips";
     plugins::SettingsPage page;
     page.title = "Listening";
     F method{"method",
@@ -44,15 +47,17 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
         num("min_level_db", "Ignore sound quieter than", d.min_level_db, -100, 0, "dBFS", "",
             "In dBFS: 0 is the loudest possible"),
         filter,
-        num("max_ms", "Longest clip", d.max_ms, 500, 30000, "ms", "Clips", "Speech longer than this is cut into parts"),
-        num("min_speech_ms", "Shortest speech", d.min_speech_ms, 0, 5000, "ms", "Clips",
+        num("max_ms", "Longest clip", d.max_ms, 500, 30000, "ms", clips, "Speech longer than this is cut into parts"),
+        num("min_speech_ms", "Shortest speech", d.min_speech_ms, 0, 5000, "ms", clips,
             "Shorter sounds are dropped as noise"),
-        num("backlog_ms", "Before speech", d.backlog_ms, 0, 5000, "ms", "Clips", "Sound kept before speech starts"),
-        num("post_ms", "After speech", d.post_ms, 0, 5000, "ms", "Clips", "Sound kept after speech ends"),
-        num("overlap_ms", "Overlap between clips", d.overlap_ms, 0, 3000, "ms", "Clips",
+        num("backlog_ms", "Before speech", d.backlog_ms, 0, 5000, "ms", clips, "Sound kept before speech starts"),
+        num("post_ms", "After speech", d.post_ms, 0, 5000, "ms", clips, "Sound kept after speech ends"),
+        num("overlap_ms", "Overlap between clips", d.overlap_ms, 0, 3000, "ms", clips,
             "So a word split between two clips isn't lost"),
-        num("min_clip_ms", "Pad short clips to", d.min_clip_ms, 0, 30000, "ms", "Clips",
+        num("min_clip_ms", "Pad short clips to", d.min_clip_ms, 0, 30000, "ms", clips,
             "Clips shorter than this get the sound just before them added, which helps the model; 0 turns it off"),
+        num("update_ms", narrow(lang::text("listening.update")).c_str(), d.update_ms, 0, 10000, "ms", clips,
+            narrow(lang::text("listening.update_about")).c_str()),
         method,
         num("cell_ms", "Cell width", d.cell_ms, 5, 100, "ms", "Detector (CFAR)",
             "The time each step of the background level covers"),
@@ -91,7 +96,8 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
                                     {"max_ms", &c.max_ms},
                                     {"min_speech_ms", &c.min_speech_ms},
                                     {"overlap_ms", &c.overlap_ms},
-                                    {"min_clip_ms", &c.min_clip_ms}})
+                                    {"min_clip_ms", &c.min_clip_ms},
+                                    {"update_ms", &c.update_ms}})
                 if (key == k) *field = v;
         }
         on_config(c);

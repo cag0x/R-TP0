@@ -20,7 +20,7 @@ on-screen = true
 vrchat-osc = false
 transcriber = false
 [listening]
-post_ms = 500
+post_ms = 1000
 )"},
     {"vrchat", R"([setup]
 name = VRChat
@@ -32,7 +32,7 @@ on-screen = true
 vrchat-osc = true
 transcriber = false
 [listening]
-post_ms = 500
+post_ms = 1000
 )"},
     {"meetings", R"([setup]
 name = Meetings and calls

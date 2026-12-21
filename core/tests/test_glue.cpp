@@ -27,6 +27,18 @@ static void test_misheard_last_word_skipped() {
 static void test_skip_needs_two_words() {
     ASSERT_STR("Signal decoded.", drop_overlap("Signal received", "Signal decoded."));
 }
+// How unsure a growing clip's text is (issue #16): how much of it is new since the update before.
+static void test_unsure_is_what_changed() {
+    rty::text::Gluer g;
+    TEST_ASSERT_EQUAL(255, g.unsure("We could take"));  // a clip's first update
+    TEST_ASSERT_EQUAL(1, g.unsure("we could, take"));   // the same but for case and punctuation
+    TEST_ASSERT_EQUAL(128, g.unsure("We could take the old road"));
+    TEST_ASSERT_EQUAL(0, g.unsure("..."));  // nothing to be unsure of
+    TEST_ASSERT_EQUAL(43, g.unsure("We should take the old road"));
+    TEST_ASSERT_EQUAL(255, g.unsure("Nobody knows"));
+    g.add("Nobody knows", false);
+    TEST_ASSERT_EQUAL(255, g.unsure("Nobody knows"));  // the next clip starts over
+}
 
 // Letters, not bytes (issue #221): kana all start with the same bytes, Cyrillic letters are two bytes each.
 static void test_letters_not_bytes() {
@@ -41,4 +53,5 @@ RTY_TESTS(RUN_TEST(test_drops_repeated_words); RUN_TEST(test_letters_not_bytes);
           RUN_TEST(test_all_repeated_empty); RUN_TEST(test_empty_previous); RUN_TEST(test_only_up_to_max_words);
           RUN_TEST(test_utf8_words_as_they_are); RUN_TEST(test_punctuation_tokens_skipped);
           RUN_TEST(test_alike_words_match); RUN_TEST(test_short_words_must_be_equal);
-          RUN_TEST(test_misheard_last_word_skipped); RUN_TEST(test_skip_needs_two_words);)
+          RUN_TEST(test_misheard_last_word_skipped); RUN_TEST(test_skip_needs_two_words);
+          RUN_TEST(test_unsure_is_what_changed);)

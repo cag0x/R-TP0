@@ -44,7 +44,8 @@ int64_t SubtitleText::new_audio(const Result& r) {
 }
 
 bool SubtitleText::apply(const Result& r) {
-    std::string before = text();
+    size_t settled_before = 0, settled = 0;
+    std::string before = text(&settled_before);
     if (r.flags & RESULT_CLEAR) {
         sentences_.clear();
         partial_.clear();
@@ -77,7 +78,7 @@ bool SubtitleText::apply(const Result& r) {
         partial_.clear();
         while ((int)sentences_.size() > keep_) sentences_.erase(sentences_.begin());
     }
-    return text() != before;
+    return text(&settled) != before || settled != settled_before;
 }
 
 bool SubtitleText::drop_oldest() {
@@ -91,12 +92,26 @@ bool SubtitleText::drop_oldest() {
     return true;
 }
 
-std::string SubtitleText::text() const {
-    std::string out;
-    // Every sentence on its own line(s) (user): a new one never re-wraps the lines above it.
-    for (size_t i = 0; i < sentences_.size(); ++i) out += (i > 0 ? "\n" : "") + sentences_[i].text;
+std::string SubtitleText::text(size_t* settled) const {
+    std::vector<std::pair<std::string, size_t>> lines;  // each with how much of it is settled
+    for (auto& s : sentences_) lines.push_back({s.text, s.text.size()});
     bool continues = !sentences_.empty() && sentences_.back().open && !paragraph_pending_;
-    if (!partial_.empty()) out += (out.empty() ? "" : continues ? " " : "\n") + partial_;
+    for (auto& piece : split_sentences(partial_)) {  // as it will be once settled
+        if (continues)
+            lines.back().first += " " + piece.first;
+        else
+            lines.push_back({piece.first, 0});
+        continues = false;
+    }
+    std::string out;
+    size_t sure = 0;
+    // Every sentence on its own line(s) (user): a new one never re-wraps the lines above it.
+    for (size_t i = lines.size() > (size_t)keep_ ? lines.size() - (size_t)keep_ : 0; i < lines.size(); ++i) {
+        if (!out.empty()) out += "\n";
+        if (lines[i].second) sure = out.size() + lines[i].second;
+        out += lines[i].first;
+    }
+    if (settled) *settled = sure;
     return out;
 }
 

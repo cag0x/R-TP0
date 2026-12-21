@@ -24,6 +24,7 @@ std::string result_json(const models::Result& r, uint64_t id) {
     if (id) j["id"] = id;
     for (auto& f : FLAGS)
         if (r.flags & f.first) j["flags"].push_back(f.second);
+    if (r.flags & models::RESULT_PARTIAL) j["unsure"] = models::unsure(r);
     return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
@@ -48,6 +49,7 @@ bool parse_reply(const std::string& line, const models::Result& base, uint64_t& 
                 if (!known) throw std::runtime_error("unknown flag " + name.dump());
             }
         }
+        models::set_unsure(out, out.flags & models::RESULT_PARTIAL ? j.value("unsure", models::unsure(base)) : 0);
         return true;
     } catch (const std::exception& e) {
         why = e.what();

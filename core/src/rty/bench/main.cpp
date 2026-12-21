@@ -12,13 +12,13 @@
 /// ```
 ///
 /// Each line has the clips and the timeline: [ms, the whole subtitle text] each time it changed, for the jank
-/// metrics (tools/baseline/jank.py).
+/// metrics (tools/baseline/jank.py); and the updates: [ms, the clip's start_ms, its text so far, models::unsure()].
 ///
 /// `--trace` writes `<dir>\<id>.trace.json` per file: the detector's every cell ([power dB, threshold dB, alarm]), the
 /// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
 ///
 /// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
-/// include the contention, and the wall time goes to stderr.
+/// include the contention (so fewer updates of growing clips; the final texts stay), and the wall time goes to stderr.
 /// `<page>` is a plugin's name or "listening". `--list` reads one file per line, or `<id>\t<file>`, or
 /// `<id>\t<file>\t<engine file>`: the detector hears the first file and the engine the second, cut at the same times
 /// (the same length; e.g. denoised audio for the detector only, issue #51). `--detector none` skips the detector: the
@@ -447,6 +447,13 @@ int wmain(int argc, wchar_t** argv) {
                 std::snprintf(ms, sizeof ms, "[%.1f,", s.ms);
                 timeline += (timeline.empty() ? "" : ",") + std::string(ms) + json(s.text) + "]";
             }
+            std::string updates;
+            for (auto& u : run.updates) {
+                char nums[64];
+                std::snprintf(nums, sizeof nums, "[%.1f,%lld,", u.ms, u.start_ms);
+                updates += (updates.empty() ? "" : ",") + std::string(nums) + json(u.text) + "," +
+                           std::to_string(u.unsure) + "]";
+            }
             if (!trace_dir.empty()) {
                 std::string name;  // the id as a file name
                 for (char ch : id) name += std::isalnum((unsigned char)ch) || ch == '-' || ch == '.' ? ch : '_';
@@ -475,9 +482,10 @@ int wmain(int argc, wchar_t** argv) {
             }
             std::lock_guard<std::mutex> lock(print);
             std::printf(
-                "{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s],\"timeline\":[%s]%s}\n",
+                "{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s],\"timeline\":[%s],"
+                "\"updates\":[%s]%s}\n",
                 json(id).c_str(), run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str(),
-                timeline.c_str(),
+                timeline.c_str(), updates.c_str(),
                 text_step.model.empty() ? "" : (",\"gpu_bytes\":" + std::to_string(gpu_bytes())).c_str());
             std::fflush(stdout);
         }

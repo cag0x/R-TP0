@@ -42,6 +42,16 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
     text::Gluer glue;
     std::string committed;  // the glued finals so far
     double now = 0;
+    double last_update = -1e9;  // the growing clip's, as in app::Pipeline
+    audio::Pace pace;
+    // The engine's audio for a clip: the same span of the other audio; past its end (the added silence), zeros.
+    auto for_engine = [&](const audio::Clip& c) {
+        std::vector<float> out = c.samples;
+        size_t from = (size_t)c.start_ms * audio::SAMPLE_RATE / 1000;
+        for (size_t i = 0; engine_audio && i < out.size(); ++i)
+            out[i] = from + i < engine_audio->size() ? (*engine_audio)[from + i] : 0.0f;
+        return out;
+    };
     const size_t block = audio::SAMPLE_RATE / 20;  // 50 ms, as the live loop takes it
     for (size_t at = 0; at < audio.size(); at += block) {
         size_t n = std::min(block, audio.size() - at);
@@ -49,14 +59,11 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
         std::vector<audio::Clip> clips;
         {
             trace::Scope scope(&marks, 0);
+            detector.shorten(!pace.live(config.update_ms));
             detector.feed(audio.data() + at, n, clips);
         }
         for (auto& c : clips) {
-            if (engine_audio) {  // the same span of the other audio; past its end (the added silence), zeros
-                size_t from = (size_t)c.start_ms * audio::SAMPLE_RATE / 1000;
-                for (size_t i = 0; i < c.samples.size(); ++i)
-                    c.samples[i] = from + i < engine_audio->size() ? (*engine_audio)[from + i] : 0.0f;
-            }
+            c.samples = for_engine(c);
             auto t0 = clock::now();
             std::vector<models::Result> results;
             {
@@ -67,6 +74,7 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
             r.compute_ms = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
             now += r.compute_ms;
             run.compute_ms += r.compute_ms;
+            pace.ran(r.compute_ms);
             r.start_ms = c.start_ms;
             r.end_ms = c.start_ms + (long long)(c.samples.size() * ms_per_sample);
             r.speech_end_ms = c.speech_end_ms;
@@ -85,6 +93,24 @@ OfflineRun run_offline(const std::vector<float>& samples, const audio::CfarConfi
                 run.timeline.push_back({now, shown});
             run.clips.push_back(std::move(r));
         }
+        const double heard = (at + n) * ms_per_sample;
+        const audio::Clip* c = pace.live(config.update_ms) ? detector.growing() : nullptr;
+        // Only when caught up: behind, the audio that already came goes first, and may end the clip.
+        if (!c || heard < last_update + pace.gap_ms(config.update_ms) || now > heard + block * ms_per_sample) continue;
+        auto so_far = for_engine(*c);
+        auto t0 = clock::now();
+        std::vector<models::Result> results;
+        engine.process(so_far.data(), so_far.size(), results);
+        const double took = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+        pace.ran(took);
+        now += took;
+        run.compute_ms += took;
+        last_update = heard;
+        std::string text = glue.preview(models::join_text(results), c->overlapped);
+        run.updates.push_back({now, c->start_ms, text, glue.unsure(text)});
+        std::string shown = committed + (committed.empty() || text.empty() ? "" : " ") + text;
+        if (run.timeline.empty() ? !shown.empty() : shown != run.timeline.back().text)
+            run.timeline.push_back({now, shown});
     }
     run.stats = cfar.stats();
     run.stats.in_clip = detector.in_clip();

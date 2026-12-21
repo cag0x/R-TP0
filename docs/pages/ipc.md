@@ -150,7 +150,10 @@ A result line:
 ```
 
 `flags` holds `partial`, `final`, `clear` and `paragraph` (see rty::models::ResultFlags); `confidence` is -1 if
-unknown; `id` only goes to a proxy. A proxy answers each result with a JSON line holding its `id`:
+unknown; `id` only goes to a proxy. While someone talks a `partial` result comes about every second, each in place of
+the one before; it also has `unsure`: 0 not known, else 1 to 255, how much the text changed since the previous update
+of the same clip (a moderate sign of what still changes, and not how sure the engine is). A proxy answers each result
+with a JSON line holding its `id`:
 
 - `{"id":1}` passes it on as it is;
 - `{"id":1,"text":"Hallo."}` passes it on changed: any field it gives replaces the result's, the rest stay;

@@ -129,6 +129,47 @@ RTY_APP_TEST(test_subtitle_style) {
     EXPECT("ok", "debug-log-has background_color = #10203080");
 }
 
+// Words that may still change are drawn paler until they are settled (issue #16), also when no word changes then.
+RTY_APP_TEST(test_provisional_words_are_paler) {
+    start_app("provisional");
+    auto drawn = [](const std::string& flags) {
+        EXPECT("ok", "result clear");
+        EXPECT("ok", "result " + flags + " The same words");
+        std::string png = tmp("app-provisional.png");
+        EXPECT("ok", "screenshot subtitle " + png);
+        TEST_ASSERT_TRUE(is_png(png));
+        return app_test::read_file(rty::widen(png));
+    };
+    std::string partial = drawn("partial"), settled = drawn("final");
+    TEST_ASSERT_TRUE_MESSAGE(partial != settled, "provisional words look like settled ones");
+    TEST_ASSERT_TRUE(settled == drawn("final"));  // the same text gives the same picture
+}
+
+// The message about a device that isn't there is no guess: it looks like settled words (issue #16).
+RTY_APP_TEST(test_waiting_message_isnt_paler) {
+    const std::wstring dir = app_test::build_dir() + L"\\tmp\\app-waiting", models = dir + L"-models";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    std::filesystem::create_directories(models);
+    TEST_ASSERT_TRUE(app_test::write_file(models + L"\\echo-tiny.bin", "x"));
+    TEST_ASSERT_TRUE(
+        app_test::write_file(dir + L"\\settings.ini", "[input]\nsource=Nothing here\nmodel=echo-tiny.bin\n"));
+    start_app("waiting", true, L"test-plugins", L"--debug --models-dir \"" + models + L"\"");
+    EXPECT("ok listen=true", "plugin-setting input listen true");
+    const std::string text = "Waiting for Nothing here...";
+    for (int i = 0; i < 100 && send("state").find(text) == std::string::npos; ++i) Sleep(50);
+    EXPECT_HAS("text=" + text, "state");
+    const std::string png = tmp("app-waiting.png");
+    EXPECT("ok", "screenshot subtitle " + png);
+    const std::string waiting = app_test::read_file(rty::widen(png));
+    EXPECT("ok listen=false", "plugin-setting input listen false");
+    EXPECT("ok", "text " + text);
+    EXPECT("ok", "screenshot subtitle " + png);
+    TEST_ASSERT_TRUE(is_png(png));
+    TEST_ASSERT_TRUE_MESSAGE(waiting == app_test::read_file(rty::widen(png)), "the message is drawn paler");
+}
+
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
 // page; in move mode the mouse over the subtitle highlights its frame, even with the borders off.
 RTY_APP_TEST(test_subtitle_borders) {

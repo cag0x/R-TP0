@@ -66,6 +66,13 @@ Hsl to_hsl(Hsv hsv);
 /// @return The same color in HSV.
 Hsv to_hsv(Hsl hsl);
 
+/// How well one color reads on another (WCAG 2): 1 for the same color, up to 21 for black on white. 4.5 is the least
+/// for text. Alpha doesn't count.
+/// @param a A color.
+/// @param b The other one.
+/// @return The contrast.
+double contrast(Rgba a, Rgba b);
+
 /// Reads "#RRGGBBAA", or "#RRGGBB" for opaque; case-insensitive.
 /// @param text The text.
 /// @param out Gets the color.
