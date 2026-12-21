@@ -158,3 +158,18 @@ RTY_APP_TEST(test_settings_are_kept) {
     EXPECT_HAS("echo-output 1.0 running", "outputs");
     EXPECT_LOG(R"(saved listening\.min_speech_ms "lots" ignored)");
 }
+
+// #162: an app that doesn't answer fails the test with the command's name and is ended, its log and threads kept.
+RTY_APP_TEST(test_a_frozen_app_is_noticed) {
+    start_app("frozen");
+    auto suspend = (LONG(NTAPI*)(HANDLE))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSuspendProcess");
+    TEST_ASSERT_EQUAL(0, suspend(app_test::g_proc.hProcess));
+    TEST_ASSERT_EQUAL_STRING("err no reply to `state` within 500 ms", send("state", 500).c_str());
+    TEST_ASSERT_NULL(app_test::g_proc.hProcess);
+    EXPECT("err no running instance", "ping");  // nothing waits for it any more
+    for (const char* kept : {".log", ".dmp"}) {
+        std::string file = app_test::tmp("hang-test_a_frozen_app_is_noticed") + kept;
+        TEST_ASSERT_TRUE_MESSAGE(std::filesystem::file_size(file) > 0, file.c_str());
+        std::filesystem::remove(file);  // CI would upload it as a real hang's
+    }
+}

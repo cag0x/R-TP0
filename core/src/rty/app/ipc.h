@@ -45,8 +45,10 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
 /// Client: sends one command to a running instance.
 /// @param line The command, without newline.
 /// @param reply Gets the reply line; "err the app closed the connection without a reply" if it closed without one.
+/// @param limit_ms How long to wait for the reply, which is then "err no reply to `<line>` within <n> ms"; 0: for ever
+///        (loading a model takes as long as it takes).
 /// @return False if no instance is listening (the connection was refused): not "err bad token" or a lost reply.
-bool ipc_send(const std::string& line, std::string& reply);
+bool ipc_send(const std::string& line, std::string& reply, int limit_ms = 0);
 
 /// Client: opens a connection to a running instance and sends the token and a first line, for a connection that
 /// stays open (`results listen`). The caller reads the replies and closes it (closesocket).

@@ -219,11 +219,12 @@ jobs:
           name: app-tests
           path: build
       - shell: bash
+        timeout-minutes: 30  # below the job's limit: that one cancels the job, and nothing would be uploaded
         run: |
           fail=0
           for dir in build/tests build/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
           exit $fail
-      - name: The app's log and the tests' screenshots, when a test failed
+      - name: The app's log and the tests' screenshots, when a test failed or the app hung
         if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -231,6 +232,7 @@ jobs:
           path: |
             ~/AppData/Local/R-TP0/run.log
             build/tmp/*.png
+            build/tmp/hang-*  # the log and the threads of an app that didn't answer
 
   # Stage 3: the cross-module tests (the core with plugins), once every module passed its own.
   cross-tests:
