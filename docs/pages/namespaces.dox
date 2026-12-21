@@ -16,6 +16,9 @@
 /// @namespace rty::download
 /// Model downloads, checked against their SHA-256.
 
+/// @namespace rty::graphs
+/// Graphs over time: what one shows, and the plotter that draws it.
+
 /// @namespace rty::hotkey
 /// Global shortcuts and their text form, like "Ctrl+Alt+U".
 
