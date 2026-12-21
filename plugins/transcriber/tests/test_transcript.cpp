@@ -192,10 +192,36 @@ static void test_text_template() {
     ASSERT_STR(".txt", transcriber::template_extension("plain.j2"));
 }
 
+// Recording stopped in mid-talk (issue #16): the clip's text comes later, and only what was said before counts.
+static void test_cut_at_the_stop() {
+    Transcript t;
+    t.start(1000);
+    TEST_ASSERT_TRUE(t.on_result(final_at("Before.", 0, 2000), 3000));
+    TEST_ASSERT_TRUE(t.on_result(
+        final_at("I said this one in time. This one was going on. And this came after it.", 2000, 14000), 0));
+    TEST_ASSERT_EQUAL(14000, t.cues()[1].end_ms);
+    Transcript all = t, none = t;
+    ASSERT_STR("And this came after it.", t.cut(1000 + 8000));
+    TEST_ASSERT_EQUAL(2, t.cues().size());
+    ASSERT_STR("I said this one in time. This one was going on.", t.cues()[1].text);
+    TEST_ASSERT_INT_WITHIN(1500, 10000, t.cues()[1].end_ms);
+    ASSERT_STR("", all.cut(1000 + 14000));
+    TEST_ASSERT_EQUAL(14000, all.cues()[1].end_ms);
+    ASSERT_STR("I said this one in time. This one was going on. And this came after it.", none.cut(1000 + 2000));
+    TEST_ASSERT_EQUAL(1, none.cues().size());  // the lines that were there stay
+    ASSERT_STR("", none.cut(1000 + 2000));
+    ASSERT_STR("", Transcript().cut(0));
+    Transcript japanese;  // no spaces between sentences
+    japanese.start(0);
+    TEST_ASSERT_TRUE(japanese.on_result(final_at("これは最初の文です。これは次の文です。", 0, 10000), 10000));
+    ASSERT_STR("これは次の文です。", japanese.cut(4000));
+    ASSERT_STR("これは最初の文です。", japanese.cues()[0].text);
+}
+
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_saving_that_starts_mid_sentence);
           RUN_TEST(test_later_cues_keep_the_streams_spacing); RUN_TEST(test_overlapping_clips_dont_overlap_cues);
           RUN_TEST(test_restarted_stream_is_placed_by_the_clock); RUN_TEST(test_only_final_text_counts);
-          RUN_TEST(test_sentence_ends); RUN_TEST(test_other_scripts);
+          RUN_TEST(test_cut_at_the_stop); RUN_TEST(test_sentence_ends); RUN_TEST(test_other_scripts);
           RUN_TEST(test_long_sentences_are_cut_between_words); RUN_TEST(test_lines_too_short_to_read_stay_together);
           RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass); RUN_TEST(test_rst); RUN_TEST(test_docx);
           RUN_TEST(test_text_template);)

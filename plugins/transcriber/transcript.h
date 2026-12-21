@@ -33,6 +33,11 @@ public:
     /// @param now_ms The clock now.
     /// @return True if a cue was added.
     bool on_result(const models::Result& r, int64_t now_ms);
+    /// Takes what was said after a moment off the last cue, sentence by sentence (split_sentences()); a sentence going
+    /// on at that moment stays. A cue wholly after it goes.
+    /// @param now_ms The moment, on the clock.
+    /// @return The text taken off, "" if none.
+    std::string cut(int64_t now_ms);
     /// The cues so far.
     /// @return Oldest first.
     const std::vector<Cue>& cues() const { return cues_; }

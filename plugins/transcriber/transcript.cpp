@@ -210,6 +210,24 @@ std::vector<Cue> split_sentences(const std::vector<Cue>& cues) {
     return out;
 }
 
+std::string Transcript::cut(int64_t now_ms) {
+    const int64_t at = now_ms - start_;
+    if (cues_.empty() || cues_.back().end_ms <= at) return "";
+    Cue& c = cues_.back();
+    size_t keep = 0;
+    int64_t end = 0;
+    for (auto& line : split_sentences({c})) {
+        if (line.start_ms >= at) break;
+        keep = c.text.find(line.text, keep) + line.text.size();
+        end = line.end_ms;
+    }
+    std::string rest = one_line(c.text.substr(keep));
+    c.text.resize(keep);
+    c.end_ms = end;
+    if (!keep) cues_.pop_back();
+    return rest;
+}
+
 std::string timestamp(int64_t ms, char decimal) {
     char out[32];
     snprintf(out, sizeof out, "%02lld:%02lld:%02lld%c%03lld", (long long)(ms / 3600000), (long long)(ms / 60000 % 60),

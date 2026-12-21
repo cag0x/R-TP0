@@ -4,9 +4,14 @@
 #include <regex>
 #include <sstream>
 #include "app_test.h"
+#include "rty/app/ipc.h"
 #include "rty/core/audio_file.h"
 #include "talk.h"
 
+using ::ipc_close;
+using ::ipc_open;
+using ::ipc_read;
+using ::ipc_write;
 using app_test::send;
 using app_test::start_app;
 using app_test::tmp;
@@ -123,4 +128,46 @@ RTY_APP_TEST(test_live_times) {
     auto later = srt_of_live("transcripts-live-later", wav, 4);          // 16 s into the stream
     TEST_ASSERT_LESS_THAN(8000, later[1].first);                         // near the start of its own recording
     EXPECT_HAS("ok running=0", "live stop");
+}
+
+// Recording is turned off in mid-talk (issue #16): the clip's text comes later. What was said before is added to the
+// files, what came after isn't, and a recording started meanwhile gets the rest.
+RTY_APP_TEST(test_stopped_in_mid_talk) {
+    start_app("transcriber-late", false, L"plugins");
+    const std::string first = tmp("transcripts-late-1"), second = tmp("transcripts-late-2");
+    std::error_code ec;
+    for (auto& dir : {first, second}) std::filesystem::remove_all(rty::widen(dir), ec);
+    EXPECT("ok transcriber running", "output transcriber on");
+    std::string line;
+    uintptr_t proxy = ipc_open("results proxy 5000");  // gives the results the times they'd have when heard
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    int id = 0;
+    auto heard = [&](const std::string& text, int start, int end) {
+        EXPECT("ok", "result final " + text);
+        TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+        ipc_write(proxy, "{\"id\":" + std::to_string(++id) + ",\"start_ms\":" + std::to_string(start) +
+                             ",\"end_ms\":" + std::to_string(end) + "}");
+    };
+    auto becomes = [](const std::string& dir, const std::string& want) {
+        std::string is;
+        for (int i = 0; i < 100 && (is = read_file(dir, ".txt")) != want; ++i) Sleep(50);
+        ASSERT_STR(want, is);
+    };
+    EXPECT("ok folder=" + first, "plugin-setting transcriber folder " + first);
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    heard("Settled.", 0, 100);
+    becomes(first, "Settled.\n");
+    EXPECT("ok recording=false", "plugin-setting transcriber recording false");
+    EXPECT("ok folder=" + second, "plugin-setting transcriber folder " + second);
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    heard("This one was going on at the stop. This one came long after it.", 100, 20000);
+    becomes(first, "Settled.\nThis one was going on at the stop.\n");
+    becomes(second, "This one came long after it.\n");
+    EXPECT("ok recording=false", "plugin-setting transcriber recording false");
+    heard("Nobody wanted this in a file.", 60000, 65000);  // a clip from after the stop
+    heard("Nor this.", 65000, 66000);
+    ipc_close(proxy);
+    Sleep(300);
+    becomes(first, "Settled.\nThis one was going on at the stop.\n");
+    becomes(second, "This one came long after it.\n");
 }
