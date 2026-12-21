@@ -14,6 +14,7 @@
 #include "rty/app/ipc.h"
 #include "rty/app/ipc_results.h"
 #include "rty/core/logging.h"
+#include "rty/core/place.h"
 #include "rty/core/render.h"
 #include "rty/app/crash.h"
 #include "rty/app/pipeline.h"
@@ -1171,64 +1172,48 @@ static rty::render::Image g_anchor_image;  ///< what it shows
 static std::string g_anchor_drawn;         ///< the monitor and lines it was drawn for: a drag redraws only on a change
 static const char* const PART_NAMES[] = {"start", "center", "end"};  ///< anchors::Part, for IPC
 
-/// The monitor a rectangle's center is on, or the nearest one.
-/// @param r The rectangle, in screen pixels.
-/// @return The monitor's info.
-static MONITORINFOEXW monitor_of(const RECT& r) {
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof mi;
-    GetMonitorInfoW(MonitorFromPoint({(r.left + r.right) / 2, (r.top + r.bottom) / 2}, MONITOR_DEFAULTTONEAREST), &mi);
-    return mi;
-}
+/// Windows' rectangle as rty::place's.
+/// @param r The rectangle.
+/// @return The same one.
+static rty::place::Rect plain(const RECT& r) { return {(int)r.left, (int)r.top, (int)r.right, (int)r.bottom}; }
 
-/// The monitor a saved place was on, by its device name; the primary monitor if it's gone.
-/// @param name Its device name, e.g. `\\.\DISPLAY2`.
-/// @return Its rectangle.
-static RECT monitor_named(const std::wstring& name) {
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof mi;
-    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
-    std::pair<const std::wstring*, RECT> found{&name, mi.rcMonitor};
+/// The monitors there are now.
+/// @return At least one: with none reported, the size Windows gives for the main screen.
+static std::vector<rty::place::Screen> screens() {
+    std::vector<rty::place::Screen> all;
     EnumDisplayMonitors(
         nullptr, nullptr,
         [](HMONITOR mon, HDC, LPRECT, LPARAM lp) -> BOOL {
-            auto* f = (std::pair<const std::wstring*, RECT>*)lp;
-            MONITORINFOEXW info{};
-            info.cbSize = sizeof info;
-            if (!GetMonitorInfoW(mon, &info) || *f->first != info.szDevice) return TRUE;
-            f->second = info.rcMonitor;
-            return FALSE;
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof mi;
+            if (GetMonitorInfoW(mon, &mi))
+                ((std::vector<rty::place::Screen>*)lp)
+                    ->push_back({narrow(mi.szDevice), plain(mi.rcMonitor), plain(mi.rcWork),
+                                 (mi.dwFlags & MONITORINFOF_PRIMARY) != 0});
+            return TRUE;
         },
-        (LPARAM)&found);
-    return found.second;
+        (LPARAM)&all);
+    if (all.empty()) {
+        rty::place::Rect r{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        all.push_back({"", r, r, true});
+    }
+    return all;
 }
 
-/// The subtitle's anchors along both axes.
-struct Snap {
-    rty::anchors::Anchor x;  ///< on a vertical line
-    rty::anchors::Anchor y;  ///< on a horizontal line
-};
-
-/// The lines a rectangle is on, or within reach of, on a monitor.
-/// @param r The subtitle's rectangle.
-/// @param m The monitor's rectangle.
-/// @param reach How far a part snaps from; 0: only parts on a line.
-/// @return Its anchors.
-static Snap anchors_of(const RECT& r, const RECT& m, int reach) {
-    auto lines = rty::anchors::lines(m.right - m.left, m.bottom - m.top);
-    return {rty::anchors::nearest(r.left, r.right - r.left, m.left, m.right - m.left, lines.x, reach),
-            rty::anchors::nearest(r.top, r.bottom - r.top, m.top, m.bottom - m.top, lines.y, reach)};
-}
+/// The monitor a rectangle's center is on, or the nearest one.
+/// @param r The rectangle, in screen pixels.
+/// @return The monitor.
+static rty::place::Screen monitor_of(const RECT& r) { return rty::place::screen_of(screens(), plain(r)); }
 
 /// Shows a monitor's anchor lines below the subtitle, the ones it's on highlighted.
 /// @param subtitle The subtitle window.
-/// @param mi The monitor.
+/// @param screen The monitor.
 /// @param s The subtitle's anchors.
-static void show_anchors(HWND subtitle, const MONITORINFOEXW& mi, const Snap& s) {
-    const RECT& m = mi.rcMonitor;
-    int w = m.right - m.left, h = m.bottom - m.top;
+static void show_anchors(HWND subtitle, const rty::place::Screen& screen, const rty::place::Snap& s) {
+    const rty::place::Rect& m = screen.area;
+    int w = m.width(), h = m.height();
     double on_x = s.x.set ? s.x.line : -1, on_y = s.y.set ? s.y.line : -1;
-    std::string key = narrow(mi.szDevice) + " " + std::to_string(on_x) + " " + std::to_string(on_y);
+    std::string key = screen.name + " " + std::to_string(on_x) + " " + std::to_string(on_y);
     if (key == g_anchor_drawn) return;
     if (!g_anchor_window)  // click-through, never activated
         g_anchor_window =
@@ -1255,13 +1240,13 @@ static void hide_anchors() {
 /// @param r Where the drag would put it; moved onto the lines it snaps to.
 /// @param free True to not snap (Alt held).
 static void drag(HWND hwnd, RECT& r, bool free) {
-    MONITORINFOEXW mi = monitor_of(r);
-    Snap s{};
+    rty::place::Screen screen = monitor_of(r);
+    rty::place::Snap s{};
     if (!free) {
-        s = anchors_of(r, mi.rcMonitor, MulDiv(SNAP_REACH, (int)GetDpiForWindow(hwnd), 96));
+        s = rty::place::anchors_of(plain(r), screen.area, MulDiv(SNAP_REACH, (int)GetDpiForWindow(hwnd), 96));
         OffsetRect(&r, s.x.set ? s.x.delta : 0, s.y.set ? s.y.delta : 0);
     }
-    show_anchors(hwnd, mi, s);
+    show_anchors(hwnd, screen, s);
 }
 
 /// One step of a move, from where the mouse really is (greta, after 0.1.0's report that a snapped subtitle wouldn't
@@ -1277,86 +1262,12 @@ static void move_step(HWND hwnd, RECT& r, POINT cursor, bool free) {
     drag(hwnd, r, free);
 }
 
-/// The subtitle's first place: centered on the main screen, 60 % of its width, its top at 3/4 of its height.
-/// @return The window's rectangle; its height is rty::app::px(DEFAULT_HEIGHT) until the text sets it.
-static RECT default_place() {
-    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), w = sw * 6 / 10;
-    return {(sw - w) / 2, sh * 3 / 4, (sw - w) / 2 + w, sh * 3 / 4 + rty::app::px(DEFAULT_HEIGHT)};
-}
-
-/// The subtitle's place: [subtitle] x, y (its top left) and width, saved when a move ends. An axis on an anchor line
-/// (anchor_x, anchor_y: the line and the offset from it, on the monitor named by monitor, else the primary one) is
-/// placed from the line, so it keeps its place when the resolution or monitor changes. A saved place on no monitor
-/// now (one was unplugged, or the layout changed) falls back to the default: centered, its top at 3/4 of the screen.
-/// @param settings The settings file.
-/// @return The window's rectangle; its height is rty::app::px(DEFAULT_HEIGHT) until the text sets it.
-static RECT subtitle_place(const rty::settings::Store& settings) {
-    RECT place = default_place();
-    long v[3];
-    const char* keys[] = {"x", "y", "width"};
-    for (int i = 0; i < 3; ++i) {
-        std::string t = settings.get("subtitle", keys[i], "");
-        char* end = nullptr;
-        v[i] = std::strtol(t.c_str(), &end, 10);
-        if (t.empty() || *end) return place;
-    }
-    std::string ax = settings.get("subtitle", "anchor_x", ""), ay = settings.get("subtitle", "anchor_y", "");
-    if (!ax.empty() || !ay.empty()) {
-        RECT m = monitor_named(widen(settings.get("subtitle", "monitor", "")));
-        double line;
-        int offset;
-        if (rty::anchors::parse(ax, line, offset)) v[0] = rty::anchors::pixel(line, m.left, m.right - m.left) + offset;
-        if (rty::anchors::parse(ay, line, offset)) v[1] = rty::anchors::pixel(line, m.top, m.bottom - m.top) + offset;
-    }
-    RECT saved{v[0], v[1], v[0] + v[2], v[1] + rty::app::px(DEFAULT_HEIGHT)};
-    if (v[2] >= rty::app::px(MIN_WIDTH) && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) return saved;
-    LOG_WARN(g_log, "saved subtitle place %ld,%ld width %ld is off every screen: back to the default", v[0], v[1],
-             v[2]);
-    return place;
-}
-
-/// A place saved before the app was DPI aware (issue #77) is in pixels at 100 % (Windows scaled the app): scales it
-/// once to real pixels, so the subtitle doesn't jump after the update.
-/// @param settings The settings, [subtitle].
-static void migrate_place(rty::settings::Store& settings) {
-    if (!settings.has("subtitle", "x") || settings.get("subtitle", "units", "") == "screen") return;
-    double scale = rty::app::px(1000) / 1000.0;
-    for (const char* key : {"x", "y", "width"}) {
-        long v = std::strtol(settings.get("subtitle", key, "0").c_str(), nullptr, 10);
-        settings.set("subtitle", key, std::to_string(std::lround(v * scale)));
-    }
-    for (const char* key : {"anchor_x", "anchor_y"}) {
-        double line;
-        int offset;
-        if (rty::anchors::parse(settings.get("subtitle", key, ""), line, offset))
-            settings.set("subtitle", key, rty::anchors::format(line, (int)std::lround(offset * scale)));
-    }
-    settings.set("subtitle", "units", "screen");
-    LOG_INFO(g_log, "the saved subtitle place was scaled by %.2f to real pixels", scale);
-}
-
 /// Saves the subtitle's place to [subtitle] after a move or resize.
 /// @param hwnd The subtitle window.
 static void save_place(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
-    g_settings->set("subtitle", "x", std::to_string(r.left));
-    g_settings->set("subtitle", "y", std::to_string(r.top));
-    g_settings->set("subtitle", "width", std::to_string(r.right - r.left));
-    MONITORINFOEXW mi = monitor_of(r);  // an axis on a line keeps its place from the line
-    const RECT& m = mi.rcMonitor;
-    Snap s = anchors_of(r, m, 0);
-    g_settings->set(
-        "subtitle", "anchor_x",
-        s.x.set ? rty::anchors::format(s.x.line, r.left - rty::anchors::pixel(s.x.line, m.left, m.right - m.left))
-                : "");
-    g_settings->set(
-        "subtitle", "anchor_y",
-        s.y.set ? rty::anchors::format(s.y.line, r.top - rty::anchors::pixel(s.y.line, m.top, m.bottom - m.top)) : "");
-    g_settings->set("subtitle", "monitor", narrow(mi.szDevice));
-    g_settings->set("subtitle", "units", "screen");  // real pixels: see migrate_place
-    LOG_INFO(g_log, "subtitle placed at %ld,%ld, width %ld, anchors x '%s' y '%s'", r.left, r.top, r.right - r.left,
-             g_settings->get("subtitle", "anchor_x", "").c_str(), g_settings->get("subtitle", "anchor_y", "").c_str());
+    rty::place::save(*g_settings, screens(), plain(r), g_log);
 }
 
 // Centered under the subtitle, or above it when there's no room below on its screen.
@@ -1379,7 +1290,7 @@ static void place_move_bar(HWND hwnd) {
     g_bar_image = image;
     RECT r;
     GetWindowRect(hwnd, &r);
-    RECT work = monitor_of(r).rcWork;
+    rty::place::Rect work = monitor_of(r).work;
     int gap = rty::app::px(8), x = (r.left + r.right - image.width) / 2, y = r.bottom + gap;
     if (y + image.height > work.bottom) y = r.top - gap - image.height;
     show_image(g_move_bar, {x, y}, image);
@@ -1439,13 +1350,14 @@ static void stop_moving(HWND hwnd, bool keep) {
     LOG_INFO(g_log, "move mode ended: %s", keep ? "done" : "cancelled");
 }
 
-/// Puts the subtitle back at its first place (default_place()). In move mode Done keeps it and Esc undoes it;
+/// Puts the subtitle back at its first place (rty::place::first()). In move mode Done keeps it and Esc undoes it;
 /// otherwise (the Subtitles page's Reset) it's saved at once.
 /// @param hwnd The subtitle window.
 static void reset_place(HWND hwnd) {
-    RECT d = default_place(), r;
+    rty::place::Rect d = rty::place::first(screens(), rty::app::px(DEFAULT_HEIGHT));
+    RECT r;
     GetWindowRect(hwnd, &r);
-    SetWindowPos(hwnd, nullptr, d.left, d.top, d.right - d.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(hwnd, nullptr, d.left, d.top, d.width(), r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
     if (!g_moving) save_place(hwnd);
     touched_moving(hwnd);
     LOG_INFO(g_log, "subtitle back at its first place");
@@ -1487,7 +1399,7 @@ static RECT row_rect(HWND hwnd) {
     int size = rty::app::px(rty::render::BUTTON_SIZE), gap = rty::app::px(rty::render::BUTTON_GAP),
         away = rty::app::px(8), width = BUTTON_COUNT * (size + gap) - gap;
     RECT row{box.right + away, box.top, box.right + away + width, box.top + size};
-    if (row.right > monitor_of(box).rcMonitor.right) OffsetRect(&row, box.left - away - row.right, 0);
+    if (row.right > monitor_of(box).area.right) OffsetRect(&row, box.left - away - row.right, 0);
     if (!IsWindowVisible(hwnd)) row.left = row.right - size;  // the eye is the last
     return row;
 }
@@ -1839,7 +1751,7 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
                   g_hot >= 0 ? BUTTON_NAMES[g_hot] : "-",
                   row_rect(hwnd).left >= box_rect(hwnd).right ? "right" : "left", ex & WS_EX_TRANSPARENT ? 1 : 0,
                   no_activate ? 1 : 0, g_image.box_left, g_image.box_right, g_move_keys ? 1 : 0);
-    Snap s = anchors_of(r, monitor_of(r).rcMonitor, 0);
+    rty::place::Snap s = rty::place::anchors_of(plain(r), monitor_of(r).area, 0);
     auto name = [](const rty::anchors::Anchor& a) {
         return a.set ? std::to_string(a.line).substr(0, 6) + ":" + PART_NAMES[(int)a.part] : std::string("free");
     };
@@ -2737,7 +2649,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (std::wstring(argv[i]) == L"--lang")
             rty::lang::set_language(narrow(argv[i + 1]), settings_dir + L"\\languages\\" + argv[i + 1] + L".ini",
                                     lang_why);
-    migrate_place(settings);
+    rty::place::migrate(settings, rty::app::px(1000) / 1000.0, g_log);
     // First start: a new user must learn how to reach the settings (issue #68); on the pill once the window is up.
     std::string start_hint = first_start
                                  ? "R-TP0 is running. Press " +
@@ -2771,11 +2683,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     RegisterClassW(&row);
 
     // Subtitle box: where the user left it; it grows downward.
-    RECT place = subtitle_place(settings);
+    rty::place::Rect place =
+        rty::place::load(settings, screens(), rty::app::px(MIN_WIDTH), rty::app::px(DEFAULT_HEIGHT), g_log);
     // Never activated, and click-through until the mouse is where it acts (follow_pointer).
     HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                                wc.lpszClassName, L"R-TP0", WS_POPUP, place.left, place.top, place.right - place.left,
-                                place.bottom - place.top, nullptr, nullptr, inst, nullptr);
+                                wc.lpszClassName, L"R-TP0", WS_POPUP, place.left, place.top, place.width(),
+                                place.height(), nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
     // The buttons on its corner: owned, so above it; never activated; click-through until shown under the cursor.
     g_row = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,

@@ -180,7 +180,7 @@ RTY_APP_TEST(test_subtitle_buttons) {
     EXPECT("ok", "subtitle hover");
     wait_subtitle("buttons=shown hot=- side=right");
     EXPECT("ok", "screenshot inplace " + tmp("buttons-long-in-place.png"));
-    int screen = 2 * x + w;  // default_place(): 60 % of the screen's width, centered
+    int screen = 2 * x + w;  // rty::place::first(): 60 % of the screen's width, centered
     EXPECT_HAS("width=640", "subtitle place " + std::to_string(screen - 640) + " 200 640");
     EXPECT_HAS("side=left", "subtitle");
     EXPECT("ok", "screenshot inplace " + tmp("buttons-left-in-place.png"));
