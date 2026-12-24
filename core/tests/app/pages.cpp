@@ -132,8 +132,8 @@ RTY_APP_TEST(test_plugin_settings_page) {
     EXPECT("ok", "result final hello from the app");
     EXPECT("ok", "debug-log-has hi there: got");
     EXPECT("ok", "result final set-field mood happy");  // the plugin sets its own field (Host::set_field)
-    std::string mood;
-    for (int i = 0; i < 40 && (mood = send("plugin-setting echo-output mood")) != "ok mood=happy"; ++i) Sleep(50);
+    std::string mood = app_test::wait_reply(
+        "plugin-setting echo-output mood", [](const std::string& m) { return m == "ok mood=happy"; }, 2000);
     TEST_ASSERT_EQUAL_STRING("ok mood=happy", mood.c_str());
     EXPECT("ok", "debug-log-has on_change mood = happy");
     // The folder/file dialogs run on their own single-threaded COM thread; the main thread must stay out of that mode,
@@ -266,8 +266,6 @@ RTY_APP_TEST(test_advanced_and_about) {
     EXPECT("ok advanced=off", "advanced listening off");
     EXPECT("err input has no advanced settings", "advanced input");
     EXPECT("ok settings=visible", "settings show");
-    EXPECT("ok page=about and help", "settings-page about and help");
-    EXPECT("ok", "screenshot settings " + tmp("app-about.png"));
     EXPECT("ok page=listening", "settings-page listening");
     EXPECT("ok", "screenshot settings " + tmp("app-listening-basic.png"));
     EXPECT("ok advanced=on", "advanced listening on");
@@ -321,10 +319,10 @@ RTY_APP_TEST(test_about_page) {
 
     // Report a problem's URL: the bug form filled in by field id, percent-encoded, Copy details' text as Details.
     std::string url = send("report url \"It stopped & came back\"");
-    EXPECT_HAS(
-        "ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=It%20stopped%20%26%20came%20back"
-        "&version=" RTY_VERSION "&what=It%20stopped%20%26%20came%20back&details=R-TP0%20" RTY_VERSION,
-        "report url \"It stopped & came back\"");
+    const char* want =
+        "ok https://github.com/cag0x/R-TP0/issues/new?template=bug.yml&title=It%20stopped%20%26%20came"
+        "%20back&version=" RTY_VERSION "&what=It%20stopped%20%26%20came%20back&details=R-TP0%20" RTY_VERSION;
+    TEST_ASSERT_TRUE_MESSAGE(url.find(want) != std::string::npos, url.c_str());
     TEST_ASSERT_TRUE_MESSAGE(url.find("%3A%5C") == std::string::npos, "no Windows path in the report");
     TEST_ASSERT_TRUE_MESSAGE(url.find("input.source") == std::string::npos, "no device in the report");
     TEST_ASSERT_TRUE_MESSAGE(url.size() < 6200, "under the length cap");
@@ -361,7 +359,6 @@ RTY_APP_TEST(test_about_page) {
         "| Copied, all of it. Now press Continue on GitHub and replace the text under \"What happened\" with it.:",
         "report copy");
     EXPECT("ok", "screenshot report " + tmp("app-report-copied.png"));
-    EXPECT("ok", "screenshot report " + tmp("app-report.png"));
     EXPECT("ok visible=0", "report close");
     EXPECT("ok", "tray menu report");  // the tray's entry opens it too
     EXPECT_HAS("ok visible=1 continue=off", "report");

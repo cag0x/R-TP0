@@ -130,10 +130,10 @@ RTY_APP_TEST(test_enter_presses_a_button) {
     };
     const char* key = "";
     auto becomes = [&](const std::string& command, const std::string& want) {
-        std::string got;
-        for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < 2000; Sleep(5))
-            if ((got = send(command)).rfind(want, 0) == 0) return;
-        TEST_FAIL_MESSAGE((std::string(key) + ", " + command + ": " + got + ", not " + want).c_str());
+        std::string got =
+            app_test::wait_reply(command, [&](const std::string& g) { return g.rfind(want, 0) == 0; }, 2000);
+        if (got.rfind(want, 0) != 0)
+            TEST_FAIL_MESSAGE((std::string(key) + ", " + command + ": " + got + ", not " + want).c_str());
     };
     for (UINT vk : {VK_SPACE, VK_RETURN}) {
         key = vk == VK_SPACE ? "Space" : "Enter";
@@ -162,9 +162,8 @@ RTY_APP_TEST(test_enter_presses_a_button) {
     SendMessageW(details, BM_CLICK, 0, 0);
     EXPECT_HAS("details: No file was found.", "page home");
     PostMessageW(details, WM_KEYDOWN, VK_RETURN, 1);
-    std::string rows;
-    for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < 2000; Sleep(5))
-        if ((rows = send("page home")).find("details: No file") == std::string::npos) break;
+    std::string rows = app_test::wait_reply(
+        "page home", [](const std::string& r) { return r.find("details: No file") == std::string::npos; }, 2000);
     TEST_ASSERT_TRUE_MESSAGE(rows.find("details: No file") == std::string::npos, rows.c_str());
 }
 

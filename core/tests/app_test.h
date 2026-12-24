@@ -90,6 +90,20 @@ inline std::string send(const std::string& line, int limit_ms = REPLY_LIMIT_MS) 
     return reply;
 }
 
+// Sends a command again and again until its reply passes ok, for ms at most; returns the last reply.
+template <class Ok>
+std::string wait_reply(const std::string& command, Ok ok, int ms) {
+    ULONGLONG end = GetTickCount64() + ms;
+    std::string got;
+    while (!ok(got = send(command)) && GetTickCount64() < end) Sleep(20);
+    return got;
+}
+
+// wait_reply() until the reply contains text.
+inline std::string wait_reply_has(const std::string& command, const std::string& text, int ms) {
+    return wait_reply(command, [&](const std::string& got) { return got.find(text) != std::string::npos; }, ms);
+}
+
 // Runs the app, on port() unless args name a port, in English unless they name a language; returns its exit code if it
 // ends within ms, else STILL_ACTIVE (it's then the running app).
 inline DWORD launch(const std::wstring& args, DWORD ms) {
