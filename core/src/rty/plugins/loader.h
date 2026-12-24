@@ -18,12 +18,22 @@ namespace rty::plugins {
 /// @addtogroup host
 /// @{
 
+/// Why a plugin was rejected, for the app's own words about it.
+enum class LoadError {
+    None,          ///< it wasn't
+    NotAPlugin,    ///< a DLL, but no R-TP0 plugin
+    OtherVersion,  ///< built for another plugin ABI or with another compiler
+    Twice,         ///< a plugin of its name is loaded already
+    Other,         ///< anything else, such as a file that can't be loaded
+};
+
 /// A plugin DLL found by Loader::load_dir: loaded and checked, or rejected and why.
 struct Plugin {
-    std::wstring path;           ///< the DLL
-    std::string name;            ///< from its Info, or the file name if it was rejected
-    const Info* info = nullptr;  ///< nullptr: rejected
-    std::string error;           ///< why it was rejected
+    std::wstring path;                   ///< the DLL
+    std::string name;                    ///< from its Info, or the file name if it was rejected
+    const Info* info = nullptr;          ///< nullptr: rejected
+    std::string error;                   ///< why it was rejected, in technical words
+    LoadError reason = LoadError::None;  ///< the same, for the app's own words
     /// The loaded DLL; nullptr when rejected.
     HMODULE dll = nullptr;
 };

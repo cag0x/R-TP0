@@ -39,8 +39,9 @@ void Loader::load(const std::wstring& path) {
     Plugin p;
     p.path = path;
     p.name = narrow(std::filesystem::path(path).filename());
-    auto reject = [&](const std::string& why) {
+    auto reject = [&](LoadError reason, const std::string& why) {
         p.error = why;
+        p.reason = reason;
         if (p.dll) FreeLibrary(p.dll);
         p.dll = nullptr;
         p.info = nullptr;
@@ -56,22 +57,25 @@ void Loader::load(const std::wstring& path) {
     DWORD load_error = GetLastError();
     SetThreadErrorMode(old_mode, nullptr);
     if (!p.dll)
-        return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) +
-                      ")");
+        return reject(LoadError::Other, "can't load it (Windows error " + std::to_string(load_error) + ": " +
+                                            error_text(load_error) + ")");
     auto info_fn = (InfoFunction)(void*)GetProcAddress(p.dll, INFO_EXPORT);
-    if (!info_fn) return reject("not an R-TP0 plugin (no rty_plugin_info export)");
+    if (!info_fn) return reject(LoadError::NotAPlugin, "not an R-TP0 plugin (no rty_plugin_info export)");
     const Info* info = info_fn();
     // Only the first three fields are read before they pass: they're the ones that never move.
     if (!info || std::memcmp(info->magic, RTY_PLUGIN_MAGIC, sizeof info->magic) != 0)
-        return reject("not an R-TP0 plugin (wrong magic)");
+        return reject(LoadError::NotAPlugin, "not an R-TP0 plugin (wrong magic)");
     if (info->abi_version != ABI_VERSION)
-        return reject("built for plugin ABI " + std::to_string(info->abi_version) + ", this app needs " +
-                      std::to_string(ABI_VERSION) + ": rebuild it with make plugin <its folder>");
+        return reject(LoadError::OtherVersion, "built for plugin ABI " + std::to_string(info->abi_version) +
+                                                   ", this app needs " + std::to_string(ABI_VERSION) +
+                                                   ": rebuild it with make plugin <its folder>");
     if (std::strncmp(info->compiler, __VERSION__, sizeof info->compiler) != 0)
-        return reject(std::string("built with compiler \"") + info->compiler + "\", this app with \"" + __VERSION__ +
-                      "\": rebuild it with make plugin <its folder>");
-    if (kind_name(info->kind) == std::string("unknown")) return reject("unknown plugin kind");
-    if (find(info->name)) return reject(std::string("a plugin named ") + info->name + " is already loaded");
+        return reject(LoadError::OtherVersion, std::string("built with compiler \"") + info->compiler +
+                                                   "\", this app with \"" + __VERSION__ +
+                                                   "\": rebuild it with make plugin <its folder>");
+    if (kind_name(info->kind) == std::string("unknown")) return reject(LoadError::Other, "unknown plugin kind");
+    if (find(info->name))
+        return reject(LoadError::Twice, std::string("a plugin named ") + info->name + " is already loaded");
 
     p.info = info;
     p.name = info->name;

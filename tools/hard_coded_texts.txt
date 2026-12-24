@@ -2,12 +2,12 @@
 # The numbers may only go down: tools/check_texts.py --update lowers them after a file's texts have moved.
   26 core/src/rty/app/about_page.cpp
    4 core/src/rty/app/color_picker.cpp
-  20 core/src/rty/app/controls.cpp
+  18 core/src/rty/app/controls.cpp
    4 core/src/rty/app/crash.cpp
    4 core/src/rty/app/debug_window.cpp
    2 core/src/rty/app/find.cpp
    7 core/src/rty/app/find_box.cpp
-  63 core/src/rty/app/first_run.cpp
+  59 core/src/rty/app/first_run.cpp
   19 core/src/rty/app/home_page.cpp
    1 core/src/rty/app/ipc.cpp
    3 core/src/rty/app/ipc_results.cpp
@@ -18,7 +18,7 @@
    3 core/src/rty/app/pipeline.cpp
    1 core/src/rty/app/pipeline.h
   10 core/src/rty/app/plugin_page.cpp
-  36 core/src/rty/app/plugins_page.cpp
+  28 core/src/rty/app/plugins_page.cpp
    4 core/src/rty/app/report.cpp
   14 core/src/rty/app/report_window.cpp
   23 core/src/rty/app/settings_window.cpp

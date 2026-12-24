@@ -478,14 +478,6 @@ HWND Page::add_pill(RowId row, const std::wstring& text, bool badge) {
     return wnd;
 }
 
-/// What key chips show now, as keys: "" for "None".
-/// @param chips The chips.
-/// @return The keys.
-static std::string shown_keys(HWND chips) {
-    std::wstring text = text_of(chips);
-    return text == L"None" ? "" : narrow(text);
-}
-
 HWND Page::add_radio(RowId row, bool selected, std::function<void()> chosen) {
     // A radio button custom-drawn as a circle: screen readers read it as one of a set, named by the row's label.
     bool first = true;  // the set's first starts a group: arrow keys move inside it
@@ -677,7 +669,7 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
     HWND button = add_button(row, L"Change", [this, chips] {
         Control* k = find(chips);
         if (k && k->capturing)
-            set_keys(chips, shown_keys(chips));  // Cancel
+            set_keys(chips, k->keys);  // Cancel
         else
             capture_keys(chips);
     });
@@ -688,6 +680,7 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
 void Page::set_keys(HWND chips, const std::string& keys) {
     if (Control* c = find(chips)) {
         c->capturing = false;
+        c->keys = keys;
         if (c->button) SetWindowTextW(c->button, L"Change");
     }
     SetWindowTextW(chips, keys.empty() ? L"None" : widen(keys).c_str());
@@ -717,7 +710,7 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         UINT vk = (UINT)wp;
         if (vk == VK_CONTROL || vk == VK_MENU || vk == VK_SHIFT || vk == VK_LWIN || vk == VK_RWIN) return 0;
         if (vk == VK_ESCAPE) {
-            self->set_keys(hwnd, shown_keys(hwnd));
+            self->set_keys(hwnd, c->keys);
             return 0;
         }
         std::string keys;  // Backspace: none
@@ -747,7 +740,7 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_KILLFOCUS:
         // Elsewhere cancels; not Cancel itself, whose click does that (it would start a new capture instead).
-        if (c->capturing && (HWND)wp != c->button) self->set_keys(hwnd, shown_keys(hwnd));
+        if (c->capturing && (HWND)wp != c->button) self->set_keys(hwnd, c->keys);
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     case WM_ERASEBKGND:
@@ -815,7 +808,7 @@ void Page::paint_keys(const Control& c, HDC dc) {
         Gdiplus::Pen edge(gp(ring ? palette_.focus : palette_.border), (float)px(ring ? 2 : 1));
         g.DrawPath(&edge, &path);
         RECT tr = {x, y, x + widths[i], y + h};
-        SetTextColor(dc, keys == L"None" ? palette_.muted : palette_.text);
+        SetTextColor(dc, c.keys.empty() ? palette_.muted : palette_.text);
         DrawTextW(dc, parts[i].c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
         x += widths[i] + px(4);
     }

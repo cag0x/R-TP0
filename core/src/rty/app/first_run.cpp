@@ -4,11 +4,11 @@
 #include "rty/app/first_run.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <utility>
 #include "rty/app/app_icon.h"
 #include "rty/app/model_page.h"
 #include "rty/app/setups.h"
+#include "rty/core/download.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -327,26 +327,23 @@ void FirstRun::meter(size_t i) {
 
 namespace {
 
-/// A download's progress as the Model step shows it, from IPC `fetch`'s "downloading <name>: 42% of 181 MB, 3.1
-/// MB/s, ...": "42% of 181 MB, about 2 minutes left"; the time once the rate is measured.
-/// @param state The download's state.
-/// @return The text; "" if it isn't downloading.
-std::wstring progress_text(const std::string& state) {
-    size_t colon = state.find(": ");
-    int percent = 0;
-    unsigned long mb = 0;
-    double rate = 0;
-    if (state.rfind("downloading ", 0) != 0 || colon == std::string::npos) return L"";
-    int n = std::sscanf(state.c_str() + colon + 2, "%d%% of %lu MB, %lf MB/s", &percent, &mb, &rate);
-    if (n < 2) return widen(state.substr(colon + 2));
-    std::wstring out = std::to_wstring(percent) + L"% of " + size_text(uint64_t(mb) << 20);
-    if (n < 3 || rate <= 0) return out;
-    double seconds = mb * (100 - percent) / 100.0 / rate;
-    int minutes = int(seconds / 60 + 0.5);
-    return out + (minutes < 1    ? L", less than a minute left"
-                  : minutes == 1 ? L", about 1 minute left"
-                                 : L", about " + std::to_wstring(minutes) + L" minutes left");
+/// A download's progress as the Model step shows it: "42% of 181 MB, about 2 minutes left"; the time once the rate is
+/// measured.
+/// @param d The download.
+/// @return The text; "" if it isn't running.
+std::wstring progress_text(const Download& d) {
+    if (!d.running()) return L"";
+    if (!d.got && !d.total) return L"starting";
+    if (!d.total) return widen(download::describe(d.got, 0, d.bytes_per_second));
+    std::string left = download::time_left(d.got, d.total, d.bytes_per_second);
+    return std::to_wstring(d.got * 100 / d.total) + L"% of " + size_text(d.total) +
+           (left.empty() ? L"" : L", " + widen(left));
 }
+
+/// How much of a download is in, for its bar.
+/// @param d The download.
+/// @return 0..1; 0 if its size isn't known.
+float fraction(const Download& d) { return d.total ? std::min(1.0f, float(d.got) / float(d.total)) : 0; }
 
 /// Whether a model fits a graphics card: what it needs, and 1 GB left for the rest (a game).
 /// @param m The model.
@@ -409,16 +406,14 @@ void FirstRun::build_model() {
     }
     if (pick < models_.size()) model_pick_ = models_[pick].id;
     // While a download runs: what it is, its bar and Cancel.
-    download_seen_ = hooks_.download_state ? hooks_.download_state() : "idle";
-    if (download_seen_.rfind("downloading ", 0) == 0) {
+    download_seen_ = hooks_.download_state ? hooks_.download_state() : Download{};
+    if (download_seen_.running()) {
         page_->group(L"");
-        size_t colon = download_seen_.find(": ");
-        std::string name = download_seen_.substr(12, colon - 12);
-        std::wstring card = widen(name);
+        std::wstring card = widen(download_seen_.model);
         for (auto& m : models_)
-            if (m.id == name) card = m.card;
+            if (m.id == download_seen_.model) card = m.card;
         download_row_ = page_->row(L"Downloading " + card, progress_text(download_seen_));
-        download_done_ = colon == std::string::npos ? 0 : std::atoi(download_seen_.c_str() + colon + 2) / 100.0f;
+        download_done_ = fraction(download_seen_);
         download_bar_ =
             page_->add_drawn(download_row_, 160, L"Progress", [this](HDC dc, const RECT& r, const Palette& p) {
                 RECT track{r.left, (r.top + r.bottom) / 2 - px(2), r.right, (r.top + r.bottom) / 2 + px(2)};
@@ -449,8 +444,8 @@ void FirstRun::name_next() {
 }
 
 bool FirstRun::next_from_model() {
-    std::string state = hooks_.download_state ? hooks_.download_state() : "idle";
-    if (state.rfind("downloading ", 0) == 0) return true;  // it goes on while we go on; Try it waits for it
+    if (hooks_.download_state && hooks_.download_state().running())
+        return true;  // it goes on while we go on; Try it waits for it
     for (auto& m : models_) {
         if (m.id != model_pick_) continue;
         if (m.on_disk) {
@@ -465,26 +460,25 @@ bool FirstRun::next_from_model() {
 }
 
 void FirstRun::follow_download() {
-    std::string state = hooks_.download_state ? hooks_.download_state() : "idle";
-    bool running = state.rfind("downloading ", 0) == 0;
-    size_t colon = state.find(": ");
-    std::wstring detail = progress_text(state);
+    Download now = hooks_.download_state ? hooks_.download_state() : Download{};
+    bool running = now.running();
+    std::wstring detail = progress_text(now);
     if (step_ == TRY && start_) {  // Start waits for the model
         EnableWindow(start_, !running);
         std::wstring summary = hooks_.summary ? hooks_.summary() : L"";
         page_->set_description(ready_row_, running ? L"Waiting for the model: " + detail : summary);
     }
-    if (step_ != MODEL || state == download_seen_) return;
-    bool was = download_seen_.rfind("downloading ", 0) == 0;
-    download_seen_ = state;
+    if (step_ != MODEL) return;
+    bool was = download_seen_.running();
+    download_seen_ = now;
     if (running != was) {  // started or ended: the cards (✓ Downloaded) and the row change
         go(MODEL);
-        if (state.rfind("err ", 0) == 0) page_->info(Page::Info::Error, widen(state.substr(4)));
+        if (now.phase == Download::Phase::Failed) page_->info(Page::Info::Error, widen(now.error));
         return;
     }
     if (running && download_row_ >= 0) {
         page_->set_description(download_row_, detail);
-        download_done_ = std::clamp(std::atoi(state.c_str() + colon + 2) / 100.0f, 0.0f, 1.0f);
+        download_done_ = fraction(now);
         InvalidateRect(download_bar_, nullptr, FALSE);
     }
 }
