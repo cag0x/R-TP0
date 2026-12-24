@@ -126,6 +126,10 @@ std::string Pipeline::take_heard() {
 }
 
 void Pipeline::post(std::unique_ptr<models::Result> result, unsigned long long run) {
+    const bool partial = result->flags & models::RESULT_PARTIAL;
+    // An empty partial takes back provisional text: only ours, so another source's (IPC `result`) stays
+    if (partial && result->text.empty() && !provisional_.exchange(false)) return;
+    provisional_ = partial && !result->text.empty();
     if (PostMessageW(notify_, message_, (WPARAM)run, (LPARAM)result.get())) result.release();
 }
 
