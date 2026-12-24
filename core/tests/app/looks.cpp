@@ -178,6 +178,26 @@ RTY_APP_TEST(test_waiting_message_isnt_paler) {
     TEST_ASSERT_TRUE_MESSAGE(same, "the message is drawn paler");
 }
 
+// Provisional words get paler the less sure they are (issue #296); final words stay full, however unsure (the user).
+RTY_APP_TEST(test_unsure_words_fade) {
+    start_app("fade");
+    const std::string png = tmp("app-fade.png");
+    auto shot = [&](const std::string& result) {
+        EXPECT("ok", "result " + result);
+        EXPECT("ok", "screenshot subtitle " + png);
+        return app_test::read_file(rty::widen(png));
+    };
+    const std::string sure = shot("partial+sure=1 Maybe this is it"), unsure = shot("partial+sure=0 Maybe this is it");
+    TEST_ASSERT_TRUE_MESSAGE(sure != unsure, "unsure provisional words are paler");
+    TEST_ASSERT_TRUE_MESSAGE(sure == shot("partial+sure=0.95 Maybe this is it"), "a little less sure: the same shade");
+    const std::string final_sure = shot("clear+final+sure=1 It is.");  // one at a time: == doesn't fix the order
+    TEST_ASSERT_TRUE_MESSAGE(final_sure == shot("clear+final+sure=0 It is."), "final words stay full");
+    EXPECT("err usage: result <partial|final|clear|paragraph|sure=<0-1>, joined by +> [text]",
+           "result partial+sure=2 x");
+    EXPECT("err usage: result <partial|final|clear|paragraph|sure=<0-1>, joined by +> [text]",
+           "result partial+sure=x x");
+}
+
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
 // page; in move mode the mouse over the subtitle highlights its frame, even with the borders off.
 RTY_APP_TEST(test_subtitle_borders) {

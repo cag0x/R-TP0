@@ -123,6 +123,7 @@ static bool g_hover = false;      ///< the mouse is over the subtitle
 static bool g_hover_ipc = false;  ///< IPC `subtitle hover`: over it until `subtitle leave`, whatever the cursor does
 static std::wstring g_text;       ///< the subtitle's text; none: nothing drawn
 static size_t g_settled = 0;      ///< how many of its characters can't change any more; the rest is drawn paler
+static double g_fade = 0;         ///< how much paler: render::provisional_color()'s fade
 static const rty::logging::Logger g_log("App");          ///< the app's logger
 static rty::render::Style g_style;                       ///< the subtitle's look, from [style]
 static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
@@ -942,7 +943,7 @@ static void relayout(HWND hwnd) {
     const rty::place::Rect work = monitor_of(r).work;
     const int max_h = std::min(work.height() * 2 / 5, (int)(work.bottom - r.top));
     rty::render::Image image =
-        rty::render::draw(text, r.right - r.left, style, hint ? text.size() : g_settled, std::max(max_h, 1));
+        rty::render::draw(text, r.right - r.left, style, hint ? text.size() : g_settled, std::max(max_h, 1), g_fade);
     if (!image.bitmap) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
@@ -2605,8 +2606,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
     rty::outputs::OnScreenOutput on_screen(
-        [hwnd](const std::string& text, size_t settled) {
+        [hwnd](const std::string& text, size_t settled, double fade) {
             g_text = widen(text);
+            g_fade = fade;
             // Paler means only "these words may still change", which "Waiting for <device>..." isn't.
             const bool status = g_pipeline && g_pipeline->waiting();
             g_settled = status ? g_text.size() : widen(text.substr(0, settled)).size();

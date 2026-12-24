@@ -43,7 +43,7 @@ public:
     void set_keep(int keep) { keep_ = keep; }
     /// Adds a result: a partial replaces the line being heard, a final adds or continues sentences, a clear empties.
     /// @param r The result.
-    /// @return True if the text changed, or how much of it is settled.
+    /// @return True if the text changed, how much of it is settled, or the provisional line's certainty.
     bool apply(const models::Result& r);
     /// Removes the oldest sentence (the linger time-out).
     /// @return True if anything went.
@@ -54,6 +54,8 @@ public:
     /// Whether the last line can still change.
     /// @return True if there is provisional text.
     bool provisional() const { return !partial_.empty(); }
+    /// @return The certainty of the provisional line's result, 0 to 1 (Result::confidence; unknown counts as sure).
+    double provisional_certainty() const { return partial_certainty_; }
     /// Which sentence is the oldest: its number changes when it goes.
     /// @return A number, 0 if there's no whole or open sentence (a partial line alone has none).
     uint64_t oldest_id() const { return sentences_.empty() ? 0 : sentences_.front().id; }
@@ -85,6 +87,7 @@ private:
     };
     std::vector<Sentence> sentences_;  ///< oldest first
     std::string partial_;              ///< the line still being heard
+    double partial_certainty_ = 1;     ///< provisional_certainty()
     bool paragraph_pending_ = false;   ///< the next sentence starts a paragraph
     int keep_;                         ///< how many whole sentences to show at most; 0: no limit
     uint64_t next_id_ = 1;             ///< the next sentence's id

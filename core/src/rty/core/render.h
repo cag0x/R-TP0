@@ -105,10 +105,12 @@ struct Image {
 
 /// The color of provisional words (issue #16): the text's color, mixed toward what is behind the letters (the outline,
 /// or else the box). Not see-through, so a bright game behind the subtitle can't wash them out. Mixed less, or not
-/// at all, where they would be hard to read over a bright or a dark picture (a see-through box).
+/// at all, where they would be hard to read over a bright or a dark picture (a see-through box). The less sure the
+/// words (issue #296), the further toward the faintest that still reads at 4.5:1, in 4 steps so it can't shimmer.
 /// @param style The subtitle's style.
+/// @param fade 0: sure, the usual shade; 1: not sure at all, the faintest.
 /// @return The color, with the text color's alpha.
-color::Rgba provisional_color(const Style& style);
+color::Rgba provisional_color(const Style& style, double fade = 0);
 
 /// Draws the subtitle box at this width; its height fits the text. GDI+ must be started.
 /// @param text The text; line breaks start paragraphs.
@@ -116,9 +118,10 @@ color::Rgba provisional_color(const Style& style);
 /// @param style How it looks.
 /// @param settled How many of its characters can't change any more; the words after them get provisional_color().
 /// @param max_height The most pixels the box may take: the oldest lines go first; 0: no limit. One line always shows.
+/// @param fade provisional_color()'s.
 /// @return The box; an empty Image if the bitmap can't be made.
 Image draw(const std::wstring& text, int width, const Style& style, size_t settled = std::wstring::npos,
-           int max_height = 0);
+           int max_height = 0, double fade = 0);
 
 /// The subtitle box's corners, in pixels at 100 % (#54 SPEC: 6 px on the subtitle and in the preview).
 constexpr int BOX_RADIUS = 6;

@@ -81,13 +81,32 @@ static void test_settled_part() {
     t.apply(res(RESULT_PARTIAL, "more. Three. Four"));
     ASSERT_STR("", sure());  // only provisional sentences are left on screen
 }
+// Provisional words get paler the less sure their clip is (issue #296), along the curve of #278; unknown counts as
+// sure.
+static void test_fades_with_certainty() {
+    render::Style style;
+    double fade = -1;
+    outputs::OnScreenOutput screen([&](const std::string&, size_t, double f) { fade = f; }, [](bool) {}, style,
+                                   [] { return (int64_t)0; });
+    auto partial = [&](float confidence) {
+        Result r = res(RESULT_PARTIAL, "maybe this");
+        r.confidence = confidence;
+        screen.on_result(r);
+        return fade;
+    };
+    TEST_ASSERT_EQUAL_DOUBLE(0, partial(-1));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, 0, partial(1));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, 1, partial(0));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, (outputs::unsure_stretch(0.7, 0.5, 8) - 1) / 2, partial(0.7f));
+}
+
 // While someone talks the next update is about a second away: however short the time, the line doesn't blink.
 static void test_stays_while_someone_talks() {
     render::Style style;
     style.linger_ms = 500;
     int64_t now = 0;
     std::string shown;
-    outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t, double) { shown = s; }, [](bool) {}, style,
                                    [&] { return now; });
     screen.on_result(res(RESULT_FINAL, "One."));
     screen.on_result(res(RESULT_PARTIAL, "Two"));
@@ -143,7 +162,7 @@ static void test_linger() {
     style.linger_ms = 3000;
     int64_t now = 0;
     std::string shown;
-    outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t, double) { shown = s; }, [](bool) {}, style,
                                    [&] { return now; });
     screen.on_result(res(RESULT_FINAL, "First. Second."));
     now = 2999;
@@ -194,7 +213,7 @@ static void test_stays_by_reading_speed() {
     style.linger_ms = -300;  // fast: 200 ms a word
     int64_t now = 0;
     std::string shown;
-    outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t, double) { shown = s; }, [](bool) {}, style,
                                    [&] { return now; });
     auto gone_at = [&](int64_t ms, const std::string& before, const std::string& after) {
         now = ms - 1;
@@ -315,5 +334,5 @@ RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after
           RUN_TEST(test_open_sentence_continued); RUN_TEST(test_long_partial_keeps_the_newest); RUN_TEST(test_unsure);
           RUN_TEST(test_settled_part); RUN_TEST(test_stays_while_someone_talks); RUN_TEST(test_sentence_ends);
           RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_extra_time_and_words);
-          RUN_TEST(test_stays_by_reading_speed); RUN_TEST(test_router); RUN_TEST(test_warns_only_on_failure);
-          RUN_TEST(test_proxy_and_observe);)
+          RUN_TEST(test_stays_by_reading_speed); RUN_TEST(test_fades_with_certainty); RUN_TEST(test_router);
+          RUN_TEST(test_warns_only_on_failure); RUN_TEST(test_proxy_and_observe);)

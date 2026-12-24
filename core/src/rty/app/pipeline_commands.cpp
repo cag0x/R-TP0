@@ -19,7 +19,8 @@ const logging::Logger g_log("App");  ///< as main's, so these commands' lines re
 
 /// IPC `result <flags> <text>`: sends a result to the outputs as an engine would.
 /// @param router The outputs.
-/// @param arg `<flags> [text]`; flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
+/// @param arg `<flags> [text]`; flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph, and
+/// sure=<0-1> sets its certainty (Result::confidence), e.g. partial+sure=0.3.
 /// @return The IPC reply, or USAGE.
 std::string result_command(outputs::Router& router, const std::string& arg) {
     size_t sp = arg.find(' ');
@@ -37,7 +38,12 @@ std::string result_command(outputs::Router& router, const std::string& arg) {
             r.flags |= models::RESULT_CLEAR;
         else if (f == "paragraph")
             r.flags |= models::RESULT_NEW_PARAGRAPH;
-        else
+        else if (f.rfind("sure=", 0) == 0 && f.size() > 5) {
+            char* end = nullptr;
+            double v = std::strtod(f.c_str() + 5, &end);
+            if (*end || !(v >= 0 && v <= 1)) return commands::USAGE;
+            r.confidence = (float)v;
+        } else
             return commands::USAGE;
         if (end == std::string::npos) break;
         start = end + 1;
@@ -226,7 +232,7 @@ void register_pipeline_commands(commands::Dispatcher& dispatcher, PipelineState 
                     [s](Arg arg) { return model_command(*s, "transcribe", arg); }});
     dispatcher.add({"detect", "detect <engine plugin> <audio file>", Stage::Plugins,  // not shown
                     [s](Arg arg) { return detect_command(*s, arg); }});
-    dispatcher.add({"result", "result <partial|final|clear|paragraph, joined by +> [text]",  // not shown
+    dispatcher.add({"result", "result <partial|final|clear|paragraph|sure=<0-1>, joined by +> [text]",  // not shown
                     Stage::Plugins, [s](Arg arg) { return result_command(*s->router, arg); }});
     dispatcher.add({"play", "play <audio file>|stop", Stage::Window, [](Arg arg) {  // not shown; on the default output
                         std::string why;

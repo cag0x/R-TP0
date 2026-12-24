@@ -347,6 +347,14 @@ static void test_provisional_words() {
         const int white = style.text_border ? 192 : 166;  // 25 % darker with an outline, else 35 %
         TEST_ASSERT_INT_WITHIN(1, white, pale.r);
         TEST_ASSERT_INT_WITHIN(1, style.text_color.b ? white : 0, pale.b);
+        // Less sure, paler (issue #296), in 4 steps: a small change of certainty keeps the shade
+        auto off = [&](rty::color::Rgba c) {
+            return std::abs(c.r - style.text_color.r) + std::abs(c.g - style.text_color.g);
+        };
+        auto paler = [&](double fade) { return rty::render::provisional_color(style, fade); };
+        TEST_ASSERT_EQUAL(off(pale), off(paler(0.1)));
+        // never less pale; the same where the usual shade is already the faintest that reads (a see-through box)
+        TEST_ASSERT_TRUE_MESSAGE(off(paler(0.4)) >= off(pale) && off(paler(1)) >= off(paler(0.4)), p.id.c_str());
 
         auto count = [&](size_t settled, rty::color::Rgba c, int* left) {  // pixels of one color, and the first's x
             rty::render::Image image = rty::render::draw(L"Hello there\nIIII", 400, style, settled);
@@ -400,6 +408,17 @@ static void test_provisional_words() {
     TEST_ASSERT_INT_WITHIN(1, 230, grey(153));  // 40 % see-through: 10 %, or a bright game would drown them
     TEST_ASSERT_EQUAL(255, grey(127));          // half see-through: no paler, it's hard enough to read
     TEST_ASSERT_EQUAL(255, grey(0));
+    auto faded = [](double fade) {  // white on an opaque black box: the faintest still reads at 4.5:1
+        rty::render::Style style;
+        style.background_color.a = 255;
+        return rty::render::provisional_color(style, fade);
+    };
+    const rty::color::Rgba black{0, 0, 0, 255};
+    TEST_ASSERT_TRUE(rty::color::contrast(faded(1), black) >= 4.5);
+    TEST_ASSERT_TRUE(
+        rty::color::contrast({(uint8_t)(faded(1).r - 3), (uint8_t)(faded(1).g - 3), (uint8_t)(faded(1).b - 3), 255},
+                             black) < 4.5);
+    TEST_ASSERT_TRUE(faded(1).r < faded(0.5).r && faded(0.5).r < faded(0).r);
 }
 
 RTY_TESTS(RUN_TEST(test_provisional_words); RUN_TEST(test_preview); RUN_TEST(test_pill_wraps);
