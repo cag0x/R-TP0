@@ -292,35 +292,32 @@ void PluginPage::show(Row& row) {
     const Field& f = *row.field;
     if (!f.choices.empty() && (f.type == Field::Type::Choice || f.type == Field::Type::Int)) {
         auto at = std::find(f.choices.begin(), f.choices.end(), row.value);
-        SendMessageW(row.control, CB_SETCURSEL, at == f.choices.end() ? (WPARAM)-1 : (WPARAM)(at - f.choices.begin()),
-                     0);
+        view_.select(row.control, at == f.choices.end() ? -1 : (int)(at - f.choices.begin()));
         syncing_ = false;
         return;
     }
     switch (f.type) {
     case Field::Type::Int:
         if (is_slider(f)) {
-            SendMessageW(row.control, TBM_SETPOS, TRUE, std::atoi(row.value.c_str()));
-            view_.slider_moved(row.control);
+            view_.set_value(row.control, std::atoi(row.value.c_str()));
             break;
         }
         [[fallthrough]];
     case Field::Type::Text:
     case Field::Type::Choice:
-        SetWindowTextW(row.control, widen(row.value).c_str());
+        view_.set_text(row.control, widen(row.value));
         break;
     case Field::Type::Folder:
-        SetWindowTextW(row.control, row.value.empty() ? L"No folder chosen" : widen(row.value).c_str());
+        view_.set_text(row.control, row.value.empty() ? L"No folder chosen" : widen(row.value));
         break;
     case Field::Type::File:
-        SetWindowTextW(row.control, row.value.empty() ? L"No file chosen" : widen(row.value).c_str());
+        view_.set_text(row.control, row.value.empty() ? L"No file chosen" : widen(row.value));
         break;
     case Field::Type::Bool:
-        SendMessageW(row.control, BM_SETCHECK, row.value == "true" ? BST_CHECKED : BST_UNCHECKED, 0);
-        InvalidateRect(row.control, nullptr, TRUE);
+        view_.set_on(row.control, row.value == "true");
         break;
     case Field::Type::Color:
-        InvalidateRect(row.control, nullptr, TRUE);
+        view_.redraw(row.control);
         break;
     case Field::Type::Hotkey:
         view_.set_keys(row.control, row.value);
@@ -338,7 +335,7 @@ void PluginPage::entered(Row& row, const std::string& value) {
 void PluginPage::apply(Row& row, const std::string& value, bool announce) {
     if (value == row.value) return;
     row.value = value;
-    if (row.field->type == Field::Type::Color) InvalidateRect(row.control, nullptr, TRUE);
+    if (row.field->type == Field::Type::Color) view_.redraw(row.control);
     if (announce) LOG_INFO(log_, "setting %s = %s", row.field->key.c_str(), value.c_str());
     page_.on_change(row.field->key, value);
     if (on_update) on_update(row.field->key);
@@ -354,11 +351,10 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
         page_.fields[i].choice_labels = std::move(labels);
         if (row.control) {
             syncing_ = true;
-            SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
-            for (size_t c = 0; c < choices.size(); ++c)
-                SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
+            std::vector<std::wstring> texts;
+            for (size_t c = 0; c < choices.size(); ++c) texts.push_back(choice_text(*row.field, c));
+            view_.set_items(row.control, texts);
             syncing_ = false;
-            view_.fit_dropdown(row.control);
             show(row);
             view_.arrange();  // the drop-down fits its new items
         }

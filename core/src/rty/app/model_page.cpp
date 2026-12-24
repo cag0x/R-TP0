@@ -61,8 +61,7 @@ void ModelCards::refresh() {
     for (auto& s : shown_) {
         // The titled cards and More models are two radio sets: the picked one is checked, every other one not.
         bool on = source_.choice && !picked.empty() && source_.choice(s.model->name) == picked;
-        SendMessageW(s.radio, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-        InvalidateRect(s.radio, nullptr, TRUE);
+        view_->set_on(s.radio, on);
         view_->set_description(s.row, describe(*s.model));
     }
 }

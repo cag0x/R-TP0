@@ -64,15 +64,6 @@ static void rounded(const Gdiplus::RectF& r, float radius, Gdiplus::GraphicsPath
     path.CloseFigure();
 }
 
-/// A window's text.
-/// @param h The window.
-/// @return Its text.
-static std::wstring text_of(HWND h) {
-    std::wstring s(GetWindowTextLengthW(h), L'\0');
-    GetWindowTextW(h, s.data(), (int)s.size() + 1);
-    return s;
-}
-
 /// How tall a text is when wrapped to a width.
 /// @param dc A screen DC.
 /// @param font Its font.
@@ -315,6 +306,44 @@ LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
+
+std::wstring Page::text_of(HWND wnd) {
+    std::wstring s(GetWindowTextLengthW(wnd), L'\0');
+    GetWindowTextW(wnd, s.data(), (int)s.size() + 1);
+    return s;
+}
+
+void Page::set_on(HWND control, bool on) {
+    SendMessageW(control, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    InvalidateRect(control, nullptr, TRUE);
+}
+
+bool Page::set_items(HWND dropdown, const std::vector<std::wstring>& items) {
+    bool same = (size_t)SendMessageW(dropdown, CB_GETCOUNT, 0, 0) == items.size();
+    for (size_t i = 0; same && i < items.size(); ++i) {
+        std::wstring item(SendMessageW(dropdown, CB_GETLBTEXTLEN, i, 0), L'\0');
+        SendMessageW(dropdown, CB_GETLBTEXT, i, (LPARAM)item.data());
+        same = item == items[i];
+    }
+    if (same) return false;
+    SendMessageW(dropdown, CB_RESETCONTENT, 0, 0);
+    for (auto& item : items) SendMessageW(dropdown, CB_ADDSTRING, 0, (LPARAM)item.c_str());
+    fit_dropdown(dropdown);
+    return true;
+}
+
+void Page::select(HWND dropdown, int at) { SendMessageW(dropdown, CB_SETCURSEL, (WPARAM)at, 0); }
+
+void Page::set_value(HWND slider, int value) {
+    SendMessageW(slider, TBM_SETPOS, TRUE, value);
+    slider_moved(slider);
+}
+
+void Page::set_text(HWND control, const std::wstring& text) { SetWindowTextW(control, text.c_str()); }
+
+void Page::redraw(HWND control) { InvalidateRect(control, nullptr, TRUE); }
+
+void Page::click(HWND control) { SendMessageW(wnd_, WM_COMMAND, MAKEWPARAM(0, BN_CLICKED), (LPARAM)control); }
 
 void Page::slider_moved(HWND slider) {
     if (Control* c = find(slider))

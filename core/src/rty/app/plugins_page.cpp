@@ -170,8 +170,7 @@ void PluginsPage::refresh(const std::vector<outputs::Router::Row>& rows) {
     for (auto& o : outputs_)
         for (auto& row : rows) {
             if (row.name != o.name) continue;
-            SendMessageW(o.toggle, BM_SETCHECK, row.running ? BST_CHECKED : BST_UNCHECKED, 0);
-            InvalidateRect(o.toggle, nullptr, TRUE);
+            view_.set_on(o.toggle, row.running);
             if (o.detail >= 0)
                 view_.set_description(o.detail, o.detail_head + L" · " + widen(row.status) + L" · " + o.where);
         }

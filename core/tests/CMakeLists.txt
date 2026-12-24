@@ -35,6 +35,8 @@ rty_unit_test(report)
 target_sources(test_report PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/report.cpp)
 rty_unit_test(overlay)
 target_sources(test_overlay PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/overlay.cpp)
+rty_unit_test(page rty_host comctl32 dwmapi uxtheme)
+target_sources(test_page PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/controls.cpp ${CMAKE_SOURCE_DIR}/core/src/rty/app/shell.cpp)
 rty_unit_test(pipeline)
 target_sources(test_pipeline PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/pipeline.cpp)
 

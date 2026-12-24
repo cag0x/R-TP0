@@ -77,7 +77,7 @@ std::wstring AboutPage::start_text() const {
 
 void AboutPage::refresh() {
     view_.set_description(start_row_, start_text());
-    SendMessageW(autostart_, BM_SETCHECK, autostart() ? BST_CHECKED : BST_UNCHECKED, 0);
+    view_.set_on(autostart_, autostart());
 }
 
 bool AboutPage::autostart() const {
@@ -98,8 +98,7 @@ bool AboutPage::set_autostart(bool on) {
         ok = s == ERROR_SUCCESS || s == ERROR_FILE_NOT_FOUND;
     }
     // The toggle shows what the registry says, also when it refused.
-    SendMessageW(autostart_, BM_SETCHECK, autostart() ? BST_CHECKED : BST_UNCHECKED, 0);
-    InvalidateRect(autostart_, nullptr, TRUE);
+    view_.set_on(autostart_, autostart());
     return ok;
 }
 
