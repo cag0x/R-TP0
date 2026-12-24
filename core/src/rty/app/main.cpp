@@ -3210,17 +3210,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_fetch_stop = true;  // a download in progress gives up; the next one goes on there
     if (g_fetch.joinable()) g_fetch.join();
     pipeline.stop();
+    first_run.stop_meters();
     debug.set_outputs(nullptr);
     router.on_switch = nullptr;  // quitting isn't the user turning outputs off
     router.stop_all();           // a transcript is written to its end
     // The engine can't be interrupted, in a clip or in a load, and a slow one takes half a minute: meanwhile R-TP0
     // couldn't be started again. Everything is saved by now, so Windows ends it and frees the graphics memory.
+    // The same for a device that Windows' audio service is slow to close (#178).
     auto engine_busy = [&pipeline] { return g_load_busy || !pipeline.wait_idle(0); };
+    auto audio_busy = [] { return !rty::audio::CaptureWorker::all_idle(); };
     for (auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-         engine_busy() && std::chrono::steady_clock::now() < end;)
+         (engine_busy() || audio_busy()) && std::chrono::steady_clock::now() < end;)
         Sleep(10);
-    if (engine_busy()) {
-        LOG_INFO(g_log, "exiting without waiting for the engine");
+    if (engine_busy() || audio_busy()) {
+        LOG_INFO(g_log, "exiting without waiting for %s", engine_busy() ? "the engine" : "Windows' audio service");
         TerminateProcess(GetCurrentProcess(), 0);
     }
     if (g_load.joinable()) g_load.join();

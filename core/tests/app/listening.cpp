@@ -108,6 +108,28 @@ RTY_APP_TEST(test_slow_audio_service) {
     TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(3000), "quitting waits for the device list");
 }
 
+// Windows' audio service takes a minute to open a device (#178): listening turns on and off at once, live state says
+// that it waits (the subtitle's "Waiting for" follows it), and quitting doesn't wait either.
+RTY_APP_TEST(test_slow_device_opening) {
+    auto quick = [](const std::string& command) {
+        ULONGLONG t = GetTickCount64();
+        std::string reply = send(command);
+        TEST_ASSERT_LESS_THAN_MESSAGE(1000, (int)(GetTickCount64() - t), command.c_str());
+        return reply;
+    };
+    start_app("slow-open", false, L"test-plugins", L"--debug --slow-devices 60000");
+    ASSERT_STR("ok running=1 waiting=0", quick("live start echo-engine").substr(0, 22).c_str());
+    for (int i = 0; i < 40 && send("live state").find("waiting=1") == std::string::npos; ++i) Sleep(100);
+    EXPECT_HAS("waiting=1", "live state");  // after a second
+    EXPECT_LOG("opening the default output takes long: waiting for it");
+    ASSERT_STR("ok pong", quick("ping").c_str());
+    ASSERT_STR("ok running=0", quick("live stop").substr(0, 12).c_str());
+    ASSERT_STR("ok running=1", quick("live start echo-engine").substr(0, 12).c_str());
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(5000), "quitting waits for the device");
+    EXPECT_LOG("exiting without waiting for Windows' audio service");
+}
+
 // The engine is in the middle of a long clip: the app still answers at once, the clip's text never shows, and
 // listening again, loading a model and quitting don't hang on it.
 RTY_APP_TEST(test_stop_while_transcribing) {

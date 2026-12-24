@@ -34,7 +34,7 @@ Commands that need the plugins reply `err still starting` until they are loaded.
 
 **Developer flags.** `--debug` adds the debug window (the Log page, `debug`, `debug-log-has`; the app tests start with
 it). `--dpi <n>` lays the app out as at that DPI on any screen (`--dpi 144`: 150 %), for screenshots; Windows still
-draws its own control parts at the real scaling. `--compat win10` takes the Windows 10 paths on any Windows (Segoe UI, Segoe MDL2 Assets, a flat square frame), for a Windows 10 screenshot. `--slow-devices <ms>` makes every listing of the audio devices take that much longer, as with a slow Windows audio service. `--lang <language>` shows the texts in that language for this run (also from `languages\<language>.ini` in the settings folder), and `--lang long` in longer English, to test layouts (see @ref texts "Texts"). `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
+draws its own control parts at the real scaling. `--compat win10` takes the Windows 10 paths on any Windows (Segoe UI, Segoe MDL2 Assets, a flat square frame), for a Windows 10 screenshot. `--slow-devices <ms>` makes every listing of the audio devices, and opening and closing one, take that much longer, as with a slow Windows audio service. `--lang <language>` shows the texts in that language for this run (also from `languages\<language>.ini` in the settings folder), and `--lang long` in longer English, to test layouts (see @ref texts "Texts"). `--settings-dir`, `--plugin-dir`, `--models-dir` and `--catalog-url`
 point the app at test folders and a test server. The first run (issue #81) opens by itself at the first start only
 without `--settings-dir`, so tests and tools never get it; `--first-run` opens it anyway.
 

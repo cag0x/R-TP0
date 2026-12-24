@@ -107,6 +107,7 @@ std::vector<Device> list_devices(std::string& why) {
 
 bool Capture::start(const Device* device, std::string& why, Sink sink) {
     stop();
+    std::this_thread::sleep_for(std::chrono::milliseconds(s_slow_ms));
     impl_->sink = std::move(sink);  // the device is stopped: its thread doesn't read it now
     ma_context* ctx = context(device ? device->driver : Driver::Wasapi, why);
     if (!ctx) return false;
@@ -142,6 +143,7 @@ bool Capture::start(const Device* device, std::string& why, Sink sink) {
 
 void Capture::stop() {
     if (!impl_->started) return;
+    std::this_thread::sleep_for(std::chrono::milliseconds(s_slow_ms));
     ma_device_uninit(&impl_->device);  // stops it and waits for the audio thread
     impl_->started = false;
 }

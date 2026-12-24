@@ -15,9 +15,12 @@ namespace rty::app {
 bool Pipeline::start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config,
                      std::string& why) {
     stop();
-    std::lock_guard<std::mutex> capture_lock(capture_mutex_);
+    why.clear();
+    // Opened on the worker's thread (#178): Windows' audio service may take long. run() says how it goes.
+    auto wish = capture_.want(device, sink());
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        wish_ = wish;
         default_output_ = !device;
         if (device) device_ = *device;
         engine_ = engine;
@@ -27,15 +30,7 @@ bool Pipeline::start(models::Engine* engine, const audio::Device* device, const 
         waits_next_ = 0;
         pace_ = {};  // another engine or model, perhaps
         last_update_ = {};
-    }
-    waiting_ = !capture_.start(device, why, sink());  // missing now: the thread waits for it
-    if (waiting_)
-        LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output",
-                 why.c_str());
-    else
-        LOG_INFO(log_, "listening to %s", capture_.device_name().c_str());
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
+        waiting_ = false;
         ++run_;
         running_ = true;
     }
@@ -51,10 +46,7 @@ void Pipeline::stop() {
         running_ = false;
         ++run_;  // a clip in the engine now belongs to no run: its result is dropped
     }
-    {
-        std::lock_guard<std::mutex> lock(capture_mutex_);
-        capture_.stop();  // waits for on_audio(), so not with mutex_ held
-    }
+    capture_.want_none();  // on_audio() isn't called any more; not with mutex_ held, which on_audio() takes
     std::lock_guard<std::mutex> lock(mutex_);
     detector_.reset();  // the next start() hears new audio
     queue_.clear();
@@ -80,10 +72,7 @@ Pipeline::~Pipeline() {
     if (thread_.joinable()) thread_.join();
 }
 
-void Pipeline::lose_device_for_test() {
-    std::lock_guard<std::mutex> lock(capture_mutex_);
-    capture_.lose_for_test();
-}
+void Pipeline::lose_device_for_test() { capture_.lose_for_test(); }
 
 void Pipeline::set_config(const audio::CfarConfig& config) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -154,6 +143,7 @@ void Pipeline::on_audio(const float* samples, size_t count) {
     bool wake = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (!running_) return;  // a device opened before start() got this far
         if (!detector_ || config_changed_) {
             if (const audio::Clip* cut = detector_ ? detector_->growing() : nullptr) {  // what was said isn't lost
                 queue_.push_back(*cut);
@@ -235,12 +225,13 @@ void Pipeline::run() {
     std::string name;
     models::Engine* engine = nullptr;
     text::Gluer glue;
-    DWORD last_try = 0;
-    std::string last_why;  // the last reason a retry failed, logged once
+    unsigned long long wish = 0;  // capture_'s wish for the run
+    bool recording = false;       // as far as this thread knows
+    int losses = 0;               // capture_'s losses it has told
+    std::string last_why;         // the last reason opening failed, logged once
     for (;;) {
         std::deque<audio::Clip> clips;
         std::unique_ptr<audio::Clip> growing;
-        bool fresh = false;
         {
             // The detector runs on the capture's thread (on_audio); clips wake this one, or a timeout to check the
             // device: every 500 ms, or 50 ms while it's missing.
@@ -253,47 +244,54 @@ void Pipeline::run() {
             if (quit_) return;
             if (!running_) continue;
             if (run_ != run) {
-                fresh = true;
                 run = run_;
                 default_output = default_output_;
                 device = device_;
                 name = default_output ? "the default output" : device.name;
                 engine = engine_;
                 glue = text::Gluer();
-                last_try = GetTickCount();
+                wish = wish_;
+                recording = false;
+                losses = 0;
                 last_why.clear();
             }
             clips.swap(queue_);
             growing = std::move(growing_);
             busy_ = !clips.empty() || growing;
         }
-        {
-            // The device went away (unplugged, disabled): wait for it, trying every 500 ms, then carry on.
-            std::lock_guard<std::mutex> capture_lock(capture_mutex_);
-            if (run_ == run) {  // else the capture is another run's by now
-                if (fresh && waiting_) post_waiting(name, run);
-                if (!waiting_ && capture_.lost()) {
-                    LOG_WARN(log_, "%s is gone: waiting for it", name.c_str());
-                    waiting_ = true;  // before the message: waiting() says how to draw it
-                    post_waiting(name, run);
-                }
-                if (waiting_ && GetTickCount() - last_try >= 500) {
-                    std::string why;
-                    last_try = GetTickCount();
+        // How opening the device goes: capture_ opens it, and again when it fails or is lost.
+        auto st = capture_.state();
+        if (run_ == run && st.wish == wish) {  // else the capture is another run's by now
+            bool fails = !st.why.empty() || st.opening_ms > 1000 || st.losses != losses;
+            if (st.losses != losses) {
+                LOG_WARN(log_, "%s is gone: waiting for it", name.c_str());
+                losses = st.losses;
+                recording = false;
+            } else if (!st.recording && !st.why.empty() && st.why != last_why) {  // once per reason
+                LOG_WARN(log_, last_why.empty() ? "can't open %s (%s): waiting for it" : "%s still can't be opened: %s",
+                         name.c_str(), st.why.c_str());
+                last_why = st.why;
+            } else if (!st.recording && st.opening_ms > 1000 && !waiting_) {
+                LOG_WARN(log_, "opening %s takes long: waiting for it", name.c_str());
+            }
+            if (fails && !waiting_ && !(st.recording && recording)) {
+                waiting_ = true;  // before the message: waiting() says how to draw it
+                post_waiting(name, run);
+            }
+            if (st.recording && !recording) {
+                recording = true;
+                last_why.clear();
+                if (waiting_) {
+                    LOG_INFO(log_, "%s is back: listening again", name.c_str());
                     {
                         std::lock_guard<std::mutex> lock(mutex_);
                         detector_.reset();  // a gap in the audio: the detector starts over
                     }
-                    if (capture_.start(default_output ? nullptr : &device, why, sink())) {
-                        LOG_INFO(log_, "%s is back: listening again", name.c_str());
-                        post(std::make_unique<models::Result>(models::Result{"", models::RESULT_CLEAR}), run);
-                        waiting_ = false;
-                        glue = text::Gluer();
-                        last_why.clear();
-                    } else if (why != last_why) {  // once per reason, not every 500 ms
-                        LOG_WARN(log_, "%s still can't be opened: %s", name.c_str(), why.c_str());
-                        last_why = why;
-                    }
+                    post(std::make_unique<models::Result>(models::Result{"", models::RESULT_CLEAR}), run);
+                    waiting_ = false;
+                    glue = text::Gluer();
+                } else {
+                    LOG_INFO(log_, "listening to %s", st.name.c_str());
                 }
             }
         }

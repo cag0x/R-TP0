@@ -13,6 +13,7 @@
 #include "rty/app/controls.h"
 #include "rty/app/shell.h"
 #include "rty/core/audio_capture.h"
+#include "rty/core/capture_worker.h"
 #include "rty/core/gpu.h"
 
 namespace rty::app {
@@ -136,6 +137,8 @@ public:
     void set_palette(const Palette& palette);
     /// Updates Try it's Start or Stop after listening started or stopped.
     void listening_changed();
+    /// Closes the Sound step's devices, for quitting: they close on threads of their own (CaptureWorker::all_idle()).
+    void stop_meters();
     /// Gives the window its keyboard messages (Tab, Enter, Esc); call from the message loop.
     /// @param msg The message.
     /// @return True if it took it.
@@ -246,12 +249,13 @@ private:
     int picked_ = -1;          ///< the card picked, or -1
     /// A source's level, measured on its capture's thread and drawn on ours.
     struct Meter {
-        FirstRunSource source;                    ///< what it meters
-        std::unique_ptr<audio::Capture> capture;  ///< running while the step shows (a microphone once picked)
-        std::atomic<float> peak{0};               ///< the loudest sample since the last draw
-        float shown = 0;                          ///< the bar, 0..1, falling slowly
-        HWND bar = nullptr;                       ///< the drawn side of its card
-        Page::RowId row = -1;                     ///< its card
+        FirstRunSource source;                          ///< what it meters
+        std::unique_ptr<audio::CaptureWorker> capture;  ///< records while the step shows (a microphone once picked)
+        std::atomic<float> peak{0};                     ///< the loudest sample since the last draw
+        bool failed = false;                            ///< its microphone can't be opened (as last shown)
+        float shown = 0;                                ///< the bar, 0..1, falling slowly
+        HWND bar = nullptr;                             ///< the drawn side of its card
+        Page::RowId row = -1;                           ///< its card
     };
     std::vector<std::unique_ptr<Meter>> meters_;              ///< the Sound step's, one per card
     std::vector<std::pair<FirstRunChoice, HWND>> dropdowns_;  ///< the Languages step's, with their controls

@@ -33,6 +33,8 @@ outputs.
 Threads: the capture thread runs the detector on each block as it arrives and must never wait for the engine; the
 engine runs on the pipeline thread; outputs, settings pages and every IPC command run on the UI thread, so they need
 no locks but must not block. Anything the pipeline thread shares with the others is behind a mutex.
+Windows' audio service can take seconds or hang: the device list (`DeviceWatch`) and opening and closing a device
+(`audio::CaptureWorker`) run on threads of their own that nobody waits for, quitting included.
 
 Names: the code says `rty` (`rty::`, `RTY_`), users see R-TP0. Includes start at `core/src`:
 `#include "rty/core/logging.h"`.
