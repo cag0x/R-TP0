@@ -693,7 +693,7 @@ void SettingsWindow::rebuild_nav() {
             const std::string why = narrow(lang::text("listening.only_loudness"));
             for (const char* key : {"min_level_db", "band_filter"}) listening->set_active(key, loud, why);  // not shown
             for (auto& f : listening->page().fields)
-                if (f.group == "Loudness (CFAR)") listening->show_field(f.key, loud);  // not shown
+                if (f.group == "Loudness") listening->show_field(f.key, loud);  // not shown
             if (certainty_row_ >= 0) listening->view().show_row(certainty_row_, !loud);
         };
         loudness_rows();
