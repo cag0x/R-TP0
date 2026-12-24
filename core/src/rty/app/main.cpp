@@ -2951,12 +2951,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                              settings, "input", g_log, {"listen"}));
     }
     debug.add_plugin_page("listening",
-                          rty::plugins::persisted(rty::pipeline::listening_page([](const rty::audio::CfarConfig& c) {
-                                                      std::lock_guard<std::mutex> lock(g_listen_mutex);
-                                                      g_listen = c;
-                                                      if (g_pipeline)
-                                                          g_pipeline->set_config(c);  // live: the detector restarts
-                                                  }),
+                          rty::plugins::persisted(rty::pipeline::listening_page(
+                                                      [](const rty::audio::CfarConfig& c) {
+                                                          std::lock_guard<std::mutex> lock(g_listen_mutex);
+                                                          g_listen = c;
+                                                          if (g_pipeline)
+                                                              g_pipeline->set_config(c);  // live: the detector restarts
+                                                      },
+                                                      voice_detector() != nullptr),
                                                   settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
     {

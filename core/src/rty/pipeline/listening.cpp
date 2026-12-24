@@ -10,7 +10,7 @@
 
 namespace rty::pipeline {
 
-plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&)> on_config) {
+plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&)> on_config, bool voice_model) {
     using F = plugins::Field;
     audio::CfarConfig d;  // defaults
     auto num = [](const char* key, const char* label, int value, int min, int max, const char* unit, const char* group,
@@ -32,18 +32,23 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
              {"CA", "GO", "SO", "OS"},
              true,
              "How the background level is estimated: OS (ordered statistic) copes best with music",
-             "Detector (CFAR)"};
+             "Loudness (CFAR)"};
+    // Without the voice model's plugin it isn't offered: a saved "voice" then falls back to the default, loudness.
     F find{"find",  // not shown
            narrow(lang::text("listening.find")),
            F::Type::Choice,
-           "voice",  // not shown
+           voice_model ? "voice" : "loudness",  // not shown
            0,
            0,
-           {"voice", "loudness"},  // not shown
+           {"loudness"},  // not shown
            false,
-           narrow(lang::text("listening.find_note")),
+           narrow(lang::text(voice_model ? "listening.find_note" : "listening.find_note_loudness")),
            ""};
-    find.choice_labels = {narrow(lang::text("listening.find_voice")), narrow(lang::text("listening.find_loudness"))};
+    find.choice_labels = {narrow(lang::text("listening.find_loudness"))};
+    if (voice_model) {
+        find.choices.insert(find.choices.begin(), "voice");  // not shown
+        find.choice_labels.insert(find.choice_labels.begin(), narrow(lang::text("listening.find_voice")));
+    }
     F filter{"band_filter",
              "Voice filter",
              F::Type::Bool,
@@ -52,12 +57,12 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
              0,
              {},
              false,
-             "Ignores rumble and hiss outside the voice range",
+             "Ignores rumble and hiss outside the voice range. Only with Loudness",
              ""};
     page.fields = {
         find,
         num("min_level_db", "Ignore sound quieter than", d.min_level_db, -100, 0, "dBFS", "",
-            "In dBFS: 0 is the loudest possible"),
+            "In dBFS: 0 is the loudest possible. Only with Loudness"),
         filter,
         num("max_ms", "Longest clip", d.max_ms, 500, 30000, "ms", clips, "Speech longer than this is cut into parts"),
         num("min_speech_ms", "Shortest speech", d.min_speech_ms, 0, 5000, "ms", clips,
@@ -71,17 +76,17 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
         num("update_ms", narrow(lang::text("listening.update")).c_str(), d.update_ms, 0, 10000, "ms", clips,
             narrow(lang::text("listening.update_about")).c_str()),
         method,
-        num("cell_ms", "Cell width", d.cell_ms, 5, 100, "ms", "Detector (CFAR)",
+        num("cell_ms", "Cell width", d.cell_ms, 5, 100, "ms", "Loudness (CFAR)",
             "The time each step of the background level covers"),
-        num("reference_cells", "Reference cells", d.reference_cells, 1, 200, "", "Detector (CFAR)",
+        num("reference_cells", "Reference cells", d.reference_cells, 1, 200, "", "Loudness (CFAR)",
             "Cells on each side that set the background level"),
-        num("guard_cells", "Guard cells", d.guard_cells, 0, 50, "", "Detector (CFAR)",
+        num("guard_cells", "Guard cells", d.guard_cells, 0, 50, "", "Loudness (CFAR)",
             "Cells beside the tested one that are left out of the background level"),
-        num("pfa_exponent", "False alarm rate (Pfa = 10^-x)", d.pfa_exponent, 1, 12, "", "Detector (CFAR)",
+        num("pfa_exponent", "False alarm rate (Pfa = 10^-x)", d.pfa_exponent, 1, 12, "", "Loudness (CFAR)",
             "Higher reads less noise as speech, but may miss quiet voices"),
-        num("os_rank_percent", "OS rank", d.os_rank_percent, 1, 100, "%", "Detector (CFAR)",
+        num("os_rank_percent", "OS rank", d.os_rank_percent, 1, 100, "%", "Loudness (CFAR)",
             "Which of the sorted cells sets the background level, for the OS method"),
-        num("lookahead_ms", "Look-ahead", d.lookahead_ms, 0, 2000, "ms", "Detector (CFAR)",
+        num("lookahead_ms", "Look-ahead", d.lookahead_ms, 0, 2000, "ms", "Loudness (CFAR)",
             "How far ahead it listens: the delay before text appears"),
     };
     auto config = std::make_shared<audio::CfarConfig>();
