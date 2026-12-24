@@ -1,4 +1,6 @@
 // Starting, quitting and running beside other copies; the log and what outlives the app.
+#include <thread>
+
 #include "app_test.h"
 #include "rty/plugins/plugin_api.h"
 
@@ -43,8 +45,32 @@ RTY_APP_TEST(test_ipc_token) {
     TEST_ASSERT_EQUAL(64, token.size());  // 256 random bits, in hex
     app_test::write_file(file, "wrong");
     std::string reply = send("ping");
+    // Another Windows user's copy holds the port (issue #216): its token isn't ours, so a second start doesn't take it
+    // for its own copy but says why it can't start, in a box, and exits 4
+    std::wstring box_text;
+    std::thread closer([&box_text] {
+        for (int i = 0; i < 1200; ++i, Sleep(50)) {  // a busy PC starts slowly
+            HWND box = FindWindowW(L"#32770", L"R-TP0");
+            if (!box && !box_text.empty()) break;         // pressed: gone
+            if (!box || !IsWindowVisible(box)) continue;  // found while it's made: its text comes with WM_INITDIALOG
+            wchar_t text[1024] = L"";
+            if (box_text.empty() && GetDlgItemTextW(box, 0xFFFF, text, 1024)) box_text = text;  // a message box's text
+            if (!box_text.empty()) PostMessageW(box, WM_CLOSE, 0, 0);  // its one button, OK, has Cancel's id: Close
+        }
+    });
+    PROCESS_INFORMATION first = app_test::g_proc;
+    DWORD code = app_test::launch(L"--settings-dir \"" + app_test::g_settings + L"\"", 70000);
+    closer.join();
+    if (code == STILL_ACTIVE) {  // launch() took it for the running app: end it, keep the first
+        TerminateProcess(app_test::g_proc.hProcess, 1);
+        CloseHandle(app_test::g_proc.hProcess);
+        app_test::g_proc = first;
+    }
     app_test::write_file(file, token);
     ASSERT_STR("err bad token", reply);
+    TEST_ASSERT_EQUAL_MESSAGE(4, code, ("box: " + rty::narrow(box_text)).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(box_text.find(L"already running for another person signed in") != std::wstring::npos,
+                             rty::narrow(box_text).c_str());
     EXPECT("ok pong", "ping");
     EXPECT_LOG("a connection without the right token was refused");
 }
