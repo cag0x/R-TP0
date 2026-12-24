@@ -32,11 +32,13 @@ void Transcript::start(int64_t now_ms) {
 }
 
 bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
+    if (r.flags & models::RESULT_RESTART) last_stream_ms_ = last_end_ms_ = -1;  // the next one is placed by the clock
     if (!(r.flags & models::RESULT_FINAL)) return false;
     std::string line = one_line(narrow(widen(r.text)));  // valid UTF-8: whisper.cpp may cut a letter in two
     if (line.empty()) return false;
-    // The first, or the stream started over (listening restarted, #226): placed by the clock. Each clip of a stream
-    // starts no earlier and ends later than the one before; IPC `result` has no times, so only the start rule applies.
+    // The first, or the stream started over (listening restarted, #226): placed by the clock. RESULT_RESTART says so;
+    // without it (IPC `result`, an older app), each clip of a stream starts no earlier and ends later than the one
+    // before, and IPC `result` has no times, so only the start rule applies.
     const bool timed = r.end_ms > r.start_ms;
     if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_ || (timed && r.end_ms <= last_end_ms_))
         offset_ = now_ms - start_ - r.end_ms;
