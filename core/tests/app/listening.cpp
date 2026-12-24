@@ -35,8 +35,9 @@ RTY_APP_TEST(test_find_speech_by) {
     std::string rows = send("page listening");
     TEST_ASSERT_TRUE_MESSAGE(rows.find("| Ignore sound quieter than: edit text |") != std::string::npos, rows.c_str());
     TEST_ASSERT_TRUE_MESSAGE(rows.find("| Voice filter: toggle |") != std::string::npos, rows.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Clips › Cell width: number text |") != std::string::npos, rows.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Loudness (CFAR) › Guard cells: number") != std::string::npos, rows.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Clips › Step length: number text |") != std::string::npos, rows.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Loudness (CFAR) › Steps left out: number") != std::string::npos,
+                             rows.c_str());
     TEST_ASSERT_TRUE_MESSAGE(rows.find("(greyed)") == std::string::npos, rows.c_str());
 }
 
