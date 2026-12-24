@@ -254,9 +254,10 @@ RTY_APP_TEST(test_link_row_focus_ring) {
     EXPECT("ok page=listening", "settings-page listening");
     HWND wnd = app_window(L"rty-settings");
     std::string focus;
-    for (int i = 0; i < 60 && (focus = send("settings-focus")) != "ok focus=Speech model"; ++i)
-        EXPECT("ok", "settings-key tab");
-    ASSERT_STR("ok focus=Speech model", focus);
+    // The reply goes on with ` | in_view=<0|1>` (#244): compare its start.
+    auto on_link = [&] { return focus.rfind("ok focus=Speech model |", 0) == 0; };
+    for (int i = 0; i < 60 && (focus = send("settings-focus"), !on_link()); ++i) EXPECT("ok", "settings-key tab");
+    TEST_ASSERT_TRUE_MESSAGE(on_link(), focus.c_str());
     GUITHREADINFO info{sizeof info};
     TEST_ASSERT_TRUE(GetGUIThreadInfo(GetWindowThreadProcessId(wnd, nullptr), &info));
     RECT link;
@@ -272,6 +273,7 @@ RTY_APP_TEST(test_link_row_focus_ring) {
     };
     std::vector<COLORREF> focused = row_line();
     EXPECT("ok", "settings-key tab");  // the keyboard moves on
-    TEST_ASSERT_TRUE(send("settings-focus") != "ok focus=Speech model");
+    focus = send("settings-focus");
+    TEST_ASSERT_FALSE_MESSAGE(on_link(), focus.c_str());
     TEST_ASSERT_TRUE_MESSAGE(row_line() != focused, "the row looks the same with and without the focus");
 }
