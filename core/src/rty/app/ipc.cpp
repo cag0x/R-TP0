@@ -113,6 +113,12 @@ static void close_after_reply(SOCKET s) {
     closesocket(s);
 }
 
+std::string ipc_one_line(std::string reply) {
+    for (size_t i = 0; (i = reply.find_first_of("\r\n", i)) != std::string::npos; i += 2)
+        reply.replace(i, 1, reply[i] == '\n' ? "\\n" : "\\r");
+    return reply;
+}
+
 bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
                std::function<void(uintptr_t socket, const std::string& command)> results) {
     if (!wsa_init()) return false;
@@ -154,7 +160,7 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
                     cmd.reply = "err app is closing";
                     SendMessageW(ui, WM_IPC_COMMAND, 0, (LPARAM)&cmd);  // runs on the UI thread, blocks until handled
                     LOG_DEBUG(log, "%s  ->  %s", cmd.line.c_str(), cmd.reply.c_str());
-                    send_all(c, cmd.reply + "\n");
+                    send_all(c, ipc_one_line(cmd.reply) + "\n");
                 }
                 closesocket(c);
             }).detach();
