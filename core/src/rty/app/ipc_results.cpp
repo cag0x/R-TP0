@@ -13,7 +13,8 @@ namespace rty::app {
 static const std::pair<uint32_t, const char*> FLAGS[] = {{models::RESULT_PARTIAL, "partial"},
                                                          {models::RESULT_FINAL, "final"},
                                                          {models::RESULT_CLEAR, "clear"},
-                                                         {models::RESULT_NEW_PARAGRAPH, "paragraph"}};
+                                                         {models::RESULT_NEW_PARAGRAPH, "paragraph"},
+                                                         {models::RESULT_LATE, "late"}};  // a proxy keeps it (#175)
 
 /// Most results a listener may fall behind by; past that the oldest are dropped, so a stuck script costs no memory.
 constexpr size_t MAX_QUEUE = 1000;

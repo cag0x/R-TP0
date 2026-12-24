@@ -18,7 +18,8 @@ enum ResultFlags : uint32_t {
     RESULT_CLEAR = 1u << 2,          ///< clear the subtitle (e.g. long silence)
     RESULT_NEW_PARAGRAPH = 1u << 3,  ///< start a new paragraph (uses the paragraph spacing setting)
     RESULT_UNSURE = 0xffu << 4,      ///< how unsure provisional words are: see unsure() and set_unsure()
-    // bits 12-15: reserved for the core
+    // bits 12-15: the core's; 12, 14 and 15 reserved
+    RESULT_LATE = 1u << 13,  ///< said before listening stopped, settled after it: for records, not for the screen
     // bits 16-31: engine-specific, ignored by the core, logged
 };
 

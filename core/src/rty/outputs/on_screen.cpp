@@ -28,6 +28,7 @@ bool OnScreenOutput::start() {
 }
 
 void OnScreenOutput::on_result(const Result& r) {
+    if (r.flags & RESULT_LATE) return;  // said before Stop: for records, nothing new shows after it (#175)
     text_.set_keep(style_.sentences);
     if (text_.apply(r)) show();
     last_change_ = now_();

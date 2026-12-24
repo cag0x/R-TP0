@@ -2193,7 +2193,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_PIPELINE_RESULT: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
-        if (g_router && g_pipeline && g_pipeline->is_current(wp)) g_router->send(*r);  // not after a stop
+        // Not after a stop, but for a stopped run's late text, which only the records take (#175)
+        if (g_router && g_pipeline && (g_pipeline->is_current(wp) || r->flags & rty::models::RESULT_LATE))
+            g_router->send(*r);
         return 0;
     }
     case WM_PILL: {

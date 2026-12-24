@@ -89,6 +89,9 @@ RTY_APP_TEST(test_unsure_over_ipc) {
     through("result partial two", R"({"id":2,"unsure":200})", R"("unsure":200)");
     through("result partial three", R"({"id":3,"unsure":200,"flags":["final"]})", R"("flags":["final"])");
     TEST_ASSERT_TRUE_MESSAGE(line.find("unsure") == std::string::npos, line.c_str());  // settled words are sure
+    // Late text (#175) keeps its flag through a proxy, so the subtitle still leaves it out
+    through("result final+late four", R"({"id":4,"flags":["final","late"]})", R"("flags":["final","late"])");
+    TEST_ASSERT_TRUE_MESSAGE(send("state").find("four") == std::string::npos, "late text is shown");
     ipc_close(proxy);
     ipc_close(listener);
 }

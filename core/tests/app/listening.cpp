@@ -161,10 +161,11 @@ RTY_APP_TEST(test_stop_while_transcribing) {
     EXPECT("ok running=1", "live start echo-engine");
     feed();
     ASSERT_STR("ok running=0", quick("live stop").substr(0, 12).c_str());
-    EXPECT_LOG("stopped; the engine finishes its clip");
+    EXPECT_LOG("stopped; what was said before is still written down");
     ASSERT_STR("ok running=1", quick("live start echo-engine").substr(0, 12).c_str());
     Sleep(7000);  // past the first clip's end
     EXPECT_HAS("results=0", "live state");
+    // Its text is late (#175): for the records, not the screen
     TEST_ASSERT_TRUE_MESSAGE(send("state").find("echo") == std::string::npos, "the stopped clip's text is shown");
     feed();
     EXPECT("ok", "quit");

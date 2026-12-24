@@ -118,6 +118,17 @@ static void test_stays_while_someone_talks() {
     screen.tick();
     ASSERT_STR("Two.", shown);  // settled: its own time again
 }
+// Late text, said before listening stopped (#175), is for the records: nothing new shows after Stop.
+static void test_late_text_isnt_shown() {
+    std::string shown = "none";
+    outputs::OnScreenOutput screen([&](const std::string& s, size_t, double) { shown = s; }, [](bool) {},
+                                   render::Style(), [] { return (int64_t)0; });
+    screen.on_result(res(RESULT_FINAL | RESULT_LATE, "Said before Stop."));
+    ASSERT_STR("none", shown);
+    screen.on_result(res(RESULT_FINAL, "Said after Start."));
+    ASSERT_STR("Said after Start.", shown);
+}
+
 static void test_open_sentence_continued() {
     outputs::SubtitleText open(2);
     open.apply(res(RESULT_FINAL, "And so my fellow"));
@@ -332,7 +343,8 @@ static void test_proxy_and_observe() {
 
 RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
           RUN_TEST(test_open_sentence_continued); RUN_TEST(test_long_partial_keeps_the_newest); RUN_TEST(test_unsure);
-          RUN_TEST(test_settled_part); RUN_TEST(test_stays_while_someone_talks); RUN_TEST(test_sentence_ends);
-          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_extra_time_and_words);
-          RUN_TEST(test_stays_by_reading_speed); RUN_TEST(test_fades_with_certainty); RUN_TEST(test_router);
-          RUN_TEST(test_warns_only_on_failure); RUN_TEST(test_proxy_and_observe);)
+          RUN_TEST(test_settled_part); RUN_TEST(test_stays_while_someone_talks); RUN_TEST(test_late_text_isnt_shown);
+          RUN_TEST(test_sentence_ends); RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger);
+          RUN_TEST(test_extra_time_and_words); RUN_TEST(test_stays_by_reading_speed);
+          RUN_TEST(test_fades_with_certainty); RUN_TEST(test_router); RUN_TEST(test_warns_only_on_failure);
+          RUN_TEST(test_proxy_and_observe);)
