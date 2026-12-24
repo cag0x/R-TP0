@@ -27,7 +27,7 @@ public:
         std::wstring run_value;  ///< its value's name, "R-TP0" as the installer writes it
         std::function<std::wstring()> listen_keys;  ///< the Start/stop shortcut ("Ctrl+Alt+L"), "" if none
         std::function<void()> report;               ///< Report a problem: opens its window
-        std::function<void()> run_setup;            ///< Set up again's Start: opens the first run (issue #81)
+        std::function<void()> run_setup;            ///< Set up again's Set up button: opens the first run (issue #81)
     };
 
     /// Makes the page (hidden).
@@ -54,7 +54,7 @@ public:
 
     /// Brings what can change elsewhere up to date: the Start/stop key, Start with Windows; when it's shown.
     void refresh();
-    /// Presses Set up again's Start: opens the first run.
+    /// Presses Set up again's Set up button: opens the first run.
     /// @return False when the app gave the page no first run.
     bool run_setup() const;
 
