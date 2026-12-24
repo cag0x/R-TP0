@@ -12,7 +12,7 @@
    1 core/src/rty/app/ipc.cpp
    3 core/src/rty/app/ipc_results.cpp
    1 core/src/rty/app/ipc_results.h
- 131 core/src/rty/app/main.cpp
+ 126 core/src/rty/app/main.cpp
    4 core/src/rty/app/model_page.cpp
    4 core/src/rty/app/outputs_page.cpp
    3 core/src/rty/app/pipeline.cpp

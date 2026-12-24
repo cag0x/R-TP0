@@ -181,4 +181,23 @@ std::vector<std::string> resume_setup() {
     return done;
 }
 
+void register_setup_commands(commands::Dispatcher& dispatcher) {
+    using commands::Stage;
+    // every ready-made setup: id, name, description; `*` the one in use
+    dispatcher.add({"setups", "setups", Stage::Plugins, [](const std::string&) {
+                        std::string out = "ok", current = current_setup();
+                        for (auto& s : setups())
+                            out += (out == "ok" ? " " : " | ") + std::string(s.id == current ? "*" : "") + s.id + " " +
+                                   s.name + ": " + s.description;
+                        return out;
+                    }});
+    // no argument: the one in use; `setup <id>` applies one (`tray menu setup:<id>` as the tray)
+    dispatcher.add({"setup", "setup [<id>]", Stage::Plugins, [](const std::string& arg) {
+                        if (arg.empty()) return "ok " + current_setup();
+                        std::string why;
+                        if (!apply_setup(arg, why)) return "err " + why;
+                        return "ok " + current_setup();
+                    }});
+}
+
 }  // namespace rty::app

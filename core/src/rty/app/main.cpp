@@ -20,6 +20,8 @@
 #include "rty/core/render.h"
 #include "rty/app/crash.h"
 #include "rty/app/pipeline.h"
+#include "rty/app/pipeline_commands.h"
+#include "rty/app/plugin_commands.h"
 #include "rty/pipeline/listening.h"
 #include "rty/pipeline/offline.h"
 #include "rty/core/hotkey.h"
@@ -180,16 +182,9 @@ static std::vector<std::pair<std::string, std::wstring>> g_models;           ///
 static const char* const DEFAULT_SOURCE = "Default output (what you hear)";  ///< the default Listen to choice (saved)
 static const char* const DEFAULT_SOURCE_LABEL = "Sound on this PC (what you hear)";  ///< what it shows (#79)
 static const char* const NO_MODEL = "(no model files found)";  ///< the Model choice when there's none
-/// The engines' catalog models not on disk: choice label -> where to get one and where it goes.
-struct CatalogModel {
-    std::string label;   ///< the Model choice's label
-    std::string name;    ///< the model's name in the engine's catalog
-    std::string url;     ///< where to download it
-    std::string sha256;  ///< its hash, checked after the download
-    std::wstring path;   ///< `<g_models_dir>\<file>`
-};
-static std::vector<CatalogModel> g_catalog;     ///< the models on offer, not on disk
-static std::vector<std::wstring> g_model_dirs;  ///< where models are looked for (input_page), in order
+using rty::app::CatalogModel;                                  ///< the engines' catalog models not on disk
+static std::vector<CatalogModel> g_catalog;                    ///< the models on offer, not on disk
+static std::vector<std::wstring> g_model_dirs;                 ///< where models are looked for (input_page), in order
 static std::wstring g_models_dir;               ///< downloads go here: `%LOCALAPPDATA%\R-TP0\models`, or --models-dir
 static std::string g_catalog_url;               ///< --catalog-url (tests): every download comes from here instead
 static const UINT WM_FETCH_DONE = WM_APP + 13;  ///< lParam: a std::string*, why the download failed (empty: it's in)
@@ -224,47 +219,9 @@ static const UINT WM_RESULT_DELIVER = WM_APP + 16;  ///< lParam: a models::Resul
 /// Scripts connected for results (IPC `results`). Never deleted: its connection threads are detached.
 static rty::app::ResultStreams* g_streams = nullptr;
 
-/// IPC `result <flags> <text>`: sends a result to the outputs as an engine would.
-/// @param arg `<flags> [text]`; flags are partial, final, clear, paragraph joined by '+', e.g. final+paragraph.
-/// @return The IPC reply.
-static std::string result_command(const std::string& arg) {
-    size_t sp = arg.find(' ');
-    std::string flags = arg.substr(0, sp);
-    rty::models::Result r;
-    r.text = sp == std::string::npos ? "" : arg.substr(sp + 1);
-    for (size_t start = 0; start <= flags.size();) {
-        size_t end = flags.find('+', start);
-        std::string f = flags.substr(start, end - start);
-        if (f == "partial")
-            r.flags |= rty::models::RESULT_PARTIAL;
-        else if (f == "final")
-            r.flags |= rty::models::RESULT_FINAL;
-        else if (f == "clear")
-            r.flags |= rty::models::RESULT_CLEAR;
-        else if (f == "paragraph")
-            r.flags |= rty::models::RESULT_NEW_PARAGRAPH;
-        else
-            return "err usage: result <partial|final|clear|paragraph, joined by +> [text]";
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    g_router->send(r);
-    return "ok";
-}
-
-/// A loaded plugin's object by the plugin's name.
-/// @tparam T Engine or Output.
-/// @param all The instances.
-/// @param name The plugin's name.
-/// @return Its object, or nullptr.
-template <class T>
-static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::string& name) {
-    for (auto& i : all)
-        if (i.host->name() == name) return i.object.get();
-    return nullptr;
-}
 using rty::narrow;
 using rty::widen;
+using rty::app::instance;
 using rty::app::set_through;
 using rty::app::show_image;
 
@@ -582,16 +539,7 @@ static bool cancel_fetch(HWND hwnd) {
     return true;
 }
 
-/// Every plugin found, a line each: loaded ones with their kind and version, rejected ones with the reason.
-/// @param plugins The loader.
-/// @return The lines.
-static std::vector<std::string> plugin_lines(const rty::plugins::Loader& plugins) {
-    std::vector<std::string> out;
-    for (auto& p : plugins.plugins())
-        out.push_back(p.info ? p.name + " " + rty::plugins::kind_name(p.info->kind) + " " + p.info->version
-                             : p.name + " REJECTED " + p.error);
-    return out;
-}
+using rty::app::plugin_lines;
 
 /// Windows' name and version, as Settings > System > About shows them ("Windows 11 Pro 24H2, build 26100").
 /// @return It, or "Windows" if the registry doesn't say.
@@ -910,39 +858,6 @@ static void apply_input(HWND hwnd) {
     pill(hwnd, PillKind::Warning, why);  // never a box: it would pop up over a game
     if (fail.id.empty()) fail = {"listen", L"Couldn't start listening", widen(why), L"Try again"};  // M3 makes it plain
     rty::app::set_warning(fail);                                                                    // Home, until fixed
-}
-
-/// IPC `detect <engine> <audio file>`: the live pipeline's speech detection and transcription, over a file.
-/// @param arg `<engine> <audio file>`.
-/// @return The IPC reply: the counts, then ` | ` and each clip's time, length and text.
-static std::string detect_command(const std::string& arg) {
-    size_t sp = arg.find(' ');
-    auto* engine = instance(g_engines, arg.substr(0, sp));
-    if (!engine || sp == std::string::npos) return "err usage: detect <engine plugin> <audio file>";
-    std::vector<float> samples;
-    std::string why;
-    if (!rty::audio::read_file(widen(arg.substr(sp + 1)), samples, why)) return "err " + why;
-    rty::audio::CfarConfig config;
-    {
-        std::lock_guard<std::mutex> lock(g_listen_mutex);
-        config = g_listen;
-    }
-    std::vector<rty::audio::Detector*>
-        detectors;  // empty: the CFAR; the voice model only while listening doesn't use it
-    if (config.by_voice && voice_detector() && !g_pipeline->running()) detectors = {voice_detector()};
-    auto run = rty::pipeline::run_offline(samples, config, *engine, nullptr, detectors);
-    char head[160];
-    std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", run.clips.size(),
-                  run.stats.alarms, run.stats.cells, config.delay_ms());
-    std::string out = head;
-    for (auto& c : run.clips) {
-        char at[96];
-        std::snprintf(at, sizeof at, " | %.1fs +%.1fs speech=%dms%s:", c.start_ms / 1000.0,
-                      (c.end_ms - c.start_ms) / 1000.0, c.speech_ms, c.continues ? " cont" : "");
-        out += at + (c.text.empty() ? "" : " " + c.text);
-        LOG_INFO(g_log, "detect%s", at);
-    }
-    return out;
 }
 
 /// Whether one of the app's own windows is in front (Settings, the first run): they show a download's progress
@@ -1998,198 +1913,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     std::string name = line.substr(0, sp);
     std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
-    if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "result" || name == "model" ||
-         name == "transcribe" || name == "capture" || name == "detect" || name == "live" || name == "devices" ||
-         name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups" || name == "models") &&
-        !g_plugins)
-        return "err still starting";
-    if (name == "result") return result_command(arg);
-    if (name == "detect") return detect_command(arg);
-    if (name == "shortcut") return run_shortcut(arg);  // as if its keys were pressed
-    if (name == "devices") {                           // the Input page's sources and models
-        std::string out = "ok";
-        for (auto& s : g_sources) out += " | " + s.first;
-        for (auto& m : g_models) out += " | model: " + m.first;
-        for (auto& c : g_catalog) out += " | download: " + c.label;
-        return out;
-    }
-    if (name == "models") {  // every engine's catalog and the graphics card, as one JSON line (docs/pages/ipc.md)
-        nlohmann::json j = {{"gpu", nullptr}, {"models", nlohmann::json::array()}};
-        if (auto g = rty::gpu_info())
-            j["gpu"] = {{"name", g->name}, {"total_bytes", g->total_bytes}, {"free_bytes", g->free_bytes}};
-        for (auto& c : rty::plugins::model_catalog(*g_plugins, g_model_dirs))
-            j["models"].push_back({{"engine", c.engine},
-                                   {"name", c.info->name},
-                                   {"download_bytes", c.info->download_bytes},
-                                   {"vram_bytes", c.info->vram_bytes},
-                                   {"license", c.info->license},
-                                   {"on_disk", !c.path.empty()}});
-        return "ok " + j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-    }
-    if (name == "fetch" && arg.rfind("start ", 0) == 0) {  // `fetch start <model>`: a catalog model, by its name
-        for (auto& c : g_catalog)
-            if (c.name == arg.substr(6)) {
-                std::error_code ec;
-                if (std::filesystem::exists(c.path, ec)) return "err " + c.name + " is already downloaded";
-                if (!start_fetch(hwnd, c)) return "err " + g_fetching + " is already downloading";
-                return "ok downloading " + c.name;
-            }
-        return "err no model to download named " + arg.substr(6);
-    }
-    if (name == "fetch" && arg == "cancel") return cancel_fetch(hwnd) ? "ok cancelled" : "err nothing is downloading";
-    if (name == "fetch" && (arg.empty() || arg == "state")) {  // idle, downloading <model>: ..., done ..., err <why>
-        std::lock_guard<std::mutex> lock(g_fetch_mutex);
-        return fetch_reply(g_fetch_state);
-    }
-    if (name == "fetch") return "err usage: fetch [state] | fetch start <model> | fetch cancel";
-    if (name == "live") {  // `live start <engine>`, `live stop`, `live state`, `live heard`...: docs/pages/ipc.md
-        std::string why;
-        if (arg.rfind("start ", 0) == 0) {
-            auto* engine = instance(g_engines, arg.substr(6));
-            if (!engine) return "err no engine plugin named " + arg.substr(6);
-            rty::audio::CfarConfig config;
-            {
-                std::lock_guard<std::mutex> lock(g_listen_mutex);
-                config = g_listen;
-            }
-            if (!g_pipeline->start(engine, nullptr, config, why)) return "err " + why;
-            return "ok " + g_pipeline->state();
-        }
-        if (arg == "heard") return "ok " + g_pipeline->take_heard();
-        if (arg == "lose") return g_pipeline->lose_device_for_test(), "ok " + g_pipeline->state();  // as if unplugged
-        if (arg.rfind("feed ", 0) == 0) {  // a file's speech, silently, as if the device had played it all at once
-            std::vector<float> samples;
-            if (!g_pipeline->running()) return "err not listening";
-            if (!rty::audio::read_file(widen(arg.substr(5)), samples, why)) return "err " + why;
-            g_pipeline->hear_for_test(samples.data(), samples.size());
-            return "ok " + g_pipeline->state();
-        }
-        if (arg == "stop")
-            stop_listening();
-        else if (arg != "state")
-            return "err usage: live start <engine>|stop|state|heard|lose|feed <audio file>";
-        return "ok " + g_pipeline->state();
-    }
-    if (name == "play") {  // `play <audio file>` on the default output, `play stop`
-        std::string why;
-        if (arg == "stop")
-            rty::audio::stop_playing();
-        else if (!rty::audio::play_file(widen(arg), why))
-            return "err " + why;
-        return std::string("ok playing=") + (rty::audio::playing() ? "1" : "0");
-    }
-    if (name == "setups") {  // every ready-made setup: id, name, description; `*` the one in use
-        std::string out = "ok", current = rty::app::current_setup();
-        for (auto& s : rty::app::setups())
-            out += (out == "ok" ? " " : " | ") + std::string(s.id == current ? "*" : "") + s.id + " " + s.name + ": " +
-                   s.description;
-        return out;
-    }
-    if (name ==
-        "setup") {  // no argument: the one in use; `setup <id>` applies one (`tray menu setup:<id>` as the tray)
-        if (arg.empty()) return "ok " + rty::app::current_setup();
-        std::string why;
-        if (!rty::app::apply_setup(arg, why)) return "err " + why;
-        return "ok " + rty::app::current_setup();
-    }
-    if (name == "outputs") {  // every output: name, version, status
-        std::string out = "ok";
-        for (auto& row : g_router->rows())
-            out += (out == "ok" ? " " : " | ") + row.name + " " + row.version + " " + row.status;
-        return out;
-    }
-    if (name == "plugins") {  // every plugin found: loaded ones with kind and version, rejected ones with the reason
-        std::string out = "ok";
-        for (auto& line : plugin_lines(*g_plugins)) out += (out == "ok" ? " " : " | ") + line;
-        return out;
-    }
-    if (name == "plugin-info") {  // a loaded plugin's plain name, description and icon
-        for (auto& p : g_plugins->plugins())
-            if (p.info && p.name == arg)
-                return std::string("ok display_name=") + p.info->display_name +
-                       " | description=" + p.info->description + " | icon=" + p.info->icon;
-        return "err no loaded plugin named " + arg;
-    }
-    if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
-        if (auto* engine = instance(g_engines, arg)) {
-            std::vector<rty::models::Result> results;
-            std::vector<float> second(16000, 0.0f);
-            if (!engine->load(L"")) return "err load failed";
-            engine->process(second.data(), second.size(), results);
-            if (results.empty()) return "err no results";
-            return "ok results=" + std::to_string(results.size()) + " flags=" + std::to_string(results[0].flags) +
-                   " language=" + results[0].language + " text=" + results[0].text;
-        }
-        return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";
-    }
-    // `capture start` (default output, loopback), `capture start <Listen to label>`, `capture stop`, `capture take
-    // <engine>`
-    if (name == "capture") {
-        static rty::audio::Capture capture;
-        std::string why;
-        if (arg == "start") {
-            if (!capture.start_loopback(why)) return "err " + why;
-            LOG_INFO(g_log, "recording %s (loopback)", capture.device_name().c_str());
-            return "ok recording " + capture.device_name();
-        }
-        if (arg.rfind("start ", 0) == 0) {
-            auto s =
-                std::find_if(g_sources.begin(), g_sources.end(), [&](auto& o) { return o.first == arg.substr(6); });
-            if (s == g_sources.end()) return "err no source " + arg.substr(6) + " (see devices)";
-            if (!capture.start(&s->second, why)) return "err " + why;
-            LOG_INFO(g_log, "recording %s", s->first.c_str());
-            return "ok recording " + capture.device_name();
-        }
-        if (arg == "stop") {
-            capture.stop();
-            return "ok stopped";
-        }
-        if (arg.rfind("save ", 0) == 0) {  // `capture save <wav path>`: what was recorded so far, as a file
-            std::vector<float> samples = capture.take();
-            if (!rty::audio::write_wav(widen(arg.substr(5)), samples, why)) return "err " + why;
-            return "ok seconds=" + std::to_string(samples.size() / rty::audio::SAMPLE_RATE);
-        }
-        if (arg.rfind("take ", 0) == 0) {
-            auto* engine = instance(g_engines, arg.substr(5));
-            if (!engine) return "err no engine plugin named " + arg.substr(5);
-            std::vector<float> samples = capture.take();
-            float peak = 0;
-            for (float v : samples) peak = std::fmax(peak, std::fabs(v));
-            char head[96];
-            std::snprintf(head, sizeof head,
-                          "ok seconds=%.1f peak=%.3f text=", samples.size() / (double)rty::audio::SAMPLE_RATE, peak);
-            std::vector<rty::models::Result> results;
-            if (!samples.empty()) engine->process(samples.data(), samples.size(), results);
-            std::string out = head;
-            for (auto& r : results) out += r.text + " ";
-            LOG_INFO(g_log, "capture take: %.1f s, %zu results", samples.size() / (double)rty::audio::SAMPLE_RATE,
-                     results.size());
-            LOG_TRACE(g_log, "%s", out.c_str());  // the text only at trace (privacy)
-            return out;
-        }
-        return "err usage: capture start [<source>]|stop|take <engine>|save <wav path>";
-    }
-    if (name == "model" || name == "transcribe") {  // `model <engine> <model path>`, `transcribe <engine> <audio file>`
-        size_t sp2 = arg.find(' ');
-        auto* engine = instance(g_engines, arg.substr(0, sp2));
-        if (!engine || sp2 == std::string::npos) return "err usage: " + name + " <engine plugin> <path>";
-        std::wstring path = widen(arg.substr(sp2 + 1));
-        if (name == "model") {
-            if (!engine->load(path)) return "err not loaded, see the log";
-            g_loaded_model = load_key(arg.substr(0, sp2), rty::narrow(path));
-            return "ok loaded";
-        }
-        std::vector<float> samples;
-        std::string why;
-        if (!rty::audio::read_file(path, samples, why)) return "err " + why;
-        std::vector<rty::models::Result> results;
-        engine->process(samples.data(), samples.size(), results);
-        if (results.empty()) return "err no text, see the log";
-        std::string out = "ok language=" + results[0].language + " text=";
-        for (auto& r : results) out += r.text + " ";
-        out.pop_back();
-        return out;
-    }
     return "err unknown command: " + name;
 }
 
@@ -2360,6 +2083,23 @@ static void register_commands(HWND hwnd) {
     rty::app::register_commands(g_commands, *g_window, g_debug_window);            // the settings window's
     g_commands.fallback([hwnd](Arg line) { return handle_command(hwnd, line); });  // what isn't moved yet
     register_overlay_commands(hwnd);
+    // Plugins, models and the pipeline (#281 step 4).
+    add({"shortcut", "shortcut <name>", Stage::Plugins, run_shortcut});  // as if its keys were pressed
+    rty::app::register_setup_commands(g_commands);
+    rty::app::register_plugin_commands(g_commands, g_plugins, g_engines, g_model_dirs, g_router);
+    rty::app::register_pipeline_commands(
+        g_commands,
+        {g_pipeline, g_router, g_engines, g_sources, g_models, g_catalog, g_fetching, g_loaded_model,
+         [] {
+             std::lock_guard<std::mutex> lock(g_listen_mutex);
+             return g_listen;
+         },
+         stop_listening, load_key, voice_detector, [hwnd](const CatalogModel& c) { return start_fetch(hwnd, c); },
+         [hwnd] { return cancel_fetch(hwnd); },
+         [] {
+             std::lock_guard<std::mutex> lock(g_fetch_mutex);
+             return fetch_reply(g_fetch_state);
+         }});
 }
 
 /// The subtitle window's procedure: drawing, timers, hotkeys, edit mode, and the app's own messages.
