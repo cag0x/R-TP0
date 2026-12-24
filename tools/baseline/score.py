@@ -224,8 +224,10 @@ def compare(a, b):
     pa, pb = [ua[i] for i in ids], [ub[i] for i in ids]
     stats = {}
     if "wer" in a and "wer" in b:
-        words = [u["words"] for u in pa]
-        err = [[u["sub"] + u["dele"] + u["ins"] for u in p] for p in (pa, pb)]
+        # An utterance with an empty reference has no words in either run (score() leaves it out): it adds nothing
+        # to the WER, but its delays still count.
+        words = [u.get("words", 0) for u in pa]
+        err = [[u.get("sub", 0) + u.get("dele", 0) + u.get("ins", 0) for u in p] for p in (pa, pb)]
         stats["WER %"] = [lambda idx, e=e: 100 * ratio(e, words)(idx) for e in err]
     if "bleu" in a and "bleu" in b:
         ta, tb = (translation_stats([u["ref"] for u in p], [u["hyp"] for u in p]) for p in (pa, pb))
