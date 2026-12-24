@@ -50,6 +50,7 @@ std::string chatbox_packet(const std::string& text, bool send_now, bool sound) {
 }
 
 void Chatbox::on_result(const models::Result& r, int sentences, int64_t now) {
+    if (r.flags & models::RESULT_LATE) return;  // said before Stop: nothing new is sent after it (#175)
     text_.set_keep(sentences);
     text_.apply(r);
     last_change_ = now;

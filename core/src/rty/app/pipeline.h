@@ -24,9 +24,10 @@ namespace rty::app {
 /// Live: loopback capture -> CFAR speech detection -> engine -> overlap glue. The detector runs on the capture's
 /// thread as the audio arrives, never stalled by the engine; its clips queue for the pipeline's own thread, which runs
 /// the engine and the glue. Each result is posted to `notify` as `message` with a new models::Result* in lParam, which
-/// the receiver deletes, and its run in wParam: the receiver drops it unless is_current(). An engine can't be
-/// interrupted, so stop() doesn't wait for a clip in it: the thread outlives the run, and the next run's clips wait
-/// until the engine is free. start(), stop() and is_current() are for one thread, the UI's.
+/// the receiver deletes, and its run in wParam: the receiver drops it unless is_current() or it is RESULT_LATE. An
+/// engine can't be interrupted, so stop() doesn't wait for a clip in it: the thread outlives the run, finishes the
+/// stopped run's clips as late text (#175), and the next run's clips wait until the engine is free. start(), stop() and
+/// is_current() are for one thread, the UI's.
 class Pipeline {
 public:
     /// Makes a stopped pipeline.
@@ -51,11 +52,12 @@ public:
     /// @param why Cleared: the log says why the device can't be opened, once it's tried.
     /// @return True: it runs, or waits for the device.
     bool start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config, std::string& why);
-    /// Stops listening, at once: a clip in the engine is still finished there, but its result is dropped. Nothing if it
+    /// Stops listening, at once. What was said before is still transcribed, the clip in the engine, the queued ones and
+    /// the one being made, and posted as RESULT_FINAL | RESULT_LATE: for records, not the screen (#175). Nothing if it
     /// isn't running.
     void stop();
-    /// Waits until the engine isn't transcribing. After stop() it then stays idle until the next start(): for loading
-    /// a model or unloading the plugin. Any thread.
+    /// Waits until the engine isn't transcribing, the stopped run's late clips included. After stop() it then stays
+    /// idle until the next start(): for loading a model or unloading the plugin. Any thread.
     /// @param ms For how long at most; -1: as long as it takes.
     /// @return False if it's still busy.
     bool wait_idle(int ms = -1);
@@ -146,6 +148,9 @@ private:
     std::unique_ptr<audio::SpeechDetector> detector_;  ///< fed by on_audio(); null: made from config_ on the next audio
     std::deque<audio::Clip> queue_;                    ///< clips detected, not transcribed yet
     std::unique_ptr<audio::Clip> growing_;             ///< the clip being made, due for provisional text; or null
+    std::deque<audio::Clip> late_;                     ///< a stopped run's clips, still to transcribe (#175)
+    unsigned long long late_run_ = 0;                  ///< the run they're from
+    models::Engine* late_engine_ = nullptr;            ///< its engine, not owned
     std::chrono::steady_clock::time_point last_update_;  ///< when a growing clip was last taken
     audio::Pace pace_;                                   ///< whether the engine is fast enough for growing clips
     audio::CfarConfig config_;                           ///< the speech detection settings
