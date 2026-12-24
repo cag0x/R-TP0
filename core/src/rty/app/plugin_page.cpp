@@ -44,12 +44,13 @@ static bool is_slider(const Field& f) {
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette,
                        const std::string& plugin, const plugins::SettingsPage& page, PickColor pick_color,
                        const logging::Logger& parent_log, const std::function<void(Page&, bool advanced)>& extra,
-                       bool extra_advanced)
+                       bool extra_advanced, bool primary_on_home)
     : log_(plugin, parent_log),
       plugin_(plugin),
       page_(page),
       pick_color_(std::move(pick_color)),
-      view_(inst, parent, fonts, palette) {
+      view_(inst, parent, fonts, palette),
+      on_home_(primary_on_home) {
     rows_.reserve(page_.fields.size());  // the controls' callbacks keep pointers to rows
     for (auto& f : page_.fields) rows_.push_back({&f});
 
@@ -58,7 +59,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
     auto pass = [&](bool advanced) {
         std::vector<std::string> groups;
         for (auto& f : page_.fields)
-            if (!f.primary && f.advanced == advanced &&
+            if (!on_home(f) && f.advanced == advanced &&
                 std::find(groups.begin(), groups.end(), f.group) == groups.end())
                 groups.push_back(f.group);
         for (auto& g : groups) {
@@ -66,7 +67,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
             view_.group(widen(g.empty() && advanced ? "Advanced" : g), advanced);
             for (auto& row : rows_) {
                 const Field& f = *row.field;
-                if (f.primary || f.advanced != advanced || f.group != g) continue;  // primary: on Home
+                if (on_home(f) || f.advanced != advanced || f.group != g) continue;
                 auto parent = ids.find(f.depends_on);
                 row.id = ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
             }
@@ -80,7 +81,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
         std::vector<std::wstring> names;
         if (extra_advanced) names.push_back(L"More models");  // shortcut: Speech model's is the only extra so far
         for (auto& f : page_.fields)
-            if (f.advanced && !f.primary) names.push_back(widen(f.label));
+            if (f.advanced && !on_home(f)) names.push_back(widen(f.label));
         view_.advanced_row(advanced_text(names));
         if (extra) extra(view_, true);
         pass(true);
@@ -443,7 +444,7 @@ bool PluginPage::capture_keys(const std::string& key, std::string& button) {
 std::vector<const Field*> PluginPage::primary_fields() const {
     std::vector<const Field*> out;
     for (auto& f : page_.fields)
-        if (f.primary) out.push_back(&f);
+        if (on_home(f)) out.push_back(&f);
     return out;
 }
 

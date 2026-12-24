@@ -22,6 +22,7 @@ public:
         mood.choice_labels = {"Calm", "Happy", "Grumpy"};
         Field pause{"pause_ms", "Pause", Field::Type::Int, "0", 0, 3000, {"0", "1500", "3000"}};
         pause.choice_labels = {"Never", "1.5 seconds", "3 seconds"};
+        pause.primary = true;  // an output's, not a Choice: Home doesn't show it, so its own page does (#245)
         Field volume{"volume", "Volume", Field::Type::Int, "5", 1, 10, {}, true};
         volume.depends_on = "loud";
         page.fields = {
