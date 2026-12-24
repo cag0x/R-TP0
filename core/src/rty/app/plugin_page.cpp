@@ -44,7 +44,8 @@ static bool is_slider(const Field& f) {
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette,
                        const std::string& plugin, const plugins::SettingsPage& page, PickColor pick_color,
                        const logging::Logger& parent_log, const std::function<void(Page&, bool advanced)>& extra,
-                       bool extra_advanced, bool primary_on_home)
+                       bool extra_advanced, bool primary_on_home,
+                       const std::function<void(Page&, const std::string& key, Page::RowId row)>& after_field)
     : log_(plugin, parent_log),
       plugin_(plugin),
       page_(page),
@@ -70,6 +71,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
                 if (on_home(f) || f.advanced != advanced || f.group != g) continue;
                 auto parent = ids.find(f.depends_on);
                 row.id = ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
+                if (after_field && !advanced) after_field(view_, f.key, row.id);
             }
         }
     };

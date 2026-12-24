@@ -162,6 +162,7 @@ static PluginPage* input_page(std::vector<std::unique_ptr<PluginPage>>& pages) {
 void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page,
                                      const std::vector<ModelCard>& models) {
     std::function<void(Page&, bool)> extra;
+    std::function<void(Page&, const std::string&, Page::RowId)> after_field;
     if (!models.empty() && !models_) {  // the first engine's page is Speech model
         models_ = std::make_unique<ModelCards>(models, model_source, [this] { return input_page(plugin_pages_); });
         model_engine_ = plugin;
@@ -174,18 +175,38 @@ void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::S
                                    L"The model that turns speech into text, and the graphics card "
                                    L"it uses"),
                           [this] { select_page(page_id::SPEECH_MODEL); });
-            for (auto& p : plugin_pages_)     // and to the voice model's page, if its plugin is there (#173)
-                if (p->plugin() == "silero")  // not shown
-                    view.add_link(
-                        view.row(lang::text("listening.voice_model"), lang::text("listening.voice_model_note")),
-                        [this, id = lower(p->title())] { select_page(id); });
+        };
+        // The voice model's one setting sits under Find speech by, shown while it's picked (UI audit 💡2): the
+        // slider changes the plugin's own field, which its page under Plugins shows too.
+        after_field = [this](Page& view, const std::string& key, Page::RowId row) {
+            PluginPage* voice = nullptr;
+            for (auto& p : plugin_pages_)
+                if (p->plugin() == "silero") voice = p.get();                     // not shown
+            const plugins::Field* sure = voice ? voice->field("sure") : nullptr;  // not shown
+            if (key != "find" || !sure) return;                                   // not shown
+            std::string value;
+            voice->get(sure->key, value);
+            certainty_row_ = view.row(widen(sure->label), widen(sure->description), row);
+            view.set_id(certainty_row_, voice->plugin() + "." + sure->key);
+            certainty_ = view.add_slider(
+                certainty_row_, sure->min, sure->max, std::atoi(value.c_str()),
+                [unit = widen(sure->unit)](int v) { return std::to_wstring(v) + unit; },
+                [voice, key = sure->key](int v) {
+                    std::string why;
+                    voice->set(key, std::to_string(v), why);
+                });
+            voice->on_update = [this, voice, &view, key = sure->key](const std::string&) {
+                std::string v;
+                if (voice->get(key, v)) view.set_value(certainty_, std::atoi(v.c_str()));
+            };
         };
     }
     plugin_pages_.push_back(std::make_unique<PluginPage>(
         inst_, wnd_, fonts_, palette_, plugin, page,
         [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
-        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more(), plugin == model_engine_));
+        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more(), plugin == model_engine_,
+        after_field));
     // Shortcuts lists every plugin's shortcuts too, whichever page comes first (greta, N6).
     PluginPage* shortcuts = nullptr;
     for (auto& p : plugin_pages_)
@@ -666,13 +687,14 @@ void SettingsWindow::rebuild_nav() {
     }
     if (PluginPage* listening = find("listening")) {
         // While the voice model finds the speech, the rows only Loudness uses grey out and its own group hides.
-        auto loudness_rows = [listening] {
+        auto loudness_rows = [this, listening] {
             std::string by;
             const bool loud = !listening->get("find", by) || by != "voice";  // not shown
             const std::string why = narrow(lang::text("listening.only_loudness"));
             for (const char* key : {"min_level_db", "band_filter"}) listening->set_active(key, loud, why);  // not shown
             for (auto& f : listening->page().fields)
                 if (f.group == "Loudness (CFAR)") listening->show_field(f.key, loud);  // not shown
+            if (certainty_row_ >= 0) listening->view().show_row(certainty_row_, !loud);
         };
         loudness_rows();
         // A setup covers speech detection too: Home shows the setup the settings match at all times (greta, S-g).

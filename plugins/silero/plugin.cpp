@@ -17,6 +17,7 @@ public:
         page.title = "Voice model";
         Field sure{"sure", "Certainty needed", Field::Type::Int, "50"};
         sure.min = 1, sure.max = 99, sure.unit = "%";
+        sure.style = Field::Style::Slider;  // as the app's other percentages
         sure.description = "Lower also hears quiet voices, but may take game sound for speech";
         page.fields = {sure};
         page.on_change = [this](const std::string&, const std::string& v) { set_sure(std::stoi(v)); };

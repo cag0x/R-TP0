@@ -378,6 +378,8 @@ private:
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
     std::unique_ptr<ModelCards> models_;            ///< Speech model's cards, on model_engine_'s page or model_view_
     std::string model_engine_;                      ///< the engine whose page is Speech model
+    Page::RowId certainty_row_ = -1;                ///< Listening's row for the voice model's certainty, or -1
+    HWND certainty_ = nullptr;                      ///< its slider
     std::unique_ptr<Page> model_view_;              ///< Speech model for an engine without a page
     std::unique_ptr<HomePage> home_;  ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
