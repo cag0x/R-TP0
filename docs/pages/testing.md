@@ -16,6 +16,10 @@ ctest --test-dir build                    # all of them
 ctest --test-dir build -R cfar            # by name: each test case is its own ctest test, <file>.<function>
 ```
 
+`make sanitize` builds the unit tests that need no Windows (the detector, clips, glue, graphs, colors...) natively
+with clang's AddressSanitizer and UBSan into `build/sanitize` and runs them: memory errors and undefined behavior
+stop a test there. Its list is `SAN_TESTS` in the Makefile; `bootstrap.sh --dev` installs clang.
+
 The `app` tests run one at a time: the app is single-instance, so they fail if your own copy runs. Each starts its
 own app with a settings folder in `build/tmp/app-<name>`, never your real settings, and with `--debug` (the debug window's Log
 page). `--dpi 144` checks the layout at 150 % on a 100 % screen and `--compat win10` the Windows 10 fonts and frame (see @ref ipc "IPC", developer flags).
