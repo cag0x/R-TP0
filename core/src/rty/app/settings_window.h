@@ -12,6 +12,7 @@
 #include "rty/app/plugin_page.h"
 #include "rty/app/plugins_page.h"
 #include "rty/app/color_picker.h"
+#include "rty/app/commands.h"
 #include "rty/app/shell.h"
 #include "rty/app/outputs_page.h"
 #include "rty/app/find_box.h"
@@ -21,6 +22,8 @@
 #include "rty/outputs/router.h"
 
 namespace rty::app {
+
+class DebugWindow;
 
 /// @addtogroup app
 /// @{
@@ -381,6 +384,13 @@ private:
     std::unique_ptr<AboutPage> about_;                       ///< the About and help page, from set_about()
     std::unique_ptr<PluginsPage> plugins_;                   ///< the Plugins page, from set_plugins()
 };
+
+/// Registers the settings window's commands (#281): `settings`, its pages, controls, themes and the debug window's
+/// (docs/pages/ipc.md).
+/// @param commands The dispatcher.
+/// @param window The settings window; it outlives the dispatcher's use.
+/// @param debug The debug window, or null without `--debug`.
+void register_commands(commands::Dispatcher& commands, SettingsWindow& window, DebugWindow* debug);
 
 /// @}
 

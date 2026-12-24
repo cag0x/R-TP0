@@ -4,6 +4,7 @@
 #include "rty/app/settings_window.h"
 #include "rty/app/warnings.h"
 #include "rty/app/app_icon.h"
+#include "rty/app/debug_window.h"
 #include "rty/app/page_ids.h"
 #include "rty/core/lang.h"
 #include "rty/core/utf8.h"
@@ -1119,6 +1120,128 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     return DefWindowProcW(wnd_, msg, wp, lp);
+}
+
+void register_commands(commands::Dispatcher& commands, SettingsWindow& w, DebugWindow* debug) {
+    using commands::Stage;
+    using commands::USAGE;
+    using Arg = const std::string&;
+    auto add = [&commands](commands::Command c) {
+        static const logging::Logger log("settings");
+        std::string name = c.name;
+        if (!commands.add(std::move(c))) LOG_ERROR(log, "a command is registered twice: %s", name.c_str());
+    };
+    // What the settings window was made with: fonts and frame (Windows 11 or 10 paths).
+    add({"shell", "shell", Stage::Window, [&w](Arg) {
+             const auto& f = w.fonts();
+             return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
+                    " | frame=" + (frame_is_mica() ? "mica" : "flat");
+         }});
+    // No argument: toggle, like Ctrl+Alt+U; close: as the window's close button.
+    add({"settings", "settings [show|hide|close]", Stage::Window, [&w](Arg arg) {
+             if (arg != "" && arg != "show" && arg != "hide" && arg != "close") return USAGE;
+             if (arg == "close")
+                 SendMessageW(w.hwnd(), WM_CLOSE, 0, 0);
+             else
+                 w.set_visible(arg == "" ? !w.visible() : arg == "show");
+             return std::string("ok settings=") + (w.visible() ? "visible" : "hidden") +
+                    " cues=" + (w.focus_cues() ? "shown" : "hidden");
+         }});
+    // A key press in the settings window.
+    add({"settings-key", "settings-key <down|up|tab|esc|back|enter|ctrl+f|ctrl+e>", Stage::Window, [&w](Arg arg) {
+             UINT vk = arg == "down"     ? VK_DOWN
+                       : arg == "up"     ? VK_UP
+                       : arg == "tab"    ? VK_TAB
+                       : arg == "esc"    ? VK_ESCAPE
+                       : arg == "back"   ? VK_BACK
+                       : arg == "enter"  ? VK_RETURN
+                       : arg == "ctrl+f" ? 'F'
+                       : arg == "ctrl+e" ? 'E'
+                                         : 0;
+             if (!vk) return USAGE;
+             w.press(vk, arg.rfind("ctrl+", 0) == 0);
+             return std::string("ok");
+         }});
+    // The control the keyboard is in: its text, the name screen readers say.
+    add({"settings-focus", "settings-focus", Stage::Window, [](Arg) {
+             wchar_t text[256] = L"";
+             GetWindowTextW(GetFocus(), text, 256);
+             return "ok focus=" + narrow(text);
+         }});
+    // The debug window; no argument: toggle.
+    add({"debug", "debug [show|hide]", Stage::Window, [debug](Arg arg) {
+             if (!debug) return std::string("err no debug window: start R-TP0 with --debug");
+             if (arg != "" && arg != "show" && arg != "hide") return USAGE;
+             debug->set_visible(arg == "" ? !debug->visible() : arg == "show");
+             return std::string("ok debug=") + (debug->visible() ? "visible" : "hidden");
+         }});
+    add({"debug-log-has", "debug-log-has <text>", Stage::Window, [debug](Arg arg) {
+             if (!debug) return std::string("err no debug window: start R-TP0 with --debug");
+             return debug->log_contains(arg) ? std::string("ok") : "err not in the Log page: " + arg;
+         }});
+    // No argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link.
+    add({"settings-page", "settings-page [<name>|next|prev|back|up|path|list]", Stage::Window, [&w](Arg arg) {
+             if (arg == "list") {
+                 std::string out = "ok";
+                 for (auto& n : w.page_ids()) out += (out == "ok" ? " " : " | ") + n;
+                 return out;
+             }
+             if (arg == "path") return "ok " + w.page_heading();
+             if (arg == "back") {
+                 if (!w.back()) return std::string("err no page to go back to");
+             } else if (arg == "up") {
+                 if (!w.up()) return std::string("err this page has no parent");
+             } else if (arg == "next" || arg == "prev")
+                 w.step_page(arg == "next" ? 1 : -1);
+             else if (!arg.empty() && !w.select_page(arg))
+                 return "err unknown page: " + arg;
+             return "ok page=" + w.page();
+         }});
+    // `settings-control <key>` reads a Subtitles page control, `... <key> <value>` types into it.
+    add({"settings-control", "settings-control <key> [<value>]", Stage::Window, [&w](Arg arg) {
+             size_t sp2 = arg.find(' ');
+             std::string key = arg.substr(0, sp2), text;
+             if (sp2 != std::string::npos && !w.set_control_text(key, arg.substr(sp2 + 1)))
+                 return "err can't set control " + key + " to " + arg.substr(sp2 + 1);
+             if (!w.control_text(key, text)) return "err unknown control: " + key;
+             return "ok " + key + "=" + text;
+         }});
+    // No argument: report; `theme <system|light|dark|a theme file's name>` picks one.
+    add({"theme", "theme [<id>]", Stage::Window, [&w](Arg arg) {
+             if (!arg.empty() && !w.set_theme(arg)) return "err no theme " + arg + " (see `themes`)";
+             return "ok theme=" + w.theme_id() + " name=" + w.theme_preset().name +
+                    " dark=" + (w.dark() ? "true" : "false");
+         }});
+    // Every theme offered: `id=Name`, the picked one as `*id=Name*`.
+    add({"themes", "themes", Stage::Window, [&w](Arg) {
+             std::string out = "ok";
+             auto item = [&](const std::string& id, const std::string& label) {
+                 std::string it = id + "=" + label;
+                 out += (out == "ok" ? " " : " | ") + (id == w.theme_id() ? "*" + it + "*" : it);
+             };
+             item("system", "Follow Windows");  // not shown: an IPC reply
+             for (auto& t : w.themes()) item(t.id, t.name);
+             return out;
+         }});
+    add({"picker",
+         "picker open <color key>|mode [hsv|hsl|rgb]|type <field|a|hex> <text>|"  // not shown
+         "click <x> <y>|state|ok|cancel",                                         // not shown
+         Stage::Window, [&w](Arg arg) { return w.picker_command(arg); }});
+    add({"scroll", "scroll <row|top|bottom>", Stage::Window, [&w](Arg arg) { return w.scroll(arg); }});
+    add({"dropdown", "dropdown <row>", Stage::Window, [&w](Arg arg) { return w.dropdown(arg); }});
+    // As shown, not recomputed.
+    add({"home-setup", "home-setup", Stage::Window, [&w](Arg) { return w.home_setup(); }});
+    add({"output", "output <name> on|off", Stage::Plugins, [&w](Arg arg) { return w.output_command(arg); }});
+    add({"plugin-setting", "plugin-setting <plugin> <key> [<value>]", Stage::Window,
+         [&w](Arg arg) { return w.plugin_setting(arg); }});
+    add({"plugin-field", "plugin-field <plugin> <key>", Stage::Window, [&w](Arg arg) { return w.plugin_field(arg); }});
+    add({"advanced", "advanced <plugin> [on|off|bottom]", Stage::Window, [&w](Arg arg) { return w.advanced(arg); }});
+    add({"page", "page <plugin|home|speech model|subtitles|outputs>", Stage::Window,  // not shown
+         [&w](Arg arg) { return w.page_rows(arg); }});
+    // The folder/file dialogs' thread, never shown.
+    add({"dialog-check", "dialog-check", Stage::Window, [](Arg) { return dialog_check(); }});
+    add({"find", "find [<text>|clear]", Stage::Window, [&w](Arg arg) { return w.find(arg); }});
+    add({"keys", "keys <plugin> <key>", Stage::Window, [&w](Arg arg) { return w.capture_keys(arg); }});
 }
 
 }  // namespace rty::app

@@ -1939,6 +1939,50 @@ static std::string tray_command(HWND hwnd, const std::string& arg) {
     return rty::app::commands::USAGE;
 }
 
+/// IPC `screenshot <subtitle|settings|...|firstrun> <png path, as Windows sees it>`: saves a window as a PNG. It stays
+/// here, not with the settings window's commands, since it needs the subtitle's image and the overlays (#281).
+/// @param hwnd The subtitle window.
+/// @param arg Which window, a space, and the path.
+/// @return The reply, or rty::app::commands::USAGE.
+static std::string screenshot_command(HWND hwnd, const std::string& arg) {
+    size_t sp2 = arg.find(' ');
+    std::string which = arg.substr(0, sp2);
+    if (which == "inplace" && sp2 != std::string::npos) {  // the subtitle and its buttons as they sit on screen
+        HBITMAP bmp = in_place(hwnd);
+        bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(sp2 + 1)));
+        DeleteObject(bmp);
+        return saved ? "ok" : "err can't save the subtitle in place";
+    }
+    if (which == "preview" && sp2 != std::string::npos) {  // the Subtitles page's preview, as #79 shows it
+        HBITMAP bmp = g_window->preview(rty::app::px(560), rty::app::px(200));
+        bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(sp2 + 1)));
+        DeleteObject(bmp);
+        return saved ? "ok" : "err can't save the preview";
+    }
+    const rty::app::Overlay* overlay = which == "anchors"   ? &g_anchor_lines
+                                       : which == "pill"    ? &g_pill_overlay
+                                       : which == "buttons" ? &g_row
+                                       : which == "movebar" ? &g_move_bar
+                                                            : nullptr;
+    HWND target = overlay               ? overlay->hwnd()
+                  : which == "subtitle" ? hwnd
+                  : which == "settings" ? g_window->hwnd()
+                  : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
+                  : which == "picker"   ? g_window->picker_hwnd()
+                  : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
+                  : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
+                  : which == "report"   ? (g_report ? g_report->hwnd() : nullptr)
+                                        : nullptr;
+    if (!target || sp2 == std::string::npos) return rty::app::commands::USAGE;
+    if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
+    std::wstring path = widen(arg.substr(sp2 + 1));
+    // The subtitle and the overlays are saved from their own images, so the PNG keeps their transparency.
+    bool saved = overlay          ? rty::save_dib_png(overlay->picture().bitmap, path)
+                 : target == hwnd ? rty::save_dib_png(g_image.bitmap, path)
+                                  : rty::save_screenshot(target, path);
+    return saved ? "ok" : "err can't save the screenshot";
+}
+
 /// Handles one IPC command on the UI thread.
 /// @param hwnd The subtitle window.
 /// @param line The command line, without the token.
@@ -1948,128 +1992,9 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     std::string name = line.substr(0, sp);
     std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
-    if (name == "shell") {  // what the settings window was made with: fonts and frame (Windows 11 or 10 paths)
-        const auto& f = g_window->fonts();
-        return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
-               " | frame=" + (rty::app::frame_is_mica() ? "mica" : "flat");
-    }
-    if (name == "settings") {  // no argument: toggle, like Ctrl+Alt+U; close: as the window's close button
-        if (arg != "" && arg != "show" && arg != "hide" && arg != "close")
-            return "err usage: settings [show|hide|close]";
-        if (arg == "close")
-            SendMessageW(g_window->hwnd(), WM_CLOSE, 0, 0);
-        else
-            g_window->set_visible(arg == "" ? !g_window->visible() : arg == "show");
-        return std::string("ok settings=") + (g_window->visible() ? "visible" : "hidden") +
-               " cues=" + (g_window->focus_cues() ? "shown" : "hidden");
-    }
-    if (name == "settings-key") {  // `settings-key <down|up|tab>`: a key press in the settings window
-        UINT vk = arg == "down"     ? VK_DOWN
-                  : arg == "up"     ? VK_UP
-                  : arg == "tab"    ? VK_TAB
-                  : arg == "esc"    ? VK_ESCAPE
-                  : arg == "back"   ? VK_BACK
-                  : arg == "enter"  ? VK_RETURN
-                  : arg == "ctrl+f" ? 'F'
-                  : arg == "ctrl+e" ? 'E'
-                                    : 0;
-        if (!vk) return "err usage: settings-key <down|up|tab|esc|back|enter|ctrl+f|ctrl+e>";
-        g_window->press(vk, arg.rfind("ctrl+", 0) == 0);
-        return "ok";
-    }
-    if (name == "settings-focus") {  // the control the keyboard is in: its text, the name screen readers say
-        wchar_t text[256] = L"";
-        GetWindowTextW(GetFocus(), text, 256);
-        return "ok focus=" + narrow(text);
-    }
-    if (name == "debug") {  // the debug window; no argument: toggle
-        if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";
-        if (arg != "" && arg != "show" && arg != "hide") return "err usage: debug [show|hide]";
-        g_debug_window->set_visible(arg == "" ? !g_debug_window->visible() : arg == "show");
-        return std::string("ok debug=") + (g_debug_window->visible() ? "visible" : "hidden");
-    }
-    if (name == "settings-page") {  // no argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link
-        if (arg == "list") {
-            std::string out = "ok";
-            for (auto& n : g_window->page_ids()) out += (out == "ok" ? " " : " | ") + n;
-            return out;
-        }
-        if (arg == "path") return "ok " + g_window->page_heading();
-        if (arg == "back") {
-            if (!g_window->back()) return "err no page to go back to";
-        } else if (arg == "up") {
-            if (!g_window->up()) return "err this page has no parent";
-        } else if (arg == "next" || arg == "prev")
-            g_window->step_page(arg == "next" ? 1 : -1);
-        else if (!arg.empty() && !g_window->select_page(arg))
-            return "err unknown page: " + arg;
-        return "ok page=" + g_window->page();
-    }
-    if (name == "screenshot") {  // `screenshot <subtitle|settings|...|firstrun> <png path, as Windows sees it>`
-        size_t sp2 = arg.find(' ');
-        std::string which = arg.substr(0, sp2);
-        if (which == "inplace" && sp2 != std::string::npos) {  // the subtitle and its buttons as they sit on screen
-            HBITMAP bmp = in_place(hwnd);
-            bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(sp2 + 1)));
-            DeleteObject(bmp);
-            return saved ? "ok" : "err can't save the subtitle in place";
-        }
-        if (which == "preview" && sp2 != std::string::npos) {  // the Subtitles page's preview, as #79 shows it
-            HBITMAP bmp = g_window->preview(rty::app::px(560), rty::app::px(200));
-            bool saved = bmp && rty::save_dib_png(bmp, widen(arg.substr(sp2 + 1)));
-            DeleteObject(bmp);
-            return saved ? "ok" : "err can't save the preview";
-        }
-        const rty::app::Overlay* overlay = which == "anchors"   ? &g_anchor_lines
-                                           : which == "pill"    ? &g_pill_overlay
-                                           : which == "buttons" ? &g_row
-                                           : which == "movebar" ? &g_move_bar
-                                                                : nullptr;
-        HWND target = overlay               ? overlay->hwnd()
-                      : which == "subtitle" ? hwnd
-                      : which == "settings" ? g_window->hwnd()
-                      : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
-                      : which == "picker"   ? g_window->picker_hwnd()
-                      : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
-                      : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
-                      : which == "report"   ? (g_report ? g_report->hwnd() : nullptr)
-                                            : nullptr;
-        if (!target || sp2 == std::string::npos)
-            return "err usage: screenshot "
-                   "<subtitle|settings|debug|picker|anchors|pill|menu|buttons|preview|firstrun|movebar|report> "
-                   "<path.png>";
-        if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
-        std::wstring path = widen(arg.substr(sp2 + 1));
-        // The subtitle and the overlays are saved from their own images, so the PNG keeps their transparency.
-        bool saved = overlay          ? rty::save_dib_png(overlay->picture().bitmap, path)
-                     : target == hwnd ? rty::save_dib_png(g_image.bitmap, path)
-                                      : rty::save_screenshot(target, path);
-        return saved ? "ok" : "err can't save the screenshot";
-    }
-    if (name == "theme") {  // no argument: report; `theme <system|light|dark|a theme file's name>` picks one
-        if (!arg.empty() && !g_window->set_theme(arg)) return "err no theme " + arg + " (see `themes`)";
-        return "ok theme=" + g_window->theme_id() + " name=" + g_window->theme_preset().name +
-               " dark=" + (g_window->dark() ? "true" : "false");
-    }
-    if (name == "themes") {  // every theme offered: `id=Name`, the picked one as `*id=Name*`
-        std::string out = "ok";
-        auto add = [&](const std::string& id, const std::string& label) {
-            std::string item = id + "=" + label;
-            out += (out == "ok" ? " " : " | ") + (id == g_window->theme_id() ? "*" + item + "*" : item);
-        };
-        add("system", "Follow Windows");
-        for (auto& t : g_window->themes()) add(t.id, t.name);
-        return out;
-    }
-    if (name == "picker") return g_window->picker_command(arg);
-    if (name == "scroll") return g_window->scroll(arg);
-    if (name == "dropdown") return g_window->dropdown(arg);
-    if (name == "home-setup")
-        return g_window->home_setup();  // as shown, not recomputed  // the settings page shown, to a row or an end
-    if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
-         name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
-         name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups" ||
-         name == "models") &&
+    if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "result" || name == "model" ||
+         name == "transcribe" || name == "capture" || name == "detect" || name == "live" || name == "devices" ||
+         name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups" || name == "models") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);
@@ -2147,7 +2072,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             return "err " + why;
         return std::string("ok playing=") + (rty::audio::playing() ? "1" : "0");
     }
-    if (name == "output") return g_window->output_command(arg);
     if (name == "setups") {  // every ready-made setup: id, name, description; `*` the one in use
         std::string out = "ok", current = rty::app::current_setup();
         for (auto& s : rty::app::setups())
@@ -2180,13 +2104,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                        " | description=" + p.info->description + " | icon=" + p.info->icon;
         return "err no loaded plugin named " + arg;
     }
-    if (name == "plugin-setting") return g_window->plugin_setting(arg);
-    if (name == "plugin-field") return g_window->plugin_field(arg);
-    if (name == "advanced") return g_window->advanced(arg);
-    if (name == "page") return g_window->page_rows(arg);
-    if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
-    if (name == "find") return g_window->find(arg);
-    if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
         if (auto* engine = instance(g_engines, arg)) {
             std::vector<rty::models::Result> results;
@@ -2266,19 +2183,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         for (auto& r : results) out += r.text + " ";
         out.pop_back();
         return out;
-    }
-    if (name == "debug-log-has") {
-        if (!g_debug_window) return "err no debug window: start R-TP0 with --debug";
-        return g_debug_window->log_contains(arg) ? "ok" : "err not in the Log page: " + arg;
-    }
-    if (name ==
-        "settings-control") {  // `settings-control <key>` reads a Subtitles page control, `... <key> <value>` types
-        size_t sp2 = arg.find(' ');
-        std::string key = arg.substr(0, sp2), text;
-        if (sp2 != std::string::npos && !g_window->set_control_text(key, arg.substr(sp2 + 1)))
-            return "err can't set control " + key + " to " + arg.substr(sp2 + 1);
-        if (!g_window->control_text(key, text)) return "err unknown control: " + key;
-        return "ok " + key + "=" + text;
     }
     return "err unknown command: " + name;
 }
@@ -2443,6 +2347,11 @@ static void register_commands(HWND hwnd) {
              SetTimer(hwnd, QUIT_TIMER, 200, nullptr);
              return std::string("ok");
          }});
+    add({"screenshot",
+         "screenshot <subtitle|settings|debug|picker|anchors|pill|menu|buttons|preview|firstrun|movebar|report> "
+         "<path.png>",
+         Stage::Window, [hwnd](Arg arg) { return screenshot_command(hwnd, arg); }});
+    rty::app::register_commands(g_commands, *g_window, g_debug_window);            // the settings window's
     g_commands.fallback([hwnd](Arg line) { return handle_command(hwnd, line); });  // what isn't moved yet
     register_overlay_commands(hwnd);
 }
