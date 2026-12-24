@@ -17,7 +17,9 @@ signed commits; no force-push, no deleting.
 3. `.github/workflows/release.yml` runs on the push to `main`: it builds from scratch (no cache) in Debian, packages,
    runs the build tests (`ctest -L build`) there, then the core's, the plugins' and the app tests on Windows as CI
    does. If they pass, it drafts a GitHub release "R-TP0 <version>", tagged `release/v<version>`, with notes that
-   GitHub writes from the merged pull requests, and:
+   GitHub writes from the merged pull requests, sorted by their release labels (`.github/release.yml`: New, Fixed,
+   Docs and tests; `internal` is left out, a pull request without a label lands under Other) and with each title's
+   scopes cut off, and:
    - `r-tp0-<version>-setup.exe`, the installer (NSIS, `installer/r-tp0.nsi`): per user, into
      `%LOCALAPPDATA%\Programs\R-TP0`, with a Start-menu entry and an uninstaller; no admin rights;
    - `r-tp0-<version>-win64.zip`: the app, `r-tp0-bench`, the shipped plugins, the Python scripts for results over IPC

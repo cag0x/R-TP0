@@ -6,5 +6,6 @@ updates:
     target-branch: dev
     commit-message:
       prefix: ci  # the scope tools/check_commit_msg.py asks for
+    labels: [internal]  # left out of the release notes (.github/release.yml)
     schedule:
       interval: weekly
