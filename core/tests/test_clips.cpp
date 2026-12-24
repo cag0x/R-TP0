@@ -96,5 +96,33 @@ static void check_denoised(bool denoise_clips, float want) {
 static void test_denoiser_delay_taken_out() { check_denoised(false, 0.8f); }
 static void test_denoised_clips() { check_denoised(true, 0.4f); }
 
-RTY_TESTS(RUN_TEST(test_any_detector_says_speech); RUN_TEST(test_denoiser_delay_taken_out);
-          RUN_TEST(test_denoised_clips);)
+// Talk that ends just after a cut at max_ms: its last words still go to the engine (issue #220).
+static void test_end_after_a_cut_is_sent() {
+    Scripted talk;
+    talk.speech = [](long long k) { return k < 260; };  // 5.2 s of talk, then quiet
+    ClipConfig c;
+    c.max_ms = 5000;
+    Chain chain(c, {&talk});
+    auto clips = run(chain, std::vector<float>(16000 * 7, 0.0f));
+    TEST_ASSERT_EQUAL(2, (int)clips.size());
+    TEST_ASSERT_TRUE(clips[0].talk_continues);
+    TEST_ASSERT_EQUAL(5200, (int)clips[1].speech_end_ms);
+    c.min_speech_ms = 1000, c.max_ms = 500;  // the settings allow it: clips are sent all the same
+    Chain odd(c, {&talk});
+    TEST_ASSERT_TRUE(run(odd, std::vector<float>(16000 * 7, 0.0f)).size() >= 10);
+}
+
+// The longest clip the settings allow, with the most sound before speech: still no clip over whisper's 30 s (#247).
+static void test_no_clip_over_30_s() {
+    Scripted talk;
+    talk.speech = [](long long k) { return k >= 300 && k < 3600; };  // a minute of talk after 6 s of quiet
+    ClipConfig c;
+    c.max_ms = 30000, c.backlog_ms = 5000;
+    Chain chain(c, {&talk});
+    auto clips = run(chain, std::vector<float>(16000 * 80, 0.0f));
+    TEST_ASSERT_TRUE(clips.size() >= 3);
+    for (auto& clip : clips) TEST_ASSERT_TRUE(clip.samples.size() <= (size_t)16000 * 30);
+}
+
+RTY_TESTS(RUN_TEST(test_any_detector_says_speech); RUN_TEST(test_end_after_a_cut_is_sent);
+          RUN_TEST(test_no_clip_over_30_s); RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);)

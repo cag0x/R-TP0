@@ -396,9 +396,11 @@ public:
             LOG_ERROR(log_, "process() without a loaded model");
             return;
         }
+        int64_t cut_ms = 0;  // the start left out: results still count from the clip's start (issue #247)
         if (count > MAX_SECONDS * SAMPLE_RATE && vad_model_.empty()) {  // with the VAD, whisper windows it itself
             LOG_WARN(log_, "%zu s of audio in one call: only the last %zu s are used", count / SAMPLE_RATE,
                      MAX_SECONDS);
+            cut_ms = (int64_t)((count - MAX_SECONDS * SAMPLE_RATE) * 1000 / SAMPLE_RATE);
             samples += count - MAX_SECONDS * SAMPLE_RATE;
             count = MAX_SECONDS * SAMPLE_RATE;
         }
@@ -454,8 +456,8 @@ public:
             r.text = whisper_full_get_segment_text_from_state(state, i);
             size_t first = r.text.find_first_not_of(' ');
             r.text.erase(0, first == std::string::npos ? r.text.size() : first);
-            int64_t t0 = whisper_full_get_segment_t0_from_state(state, i) * 10;  // whisper counts in 10 ms steps
-            int64_t t1 = whisper_full_get_segment_t1_from_state(state, i) * 10;
+            int64_t t0 = cut_ms + whisper_full_get_segment_t0_from_state(state, i) * 10;  // in 10 ms steps
+            int64_t t1 = cut_ms + whisper_full_get_segment_t1_from_state(state, i) * 10;
             float no_speech = whisper_full_get_segment_no_speech_prob_from_state(state, i);
             // One pass over the tokens: mean probability (the confidence), mean log-probability, the trace text.
             int n_tokens = whisper_full_n_tokens_from_state(state, i);
