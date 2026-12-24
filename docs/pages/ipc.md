@@ -47,7 +47,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | Command | Reply, what it does |
 |---|---|
 | `ping` | `ok pong` |
-| `help` | every registered command's usage, sorted by name: `ok <usage> \| <usage> \| ...` (commands not yet moved to the dispatcher aren't listed, #281) |
+| `help` | every registered command's usage, sorted by name: `ok <usage> \| <usage> \| ...` |
 | `version` | the app's version: `ok <version>`, e.g. `ok 1.0.1` |
 | `state` | the subtitle window: `ok visible=<0\|1> topmost=<0\|1> rect=<x>,<y>,<width>,<height> settings=visible\|hidden text=<its text>` (the text is last, as it may hold spaces) |
 | `pill [state\|end\|clear\|info <text>\|warning <text>\|progress <0..1> <text>]` | the message pill above the subtitle, the app's own messages, never sent to an output: `ok none`, or `ok kind=<info\|progress\|warning> text=<text> [progress=<n>%] shown=<0\|1> height=<px>` (shown=0: hidden while one of the app's windows is in front, which shows the progress itself; height: its last drawing's, which follows the subtitle's size when that is under 16 px). Info goes after 8 s (4 s for the short ones), a warning after 15 s; progress stays until it ends. A short message over progress doesn't end it, and info doesn't replace a warning under 4 s old. `pill <kind> <text>` shows one, `end` ends the progress, `clear` everything (tests, screenshots) |
@@ -195,11 +195,10 @@ dispatcher.add({"tray", "tray [open | menu [<id> | open | close] | update <versi
 - **run**: gets the rest of the line after the name and one space, and returns `ok ...` with what a test needs to
   check, or `err <why>`.
 
-Add an `app` test that uses it (see @ref testing "Testing"), and a row on this page.
+Add an `app` test that uses it (see @ref testing "Testing"), and a row on this page: the `ipc_docs` test
+(`tools/check_ipc_docs.py`) fails for a registered command without one. It finds commands by that form, a name
+followed by a usage that starts with it.
 
-**Moving commands out of `handle_command()`** (#281, steps 2 to 4): commands not yet registered still reach the old
-`handle_command()` in `main.cpp`, through the dispatcher's fallback. To move a module's commands: add a
-`register_commands(rty::app::commands::Dispatcher&, ...)` next to its code that registers them as above, call it from
-`register_commands()` in `main.cpp`, and delete their branches from `handle_command()` (with their names in its
-"still starting" list). Keep every reply and usage text exactly as it was: the app tests check them. If a command
-needs something the dispatcher doesn't offer, extend the dispatcher (with its test) rather than working around it.
+A module registers its commands next to its code, in a `register_..._commands(rty::app::commands::Dispatcher&, ...)`
+that `register_commands()` in `main.cpp` calls. If a command needs something the dispatcher doesn't offer, extend the
+dispatcher (with its test) rather than working around it.

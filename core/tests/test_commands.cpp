@@ -65,15 +65,6 @@ static void test_help_sorted() {
     ASSERT_STR("ok echo <text> | strict on|off", d.dispatch("help"));  // before any stage, too
 }
 
-// Until every module has moved its commands, the old handler gets the rest (#281, steps 2 to 4).
-static void test_fallback_gets_the_rest() {
-    Dispatcher d = made();
-    d.reached(Stage::Window);
-    d.fallback([](const std::string& line) { return "ok old " + line; });
-    ASSERT_STR("ok old nope x", d.dispatch("nope x"));
-    ASSERT_STR("ok on", d.dispatch("strict on"));
-}
-
 RTY_TESTS(RUN_TEST(test_runs_with_its_argument); RUN_TEST(test_unknown_name); RUN_TEST(test_usage);
           RUN_TEST(test_still_starting); RUN_TEST(test_closing); RUN_TEST(test_bad_names_refused);
-          RUN_TEST(test_help_sorted); RUN_TEST(test_fallback_gets_the_rest);)
+          RUN_TEST(test_help_sorted);)
