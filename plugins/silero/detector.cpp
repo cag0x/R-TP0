@@ -1,5 +1,6 @@
 /// @file
 /// Implementation of detector.h.
+/// @ingroup plugin_silero
 #include "detector.h"
 #include <algorithm>
 #include <cstring>

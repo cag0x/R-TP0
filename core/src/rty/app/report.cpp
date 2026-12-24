@@ -27,7 +27,9 @@ std::string encode(const std::string& text) {
     return out;
 }
 
-/// Text with \r\n (and lone \r) as \n: shorter in the URL, and GitHub's form takes either.
+/// Text with `\r\n` (and a lone `\r`) as `\n`: shorter in the URL, and GitHub's form takes either.
+/// @param text The text.
+/// @return It, with `\n` line ends only.
 static std::string unix_lines(const std::string& text) {
     std::string out;
     for (size_t i = 0; i < text.size(); ++i)
@@ -39,6 +41,8 @@ static std::string unix_lines(const std::string& text) {
 }
 
 /// Whether a byte starts a UTF-8 character (isn't a continuation byte).
+/// @param c The byte.
+/// @return True if it starts one.
 static bool starts_char(char c) { return ((unsigned char)c & 0xC0) != 0x80; }
 
 std::string title(const std::string& what) {

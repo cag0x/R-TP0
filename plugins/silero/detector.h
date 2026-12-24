@@ -10,6 +10,9 @@ struct whisper_vad_context;
 
 namespace rty::silero {
 
+/// @addtogroup plugin_silero
+/// @{
+
 /// Silero VAD v6.2.0, built into the plugin, behind the Detector interface. One answer per cell: the probability of a
 /// voice in the 32 ms window that holds the cell's middle, moved so that `sure` lands on 0.5, the chain's limit.
 class VoiceDetector : public audio::Detector {
@@ -39,5 +42,7 @@ private:
     size_t heard_ = 0;                    ///< samples heard since reset()
     size_t decided_ = 0;                  ///< samples whose cells were answered
 };
+
+/// @}
 
 }  // namespace rty::silero
