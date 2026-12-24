@@ -305,10 +305,14 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         if (!in || ferror(in)) why = "can't read " + narrow(part_path);
         if (in) fclose(in);
         if (why.empty() && sha.hex() != sha256) why = "the file is damaged (its SHA-256 doesn't match)";
-        keep = false;
+        keep = why.empty();  // whole and checked: kept if it can't be put in place, so the next fetch only renames it
     }
-    if (why.empty() && !MoveFileExW(part_path.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING))
+    if (why.empty() && !MoveFileExW(part_path.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         why = "can't rename " + narrow(part_path);
+        save_record(record_path, source, part);  // every range in
+    } else if (why.empty()) {
+        keep = false;  // in place: the record goes
+    }
     if (!keep) discard(dest);
     return why.empty();
 }
