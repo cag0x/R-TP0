@@ -155,8 +155,11 @@ static void test_formats() {
     ASSERT_STR("01:02:03,004", transcriber::timestamp(3723004, ','));
     ASSERT_STR("1\n00:00:00,000 --> 00:00:01,500\nHello.\n\n2\n01:02:03,004 --> 01:02:04,000\na --> b\n\n",
                transcriber::srt(cues));
-    ASSERT_STR("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello.\n\n01:02:03.004 --> 01:02:04.000\na -> b\n\n",
+    ASSERT_STR("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello.\n\n01:02:03.004 --> 01:02:04.000\na --&gt; b\n\n",
                transcriber::vtt(cues));
+    // < starts a tag and & a reference in WebVTT: players would hide or change the words (#227)
+    ASSERT_STR("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nI &lt;3 you &amp; me &gt; \"them\"\n\n",
+               transcriber::vtt({Cue{0, 1000, "I <3 you & me > \"them\""}}));
     ASSERT_STR("Hello.\na --> b\n", transcriber::text(cues));
 }
 
