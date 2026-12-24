@@ -23,6 +23,7 @@ struct ClipMaker::Impl {
     std::deque<std::vector<float>> history;  ///< the last min_clip_ms of cells, to lengthen short clips
     long long sent_end_ms = 0;               ///< where the last clip sent ends
     bool after_cut = false;                  ///< the clip being made carries on a talk cut at max_ms
+    bool tail_sent = false;                  ///< finish()'s tail ends a clip sent, not one dropped
 
     /// Rules that have had no cells yet.
     /// @param config The rules.
@@ -31,9 +32,18 @@ struct ClipMaker::Impl {
 
     /// Sends the clip, unless it's too little speech, and starts a new one.
     /// @param out The clip is appended here.
-    /// @return Its last overlap_ms, as cells, for the next clip; empty if it wasn't sent.
+    /// @return Its last overlap_ms, as cells, for the next clip; if it wasn't sent, its last backlog_ms: the audio
+    /// just before the next speech, which a dropped cough or click mustn't take away from it (#225). tail_sent says
+    /// which.
     std::deque<std::vector<float>> finish(std::vector<Clip>& out) {
         std::deque<std::vector<float>> tail;
+        auto last = [&](int ms) {  // the clip's last ms, as cells
+            size_t keep = std::min(clip.samples.size(), (size_t)(ms / c.cell_ms) * cell_samples);
+            for (size_t at = clip.samples.size() - keep; at < clip.samples.size(); at += cell_samples)
+                tail.emplace_back(clip.samples.begin() + at,
+                                  clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
+        };
+        tail_sent = false;
         // A talk's last words after a cut are sent however few (issue #220); min_speech_ms over max_ms would drop all.
         if (clip.speech_ms >= std::min(c.min_speech_ms, c.max_ms) || (after_cut && clip.speech_ms > 0)) {
             // Too short: the cells before it, from history (which ends with the clip's own cells), go in front.
@@ -47,12 +57,12 @@ struct ClipMaker::Impl {
                 clip.start_ms -= (long long)add * c.cell_ms;
                 if (clip.start_ms < sent_end_ms) clip.overlapped = true;  // it repeats the last clip's end
             }
-            size_t keep = std::min(clip.samples.size(), (size_t)(c.overlap_ms / c.cell_ms) * cell_samples);
-            for (size_t at = clip.samples.size() - keep; at < clip.samples.size(); at += cell_samples)
-                tail.emplace_back(clip.samples.begin() + at,
-                                  clip.samples.begin() + std::min(at + cell_samples, clip.samples.size()));
+            last(c.overlap_ms);
+            tail_sent = true;
             sent_end_ms = clip.start_ms + (long long)(clip.samples.size() / cell_samples) * c.cell_ms;
             out.push_back(std::move(clip));
+        } else {
+            last(c.backlog_ms);
         }
         clip = Clip();
         quiet_cells = 0;
@@ -96,14 +106,14 @@ struct ClipMaker::Impl {
             active = false;
             backlog = finish(out);
             after_cut = false;  // the end of this clip starts the next, if it comes before the backlog moves on
-            tail_in_backlog = (int)backlog.size();
+            tail_in_backlog = tail_sent ? (int)backlog.size() : 0;
         } else if ((int)(clip.samples.size() / cell_samples) * c.cell_ms >= c.max_ms) {
             // The sound before speech counts too: no clip is longer than max_ms, so none over whisper's 30 s (#247).
             clip.talk_continues = true;
             auto tail = finish(out);  // still active: the talk goes on in a new clip, starting with this one's end
             after_cut = true;
             clip.start_ms = (decided + 1 - (long long)tail.size()) * c.cell_ms;
-            clip.overlapped = !tail.empty();
+            clip.overlapped = tail_sent && !tail.empty();
             for (auto& t : tail) clip.samples.insert(clip.samples.end(), t.begin(), t.end());
         }
     }
