@@ -5,6 +5,7 @@
 #include "rty/app/warnings.h"
 #include "rty/app/app_icon.h"
 #include "rty/app/page_ids.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 #include <commctrl.h>
 #include <uxtheme.h>
@@ -172,6 +173,11 @@ void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::S
                                    L"The model that turns speech into text, and the graphics card "
                                    L"it uses"),
                           [this] { select_page(page_id::SPEECH_MODEL); });
+            for (auto& p : plugin_pages_)     // and to the voice model's page, if its plugin is there (#173)
+                if (p->plugin() == "silero")  // not shown
+                    view.add_link(
+                        view.row(lang::text("listening.voice_model"), lang::text("listening.voice_model_note")),
+                        [this, id = lower(p->title())] { select_page(id); });
         };
     }
     plugin_pages_.push_back(std::make_unique<PluginPage>(
