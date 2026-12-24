@@ -297,6 +297,13 @@ LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
         break;
     case WM_MOUSEWHEEL:  // a slider would move: the page scrolls instead
         return SendMessageW(((Page*)ref)->wnd_, msg, wp, lp);
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:  // a link's focus ring is around its whole row, which the page draws
+        if (const Row* r = ((Page*)ref)->link_row(hwnd)) {
+            RECT ring = ((Page*)ref)->ring_rect(*r);
+            InvalidateRect(((Page*)ref)->wnd_, &ring, TRUE);
+        }
+        break;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
@@ -344,6 +351,19 @@ void Page::set_text(HWND control, const std::wstring& text) { SetWindowTextW(con
 void Page::redraw(HWND control) { InvalidateRect(control, nullptr, TRUE); }
 
 void Page::click(HWND control) { SendMessageW(wnd_, WM_COMMAND, MAKEWPARAM(0, BN_CLICKED), (LPARAM)control); }
+
+const Page::Row* Page::link_row(HWND control) const {
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.wnd == control && c.kind == "link") return &r;
+    return nullptr;
+}
+
+RECT Page::ring_rect(const Row& r) const {
+    RECT ring = r.rect;
+    OffsetRect(&ring, 0, -scroll_);
+    return ring;
+}
 
 void Page::slider_moved(HWND slider) {
     if (Control* c = find(slider))
@@ -652,7 +672,7 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
             rounded(r, (float)px(4), path);
             Gdiplus::SolidBrush fill(gp(palette_.selected));
             if (hot) g.FillPath(&fill, &path);
-            if (ring) {
+            if (ring && c.kind != "link") {  // a link's ring is around its whole row: paint()
                 Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
                 g.DrawPath(&pen, &path);
             }
@@ -1722,6 +1742,17 @@ void Page::paint(HDC dc) {
         HGDIOBJ old = SelectObject(dc, fonts_.small);
         DrawTextW(dc, footnote_.c_str(), -1, &f, DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, old);
+    }
+    HWND focus = GetFocus();
+    if (const Row* r = link_row(focus); r && focus_cues(focus)) {  // around the whole row, as in Windows' Settings
+        RECT f = ring_rect(*r);
+        float w = (float)px(2);
+        Gdiplus::RectF o((float)f.left + w / 2, (float)f.top + w / 2, (float)(f.right - f.left) - w - 1,
+                         (float)(f.bottom - f.top) - w - 1);
+        Gdiplus::GraphicsPath path;
+        rounded(o, (float)px(palette_.radius), path);
+        Gdiplus::Pen pen(gp(palette_.focus), w);
+        g.DrawPath(&pen, &path);
     }
     if (flash_ >= 0 && flash_ < (int)rows_.size() && rows_[flash_].shown) {  // reveal(): the row's outline, once
         const RECT& f = rows_[flash_].rect;

@@ -455,6 +455,14 @@ private:
     void paint_keys(const Control& c, HDC dc);
     /// Has the whole page drawn again, its controls too: one commit (commit_all()) at the next WM_PAINT.
     void redraw_all();
+    /// The row a link control is on, if it is one, for its focus ring around the whole row.
+    /// @param control The control.
+    /// @return The row, or nullptr.
+    const Row* link_row(HWND control) const;
+    /// Where a row's focus ring goes: around the row, in the page's client coordinates.
+    /// @param r The row.
+    /// @return The rectangle.
+    RECT ring_rect(const Row& r) const;
     /// Draws the page and every control on it in memory and commits them together, so no half-drawn page shows.
     void commit_all();
     /// Paints the background, the info bar, the headings and the cards.
