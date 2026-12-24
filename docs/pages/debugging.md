@@ -80,7 +80,12 @@ detector measures (the band 300-3400 Hz, 20 ms cells):
 build/venv/bin/python tools/signals.py levels speech.wav                    # loud parts, speech, floor, clipping, per second
 build/venv/bin/python tools/signals.py cover run.jsonl --truth truth.tsv    # how much of the speech the clips hold
 build/venv/bin/python tools/signals.py trace build/tmp/trace/speech.trace.json --truth clean.wav  # where speech was missed, and by how much
+build/venv/bin/python tools/signals.py mix speech.wav traffic.wav --snr 5 -o mixed.wav   # the traffic 5 dB under the speech
+build/venv/bin/python tools/signals.py compare noisy.wav denoised.wav --truth clean.wav    # what a filter did, in speech and pauses
 ```
+
+`mix --pauses 12,10` puts 10 s of the sound alone before every 12 s of speech and `--truth-out` writes where the speech
+is, for `cover`; `scale --loud` sets a file's loud parts to a level. Levels and SNR are in the band, as above.
 
 The truth is a clean recording of the same speech (its speech: the cells within 25 dB of its loud parts) or the
 stretches of speech in seconds, one file per line of `truth.tsv` (see the script's help). Its levels differ from the
