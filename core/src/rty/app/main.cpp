@@ -29,6 +29,7 @@
 #include "rty/core/audio_play.h"
 #include "rty/app/first_run.h"
 #include "rty/app/screenshot.h"
+#include "rty/app/overlay.h"
 #include "rty/app/pill.h"
 #include "rty/app/setups.h"
 #include "rty/app/warnings.h"
@@ -85,9 +86,8 @@ enum {
     BUTTON_COUNT      ///< how many
 };
 static const char* const BUTTON_NAMES[] = {"move", "settings", "eye"};  ///< their IPC names
-static HWND g_row = nullptr;                  ///< the buttons' window, over the subtitle's top-right corner
+static rty::app::Overlay g_row;               ///< the buttons, over the subtitle's top-right corner
 static HWND g_row_tip = nullptr;              ///< their tooltips
-static rty::render::Image g_row_image;        ///< what it shows
 static bool g_row_up = false;                 ///< the mouse rested ROW_HOVER_MS: the row shows
 static float g_row_alpha = 0;                 ///< the row's fade, 0..1
 static float g_hot_alpha[BUTTON_COUNT] = {};  ///< each button's fade to full
@@ -104,13 +104,12 @@ static POINT g_grab{};                 ///< a move's grab: the cursor minus the 
 /// dashed frame and Done and Reset under it, until Done, Enter or Esc.
 /// @return True in move mode.
 static bool editing();
-static bool g_moving = false;           ///< in move mode
-static bool g_move_keys = false;        ///< move mode holds Esc and Enter (no other app had them)
-static RECT g_move_from{};              ///< where the subtitle was when move mode began: Esc puts it back
-static HWND g_move_bar = nullptr;       ///< Done and Reset under the subtitle in move mode
-static rty::render::Image g_bar_image;  ///< what the bar shows
-static RECT g_bar_done{};               ///< the bar's Done, in its pixels
-static RECT g_bar_reset{};              ///< its Reset
+static bool g_moving = false;         ///< in move mode
+static bool g_move_keys = false;      ///< move mode holds Esc and Enter (no other app had them)
+static RECT g_move_from{};            ///< where the subtitle was when move mode began: Esc puts it back
+static rty::app::Overlay g_move_bar;  ///< Done and Reset under the subtitle in move mode
+static RECT g_bar_done{};             ///< the bar's Done, in its pixels
+static RECT g_bar_reset{};            ///< its Reset
 /// Draws the move bar and puts it under the subtitle; hides it out of move mode.
 /// @param hwnd The subtitle window.
 static void place_move_bar(HWND hwnd);
@@ -255,6 +254,8 @@ static T* instance(std::vector<rty::plugins::Instance<T>>& all, const std::strin
 }
 using rty::narrow;
 using rty::widen;
+using rty::app::set_through;
+using rty::app::show_image;
 
 static std::mutex g_listen_mutex;  ///< guards g_listen
 /// The "Listening" settings: speech detection (CFAR) and clip rules. Read by the pipeline thread.
@@ -416,8 +417,7 @@ static rty::plugins::SettingsPage input_page(HWND hwnd, const std::wstring& exe_
 
 using rty::app::PillKind;
 static rty::app::Pill g_pill;             ///< the message pill's messages (SPEC §5): never sent to the outputs
-static HWND g_pill_window = nullptr;      ///< its layered popup above the subtitle: click-through, never activated
-static rty::render::Image g_pill_image;   ///< what it shows, for IPC `screenshot pill`
+static rty::app::Overlay g_pill_overlay;  ///< shows it above the subtitle; a click meant for the game is never taken
 static const UINT_PTR PILL_TIMER = 42;    ///< ends a short message; twice a second while progress shows
 static const UINT WM_PILL = WM_APP + 17;  ///< lParam: a PillMessage* from any thread (nullptr: progress ended)
 
@@ -924,33 +924,6 @@ static std::string detect_command(const std::string& arg) {
     return out;
 }
 
-/// Sets or clears WS_EX_TRANSPARENT: with it a click goes to the window below, as if this one weren't there.
-/// @param w The window.
-/// @param through True for click-through.
-static void set_through(HWND w, bool through) {
-    if (!w) return;
-    LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE), want = through ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT;
-    if (want != ex) SetWindowLongPtrW(w, GWL_EXSTYLE, want);
-}
-
-/// Puts an image with per-pixel transparency on a layered window, which takes its size.
-/// @param hwnd The window.
-/// @param pos Where its top left goes, in screen pixels.
-/// @param image The image.
-static void show_image(HWND hwnd, POINT pos, const rty::render::Image& image) {
-    POINT origin{0, 0};
-    SIZE size{image.width, image.height};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    HDC screen = GetDC(nullptr);
-    HDC mem = CreateCompatibleDC(screen);
-    HGDIOBJ old = SelectObject(mem, image.bitmap);
-    if (!UpdateLayeredWindow(hwnd, screen, &pos, &size, mem, &origin, 0, &blend, ULW_ALPHA))
-        LOG_ERROR(g_log, "UpdateLayeredWindow failed: %lu", GetLastError());
-    SelectObject(mem, old);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, screen);
-}
-
 /// Whether one of the app's own windows is in front (Settings, the first run): they show a download's progress
 /// themselves, so the pill doesn't repeat it (greta).
 /// @param subtitle The subtitle window, which doesn't count.
@@ -977,13 +950,10 @@ static void refresh_pill(HWND subtitle) {
     KillTimer(subtitle, PILL_TIMER);
     if (next >= 0) SetTimer(subtitle, PILL_TIMER, (UINT)std::max<int64_t>(next, 10), nullptr);
     if (!m || !g_window) {
-        if (g_pill_window) ShowWindow(g_pill_window, SW_HIDE);
+        g_pill_overlay.hide();
         return;
     }
-    if (!g_pill_window)  // click-through (a click meant for the game is never taken), never activated
-        g_pill_window =
-            CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                            L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    g_pill_overlay.open({});
     const rty::app::Palette& p = g_window->colors();
     auto rgba = [](COLORREF c) { return rty::color::Rgba{GetRValue(c), GetGValue(c), GetBValue(c), 255}; };
     rty::render::PillLook look{rgba(p.surface), rgba(p.border), rgba(p.text),
@@ -999,15 +969,11 @@ static void refresh_pill(HWND subtitle) {
     int width = std::min<int>(r.right - r.left, (int)std::lround(look.text_px * 40 * look.scale));
     int lines = m->kind == PillKind::Warning ? 2 : 1;  // a warning's fix comes last: it wraps rather than being cut
     rty::render::Image image = rty::render::draw_pill(widen(m->text), icon, m->progress, width, look, lines);
-    if (!g_pill_window || !image.bitmap) return;
-    DeleteObject(g_pill_image.bitmap);
-    g_pill_image = image;
     MONITORINFO mi{sizeof mi};
     GetMonitorInfoW(MonitorFromWindow(subtitle, MONITOR_DEFAULTTONEAREST), &mi);
     int gap = rty::app::px(8), x = (r.left + r.right - image.width) / 2, y = r.top - gap - image.height;
     if (y < mi.rcMonitor.top) y = r.bottom + gap;
-    show_image(g_pill_window, {x, y}, image);
-    SetWindowPos(g_pill_window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    g_pill_overlay.show(image, {x, y});
 }
 
 static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, float progress, bool download) {
@@ -1208,9 +1174,8 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
 
 static bool editing() { return g_moving; }
 
-static HWND g_anchor_window = nullptr;     ///< shows the anchor lines while the subtitle is dragged
-static rty::render::Image g_anchor_image;  ///< what it shows
-static std::string g_anchor_drawn;         ///< the monitor and lines it was drawn for: a drag redraws only on a change
+static rty::app::Overlay g_anchor_lines;  ///< shows the anchor lines while the subtitle is dragged
+static std::string g_anchor_drawn;        ///< the monitor and lines it was drawn for: a drag redraws only on a change
 static const char* const PART_NAMES[] = {"start", "center", "end"};  ///< anchors::Part, for IPC
 
 /// Windows' rectangle as rty::place's.
@@ -1256,22 +1221,16 @@ static void show_anchors(HWND subtitle, const rty::place::Screen& screen, const 
     double on_x = s.x.set ? s.x.line : -1, on_y = s.y.set ? s.y.line : -1;
     std::string key = screen.name + " " + std::to_string(on_x) + " " + std::to_string(on_y);
     if (key == g_anchor_drawn) return;
-    if (!g_anchor_window)  // click-through, never activated
-        g_anchor_window =
-            CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                            L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    g_anchor_lines.open({});
     rty::render::Image image = rty::render::draw_anchors(w, h, rty::anchors::lines(w, h), on_x, on_y);
-    if (!g_anchor_window || !image.bitmap) return;
-    DeleteObject(g_anchor_image.bitmap);
-    g_anchor_image = image;
+    if (!g_anchor_lines.hwnd() || !image.bitmap) return;
     g_anchor_drawn = key;
-    show_image(g_anchor_window, {m.left, m.top}, image);
-    SetWindowPos(g_anchor_window, subtitle, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    g_anchor_lines.show(image, {m.left, m.top}, subtitle);
 }
 
 /// Hides the anchor lines once a drag ends.
 static void hide_anchors() {
-    if (g_anchor_window) ShowWindow(g_anchor_window, SW_HIDE);
+    g_anchor_lines.hide();
     g_anchor_drawn.clear();
 }
 
@@ -1314,28 +1273,21 @@ static void save_place(HWND hwnd) {
 // Centered under the subtitle, or above it when there's no room below on its screen.
 static void place_move_bar(HWND hwnd) {
     if (!g_moving || !IsWindowVisible(hwnd)) {
-        if (g_move_bar) ShowWindow(g_move_bar, SW_HIDE);
+        g_move_bar.hide();
         return;
     }
-    if (!g_move_bar)  // never activated: the subtitle keeps the keys (Enter, Esc)
-        g_move_bar =
-            CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"rty-move-bar",
-                            L"Move subtitles", WS_POPUP, 0, 0, 0, 0, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
     const auto& p = g_window->colors();  // the window's colors, not the subtitle's: readable over any game
     auto rgba = [](COLORREF c) { return rty::color::Rgba{GetRValue(c), GetGValue(c), GetBValue(c), 255}; };
     rty::render::Image image = rty::render::draw_move_bar(
         {rgba(p.surface), rgba(p.border), rgba(p.text), rgba(p.muted), rgba(p.accent), rgba(p.accent_text)},
         g_style.scale, g_bar_done, g_bar_reset);
-    if (!g_move_bar || !image.bitmap) return;
-    DeleteObject(g_bar_image.bitmap);
-    g_bar_image = image;
+    if (!image.bitmap) return;
     RECT r;
     GetWindowRect(hwnd, &r);
     rty::place::Rect work = monitor_of(r).work;
     int gap = rty::app::px(8), x = (r.left + r.right - image.width) / 2, y = r.bottom + gap;
     if (y + image.height > work.bottom) y = r.top - gap - image.height;
-    show_image(g_move_bar, {x, y}, image);
-    SetWindowPos(g_move_bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    g_move_bar.show(image, {x, y});
 }
 
 /// Starts move mode: the subtitle takes drags and Enter or Esc; the bar shows Done and Reset. Untouched for
@@ -1402,20 +1354,6 @@ static void reset_place(HWND hwnd) {
     if (!g_moving) save_place(hwnd);
     touched_moving(hwnd);
     LOG_INFO(g_log, "subtitle back at its first place");
-}
-
-/// The move bar's procedure: a click on Done or Reset.
-/// @wndproc
-static LRESULT CALLBACK move_bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
-    if (msg == WM_LBUTTONUP) {
-        POINT pt{(short)LOWORD(lp), (short)HIWORD(lp)};
-        HWND subtitle = GetWindow(hwnd, GW_OWNER);
-        if (PtInRect(&g_bar_done, pt)) stop_moving(subtitle, true);
-        if (PtInRect(&g_bar_reset, pt)) reset_place(subtitle);
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 /// The subtitle's box on the screen: it hugs the text, centered in the window (#106); before the first drawing, the
@@ -1504,8 +1442,8 @@ static void draw_row(HWND hwnd) {
     }
     bool any = false;
     for (float a : alpha) any |= a > 0;
-    if (!g_row || !g_window || !any || g_moving) {
-        if (g_row) ShowWindow(g_row, SW_HIDE);
+    if (!g_row.hwnd() || !g_window || !any || g_moving) {
+        g_row.hide();
         return;
     }
     auto sys = [](int c) {
@@ -1524,17 +1462,14 @@ static void draw_row(HWND hwnd) {
     look.scale = rty::app::px(100) / 100.0f;
     rty::render::Image image = rty::render::draw_buttons(glyphs, alpha, hot, look);
     if (!image.bitmap) return;
-    DeleteObject(g_row_image.bitmap);
-    g_row_image = image;
     RECT row = row_rect(hwnd);
-    show_image(g_row, {row.left, row.top}, image);
-    SetWindowPos(g_row, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    g_row.show(image, {row.left, row.top});
     // The tooltips follow the buttons: one per button, in the row's pixels.
     static const wchar_t* const TIPS[] = {L"Move or resize the subtitles", L"Open settings", L"Hide subtitles"};
     int size = rty::app::px(rty::render::BUTTON_SIZE), step = size + rty::app::px(rty::render::BUTTON_GAP);
     for (int i = 0; i < BUTTON_COUNT; ++i) {
         int slot = hidden ? (i == BUTTON_EYE ? 0 : -1) : i;
-        TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, g_row, (UINT_PTR)i + 1};
+        TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, g_row.hwnd(), (UINT_PTR)i + 1};
         tool.rect = slot < 0 ? RECT{} : RECT{slot * step, 0, slot * step + size, size};
         tool.lpszText = (LPWSTR)(i == BUTTON_EYE && hidden ? L"Show subtitles" : TIPS[i]);
         SendMessageW(g_row_tip, TTM_SETTOOLINFOW, 0, (LPARAM)&tool);
@@ -1585,7 +1520,7 @@ static void follow_pointer(HWND hwnd) {
         fade(hwnd);
     }
     set_through(hwnd, !editing());
-    set_through(g_row, !(cursor && g_hot >= 0 && button_at(hwnd, pt) == g_hot && shown_in_full(g_hot)));
+    g_row.set_through(!(cursor && g_hot >= 0 && button_at(hwnd, pt) == g_hot && shown_in_full(g_hot)));
 }
 
 /// A button's click: Move starts move mode, Settings opens the settings window, the eye hides or shows the
@@ -1618,24 +1553,6 @@ static bool release_button(HWND hwnd, int i) {
     return click;
 }
 
-/// The buttons' window procedure: a press and a release on the same button click it; never activated.
-/// @wndproc
-static LRESULT CALLBACK row_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
-    if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) {
-        POINT pt{(short)LOWORD(lp), (short)HIWORD(lp)};
-        ClientToScreen(hwnd, &pt);
-        HWND subtitle = GetWindow(hwnd, GW_OWNER);
-        if (msg == WM_LBUTTONDOWN && press_button(button_at(subtitle, pt))) SetCapture(hwnd);  // its release comes here
-        if (msg == WM_LBUTTONUP) {
-            ReleaseCapture();
-            release_button(subtitle, button_at(subtitle, pt));
-        }
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
 /// The subtitle and its buttons as they sit on screen, over a plain scene with 16 px around them (IPC `screenshot
 /// inplace`, for review): each window is its own layered image, so no single window's screenshot shows both.
 /// @param hwnd The subtitle window.
@@ -1645,7 +1562,7 @@ static HBITMAP in_place(HWND hwnd) {
         HWND w;
         const rty::render::Image& image;
     };
-    const Layer layers[] = {{hwnd, g_image}, {g_row, g_row_image}};
+    const Layer layers[] = {{hwnd, g_image}, {g_row.hwnd(), g_row.picture()}};
     RECT all{}, r;
     for (auto& l : layers)
         if (l.w && IsWindowVisible(l.w) && l.image.bitmap && GetWindowRect(l.w, &r)) UnionRect(&all, &all, &r);
@@ -1760,7 +1677,7 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
         int b = button_named(arg.substr(4));
         if (b < 0) return "err no button " + arg.substr(4) + " (move, settings, eye)";
         wchar_t text[128] = L"";
-        TTTOOLINFOW tool{sizeof tool, 0, g_row, (UINT_PTR)b + 1};
+        TTTOOLINFOW tool{sizeof tool, 0, g_row.hwnd(), (UINT_PTR)b + 1};
         tool.lpszText = text;
         SendMessageW(g_row_tip, TTM_GETTEXTW, std::size(text), (LPARAM)&tool);
         return "ok " + narrow(text);
@@ -2007,8 +1924,8 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             if (!m) return "ok none";
             std::string out = std::string("ok kind=") + KINDS[(int)m->kind] + " text=" + m->text;
             if (m->progress >= 0) out += " progress=" + std::to_string((int)std::lround(m->progress * 100)) + "%";
-            out += " shown=" + std::string(g_pill_window && IsWindowVisible(g_pill_window) ? "1" : "0");
-            return out + " height=" + std::to_string(g_pill_image.height);  // follows the subtitle's size
+            out += " shown=" + std::string(g_pill_overlay.visible() ? "1" : "0");
+            return out + " height=" + std::to_string(g_pill_overlay.picture().height);  // follows the subtitle's size
         }
         if (arg == "end" || arg == "clear") {
             arg == "end" ? g_pill.end_progress() : g_pill.clear();
@@ -2105,16 +2022,18 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             DeleteObject(bmp);
             return saved ? "ok" : "err can't save the preview";
         }
-        HWND target = which == "subtitle"   ? hwnd
+        const rty::app::Overlay* overlay = which == "anchors"   ? &g_anchor_lines
+                                           : which == "pill"    ? &g_pill_overlay
+                                           : which == "buttons" ? &g_row
+                                           : which == "movebar" ? &g_move_bar
+                                                                : nullptr;
+        HWND target = overlay               ? overlay->hwnd()
+                      : which == "subtitle" ? hwnd
                       : which == "settings" ? g_window->hwnd()
                       : which == "debug"    ? (g_debug_window ? g_debug_window->hwnd() : nullptr)
                       : which == "picker"   ? g_window->picker_hwnd()
-                      : which == "anchors"  ? g_anchor_window
-                      : which == "pill"     ? g_pill_window
                       : which == "menu"     ? FindWindowW(L"#32768", nullptr)  // an open popup menu
-                      : which == "buttons"  ? g_row
                       : which == "firstrun" ? (g_first_run ? g_first_run->hwnd() : nullptr)
-                      : which == "movebar"  ? g_move_bar
                       : which == "report"   ? (g_report ? g_report->hwnd() : nullptr)
                                             : nullptr;
         if (!target || sp2 == std::string::npos)
@@ -2123,13 +2042,10 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                    "<path.png>";
         if (!IsWindowVisible(target)) return "err the " + which + " window is hidden";
         std::wstring path = widen(arg.substr(sp2 + 1));
-        // The subtitle is saved from its own image, so the PNG keeps its transparency.
-        bool saved = target == hwnd              ? rty::save_dib_png(g_image.bitmap, path)
-                     : target == g_anchor_window ? rty::save_dib_png(g_anchor_image.bitmap, path)
-                     : target == g_move_bar      ? rty::save_dib_png(g_bar_image.bitmap, path)
-                     : target == g_pill_window   ? rty::save_dib_png(g_pill_image.bitmap, path)
-                     : target == g_row           ? rty::save_dib_png(g_row_image.bitmap, path)
-                                                 : rty::save_screenshot(target, path);
+        // The subtitle and the overlays are saved from their own images, so the PNG keeps their transparency.
+        bool saved = overlay          ? rty::save_dib_png(overlay->picture().bitmap, path)
+                     : target == hwnd ? rty::save_dib_png(g_image.bitmap, path)
+                                      : rty::save_screenshot(target, path);
         return saved ? "ok" : "err can't save the screenshot";
     }
     if (name == "theme") {  // no argument: report; `theme <system|light|dark|a theme file's name>` picks one
@@ -2598,8 +2514,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             relayout(hwnd);
         else if (!(((WINDOWPOS*)lp)->flags & SWP_NOMOVE))
             place_move_bar(hwnd);
-        if (g_pill_window && IsWindowVisible(g_pill_window)) refresh_pill(hwnd);  // it follows the subtitle
-        if (g_row && IsWindowVisible(g_row)) draw_row(hwnd);                      // the buttons too
+        if (g_pill_overlay.visible()) refresh_pill(hwnd);  // it follows the subtitle
+        if (g_row.visible()) draw_row(hwnd);               // the buttons too
         break;
     case WM_ENTERSIZEMOVE: {  // where the mouse holds it, for move_step()
         // Windows' drag loop still sends timers: a drag held still must not time out under the mouse.
@@ -2721,18 +2637,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = L"rty-subtitle";
     RegisterClassW(&wc);
-    WNDCLASSW bar{};
-    bar.lpfnWndProc = move_bar_proc;
-    bar.hInstance = inst;
-    bar.hCursor = LoadCursor(nullptr, IDC_HAND);
-    bar.lpszClassName = L"rty-move-bar";
-    RegisterClassW(&bar);
-    WNDCLASSW row{};
-    row.lpfnWndProc = row_proc;
-    row.hInstance = inst;
-    row.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    row.lpszClassName = L"rty-buttons";
-    RegisterClassW(&row);
 
     // Subtitle box: where the user left it; it grows downward.
     rty::place::Rect place =
@@ -2743,12 +2647,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                 place.height(), nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
     // The buttons on its corner: owned, so above it; never activated; click-through until shown under the cursor.
-    g_row = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                            row.lpszClassName, L"Subtitle buttons", WS_POPUP, 0, 0, 0, 0, hwnd, nullptr, inst, nullptr);
+    rty::app::Overlay::Options row;
+    row.name = L"rty-buttons";
+    row.title = L"Subtitle buttons";
+    row.owner = hwnd;
+    auto button_under = [hwnd](int x, int y) {
+        POINT at = g_row.pos();
+        return button_at(hwnd, {at.x + x, at.y + y});
+    };
+    row.press = [button_under](int x, int y) { return press_button(button_under(x, y)); };
+    row.release = [hwnd, button_under](int x, int y) { release_button(hwnd, button_under(x, y)); };
+    g_row.open(row);
+    rty::app::Overlay::Options bar;  // never activated: the subtitle keeps the keys (Enter, Esc)
+    bar.name = L"rty-move-bar";
+    bar.title = L"Move subtitles";
+    bar.owner = hwnd;
+    bar.through = false;
+    bar.hand = true;
+    bar.release = [hwnd](int x, int y) {
+        if (PtInRect(&g_bar_done, {x, y})) stop_moving(hwnd, true);
+        if (PtInRect(&g_bar_reset, {x, y})) reset_place(hwnd);
+    };
+    g_move_bar.open(bar);
     g_row_tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0,
-                                0, 0, g_row, nullptr, inst, nullptr);
+                                0, 0, g_row.hwnd(), nullptr, inst, nullptr);
     for (int i = 0; i < BUTTON_COUNT; ++i) {
-        TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, g_row, (UINT_PTR)i + 1};
+        TTTOOLINFOW tool{sizeof tool, TTF_SUBCLASS, g_row.hwnd(), (UINT_PTR)i + 1};
         tool.lpszText = (LPWSTR)L"";
         SendMessageW(g_row_tip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
     }
