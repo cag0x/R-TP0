@@ -131,9 +131,27 @@ Fonts::~Fonts() {
     DeleteObject(heading);
 }
 
+/// Menus (the tray's) in the app's theme. Windows has no public way: uxtheme's SetPreferredAppMode (ordinal 135,
+/// Windows 10 1903 and later) and FlushMenuThemes (136) are what other Win32 apps use. Where they're missing, menus
+/// stay light.
+/// @param dark The theme in use is dark.
+static void style_menus(bool dark) {
+    using SetMode = int(WINAPI*)(int);  // 2: always dark, 3: always light
+    using Flush = void(WINAPI*)();
+    static HMODULE ux = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    static auto set_mode = ux ? (SetMode)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(135)) : nullptr;
+    static auto flush = ux ? (Flush)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(136)) : nullptr;
+    // shortcut: on Windows 10 1809, 135 is AllowDarkModeForApp(BOOL), so menus follow Windows' mode, not the app's;
+    // 1809 is out of support, check the build number if anyone still runs it.
+    if (!set_mode || !flush) return;
+    set_mode(dark ? 2 : 3);
+    flush();
+}
+
 void style_frame(HWND wnd, const Palette& p) {
     BOOL dark = p.dark;
     DwmSetWindowAttribute(wnd, DWMWA_DARK_MODE, &dark, sizeof dark);
+    style_menus(p.dark);
     // Both fail harmlessly before Windows 11: the frame stays flat.
     s_mica = !s_win10 && SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND)) &&
              SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA));

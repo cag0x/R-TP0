@@ -1,5 +1,6 @@
 // The tray icon and the message pill.
 #include "app_test.h"
+#include "window.h"
 
 using app_test::send;
 using app_test::start_app;
@@ -107,6 +108,37 @@ RTY_APP_TEST(test_tray) {
     Sleep(300);
     EXPECT("ok", "screenshot menu " + tmp("tray-menu-warning.png"));
     EXPECT("ok", "tray menu close");
+    // The menu takes the app's theme, not only Windows' (UI audit, finding 5): its mean brightness, text included.
+    for (const char* theme : {"dark", "light"}) {
+        EXPECT_HAS("ok theme=" + std::string(theme), std::string("theme ") + theme);
+        EXPECT("ok", "tray menu open");
+        HWND menu = nullptr;
+        for (int i = 0; i < 50 && !(menu = app_window(L"#32768")); ++i) Sleep(20);
+        TEST_ASSERT_NOT_NULL_MESSAGE(menu, theme);
+        finish_painting(menu);
+        // A menu is drawn by DWM: GetDC reads it black, PrintWindow (as `screenshot` does) draws it.
+        RECT rc;
+        GetWindowRect(menu, &rc);
+        const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        void* bits = nullptr;
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        HGDIOBJ old = SelectObject(dc, bmp);
+        TEST_ASSERT_TRUE_MESSAGE(PrintWindow(menu, dc, PW_RENDERFULLCONTENT), theme);
+        GdiFlush();
+        double sum = 0;
+        for (int i = 0; i < w * h; ++i) sum += GetGValue(((const COLORREF*)bits)[i]);
+        const double mean = w * h ? sum / (double)(w * h) : 0;
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        const std::string why = std::string(theme) + ": mean green " + std::to_string((int)mean) + " of " +
+                                std::to_string(w) + "x" + std::to_string(h);
+        TEST_ASSERT_TRUE_MESSAGE(*theme == 'd' ? mean < 110 : mean > 170, why.c_str());
+        EXPECT("ok", "tray menu close");
+    }
     EXPECT_HAS("ok listen", "warning set listen|Couldn't start listening|The sound device isn't there.|Try again");
     EXPECT_HAS("ok badge=error tip=R-TP0: Couldn't start listening", "tray");
     EXPECT("ok", "tray icon " + tmp("tray-error.png"));
