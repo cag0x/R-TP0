@@ -252,6 +252,29 @@ RTY_APP_TEST(test_color_picker) {
     EXPECT("ok", "debug-log-has [Settings][App]");
 }
 
+// #210: the picker works without a mouse: the focus starts in it, Tab moves on, Esc cancels and Enter is OK.
+RTY_APP_TEST(test_keyboard_in_the_color_picker) {
+    start_app("picker-keys");
+    EXPECT("ok text_color=#FFD700FF", "set text_color #ffd700");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT("ok picker=text_color", "picker open text_color");
+    EXPECT_HAS("h=0 s=100 v=100", "picker type hex #FF0000");
+    EXPECT("ok focus=0", "settings-focus");  // the first box, H
+    EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=100", "settings-focus");  // S
+    for (int i = 0; i < 4; ++i) EXPECT("ok", "settings-key tab");
+    EXPECT("ok focus=OK", "settings-focus");  // past V, A and the hex box
+    EXPECT("ok", "settings-key esc");
+    TEST_ASSERT_EQUAL_STRING("err no picker open", app_test::wait_reply_has("picker state", "err no", 2000).c_str());
+    EXPECT("ok text_color=#FFD700FF", "get text_color");  // cancelled: back to where it started
+    EXPECT("ok picker=text_color", "picker open text_color");
+    EXPECT_HAS("color=#00FF00FF", "picker type hex #00FF00");
+    EXPECT("ok", "settings-key enter");
+    TEST_ASSERT_EQUAL_STRING("err no picker open", app_test::wait_reply_has("picker state", "err no", 2000).c_str());
+    EXPECT("ok text_color=#00FF00FF", "get text_color");  // kept
+}
+
 RTY_APP_TEST(test_theme_follows_windows) {
     start_app("theme");
     DWORD light = 1, size = sizeof light;

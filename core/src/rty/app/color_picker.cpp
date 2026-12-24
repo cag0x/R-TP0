@@ -126,8 +126,9 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
         return hw;
     };
     for (int i = 0; i < 3; ++i)
-        mode_buttons_[i] = make(L"BUTTON", MODE_LABELS[i], BS_AUTORADIOBUTTON | BS_PUSHLIKE | (i == 0 ? WS_GROUP : 0),
-                                BAR_X + i * 76, MODE_Y, 70, 28, MODE_ID + i);
+        mode_buttons_[i] =
+            make(L"BUTTON", MODE_LABELS[i], BS_AUTORADIOBUTTON | BS_PUSHLIKE | (i == 0 ? WS_GROUP | WS_TABSTOP : 0),
+                 BAR_X + i * 76, MODE_Y, 70, 28, MODE_ID + i);
     for (int row = 0; row < 4; ++row)
         boxes_[row] =
             make(L"EDIT", L"", ES_NUMBER | WS_BORDER | WS_TABSTOP, BOX_X, row_y(row) - 3, BOX_W, 24, BOX_ID + row);
@@ -141,6 +142,7 @@ ColorPicker::ColorPicker(HINSTANCE inst, HWND owner, const std::wstring& title, 
     set_theme(theme);
     set_mode("hsv");
     ShowWindow(wnd_, SW_SHOW);
+    SetFocus(boxes_[0]);  // keyboard use starts here: Tab, Enter (OK) and Esc (Cancel) work from it (#210)
     LOG_DEBUG(log_, "opened at %s", color::format(initial).c_str());
 }
 
