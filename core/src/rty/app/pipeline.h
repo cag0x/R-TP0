@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 #include "rty/core/audio_capture.h"
+#include "rty/core/capture_worker.h"
 #include "rty/core/cfar.h"
 #include "rty/core/glue.h"
 #include "rty/core/logging.h"
@@ -41,12 +42,13 @@ public:
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
 
-    /// Starts listening, stopping first if it runs. If the device is missing (unplugged, disabled), or goes away
-    /// later, the pipeline waits for it, says so on the subtitle, and continues by itself when it's back.
+    /// Starts listening, stopping first if it runs. Returns at once: the device is opened on a thread of its own. If it
+    /// is missing (unplugged, disabled), takes longer than a second to open, or goes away later, the pipeline waits for
+    /// it, says so on the subtitle, and continues by itself when it's back.
     /// @param engine The engine, with its model loaded; it must outlive the pipeline, or wait_idle() after stop().
     /// @param device The device, or nullptr for the default output.
     /// @param config The speech detection settings.
-    /// @param why Why the device can't be opened now, when the pipeline starts by waiting for it.
+    /// @param why Cleared: the log says why the device can't be opened, once it's tried.
     /// @return True: it runs, or waits for the device.
     bool start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config, std::string& why);
     /// Stops listening, at once: a clip in the engine is still finished there, but its result is dropped. Nothing if it
@@ -123,8 +125,8 @@ private:
     HWND notify_;                             ///< the window results are posted to
     UINT message_;                            ///< the message they're posted as
     std::wstring clip_dir_;                   ///< where clips are saved at trace level
-    std::mutex capture_mutex_;                ///< guards capture_; taken before mutex_, never while holding it
-    audio::Capture capture_;                  ///< the audio capture
+    audio::CaptureWorker capture_;            ///< opens and records the device, on a thread of its own
+    unsigned long long wish_ = 0;             ///< capture_'s wish for run_; changed with mutex_ held
     models::Engine* engine_ = nullptr;        ///< the engine, not owned
     audio::Device device_;                    ///< the device listened to, unless default_output_
     bool default_output_ = true;              ///< device_ unused: the default output

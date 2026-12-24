@@ -305,14 +305,15 @@ std::wstring FirstRun::about(const Meter& m) const {
         return L"Everything you hear: games, videos, calls" + (now.empty() ? L"" : L". Now: " + now);
     }
     if (!m.source.microphone) return L"Only what plays on this device";
-    return m.capture ? L"Listening… say something" : L"Your own voice, or people in the room. Pick it to test it";
+    return m.capture && !m.failed ? L"Listening… say something"
+                                  : L"Your own voice, or people in the room. Pick it to test it";
 }
 
 void FirstRun::meter(size_t i) {
     Meter& m = *meters_[i];
     if (m.capture) return;
-    m.capture = std::make_unique<audio::Capture>();
-    std::string why;
+    m.capture =
+        std::make_unique<audio::CaptureWorker>();  // opens on its own thread: a device that can't shows no level
     Meter* mp = &m;
     auto sink = [mp](const float* s, size_t n) {
         float peak = 0;
@@ -320,8 +321,7 @@ void FirstRun::meter(size_t i) {
         float old = mp->peak.load();
         while (peak > old && !mp->peak.compare_exchange_weak(old, peak)) {}
     };
-    if (!m.capture->start(m.source.device ? &*m.source.device : nullptr, why, sink))
-        m.capture.reset();  // a device that can't open shows an empty bar
+    m.capture->want(m.source.device ? &*m.source.device : nullptr, sink);
     if (m.source.microphone && m.row >= 0) page_->set_description(m.row, about(m));
 }
 
@@ -560,6 +560,10 @@ void FirstRun::build_sound() {
     SetTimer(wnd_, METER_TIMER, 50, nullptr);
 }
 
+void FirstRun::stop_meters() {
+    for (auto& m : meters_) m->capture.reset();
+}
+
 void FirstRun::close(bool skipped) {
     ShowWindow(wnd_, SW_HIDE);
     KillTimer(wnd_, METER_TIMER);
@@ -738,7 +742,7 @@ std::string FirstRun::command(const std::string& arg) {
     if (!cards_.empty()) out += " | picked=" + std::to_string(picked_ + 1);
     if (step_ == SOUND) {
         int running = 0;
-        for (auto& m : meters_) running += m->capture && m->capture->running();
+        for (auto& m : meters_) running += m->capture && m->capture->state().recording;
         out += " | meters=" + std::to_string(running);
     }
     if (page_)
@@ -775,6 +779,13 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == METER_TIMER && ++ticks_ % 20 == 0)  // once a second: Windows' default output may have changed
             for (auto& m : meters_)
                 if (!m->source.device) page_->set_description(m->row, about(*m));
+        if (wp == METER_TIMER)
+            for (auto& m : meters_) {  // a microphone that can't be opened doesn't ask to be talked into
+                bool failed = m->source.microphone && m->capture && !m->capture->state().why.empty();
+                if (failed == m->failed || m->row < 0) continue;
+                m->failed = failed;
+                page_->set_description(m->row, about(*m));
+            }
         if (wp == METER_TIMER)
             for (auto& m : meters_) {
                 float peak = m->peak.exchange(0), db = peak > 0 ? 20 * std::log10(peak) : -100;
