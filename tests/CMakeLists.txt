@@ -33,6 +33,9 @@ set_tests_properties(signals PROPERTIES LABELS "unit;build")
 # The Python client for results (tools/results) closes its connection when it ends, likewise.
 add_test(NAME results_client COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/results_client.py)
 set_tests_properties(results_client PROPERTIES LABELS "unit;build")
+# CLAUDE.md names only paths and make targets that exist (tools/check_claude_md.py), likewise.
+add_test(NAME claude_md COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/check_claude_md.py ${CMAKE_SOURCE_DIR})
+set_tests_properties(claude_md PROPERTIES LABELS "unit;build")
 # The app icon holds every size the design asks for (cmake/Icon.cmake, tools/make_ico.py).
 add_test(NAME icon COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/make_ico.py --check ${RTY_ICON} ${RTY_ICON_SIZES})
 set_tests_properties(icon PROPERTIES LABELS "unit;build")
