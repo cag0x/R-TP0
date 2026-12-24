@@ -242,6 +242,25 @@ static void test_growing_clip() {
     TEST_ASSERT_NULL(d.growing());
 }
 
+// One NaN or Inf sample, from a driver, doesn't leave the detector deaf, nor reaches the engine (#200).
+static void test_bad_samples_are_silence() {
+    for (float bad : {NAN, INFINITY, -INFINITY}) {
+        SpeechDetector d{CfarConfig()};
+        Signal twice = talk_2s();
+        Signal again = talk_2s();
+        twice.s.insert(twice.s.end(), again.s.begin(), again.s.end());
+        twice.s[4 * 16000] = bad;  // in the first talk
+        std::vector<Clip> out;
+        for (size_t i = 0; i < twice.s.size(); i += 800)
+            d.feed(twice.s.data() + i, std::min<size_t>(800, twice.s.size() - i), out);
+        TEST_ASSERT_EQUAL(2, out.size());  // the second talk is heard too
+        for (auto& clip : out)
+            TEST_ASSERT_TRUE(
+                std::all_of(clip.samples.begin(), clip.samples.end(), [](float s) { return std::isfinite(s); }));
+        TEST_ASSERT_TRUE(std::isfinite(d.stats().threshold_db));
+    }
+}
+
 // Without provisional text the clips are short, or text would come late; what the user set stays.
 static void test_short_clips_without_updates() {
     auto shortened = [](CfarConfig c, const std::vector<float>& s, size_t from) {
@@ -341,8 +360,8 @@ static void test_loudness_decides() {
 
 RTY_TESTS(RUN_TEST(test_alpha_ca); RUN_TEST(test_alpha_os_gives_pfa); RUN_TEST(test_alpha_so_ca_go_order);
           RUN_TEST(test_os25_talk_one_clip); RUN_TEST(test_defaults_keep_sentences_whole); RUN_TEST(test_growing_clip);
-          RUN_TEST(test_short_clips_without_updates); RUN_TEST(test_pace); RUN_TEST(test_os25_step_short);
-          RUN_TEST(test_os25_long_talk_continues); RUN_TEST(test_os25_short_gap_overlaps);
-          RUN_TEST(test_os25_long_gap_apart); RUN_TEST(test_min_clip_adds_earlier_audio);
-          RUN_TEST(test_min_clip_overlaps_previous); RUN_TEST(test_other_methods); RUN_TEST(test_voice_decides);
-          RUN_TEST(test_loudness_decides);)
+          RUN_TEST(test_bad_samples_are_silence); RUN_TEST(test_short_clips_without_updates); RUN_TEST(test_pace);
+          RUN_TEST(test_os25_step_short); RUN_TEST(test_os25_long_talk_continues);
+          RUN_TEST(test_os25_short_gap_overlaps); RUN_TEST(test_os25_long_gap_apart);
+          RUN_TEST(test_min_clip_adds_earlier_audio); RUN_TEST(test_min_clip_overlaps_previous);
+          RUN_TEST(test_other_methods); RUN_TEST(test_voice_decides); RUN_TEST(test_loudness_decides);)

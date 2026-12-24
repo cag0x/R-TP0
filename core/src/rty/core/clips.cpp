@@ -3,6 +3,7 @@
 /// @ingroup core_audio
 #include "rty/core/clips.h"
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include "rty/core/audio_file.h"
 
@@ -139,6 +140,7 @@ struct Chain::Impl {
     std::deque<float> clip_audio;              ///< the clips' audio from the first undecided cell on
     std::vector<std::deque<float>> decisions;  ///< per detector, its decisions not used yet
     std::vector<float> cleaned;                ///< the denoiser's output, kept to reuse its memory
+    std::vector<float> finite;                 ///< the input with NaN and Inf made silent, when it had any
     std::vector<float> speech;                 ///< a detector's decisions, kept to reuse their memory
 
     /// See Chain::Chain().
@@ -166,13 +168,24 @@ Chain::Chain(const ClipConfig& config, std::vector<Detector*> detectors, Denoise
 
 Chain::~Chain() = default;
 
+const float* finite_samples(const float* samples, size_t count, std::vector<float>& copy) {
+    if (std::all_of(samples, samples + count, [](float s) { return std::isfinite(s); })) return samples;
+    copy.assign(samples, samples + count);
+    for (float& s : copy)
+        if (!std::isfinite(s)) s = 0;
+    return copy.data();
+}
+
 void Chain::feed(const float* samples, size_t count, std::vector<Clip>& out) {
     Impl& d = *impl_;
-    const float* heard = samples;  // what the detectors hear
+    samples = finite_samples(samples, count, d.finite);  // a driver's bad sample
+    const float* heard = samples;                        // what the detectors hear
     size_t heard_count = count;
     if (d.denoiser) {
         d.cleaned.clear();
         d.denoiser->process(samples, count, d.cleaned);
+        for (float& s : d.cleaned)  // a plugin's
+            if (!std::isfinite(s)) s = 0;
         size_t drop = std::min(d.skip, d.cleaned.size());  // its delay: the start of its output is silence
         d.skip -= drop;
         heard = d.cleaned.data() + drop;

@@ -161,6 +161,7 @@ public:
     /// @param count How many.
     /// @param out Clips finished by this audio are appended here.
     void feed(const float* samples, size_t count, std::vector<Clip>& out) {
+        samples = finite_samples(samples, count, finite_);
         if (counted_) {
             std::vector<float> unused;
             counted_->feed(samples, count, unused);
@@ -191,11 +192,12 @@ public:
     Tally& voice() { return voice_; }
 
 private:
-    CfarDetector cfar_;  ///< loudness
-    Tally loud_;         ///< cfar_, counted
-    Tally voice_;        ///< the voice detector, counted
-    Tally* counted_;     ///< the one that doesn't decide: it runs only to be counted
-    Chain chain_;        ///< the clip rules, fed by the one that decides
+    CfarDetector cfar_;          ///< loudness
+    Tally loud_;                 ///< cfar_, counted
+    Tally voice_;                ///< the voice detector, counted
+    Tally* counted_;             ///< the one that doesn't decide: it runs only to be counted
+    Chain chain_;                ///< the clip rules, fed by the one that decides
+    std::vector<float> finite_;  ///< the audio with NaN and Inf made silent, when it had any
 };
 
 /// @}

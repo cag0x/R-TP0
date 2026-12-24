@@ -101,6 +101,14 @@ private:
     std::unique_ptr<Impl> impl_;  ///< the rules' state
 };
 
+/// The samples to hear, with NaN and Inf made silent. One would stay in a filter's state, and every later level would
+/// be NaN: no speech found again until listening restarts (#200).
+/// @param samples The samples.
+/// @param count How many.
+/// @param copy Where a silenced copy goes, if one is needed.
+/// @return samples if they're all finite, else copy's data.
+const float* finite_samples(const float* samples, size_t count, std::vector<float>& copy);
+
 /// The chain: the audio, a denoiser if any, the detectors, then the clip rules. A cell is speech when any detector
 /// says so. The denoiser's delay is taken out, so every detector and the clips see the same times.
 class Chain {
