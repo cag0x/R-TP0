@@ -15,9 +15,9 @@ Details: `docs/pages/architecture.md` (modules, threads, where data lives), `doc
 | Where | What |
 |---|---|
 | `core/src/rty/core` | rty_core: logging, settings.ini, audio, the CFAR detector, rendering, downloads. No GUI, no plugins |
-| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin loader and settings fields, the listening pipeline, the offline runner |
-| `core/src/rty/graphs` | graphs over time (#22), no window yet: Store keeps what is plotted, draw() makes lines from it |
-| `core/src/rty/app` | `r-tp0.exe`: the windows, the settings pages, IPC, the crash handler. Win32 only |
+| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin loader and settings fields, the listening pipeline, the offline runner; also the graphs and the app's parts without a window |
+| `core/src/rty/graphs` | in rty_host: graphs over time (#22), no window yet: Store keeps what is plotted, draw() makes lines from it |
+| `core/src/rty/app` | `r-tp0.exe`: the windows, the settings pages, IPC, the crash handler. Win32 only, but its parts without a window (the command dispatcher, setups, find, the pill's rules, warnings, the tray's status) build into rty_host |
 | `core/src/rty/bench` | `r-tp0-bench.exe`: the pipeline without windows, audio files in, JSON out |
 | `plugins/<name>` | shipped plugins: `whisper` (engine), `vrchat-osc`, `transcriber` (outputs); `llama` is llama.cpp for the bench only |
 | `examples/<name>` | example plugins to start from; never shipped |
@@ -106,6 +106,7 @@ without it the `signals` test doesn't run. clangd works from the root `.clangd` 
 
 From `CONTRIBUTING.md`: a branch `<type>/<what>` from `dev`; small commits whose subject starts with scopes from
 `.github/scopes.toml` (`core::plugin: Plugins can mark settings as advanced`); a pull request into `dev` with its
-template filled in, test results with numbers included. The git hooks check formatting, docs, scopes and the branch
-name: never skip them. New dependencies need a permissive license. Never commit binaries, models, recordings or test
-data.
+template filled in, test results with numbers included, and one release label (`enhancement`, `bug`, `documentation`,
+`tests` or `internal`; `do not merge` while it shouldn't merge yet). The git hooks check formatting, docs, scopes and
+the branch name: never skip them. New dependencies need a permissive license. Never commit binaries, models,
+recordings or test data.

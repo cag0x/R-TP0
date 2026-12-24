@@ -1,6 +1,7 @@
 # Debugging {#debugging}
 
 Where to look when R-TP0 misbehaves: the log, the saved clips, the detector's trace, and crash dumps.
+`tests/debugging.sh` runs this page's bench, viewer and signals samples (`ctest --test-dir build -R debugging_docs`).
 
 ## The log
 
@@ -38,8 +39,9 @@ reads the audio files from a list (one per line, or `<id>\t<file>`, or `<id>\t<f
 hears the first and the engine the second, cut at the same times), `--parallel <n>` runs several at once, and
 `--detector none` sends each whole file to the engine as one clip, without the detector (Whisper keeps only its last
 30 s). `--detector` also takes detector plugins and `cfar`,
-comma-separated (`--detector cfar,level-detector`: speech where either says so); the app's default is the voice model,
-`--detector silero` (the bench doesn't follow "Find speech by"); `--denoiser <name>` puts a denoiser
+comma-separated (`--detector cfar,level-detector`: speech where either says so). The bench detects with the CFAR
+unless told otherwise; the app's default is the voice model, `--detector silero` (the bench doesn't follow "Find
+speech by"); `--denoiser <name>` puts a denoiser
 plugin in front of the detectors, and `--denoise all` gives the engine its cleaned audio too (by default only the
 detectors hear it). Detector and denoiser plugins run one file at a time (`--parallel 1`).
 
@@ -64,8 +66,11 @@ markers; rty::bench::Prompt describes its gaps.
 
 ```sh
 build/r-tp0-bench.exe --model ... --trace build/tmp/trace speech.wav
-build/venv/bin/python tools/viewer/view.py build/tmp/trace/speech.trace.json --wav speech.wav
+build/venv/bin/python tools/viewer/view.py build/tmp/trace/speech.wav.trace.json --wav speech.wav
 ```
+
+The bench writes one `<id>.trace.json` per file into the `--trace` folder; a file's id is its name as given on the
+command line, or its id in `--list`.
 
 The viewer shows, on one time axis, the waveform, a spectrogram, the detector's power per cell with its threshold,
 the clips and the text each one gave, and plays the audio under a moving marker. `--png <file>` saves the picture
@@ -80,13 +85,15 @@ detector measures (the band 300-3400 Hz, 20 ms cells):
 ```sh
 build/venv/bin/python tools/signals.py levels speech.wav                    # loud parts, speech, floor, clipping, per second
 build/venv/bin/python tools/signals.py cover run.jsonl --truth truth.tsv    # how much of the speech the clips hold
-build/venv/bin/python tools/signals.py trace build/tmp/trace/speech.trace.json --truth clean.wav  # where speech was missed, and by how much
+build/venv/bin/python tools/signals.py trace build/tmp/trace/speech.wav.trace.json --truth clean.wav  # where speech was missed, and by how much
 build/venv/bin/python tools/signals.py mix speech.wav traffic.wav --snr 5 -o mixed.wav   # the traffic 5 dB under the speech
 build/venv/bin/python tools/signals.py compare noisy.wav denoised.wav --truth clean.wav    # what a filter did, in speech and pauses
 ```
 
 `mix --pauses 12,10` puts 10 s of the sound alone before every 12 s of speech and `--truth-out` writes where the speech
-is, for `cover`; `scale --loud` sets a file's loud parts to a level. Levels and SNR are in the band, as above.
+is, for `cover`; `scale --loud` sets a file's loud parts to a level. Levels and SNR are in the band, as above. `cover`
+names the files the bench couldn't read (its error lines) last. A file shorter than one cell is too short: `levels`
+says so, and the other commands stop.
 
 The truth is a clean recording of the same speech (its speech: the cells within 25 dB of its loud parts) or the
 stretches of speech in seconds, one file per line of `truth.tsv` (see the script's help). Its levels differ from the

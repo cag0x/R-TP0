@@ -54,13 +54,13 @@ unpack it anywhere and open `r-tp0.exe`.
 
 1. Start R-TP0 from the Start menu. The window **Set up R-TP0** opens and asks what you want to do, where the voices
    come from and which languages.
-2. At **Download the speech model**, click **Download**, then **Next**. The model is what understands speech, and
+2. At **Pick the speech model**, click **Download**, then **Next**. The model is what understands speech, and
    R-TP0 picks one that suits your PC. **Balanced** is 181 MB; it's downloaded once and stays on your PC.
 3. At **Try it**, the last step, press **Start** and play a video with speech. Subtitles appear at the bottom of your
    screen.
 
 Skipped the setup? Open the settings and press **Start** on **Home**: the speech model is downloaded first. To go
-through the setup again, open **About and help** and press **Start** next to **Set up again**.
+through the setup again, open **About and help** and press **Set up** next to **Set up again**.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/setup-dark.png">
@@ -75,7 +75,7 @@ R-TP0's icon is in the taskbar corner, next to the clock (it may be under the **
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/home-dark.png">
-  <img src="assets/readme/home-light.png" width="720" alt="The settings window with the Home page: the Start button, what R-TP0 is for, the sound and the languages">
+  <img src="assets/readme/home-light.png" width="720" alt="The settings window on Home: R-TP0 is off, with its Start button; what R-TP0 is for, the sound and the languages">
 </picture></p>
 
 Closing the settings window keeps R-TP0 running. To quit, right-click its icon and choose **Quit R-TP0**.
@@ -122,9 +122,9 @@ seconds, it goes back where it was.
 | Speech model (as the app lists it) | Download | Graphics memory (about) | |
 |---|---|---|---|
 | Fast | 57 MB | 0.3 GB | for older PCs |
-| Balanced (the usual choice) | 181 MB | 0.5 GB | fast, good for clear speech |
-| Accurate | 514 MB | 1.0 GB | more accurate |
-| Most accurate | 1031 MB | 1.6 GB | the most accurate, slower |
+| Balanced (the usual choice) | 181 MB | 0.5 GB | good for most games and videos |
+| Accurate | 514 MB | 0.9 GB | fewer mistakes, needs a good graphics card |
+| Most accurate | 1031 MB | 1.6 GB | needs a strong graphics card |
 
 A game needs graphics memory too, so pick a model that leaves it enough. If you don't see the subtitles over a game, set
 the game to borderless or windowed in its display settings.
@@ -161,8 +161,8 @@ subtitles as a help, not as an exact record of what was said.
 R-TP0 is open source (MIT) and made of plugins: speech engines and outputs are DLLs you can write yourself.
 
 - **[Documentation](https://cag0x.github.io/R-TP0/)**: getting started, writing a plugin, the plugin reference,
-  architecture, testing, driving the app over IPC, debugging, releasing.
-- **Build:** Linux or WSL, cross-compiled with MinGW: `./bootstrap.sh --install && make build`
+  architecture, testing, driving the app over IPC, the texts users see and their translations, debugging, releasing.
+- **Build:** Linux or WSL, cross-compiled with MinGW: `./bootstrap.sh --install && make setup && make build`
   ([getting started](https://cag0x.github.io/R-TP0/)).
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) (fork, branch from `dev`, scoped commits).
   Security problems: [SECURITY.md](SECURITY.md).
@@ -173,7 +173,8 @@ R-TP0 is open source (MIT) and made of plugins: speech engines and outputs are D
 Being open about this matters, so here is exactly how AI is involved.
 
 **In the app:** speech recognition and translation are done by OpenAI's Whisper, a machine learning model that runs
-on your own computer (see [Mistakes in the subtitles](#mistakes-in-the-subtitles)).
+on your own computer (see [Mistakes in the subtitles](#mistakes-in-the-subtitles)). By default a second, much smaller
+model, Silero VAD, finds where people speak; it runs on your computer too.
 
 **In making it:** most of the code, tests, tools, commit messages and this README were written by
 [Claude](https://www.anthropic.com/claude) (Anthropic's AI model, through Claude Code), working under the direction of
@@ -196,7 +197,9 @@ MIT, see [LICENSE](LICENSE).
 
 Third-party code (git submodules): whisper.cpp and ggml (MIT), llama.cpp (MIT, for `r-tp0-bench` only), miniaudio (public domain or MIT-0), inih
 (BSD-3-Clause), libcurl (curl license, MIT-like); in the transcriber plugin, nlohmann/json (MIT), inja (MIT) and
-miniz (MIT); for the tests only, Unity (MIT). The Whisper model weights are released by OpenAI under the MIT license.
+miniz (MIT); for the tests only, Unity (MIT). Built into the silero plugin: the Silero VAD voice model (MIT). Every
+program includes the MinGW-w64 runtime. Their license texts are in `THIRD_PARTY_NOTICES.txt`, next to `r-tp0.exe`.
+The Whisper model weights are released by OpenAI under the MIT license.
 
 The screenshots with live translations at the top show other people's work. It belongs to its owners and isn't under the
 MIT license.

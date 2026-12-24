@@ -16,8 +16,8 @@ RECURSIVE              = YES
 EXCLUDE                = plugins/whisper/whisper.cpp plugins/llama/llama.cpp
 EXCLUDE_PATTERNS       = */tests/*
 USE_MDFILE_AS_MAINPAGE = docs/pages/index.md
-# The guides' examples (@include): the example plugins, shown whole.
-EXAMPLE_PATH           = examples
+# The guides' examples (@include): the example plugins, shown whole; and samples taken from tests (@snippet).
+EXAMPLE_PATH           = examples core/tests
 STRIP_FROM_PATH        = core/src .
 STRIP_FROM_INC_PATH    = core/src
 # The source pages show the files as they are, comments included.
