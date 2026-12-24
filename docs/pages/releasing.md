@@ -64,5 +64,6 @@ version from `CMakeLists.txt` (Properties › Details); the plugins don't.
 
 The shipped plugins are the targets in `RTY_SHIPPED_PLUGINS`, set in the root `CMakeLists.txt` where the plugins are
 added: the zip, the installer and the symbols take them from there. A new shipped plugin goes on that list. The
-whisper engine is on it only when it is built (`RTY_WHISPER`, on by default). `rty-llama.dll`, which
+whisper engine and the voice model (`silero`, built on whisper.cpp) are on it only when they are built
+(`RTY_WHISPER`, on by default). `rty-llama.dll`, which
 `r-tp0-bench --text-model` loads, isn't shipped: build it to use that option.

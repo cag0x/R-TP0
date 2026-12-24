@@ -12,6 +12,7 @@ A DLL is **rejected**, and never called, when:
 
 | Reason in `plugins` and the log | What happened |
 |---|---|
+| can't load it (Windows error, its number and words) | Windows couldn't load the DLL: often a DLL it needs is missing |
 | not an R-TP0 plugin (no rty_plugin_info export) | the DLL wasn't built with rty_add_plugin() |
 | not an R-TP0 plugin (wrong magic) | its Info doesn't start with `RTYPLUG` |
 | built for plugin ABI `<n>` | it was built against another rty::plugins::ABI_VERSION: rebuild it |
@@ -21,6 +22,9 @@ A DLL is **rejected**, and never called, when:
 | its name `<name>` is one of the app's own settings pages | `input`, `listening` and `shortcuts` are the app's own |
 | a plugin named `<name>` is already loaded | two DLLs share a name: the first one found wins |
 
+The three reasons about the name are in the app's language (`[loader]` in `core/lang/en.ini`); the others stay in
+English.
+
 The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h`, `speech.h` or the logger change shape, so a plugin is
 rebuilt for each such release.
 
@@ -28,7 +32,7 @@ rebuilt for each such release.
 
 | ABI | R-TP0 | What changed |
 |---|---|---|
-| 8 | next | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
+| 8 | 1.0.1 | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
 | 7 | 0.1.0 | the first release: Host::set_field() |
 
 ## What a plugin defines
@@ -43,11 +47,13 @@ rebuilt for each such release.
 `rty_add_plugin()` (`cmake/RtyPlugin.cmake`) generates the Info from its arguments: `KIND`, `VERSION` and `LICENSE`
 (an SPDX id), and the name of the DLL; optionally `DISPLAY_NAME` (its name in plain words, "VRChat chatbox"),
 `DESCRIPTION` (one plain sentence: what it does) and `ICON` (a glyph of Segoe Fluent Icons, 4 hex digits: `E8BD`),
-which the Plugins page shows: a row per plugin with its icon, name and description. An output's row has its on/off
-(the same switch as Where subtitles go) and leads to its own settings page if it registered one; an engine's says
-"Settings are on Speech model" and a detector's or denoiser's "Settings are on Home › Speech detection", with "In use"
-on the ones the app uses now. Themes in the plugin's `themes` folder get a row each. A plugin that didn't load is
-named in plain words at the top; the loader's reason, the version and the DLL are under Show advanced settings.
+which the Plugins page shows: a row per plugin with its icon, name and description, the engines first, then the
+detectors, the outputs and the denoisers. An output's row adds "On Subtitles › Where subtitles go", has its on/off
+(the same switch as on that page) and leads to its own settings page if it registered one. An engine's row adds
+"Settings: Listening › Speech model", says "In use" or "Not in use" and leads to Speech model; a detector's or
+denoiser's names its own page, says "Can't be used yet" (choosing them for live listening is #66) and leads there.
+Themes in the plugin's `themes` folder get a row each. A plugin that didn't load is named in plain words at the top;
+the loader's reason, the version and the DLL are in Details, under Show advanced settings.
 
 ## Rules for every call
 
@@ -76,7 +82,8 @@ rty::plugins::Host is valid from create() until destroy().
 
 ## Settings pages
 
-A page (rty::plugins::SettingsPage) is a title, its fields and an `on_change` callback. Each rty::plugins::Field
+A page (rty::plugins::SettingsPage) is a title, its fields, an `on_change` callback and an optional `description`,
+a line under the title. Each rty::plugins::Field
 has a key (its name in `settings.ini` and in on_change), a label, a type and a default:
 
 | Type | Control | Values |
@@ -117,8 +124,11 @@ under its label.
 
 `advanced = true` puts a field in the groups after the page's "Show advanced settings" toggle, shown only while it's
 on; an advanced Int is always a number box. The app checks a page when it
-is registered (rty::plugins::check_page()): a bad one (an empty key, or one with a space, `=`, `:` or a line break, or starting with `[`, `;` or `#`, a default that isn't valid for its type,
-`choice_labels` that don't match `choices`, a `depends_on` that isn't a Bool field above it) is logged and dropped. A saved value that is no longer valid is skipped and the default used.
+is registered (rty::plugins::check_page()): a bad one is logged and dropped. It is bad without a title or an
+`on_change`, with an empty key, or one with a space, `=`, `:` or a line break, or starting with `[`, `;` or `#`, two
+fields with one key, an Int whose `min` is above its `max`, a Choice without choices, an Int choice that isn't a whole
+number written plainly within `min` and `max`, a default that isn't valid for its type, `choice_labels` that don't
+match `choices`, or a `depends_on` that isn't a Bool field above it. A saved value that is no longer valid is skipped and the default used.
 
 `on_change` runs on the UI thread: once per field at startup, with its saved value, then on every change.
 
@@ -150,9 +160,12 @@ rty::models::Engine turns clips of speech into results:
   talks it also gets the clip so far, about every second, and then the whole clip: each call stands on its own, so an engine
   that counts its calls or keeps something from one to the next sees a clip many times (up to about 25).
 
-Live listening takes one clip's results as one settled text: it joins their texts, sends them as RESULT_FINAL with the
-clip's place in the stream, and drops the other flags. So don't return partial results for live listening yet: their
-text would show as settled. `r-tp0-bench` lists them apart (`partial`).
+Live listening takes one clip's results as one text: it joins their texts and drops their flags. For the clip so
+far it sends that text as RESULT_PARTIAL, with unsure() filled in by the core; for the whole clip, as RESULT_FINAL,
+with the clip's place in the stream. The updates stop while the engine is slow (two runs in a row over a second) and
+come back when it is fast again; Listening's "Show text while talking every" (1 second by default; 0 waits for the end) sets how often. So
+don't return partial results for live listening yet: their text would show like the rest. `r-tp0-bench` lists them
+apart (`partial`).
 
 The catalog's rty::models::ModelInfo entries are what the Speech model page and the first run offer to download: a
 name, an HTTPS URL, the file's SHA-256 (checked after the download), the model's license, its size and about how much
@@ -163,8 +176,9 @@ Files the user puts in `%LOCALAPPDATA%\R-TP0\models` are offered too.
 
 ## Detectors and denoisers
 
-They decide what the engine hears (`rty/core/speech.h`). For now only `r-tp0-bench` uses plugins' ones (`--detector`,
-`--denoiser`); the app loads them and shows their pages, but live listening has its own detector only.
+They decide what the engine hears (`rty/core/speech.h`). For now only `r-tp0-bench` uses any of them (`--detector`,
+`--denoiser`); the app loads them and shows their pages, but live listening uses only its own detector and the voice
+model (the shipped `silero` detector, while Listening's "Find speech by" says so). Choosing others is issue #66.
 
 A rty::audio::Chain runs them: a denoiser, if any, cleans
 the audio the detectors hear; each detector decides every cell; a cell is speech when any detector says so; and the
@@ -216,7 +230,7 @@ background_color=#002233C0
 |---|---|---|
 | `[theme]` | `name` | the name users see (required) |
 | | `dark` | `true`: dark controls and title bar, and Dark's tokens for what the file leaves out |
-| `[window]` | `bg`, `surface`, `surface-2`, `text`, `muted`, `accent`, `accent-text`, `selected`, `focus`, `ok`, `warn`, `error`, `border` | the window's colors, `#rrggbb` (the design's tokens; `border`, the lines of cards and rows, is optional; `ok` is read but not drawn yet) |
+| `[window]` | `bg`, `surface`, `surface-2`, `text`, `muted`, `accent`, `accent-text`, `selected`, `focus`, `ok`, `warn`, `error`, `border` | the window's colors, `#rrggbb` (the design's tokens; `border`, the lines of cards and rows, is optional; `ok` colors the sound level in the first run) |
 | | `radius` | rounded corners, 0 to 32 pixels at 100 % |
 | `[subtitle]` | `font`, `font_size`, `text_color`, `background_color`, `text_border`, `text_border_width`, `text_border_color`, `background_border`, `background_border_width`, `background_border_color` | the subtitle's look when its style is "From the theme"; the same keys and values as settings.ini's `[style]` (colors `#RRGGBBAA`) |
 
