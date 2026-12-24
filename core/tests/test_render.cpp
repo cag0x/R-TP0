@@ -402,9 +402,41 @@ static void test_provisional_words() {
     TEST_ASSERT_EQUAL(255, grey(0));
 }
 
-RTY_TESTS(RUN_TEST(test_provisional_words); RUN_TEST(test_preview); RUN_TEST(test_pill_wraps);
-          RUN_TEST(test_pill_lines); RUN_TEST(test_icons_whole); RUN_TEST(test_swatch); RUN_TEST(test_borders);
-          RUN_TEST(test_buttons); RUN_TEST(test_move_bar); RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line);
-          RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line);
-          RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
+// In Arabic and Hebrew the first words are on the right, so the settled ones are drawn there, the provisional ones on
+// the left (#284).
+static void test_right_to_left_provisional() {
+    start_gdiplus();
+    rty::render::Style style;
+    style.background_color.a = 255;
+    const rty::color::Rgba pale = rty::render::provisional_color(style);
+    auto middle = [&](const std::wstring& text, size_t settled, rty::color::Rgba c) {  // the mean x of one color
+        rty::render::Image image = rty::render::draw(text, 900, style, settled);
+        DIBSECTION dib;
+        GetObject(image.bitmap, sizeof dib, &dib);
+        auto* px = (const UINT32*)dib.dsBm.bmBits;
+        const UINT32 want = 0xFF000000u | (UINT32)c.r << 16 | (UINT32)c.g << 8 | c.b;
+        long long sum = 0, n = 0;
+        for (int i = 0; i < image.width * image.height; ++i)
+            if (px[i] == want) sum += i % image.width, ++n;
+        DeleteObject(image.bitmap);
+        TEST_ASSERT_GREATER_THAN(20, n);
+        return (double)sum / (double)n;
+    };
+    const std::wstring
+        arabic = L"\u0645\u0631\u062D\u0628\u0627 \u0628\u0643\u0645 \u0641\u064A \u0627\u0644\u0628\u064A\u062A",
+        hebrew =
+            L"\u05E9\u05DC\u05D5\u05DD \u05DC\u05DB\u05D5\u05DC\u05DD \u05DE\u05D4 "
+            L"\u05E9\u05DC\u05D5\u05DE\u05DB\u05DD",
+        english = L"Welcome to the house";
+    for (auto* text : {&arabic, &hebrew})  // two words settled: on the right
+        TEST_ASSERT_TRUE(middle(*text, text->find(L' ', text->find(L' ') + 1), style.text_color) >
+                         middle(*text, text->find(L' ', text->find(L' ') + 1), pale));
+    TEST_ASSERT_TRUE(middle(english, 10, style.text_color) < middle(english, 10, pale));  // on the left
+}
+
+RTY_TESTS(RUN_TEST(test_provisional_words); RUN_TEST(test_right_to_left_provisional); RUN_TEST(test_preview);
+          RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_icons_whole); RUN_TEST(test_swatch);
+          RUN_TEST(test_borders); RUN_TEST(test_buttons); RUN_TEST(test_move_bar); RUN_TEST(test_scales);
+          RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
+          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
           RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)

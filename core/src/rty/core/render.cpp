@@ -7,6 +7,7 @@
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cmath>
+#include <cwctype>
 #include <sstream>
 
 namespace rty::render {
@@ -45,6 +46,17 @@ namespace {
 constexpr int PROVISIONAL_PERCENT = 35;       ///< how far provisional words are mixed toward the box behind them
 constexpr int PROVISIONAL_OUTLINED = 25;      ///< the same with an outline: darker letters look muddy inside it (Ada)
 constexpr double PROVISIONAL_CONTRAST = 4.5;  ///< the least they keep to what is behind them (WCAG, AA)
+
+/// Whether a line runs right to left: its first letter with a direction is Hebrew or Arabic.
+/// @param line The line.
+/// @return True for Hebrew or Arabic.
+bool right_to_left(const std::wstring& line) {
+    for (wchar_t c : line) {
+        if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return true;
+        if (std::iswalpha(c)) return false;  // Latin, Cyrillic, CJK...: left to right
+    }
+    return false;
+}
 
 /// A color as GDI+ takes it.
 /// @param c The color.
@@ -178,7 +190,8 @@ Image draw(const std::wstring& text, int width, const Style& style, size_t settl
         struct Line {
             const std::wstring* text;
             Gdiplus::PointF at;
-            int pale;  // from here on its words are provisional
+            int pale;  // from here on its words are provisional; in a right-to-left line, up to here
+            bool rtl;  // Arabic or Hebrew: its first words are on the right (#284)
         };
         std::vector<Line> lines;
         float y = (float)padding;
@@ -189,8 +202,12 @@ Image draw(const std::wstring& text, int width, const Style& style, size_t settl
                 for (; cut < line.size() && (settled_left > 0 || !is_letter(line[cut])); ++cut)
                     if (is_letter(line[cut])) --settled_left, end = cut + 1;
                 // In the middle of the space between them: the letters aren't exactly where they're measured.
-                int from = end ? (int)(x + (exact(line.substr(0, end)) + exact(line.substr(0, cut))) / 2) : 0;
-                lines.push_back({&line, {x, y}, cut < line.size() ? from : width});
+                const float settled_w = end ? (exact(line.substr(0, end)) + exact(line.substr(0, cut))) / 2 : 0;
+                // shortcut: the line's first letter with a direction decides; a word of the other direction inside
+                // it (an English name in Arabic) may be colored wrong; Uniscribe could place each run exactly
+                const bool rtl = right_to_left(line);
+                int from = rtl ? (int)(x + exact(line) - settled_w) : end ? (int)(x + settled_w) : 0;
+                lines.push_back({&line, {x, y}, cut < line.size() ? from : rtl ? 0 : width, rtl});
                 y += line_step;
             }
             y += paragraph_spacing;
@@ -215,7 +232,8 @@ Image draw(const std::wstring& text, int width, const Style& style, size_t settl
             Gdiplus::GraphicsPath letters;
             if (style.text_border) add(letters, line);
             for (bool sure : {true, false}) {
-                g.SetClip(sure ? Gdiplus::Rect(0, 0, line.pale, height)
+                const bool left = sure != line.rtl;  // the settled part is on the left, unless right to left
+                g.SetClip(left ? Gdiplus::Rect(0, 0, line.pale, height)
                                : Gdiplus::Rect(line.pale, 0, width - line.pale, height));
                 auto* color = sure ? &brush : &provisional;
                 if (style.text_border)
