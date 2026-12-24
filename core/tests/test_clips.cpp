@@ -92,6 +92,20 @@ static void test_no_wait_after_speech() {
     TEST_ASSERT_EQUAL(1200, (int)clips[0].speech_end_ms);
 }
 
+// A cough dropped as too little speech doesn't take the next clip's "Before speech" away (#225): its audio is the
+// backlog, so the talk at 1.7 s starts 1 s early, and doesn't count as repeating a clip.
+static void test_backlog_after_a_dropped_sound() {
+    Scripted a;
+    a.speech = [](long long k) { return (k >= 50 && k < 55) || (k >= 85 && k < 125); };  // a cough, then talk
+    ClipConfig c;  // the defaults: 1 s before speech, 300 ms of speech at least
+    c.post_ms = 500;
+    Chain chain(c, {&a});
+    auto clips = run(chain, std::vector<float>(16000 * 4, 0.0f));
+    TEST_ASSERT_EQUAL(1, (int)clips.size());
+    TEST_ASSERT_EQUAL(700, (int)clips[0].start_ms);
+    TEST_ASSERT_FALSE(clips[0].overlapped);
+}
+
 // A tone from 1 to 2 s: wherever the denoiser puts it, the clip starts at 1 s.
 static void check_denoised(bool denoise_clips, float want) {
     std::vector<float> audio(16000 * 4, 0.0f);
@@ -154,6 +168,6 @@ static void test_no_clip_over_30_s() {
 }
 
 RTY_TESTS(RUN_TEST(test_any_detector_says_speech); RUN_TEST(test_end_after_a_cut_is_sent);
-          RUN_TEST(test_no_wait_after_speech); RUN_TEST(test_no_clip_over_30_s);
-          RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);
+          RUN_TEST(test_no_wait_after_speech); RUN_TEST(test_backlog_after_a_dropped_sound);
+          RUN_TEST(test_no_clip_over_30_s); RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);
           RUN_TEST(test_denoiser_nan_is_silence);)
