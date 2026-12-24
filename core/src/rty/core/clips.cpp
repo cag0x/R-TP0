@@ -92,7 +92,7 @@ struct ClipMaker::Impl {
         } else {
             ++quiet_cells;
         }
-        if (quiet_cells * c.cell_ms >= c.post_ms) {
+        if (!alarm && quiet_cells * c.cell_ms >= c.post_ms) {  // only quiet ends it: After speech 0 ms too (#224)
             active = false;
             backlog = finish(out);
             after_cut = false;  // the end of this clip starts the next, if it comes before the backlog moves on

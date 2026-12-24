@@ -79,6 +79,19 @@ static void test_any_detector_says_speech() {
     TEST_ASSERT_EQUAL(5000, (int)clips[1].speech_end_ms);
 }
 
+// "After speech" at 0 ms (#224): the first quiet cell ends the clip; before, every speech cell did, and none was sent.
+static void test_no_wait_after_speech() {
+    Scripted a;
+    a.speech = [](long long k) { return k >= 50 && k < 60; };  // 10 cells, 1.0-1.2 s
+    ClipConfig c = rules();
+    c.post_ms = 0, c.min_speech_ms = 100;
+    Chain chain(c, {&a});
+    auto clips = run(chain, std::vector<float>(16000 * 2, 0.0f));
+    TEST_ASSERT_EQUAL(1, (int)clips.size());
+    TEST_ASSERT_EQUAL(200, clips[0].speech_ms);
+    TEST_ASSERT_EQUAL(1200, (int)clips[0].speech_end_ms);
+}
+
 // A tone from 1 to 2 s: wherever the denoiser puts it, the clip starts at 1 s.
 static void check_denoised(bool denoise_clips, float want) {
     std::vector<float> audio(16000 * 4, 0.0f);
@@ -141,5 +154,6 @@ static void test_no_clip_over_30_s() {
 }
 
 RTY_TESTS(RUN_TEST(test_any_detector_says_speech); RUN_TEST(test_end_after_a_cut_is_sent);
-          RUN_TEST(test_no_clip_over_30_s); RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);
+          RUN_TEST(test_no_wait_after_speech); RUN_TEST(test_no_clip_over_30_s);
+          RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);
           RUN_TEST(test_denoiser_nan_is_silence);)
