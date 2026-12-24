@@ -15,7 +15,6 @@ struct ClipMaker::Impl {
     long long decided = 0;                   ///< the index of the cell being handled
     bool active = false;                     ///< a clip is being made
     Clip clip;                               ///< the clip being made
-    int clip_cells = 0;                      ///< cells in it, backlog not counted
     int quiet_cells = 0;                     ///< cells since its last alarm
     std::deque<std::vector<float>> backlog;  ///< cells before a clip starts, at most backlog_ms
     int tail_in_backlog = 0;                 ///< cells at the front of the backlog that end the previous clip
@@ -53,7 +52,7 @@ struct ClipMaker::Impl {
             out.push_back(std::move(clip));
         }
         clip = Clip();
-        clip_cells = quiet_cells = 0;
+        quiet_cells = 0;
         return tail;
     }
 
@@ -83,7 +82,6 @@ struct ClipMaker::Impl {
             tail_in_backlog = 0;
         }
         clip.samples.insert(clip.samples.end(), audio.begin(), audio.end());
-        ++clip_cells;
         if (alarm) {
             clip.speech_ms += c.cell_ms;
             clip.speech_end_ms = (decided + 1) * c.cell_ms;
@@ -96,7 +94,8 @@ struct ClipMaker::Impl {
             backlog = finish(out);
             after_cut = false;  // the end of this clip starts the next, if it comes before the backlog moves on
             tail_in_backlog = (int)backlog.size();
-        } else if (clip_cells * c.cell_ms >= c.max_ms) {
+        } else if ((int)(clip.samples.size() / cell_samples) * c.cell_ms >= c.max_ms) {
+            // The sound before speech counts too: no clip is longer than max_ms, so none over whisper's 30 s (#247).
             clip.talk_continues = true;
             auto tail = finish(out);  // still active: the talk goes on in a new clip, starting with this one's end
             after_cut = true;
