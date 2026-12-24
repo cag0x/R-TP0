@@ -2567,7 +2567,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     int argc;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     // `--ipc-port <n>`: another IPC port, so several copies can run at once (tests); `--ipc-port <n> --send ...` too.
-    for (int i = 1; i + 1 < argc; ++i) {
+    // Only before `--send`: what comes after it is the command's own words (#203).
+    int end = 1;
+    while (end < argc && std::wstring(argv[end]) != L"--send") ++end;
+    for (int i = 1; i + 1 < end; ++i) {
         if (std::wstring(argv[i]) != L"--ipc-port") continue;
         int port = _wtoi(argv[i + 1]);
         if (port < 1 || port > 65535) {
@@ -2579,7 +2582,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         ipc_set_port((unsigned short)port);
     }
     int send = argc >= 3 && std::wstring(argv[1]) == L"--ipc-port" ? 3 : 1;
-    if (argc >= send + 2 && std::wstring(argv[send]) == L"--send") return send_mode(argc, argv, send + 1);
+    if (argc > send && std::wstring(argv[send]) == L"--send") {
+        if (argc == send + 1) {  // nothing to send: say so, rather than start the app
+            DWORD n;
+            const char err[] = "err usage: --send <command>\n";
+            WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), err, sizeof err - 1, &n, nullptr);
+            return 1;
+        }
+        return send_mode(argc, argv, send + 1);
+    }
     if (argc >= 2 && std::wstring(argv[1]) == L"--version") {
         DWORD n;
         const char version[] = "R-TP0 " RTY_VERSION "\n";

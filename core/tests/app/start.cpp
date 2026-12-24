@@ -74,6 +74,9 @@ RTY_APP_TEST(test_second_copy_on_its_own_port) {
         Sleep(100);
     std::string pong = send("ping");
     DWORD sent = app_test::launch(L"--ipc-port " + b + L" --send ping", 10000);
+    // #203: after --send, `--ipc-port` is the command's own words; --send with no command is an error, not an app.
+    DWORD words = app_test::launch(L"--ipc-port " + b + L" --send text use --ipc-port 0", 10000);
+    DWORD bare = app_test::launch(L"--ipc-port " + b + L" --send", 10000);
     std::string token = app_test::read_file(app_test::local_dir() + L"\\ipc-token-" + b);
     std::string log = app_test::read_file(app_test::local_dir() + L"\\run-" + b + L".log");
     send("quit");
@@ -85,6 +88,8 @@ RTY_APP_TEST(test_second_copy_on_its_own_port) {
     TEST_ASSERT_EQUAL_MESSAGE(STILL_ACTIVE, started, "the second copy didn't start");
     ASSERT_STR("ok pong", pong.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(0, sent, "--ipc-port <port> --send ping");
+    TEST_ASSERT_EQUAL_MESSAGE(0, words, "--send text use --ipc-port 0: the text, not a port");
+    TEST_ASSERT_EQUAL_MESSAGE(1, bare, "--send with no command");
     TEST_ASSERT_EQUAL(64, token.size());
     TEST_ASSERT_TRUE_MESSAGE(log.find("IPC on 127.0.0.1:" + std::to_string(port)) != std::string::npos,
                              "the second copy's run log");
