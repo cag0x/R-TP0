@@ -28,9 +28,12 @@ for c in r["clips"]:
     assert c["emit_ms"] >= c["end_ms"], c  # text comes after its audio
 last = r["clips"][-1]
 assert last["speech_end_ms"] > 10000, last  # the talk running to the end of the file still closes its clip
-t = r["timeline"]  # the subtitle after each clip: finals only, so it only grows
-assert [s[0] for s in t] == [c["emit_ms"] for c in r["clips"]], t
-assert all(b[1].startswith(a[1] + " ") for a, b in zip(t, t[1:])) and t[-1][1] == r["text"], t
+t = r["timeline"]  # the subtitle each time it changed: after each clip, and the text while talking in between
+at = dict((s[0], s[1]) for s in t)
+finals = [at.get(c["emit_ms"]) for c in r["clips"]]  # after each clip it shows the finals so far: it only grows
+assert None not in finals and all(b.startswith(a + " ") for a, b in zip(finals, finals[1:])), (finals, t)
+assert t[-1][1] == r["text"] == finals[-1], t
+assert r["updates"] and len(t) > len(r["clips"]), t  # the text while talking (update_ms, #16) is in it too
 ' "$out" && check "JSON: clips, times, timeline, the last words kept" 0 || check "JSON: clips, times, timeline, the last words kept" 1 "$out"
 
 # A relative --plugin-dir (#214): Windows loads a plugin only from a full path, so the loader makes it one.
