@@ -1,7 +1,7 @@
 # Every push to main or dev and every pull request: the format and lint hooks (.pre-commit-config.yaml) and pull
 # request checks; then in stages: a build on Debian with the same toolchain as ./bootstrap.sh (and its build tests),
-# the core's and each plugin's tests on Windows, then the cross-module tests. Tests that start the app or need a GPU
-# run on developers' machines only.
+# the core's and each plugin's tests on Windows, and the app tests (the core's and the cross-module ones) on the
+# runner's desktop. Tests that need a GPU or a real audio device run on developers' machines only.
 name: CI
 on:
   push:
@@ -120,12 +120,6 @@ jobs:
             build/plugins/*/tests/ci-tests.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: cross-tests
-          path: |
-            build/cross-tests/*.exe
-            build/cross-tests/ci-tests.txt
-      - uses: actions/upload-artifact@v7
-        with:
           name: app-tests  # the app, its plugins and the app tests, in the build's layout (app_test.h finds them so)
           path: |
             build/r-tp0.exe
@@ -234,27 +228,11 @@ jobs:
             build/tmp/*.png
             build/tmp/hang-*  # the log and the threads of an app that didn't answer
 
-  # Stage 3: the cross-module tests (the core with plugins), once every module passed its own.
-  cross-tests:
-    needs: [core-tests, plugin-tests]
-    runs-on: windows-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: tools
-      - uses: actions/download-artifact@v8
-        with:
-          name: cross-tests
-          path: cross-tests
-      - shell: bash
-        run: tools/run_tests.sh cross-tests
-
   # The one check the branch rules require for building and testing. A job skipped because another failed would count
   # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
   tests:
     if: always()
-    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests, app-tests]
+    needs: [build, dev-setup, core-tests, plugin-tests, app-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

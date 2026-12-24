@@ -15,5 +15,7 @@ while read -r t args; do
     "$dir/$t" $args </dev/null || fail=1
     ran=$((ran + 1))
 done <"$dir/$list"
+# An empty list tests nothing: say so and fail, or a job could pass without running a test (#211).
+[[ $ran -gt 0 ]] || { echo "no tests in $dir/$list: nothing was tested"; exit 1; }
 echo "$ran tests, $([[ $fail == 0 ]] && echo "all passed" || echo "some FAILED")"
 exit $fail
