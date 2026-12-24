@@ -4,7 +4,6 @@ set(MINIZ ${RTY_ROOT}/third_party/miniz)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/miniz/miniz_export.h "#pragma once\n#define MINIZ_EXPORT\n")
 add_library(transcriber_miniz STATIC ${MINIZ}/miniz.c ${MINIZ}/miniz_tdef.c ${MINIZ}/miniz_tinfl.c ${MINIZ}/miniz_zip.c)
 target_include_directories(transcriber_miniz PUBLIC ${MINIZ} ${CMAKE_CURRENT_BINARY_DIR}/miniz)
-set_target_properties(transcriber_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(transcriber_miniz PRIVATE -w)  # third-party code: its warnings aren't ours to fix
 
 rty_add_plugin(transcriber KIND output VERSION 1.0.0 LICENSE MIT

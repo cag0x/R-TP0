@@ -24,7 +24,7 @@ EXCEPTION_NAMES = {
     0x80000003: "breakpoint",
     0x20474343: "uncaught C++ exception",
 }
-THREAD_LIST, MODULE_LIST, MEMORY_LIST, EXCEPTION, MEMORY64_LIST = 3, 4, 5, 6, 9
+THREAD_LIST, MODULE_LIST, EXCEPTION = 3, 4, 6
 CONTEXT_RSP, CONTEXT_RIP = 0x98, 0xF8  # offsets in the x64 CONTEXT
 
 
@@ -41,12 +41,10 @@ class Dump:
         if self.data[:4] != b"MDMP":
             sys.exit(f"{path}: not a minidump")
         count, rva = struct.unpack_from("<II", self.data, 8)
-        self.timestamp = struct.unpack_from("<I", self.data, 20)[0]
         self.streams = {}
         for i in range(count):
             kind, size, at = struct.unpack_from("<III", self.data, rva + 12 * i)
             self.streams[kind] = (size, at)
-        self.memory = self._memory()
 
     def u32(self, at):
         return struct.unpack_from("<I", self.data, at)[0]
@@ -69,28 +67,6 @@ class Dump:
             stamp, name_rva = self.u32(m + 16), self.u32(m + 20)
             out.append((base, size, stamp, self.string(name_rva)))
         return out
-
-    def _memory(self):  # [(start address, file offset, size)]
-        ranges = []
-        if MEMORY_LIST in self.streams:
-            at = self.streams[MEMORY_LIST][1]
-            for i in range(self.u32(at)):
-                d = at + 4 + 16 * i
-                ranges.append((self.u64(d), self.u32(d + 12), self.u32(d + 8)))
-        if MEMORY64_LIST in self.streams:
-            at = self.streams[MEMORY64_LIST][1]
-            n, offset = self.u64(at), self.u64(at + 8)
-            for i in range(n):
-                start, size = struct.unpack_from("<QQ", self.data, at + 16 + 16 * i)
-                ranges.append((start, offset, size))
-                offset += size
-        return ranges
-
-    def read(self, address, size):
-        for start, offset, length in self.memory:
-            if start <= address and address + size <= start + length:
-                return self.data[offset + address - start : offset + address - start + size]
-        return None
 
     def threads(self):  # [(thread id, stack start, stack bytes, context offset)]
         if THREAD_LIST not in self.streams:

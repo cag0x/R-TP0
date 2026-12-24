@@ -1,7 +1,6 @@
 // The first run in the real app (issue #81): walked over IPC `firstrun`, closed, and marked done.
 // The Model step downloads from http_server.h on 127.0.0.1 (--catalog-url) into its own --models-dir, as in
 // test_app_download.cpp: no internet, nothing in the user's folders.
-#include <chrono>
 #include <regex>
 #include "app_test.h"
 #include "http_server.h"
@@ -18,14 +17,6 @@ static std::wstring models_dir(const std::string& name, std::initializer_list<co
     std::filesystem::create_directories(dir, ec);
     for (auto* f : files) app_test::write_file(dir + L"\\" + rty::widen(f), "");
     return dir;
-}
-
-// Waits up to ms for the first run's state to contain text; returns the last reply.
-static std::string wait_for(const std::string& command, const std::string& text, int ms) {
-    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
-    std::string got;
-    while ((got = send(command)).find(text) == std::string::npos && std::chrono::steady_clock::now() < end) Sleep(50);
-    return got;
 }
 
 RTY_APP_TEST(test_walk_and_skip) {
@@ -161,7 +152,7 @@ RTY_APP_TEST(test_enter_goes_on) {
         GUITHREADINFO info{sizeof info};
         TEST_ASSERT_TRUE(GetGUIThreadInfo(GetWindowThreadProcessId(wnd, nullptr), &info));
         PostMessageW(info.hwndFocus, WM_KEYDOWN, VK_RETURN, 1);
-        std::string got = wait_for("firstrun", want, 2000);
+        std::string got = app_test::wait_reply_has("firstrun", want, 2000);
         TEST_ASSERT_TRUE_MESSAGE(got.find(want) != std::string::npos, got.c_str());
     };
     enter("visible=1 step=2/6");  // the keyboard starts on Next
@@ -202,7 +193,7 @@ RTY_APP_TEST(test_model_download) {
     EXPECT_HAS("| buttons=Skip setup,Back,Next | ", "firstrun next");  // starts it: the same step, with its row
     EXPECT_HAS("| downloading", "firstrun");
     EXPECT_HAS("Downloading Test model: drawn button", "firstrun");
-    std::string got = wait_for("fetch", "% of 16 MB, ", 5000);
+    std::string got = app_test::wait_reply_has("fetch", "% of 16 MB, ", 5000);
     Sleep(600);  // the step shows it twice a second
     EXPECT("ok", "screenshot firstrun " + tmp("firstrun-5-download.png"));
     EXPECT_HAS("step=5/6", "firstrun cancel");
@@ -213,11 +204,11 @@ RTY_APP_TEST(test_model_download) {
     // Again; on to Try it while it runs: Start waits. Skip setup closes the window; the download goes on.
     EXPECT_HAS("| downloading", "firstrun next");
     EXPECT_HAS("step=6/6", "firstrun next");
-    got = wait_for("firstrun", "| start=waiting", 2000);
+    got = app_test::wait_reply_has("firstrun", "| start=waiting", 2000);
     TEST_ASSERT_TRUE_MESSAGE(got.find("| start=waiting") != std::string::npos, got.c_str());
     EXPECT("ok visible=1 step=5/6", "firstrun back");
     EXPECT("ok visible=0", "firstrun skip");
-    got = wait_for("fetch", "ok done echo-tiny", 20000);
+    got = app_test::wait_reply_has("fetch", "ok done echo-tiny", 20000);
     TEST_ASSERT_EQUAL_STRING("ok done echo-tiny, verified (SHA-256)", got.c_str());
     EXPECT("ok listen=false", "plugin-setting input listen");  // downloading didn't start listening
     // Shown again: the model is in, ticked and picked.

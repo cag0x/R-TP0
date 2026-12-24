@@ -20,7 +20,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    `feat/vrchat-chatbox`, `fix/issue-12`. CI checks the name.
 3. Keep each commit small and about one thing, with a message that says what changed and why. The subject, and the
    pull request's title, start with one or more scopes: `core::plugin: Plugins can mark settings as advanced`,
-   `core::plugin, app::ipc: ...`. The scopes and their owners are in `.github/scopes.toml`; a git hook and CI
+   `core::plugin, app::ipc: ...`. The scopes are in `.github/scopes.toml`; a git hook and CI
    check them.
 4. Run the tests your change touches: `ctest --test-dir build -R <name>` (see the testing guide), and the `gpu` or
    `device` ones if you changed what they test, since CI can't run those; CI runs every other test, the app tests

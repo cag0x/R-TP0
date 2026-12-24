@@ -6,50 +6,39 @@
 find_program(RSVG_CONVERT rsvg-convert REQUIRED)  # librsvg2-bin: a build tool only (bootstrap.sh)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-set(RTY_ICON ${CMAKE_BINARY_DIR}/generated/r-tp0.ico)
 set(logo ${CMAKE_SOURCE_DIR}/assets/logo)
-set(pngs)
-set(cmds)
+
+# Makes an .ico: svg16 rendered at 16 px, svg at the other sizes, packed by tools/make_ico.py.
+function(rty_ico ico name svg16 svg)
+    set(pngs)
+    set(cmds)
+    foreach(size ${ARGN})
+        set(from ${svg})
+        if(size EQUAL 16)
+            set(from ${svg16})
+        endif()
+        set(png ${CMAKE_BINARY_DIR}/generated/icon/${name}-${size}.png)
+        list(APPEND pngs ${png})
+        list(APPEND cmds COMMAND ${RSVG_CONVERT} -w ${size} -h ${size} -o ${png} ${from})
+    endforeach()
+    get_filename_component(file ${ico} NAME)
+    add_custom_command(OUTPUT ${ico}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated/icon
+        ${cmds}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/make_ico.py ${ico} ${pngs}
+        DEPENDS ${svg} ${svg16} ${CMAKE_SOURCE_DIR}/tools/make_ico.py
+        COMMENT "Making ${file} from assets/logo"
+        VERBATIM)
+endfunction()
+
+set(RTY_ICON ${CMAKE_BINARY_DIR}/generated/r-tp0.ico)
 set(RTY_ICON_SIZES 16 20 24 32 40 48 64 256)
-foreach(size ${RTY_ICON_SIZES})
-    set(svg ${logo}/c2.svg)
-    if(size EQUAL 16)
-        set(svg ${logo}/c2-16.svg)
-    endif()
-    set(png ${CMAKE_BINARY_DIR}/generated/icon/${size}.png)
-    list(APPEND pngs ${png})
-    list(APPEND cmds COMMAND ${RSVG_CONVERT} -w ${size} -h ${size} -o ${png} ${svg})
-endforeach()
-add_custom_command(OUTPUT ${RTY_ICON}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated/icon
-    ${cmds}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/make_ico.py ${RTY_ICON} ${pngs}
-    DEPENDS ${logo}/c2.svg ${logo}/c2-16.svg ${CMAKE_SOURCE_DIR}/tools/make_ico.py
-    COMMENT "Making r-tp0.ico from assets/logo"
-    VERBATIM)
+rty_ico(${RTY_ICON} app ${logo}/c2-16.svg ${logo}/c2.svg ${RTY_ICON_SIZES})
 add_custom_target(icon DEPENDS ${RTY_ICON})
 
 set(RTY_TRAY_ICONS)
 foreach(state warning error update)
     set(ico ${CMAKE_BINARY_DIR}/generated/r-tp0-${state}.ico)
-    set(pngs)
-    set(cmds)
-    foreach(size 16 20 24 32)
-        set(svg ${logo}/c2-24-${state}.svg)
-        if(size EQUAL 16)
-            set(svg ${logo}/c2-16-${state}.svg)
-        endif()
-        set(png ${CMAKE_BINARY_DIR}/generated/icon/${state}-${size}.png)
-        list(APPEND pngs ${png})
-        list(APPEND cmds COMMAND ${RSVG_CONVERT} -w ${size} -h ${size} -o ${png} ${svg})
-    endforeach()
-    add_custom_command(OUTPUT ${ico}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated/icon
-        ${cmds}
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/make_ico.py ${ico} ${pngs}
-        DEPENDS ${logo}/c2-16-${state}.svg ${logo}/c2-24-${state}.svg ${CMAKE_SOURCE_DIR}/tools/make_ico.py
-        COMMENT "Making r-tp0-${state}.ico from assets/logo"
-        VERBATIM)
+    rty_ico(${ico} ${state} ${logo}/c2-16-${state}.svg ${logo}/c2-24-${state}.svg 16 20 24 32)
     list(APPEND RTY_TRAY_ICONS ${ico})
 endforeach()
-add_custom_target(tray_icons DEPENDS ${RTY_TRAY_ICONS})

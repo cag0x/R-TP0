@@ -10,8 +10,7 @@ using app_test::tmp;
 /// then fade in on 15 ms timers, which a busy machine stretches.
 /// @param want What the reply to `subtitle` must contain.
 static void wait_subtitle(const std::string& want) {
-    std::string got;
-    for (int i = 0; i < 30 && (got = send("subtitle")).find(want) == std::string::npos; ++i) Sleep(100);
+    std::string got = app_test::wait_reply_has("subtitle", want, 3000);
     TEST_ASSERT_TRUE_MESSAGE(got.find(want) != std::string::npos, ("want " + want + " in " + got).c_str());
 }
 
