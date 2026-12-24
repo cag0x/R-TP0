@@ -100,7 +100,7 @@ def dtln(x):
     padded = np.concatenate([x, np.zeros(n, np.float32)])
     out = np.zeros(len(padded), np.float32)
     inb, outb = np.zeros(n, np.float32), np.zeros(n, np.float32)
-    for b in range((len(padded) - (n - shift)) // shift):
+    for b in range(-(-(n - shift + len(x)) // shift)):  # up to the end of the slice returned, not short of it (#233)
         inb[:-shift], inb[-shift:] = inb[shift:], padded[b * shift : b * shift + shift]
         spec = np.fft.rfft(inb)
         state[s1][names1[0]] = np.abs(spec).reshape(1, 1, -1).astype(np.float32)
