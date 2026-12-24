@@ -38,8 +38,7 @@ void OutputsPage::refresh() {
     for (auto& r : rows_) {
         const outputs::Router::Row* out = router_.find(r.name);
         if (!out) continue;
-        SendMessageW(r.toggle, BM_SETCHECK, out->running ? BST_CHECKED : BST_UNCHECKED, 0);
-        InvalidateRect(r.toggle, nullptr, TRUE);
+        view_.set_on(r.toggle, out->running);
         if (!out->running && out->status != "off")  // it couldn't start: where to see why, in plain words
             problems += (problems.empty() ? L"" : L"\n") + r.shown +
                         L" couldn't start. To see why, open the log folder in About and help.";
@@ -52,8 +51,8 @@ void OutputsPage::refresh() {
 bool OutputsPage::set(const std::string& name, bool on) {
     for (auto& r : rows_) {
         if (r.name != name) continue;
-        SendMessageW(r.toggle, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-        SendMessageW(view_.hwnd(), WM_COMMAND, MAKEWPARAM(0, BN_CLICKED), (LPARAM)r.toggle);  // as a click
+        view_.set_on(r.toggle, on);
+        view_.click(r.toggle);
         return true;
     }
     return false;

@@ -220,6 +220,39 @@ public:
     /// Refits a drop-down after its items changed.
     /// @param dropdown The drop-down.
     void fit_dropdown(HWND dropdown);
+
+    // The code changes a control with these, not with Windows messages: no callback runs, unless said so.
+    /// Switches a toggle, check box or radio button on or off, and redraws it.
+    /// @param control The control.
+    /// @param on Its new state.
+    void set_on(HWND control, bool on);
+    /// Gives a drop-down new items, and refits it, unless it has those already: an open list stays open.
+    /// @param dropdown The drop-down.
+    /// @param items The items.
+    /// @return It changed: call arrange(), since its width may have changed.
+    bool set_items(HWND dropdown, const std::vector<std::wstring>& items);
+    /// Selects a drop-down's item.
+    /// @param dropdown The drop-down.
+    /// @param at The item's place; -1 for none.
+    void select(HWND dropdown, int at);
+    /// Moves a slider and updates its value text.
+    /// @param slider The slider.
+    /// @param value Its new value.
+    void set_value(HWND slider, int value);
+    /// Sets a control's text: a button's, a text box's, a static's.
+    /// @param control The control.
+    /// @param text The text.
+    void set_text(HWND control, const std::wstring& text);
+    /// A window's text.
+    /// @param wnd The window.
+    /// @return Its text.
+    static std::wstring text_of(HWND wnd);
+    /// Draws a control again, after what it shows changed (a color swatch, a button's text).
+    /// @param control The control.
+    void redraw(HWND control);
+    /// Does what a click on a button or toggle does, as when the user clicks it: its callback runs. For IPC.
+    /// @param control The button or toggle (set a toggle's state first with set_on()).
+    void click(HWND control);
     /// How a row's drop-down is drawn, for IPC and tests: "box=32 item=36 visible=10 owner-drawn picked=<text>",
     /// the heights at 100 %.
     /// @param label The row's label, any case.
