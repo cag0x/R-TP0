@@ -99,7 +99,7 @@ std::wstring last_part(const std::wstring& title) {
 /// @return Its hit.
 Hit hit_for(const std::vector<Item>& items, size_t i) {
     const Item& it = items[i];
-    Hit h{i, it.label, it.page, L""};
+    Hit h{i, it.label, it.page};
     if (it.label.empty()) {  // a page: its name over where it is in the navigation
         h.name = last_part(it.page);
         h.place = h.name == it.page ? L"" : it.page.substr(0, it.page.size() - h.name.size() - 3);
@@ -155,9 +155,8 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
                 if (items[i].id != s.target || taken[i]) continue;
                 taken[i] = true;
                 Hit h = hit_for(items, i);
-                h.reason = L"\"" + whole + L"\" finds " + h.name;
-                // Shown, or the hit looks unrelated (#207); first, so that a long place is cut, not the reason.
-                h.place = h.reason + (h.place.empty() ? L"" : L" · ") + h.place;
+                // The word that found it, or the hit looks unrelated (#207); the name is right above it (Ada).
+                h.place = L"\"" + whole + L"\"" + (h.place.empty() ? L"" : L" · ") + h.place;
                 tiers[0].push_back(h);
             }
             break;
@@ -212,6 +211,25 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
         if (!dup && out.size() < most) out.push_back(h);
     }
     return out;
+}
+
+std::wstring shorten(const std::wstring& place, const std::function<bool(const std::wstring&)>& fits) {
+    const std::wstring sep = L" › ";
+    std::vector<std::wstring> parts;
+    for (size_t at = 0;;) {
+        size_t next = place.find(sep, at);
+        parts.push_back(place.substr(at, next == std::wstring::npos ? std::wstring::npos : next - at));
+        if (next == std::wstring::npos) break;
+        at = next + sep.size();
+    }
+    if (parts.size() < 3 || fits(place)) return place;
+    std::wstring cut;
+    for (size_t from = 2; from < parts.size(); ++from) {  // parts[1] up to parts[from - 1] become "…"
+        cut = parts[0] + sep + L"…";
+        for (size_t i = from; i < parts.size(); ++i) cut += sep + parts[i];
+        if (fits(cut)) break;
+    }
+    return cut;  // the end may still be cut by the drawing
 }
 
 }  // namespace rty::app::find

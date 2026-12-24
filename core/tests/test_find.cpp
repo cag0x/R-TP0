@@ -84,9 +84,8 @@ static void test_search() {
     auto hits = search(v, L"mic");  // an everyday word first, then the choice it starts
     TEST_ASSERT_TRUE(hits.size() >= 2);
     TEST_ASSERT_EQUAL_STRING("Sound", narrow(hits[0].name).c_str());
-    // Shown with the place, or "Sound" would look unrelated to "mic" (#207).
-    TEST_ASSERT_EQUAL_STRING("\"mic\" finds Sound · Home › What to listen to", narrow(hits[0].place).c_str());
-    TEST_ASSERT_EQUAL_STRING("\"mic\" finds Sound", narrow(hits[0].reason).c_str());
+    // The word goes before the place, or "Sound" would look unrelated to "mic" (#207).
+    TEST_ASSERT_EQUAL_STRING("\"mic\" · Home › What to listen to", narrow(hits[0].place).c_str());
     TEST_ASSERT_EQUAL_STRING("Microphone (AT2020USB-XP)", narrow(hits[1].name).c_str());
     TEST_ASSERT_EQUAL_STRING("Home › Sound › a choice", narrow(hits[1].place).c_str());
 
@@ -106,7 +105,7 @@ static void test_search() {
     TEST_ASSERT_EQUAL_STRING("Japanese", narrow(hits[0].name).c_str());
     hits = search(v, L"size");  // both the Subtitles page (everyday word) and the Size row
     TEST_ASSERT_EQUAL_STRING("Subtitles", narrow(hits[0].name).c_str());
-    TEST_ASSERT_EQUAL_STRING("\"size\" finds Subtitles", narrow(hits[0].place).c_str());  // a top page: only why
+    TEST_ASSERT_EQUAL_STRING("\"size\"", narrow(hits[0].place).c_str());  // a top page: only the word
     TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[1].name).c_str());
     hits = search(v, L"huge size");  // every word must start a word
     TEST_ASSERT_EQUAL(0, (int)hits.size());
@@ -124,7 +123,7 @@ static void test_search() {
     TEST_ASSERT_EQUAL(2, (int)search(v, L"home", 2).size());  // at most this many (of 6)
     hits = search(v, L"headphones");  // the UI audit's words: none is in the setting's own words
     TEST_ASSERT_EQUAL_STRING("Sound", narrow(hits[0].name).c_str());
-    TEST_ASSERT_EQUAL_STRING("\"headphones\" finds Sound", narrow(hits[0].reason).c_str());
+    TEST_ASSERT_EQUAL_STRING("\"headphones\" · Home › What to listen to", narrow(hits[0].place).c_str());
     TEST_ASSERT_EQUAL_STRING("Theme", narrow(search(v, L"light mode")[0].name).c_str());
 }
 
@@ -138,10 +137,22 @@ static void test_other_language() {
     }
     auto hits = search(v, L"mic");
     TEST_ASSERT_EQUAL_STRING("Ses", narrow(hits[0].name).c_str());
-    TEST_ASSERT_EQUAL_STRING("\"mic\" finds Ses", narrow(hits[0].reason).c_str());
     TEST_ASSERT_EQUAL_STRING("Boyut", narrow(search(v, L"bigger")[0].name).c_str());
     TEST_ASSERT_EQUAL_STRING("Altyazılar", narrow(search(v, L"font")[0].name).c_str());
     TEST_ASSERT_EQUAL(1, (int)search(v, L"vrc").size());
 }
 
-RTY_TESTS(RUN_TEST(test_word_starts); RUN_TEST(test_search); RUN_TEST(test_other_language);)
+// A place too wide is cut in the middle, so that the group it ends with stays (Ada).
+static void test_shorten() {
+    auto fits = [](size_t most) { return [most](const std::wstring& t) { return t.size() <= most; }; };
+    const std::wstring place = L"\"gpu\" · Listening › Speech model › Speed and graphics card";
+    TEST_ASSERT_EQUAL_STRING(narrow(place).c_str(), narrow(shorten(place, fits(100))).c_str());
+    TEST_ASSERT_EQUAL_STRING("\"gpu\" · Listening › … › Speed and graphics card",
+                             narrow(shorten(place, fits(50))).c_str());
+    // Too narrow for any cut: the shortest one, the drawing cuts its end.
+    TEST_ASSERT_EQUAL_STRING("\"gpu\" · Listening › … › Speed and graphics card",
+                             narrow(shorten(place, fits(10))).c_str());
+    TEST_ASSERT_EQUAL_STRING("Subtitles › Text", narrow(shorten(L"Subtitles › Text", fits(3))).c_str());  // no middle
+}
+
+RTY_TESTS(RUN_TEST(test_word_starts); RUN_TEST(test_search); RUN_TEST(test_other_language); RUN_TEST(test_shorten);)

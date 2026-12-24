@@ -227,7 +227,12 @@ void FindBox::draw_hit(const DRAWITEMSTRUCT& d) const {
     DrawTextW(d.hDC, h.name.c_str(), -1, &name, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(d.hDC, fonts_.small);
     SetTextColor(d.hDC, palette_.muted);
-    DrawTextW(d.hDC, h.place.c_str(), -1, &place, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    std::wstring where = find::shorten(h.place, [&](const std::wstring& t) {
+        SIZE size{};
+        GetTextExtentPoint32W(d.hDC, t.c_str(), (int)t.size(), &size);
+        return size.cx <= place.right - place.left;
+    });
+    DrawTextW(d.hDC, where.c_str(), -1, &place, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(d.hDC, old);
 }
 
