@@ -71,6 +71,21 @@ the clips and the text each one gave, and plays the audio under a moving marker.
 instead. A plugin can put its own marks on that timeline with rty::plugins::Host::trace_value() and
 rty::plugins::Host::trace_event(); they show as extra rows.
 
+## Questions about signals: tools/signals.py
+
+`tools/signals.py` answers questions about a sound file or a bench run in a few lines of text, measured as the
+detector measures (the band 300-3400 Hz, 20 ms cells):
+
+```sh
+build/venv/bin/python tools/signals.py levels speech.wav                    # loud parts, speech, floor, clipping, per second
+build/venv/bin/python tools/signals.py cover run.jsonl --truth truth.tsv    # how much of the speech the clips hold
+build/venv/bin/python tools/signals.py trace build/tmp/trace/speech.trace.json --truth clean.wav  # where speech was missed, and by how much
+```
+
+The truth is a clean recording of the same speech (its speech: the cells within 25 dB of its loud parts) or the
+stretches of speech in seconds, one file per line of `truth.tsv` (see the script's help). Its levels differ from the
+detector's own by less than 1 dB in 95 % of the cells: it leaves out the band filters' phase.
+
 ## Crashes
 
 The app's crash handler writes the reason and a stack trace to the log and a minidump to
