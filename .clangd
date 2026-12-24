@@ -1,0 +1,10 @@
+# clangd, for editors and agents: it reads build/compile_commands.json, which CMake writes when it configures the build
+# (make setup or make build), and finds the MinGW target and headers from the compiler's name. Its index goes in
+# .cache/clangd (git ignores it). Our code only: the third-party sources are neither indexed nor checked, which keeps
+# the first index short; go-to-definition into their headers still works. Resource scripts (.rc) aren't C++.
+If:
+  PathMatch: [(third_party|plugins/whisper/whisper\.cpp|plugins/llama/llama\.cpp)/.*, .*\.rc]
+Index:
+  Background: Skip
+Diagnostics:
+  Suppress: '*'
