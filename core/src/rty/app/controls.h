@@ -174,6 +174,11 @@ public:
     /// @param row The row.
     /// @param shown False to hide it.
     void show_row(RowId row, bool shown);
+    /// Greys a control out while it does nothing, its row's label and unit too, or makes it active again. A number box
+    /// turns read-only rather than disabled: Windows draws a disabled one's text too faint on dark.
+    /// @param control The control.
+    /// @param greyed Greyed out.
+    void set_greyed(HWND control, bool greyed);
     /// A row's label, to make it a live region (announce()).
     /// @param row The row.
     /// @return Its label's window.
@@ -382,6 +387,7 @@ private:
         int width = 0;             ///< its width at the current scaling
         std::string kind;          ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, fold
         HWND value = nullptr;      ///< a slider's value text
+        bool greyed = false;       ///< set_greyed(): it does nothing now
         HWND button = nullptr;     ///< key chips: their Change… button, Cancel while capturing
         bool external = false;     ///< a link or button that opens outside the app
         bool open = false;         ///< an expander is open

@@ -437,10 +437,7 @@ void SubtitlesPage::sync() {
     view_.set_description(advanced_row_, reading ? lang::text("subtitles.advanced_reading")
                                                  : L"Spacing between lines and sentences, outline thickness");
     for (auto r : {curve_row_, middle_row_, steepness_row_}) view_.show_row(r, reading);
-    if (!IsWindowEnabled(middle_) != !(style_.unsure_steepness > 0)) {  // a straight line has no turning point
-        EnableWindow(middle_, style_.unsure_steepness > 0);
-        RedrawWindow(view_.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);  // its label and value greyed
-    }
+    view_.set_greyed(middle_, style_.unsure_steepness <= 0);  // a straight line has no turning point
     view_.set_description(middle_row_,
                           lang::text(style_.unsure_steepness > 0 ? "subtitles.middle_about" : "subtitles.middle_off"));
     SetWindowTextW(curve_, curve_name(style_).c_str());

@@ -659,11 +659,23 @@ void SettingsWindow::rebuild_nav() {
             if (models_) models_->refresh();
         };
         if (models_) models_->refresh();
+    }
+    if (PluginPage* listening = find("listening")) {
+        // While the voice model finds the speech, the rows only Loudness uses grey out and its own group hides.
+        auto loudness_rows = [listening] {
+            std::string by;
+            const bool loud = !listening->get("find", by) || by != "voice";  // not shown
+            const std::string why = narrow(lang::text("listening.only_loudness"));
+            for (const char* key : {"min_level_db", "band_filter"}) listening->set_active(key, loud, why);  // not shown
+            for (auto& f : listening->page().fields)
+                if (f.group == "Loudness (CFAR)") listening->show_field(f.key, loud);  // not shown
+        };
+        loudness_rows();
         // A setup covers speech detection too: Home shows the setup the settings match at all times (greta, S-g).
-        if (PluginPage* listening = find("listening"))
-            listening->on_update = [this](const std::string&) {
-                if (home_) home_->refresh();
-            };
+        listening->on_update = [this, loudness_rows](const std::string& key) {
+            if (key == "find") loudness_rows();  // not shown
+            if (home_) home_->refresh();
+        };
     }
     PluginPage* engine = model_engine_.empty() ? nullptr : find(model_engine_);
     // A page with no parent is a navigation entry (icon); one under another is reached from it.
