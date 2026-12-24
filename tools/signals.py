@@ -58,13 +58,22 @@ def read(path):
     return x.astype(np.float32)
 
 
+def need(x, path):
+    """Stops the command if a file holds less than one cell (an empty or cut-off file)."""
+    if len(x) < RATE * CELL_MS // 1000:
+        sys.exit(f"{path}: too short for one cell")
+    return x
+
+
 def levels(x, cell_ms=CELL_MS):
     """dBFS per cell in the detector's band: the filters' gains, applied in the frequency domain to the whole file.
-    Their phase is left out, which changes the power per cell only at sudden changes."""
+    Their phase is left out, which changes the power per cell only at sudden changes. Under one cell: none."""
+    n = RATE * cell_ms // 1000
+    if len(x) < n:
+        return np.zeros(0)
     f = np.fft.rfftfreq(len(x), 1 / RATE) + 1e-9
     gain = 1 / np.sqrt(1 + (LOW_HZ / f) ** 4) / np.sqrt(1 + (f / HIGH_HZ) ** 4)
     y = np.fft.irfft(np.fft.rfft(x) * gain, len(x))
-    n = RATE * cell_ms // 1000
     return 10 * np.log10(np.mean(y[: len(y) // n * n].reshape(-1, n) ** 2, axis=1) + 1e-12)
 
 
@@ -83,11 +92,15 @@ def cells_of(spans_ms, n, cell_ms=CELL_MS):
     return m
 
 
+def runs(mask):
+    """The runs of set cells, as (first cell, the cell after), longest first."""
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], mask.astype(np.int8), [0]])))
+    return sorted(zip(edges[::2].tolist(), edges[1::2].tolist()), key=lambda r: r[0] - r[1])
+
+
 def stretches(mask, cell_ms=CELL_MS):
     """The runs of set cells, as (from s, to s), longest first."""
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], mask.astype(np.int8), [0]])))
-    runs = [(a * cell_ms / 1000, b * cell_ms / 1000) for a, b in zip(edges[::2], edges[1::2])]
-    return sorted(runs, key=lambda r: r[0] - r[1])
+    return [(a * cell_ms / 1000, b * cell_ms / 1000) for a, b in runs(mask)]
 
 
 def read_truth(path):
@@ -134,7 +147,7 @@ def power(db):
 
 
 def cmd_mix(args):
-    x, y = read(args.speech), read(args.sound)
+    x, y = need(read(args.speech), args.speech), need(read(args.sound), args.sound)
     spans = [(0, len(x))]
     if args.pauses:
         talk, pause = (int(float(v) * RATE) for v in args.pauses.split(","))
@@ -159,7 +172,7 @@ def cmd_mix(args):
 
 
 def cmd_scale(args):
-    x = read(args.file)
+    x = need(read(args.file), args.file)
     gain = 10 ** ((args.loud - np.percentile(levels(x), 95)) / 20)
     down = write(args.out, x * gain, args.out)
     print(f"{args.out}: {20 * np.log10(gain) + down:+.1f} dB, loud parts at {args.loud + down:.1f} dBFS")
@@ -175,17 +188,22 @@ def delay(a, b, most):
 
 
 def cmd_compare(args):
-    a, b = read(args.before), read(args.after)
+    a, b = need(read(args.before), args.before), need(read(args.after), args.after)
     d = delay(a, b, min(RATE, len(a), len(b)) - 1)
+    cut = max(0, -d)  # samples cut off the start of the first file
     if d > 0:
         b = b[d:]
     else:
-        a = a[-d:]
+        a = a[cut:]
     n = min(len(a), len(b))
     a, b = a[:n], b[:n]
     print(f"{args.after} against {args.before}: {n / RATE:.1f} s, later by {1000 * d / RATE:.1f} ms")
     qa, qb = levels(a), levels(b)
-    sp = truth_mask(read_truth(args.truth), Path(args.before).stem, len(qa)) if args.truth else None
+    sp = None
+    if args.truth:  # laid over the first file as it was, then cut as it was (#231)
+        shift = round(cut / (RATE * CELL_MS // 1000))
+        sp = truth_mask(read_truth(args.truth), Path(args.before).stem, len(qa) + shift)
+        sp = None if sp is None else sp[shift:]
     sp = speech_cells(qa) if sp is None else sp
     change = [
         f"{what} {power(qb[m]) - power(qa[m]):+.1f} dB" for what, m in (("speech", sp), ("pauses", ~sp)) if m.any()
@@ -241,12 +259,14 @@ def cmd_levels(args):
 
 def cmd_cover(args):
     truth = read_truth(args.truth)
-    runs = [json.loads(line) for line in Path(args.run).read_text(encoding="utf-8").splitlines() if line.strip()]
+    lines = [json.loads(line) for line in Path(args.run).read_text(encoding="utf-8").splitlines() if line.strip()]
+    failed = [r["id"] for r in lines if "error" in r]  # the bench couldn't read these files
+    runs = [r for r in lines if "error" not in r]
     print(f"{'file':32} {'speech s':>8} {'in clips':>8} {'missed s':>8}  longest missed       clips s/min outside")
     total_speech = total_in = 0
     quiet_ms = quiet_clips = 0
     unknown, files = [], 0
-    seen = {r["id"] for r in runs} | {None}
+    seen = {r["id"] for r in lines} | {None}
     for r in runs:
         n = int(-(-r["audio_ms"] // CELL_MS))
         sp = truth_mask(truth, r["id"], n)
@@ -279,6 +299,8 @@ def cmd_cover(args):
         print(f"files without speech: {quiet_clips / quiet_ms * 60:.1f} s of clips a minute")
     if unknown:
         print(f"not in the truth, left out: {', '.join(unknown)}")
+    if failed:
+        print(f"missing, the bench failed on them: {', '.join(failed)}")
     return 0
 
 
@@ -314,10 +336,9 @@ def cmd_trace(args):
                     f"3-6 dB {100 * np.mean((m >= 3) & (m < 6)):.0f} %, more {100 * np.mean(m >= 6):.0f} %; "
                     f"over it but under the minimum level {100 * blocked / miss.sum():.0f} %"
                 )
-                for a, b in stretches(miss, cell)[:5]:
-                    i, j = int(a * 1000 // cell), int(b * 1000 // cell)
+                for i, j in runs(miss)[:5]:  # cells, not seconds: those would round to the next cell down (#232)
                     print(
-                        f"  missed {a:.2f}-{b:.2f} s: power {np.median(power[i:j]):.1f} dBFS, "
+                        f"  missed {i * cell / 1000:.2f}-{j * cell / 1000:.2f} s: power {np.median(power[i:j]):.1f} dBFS, "
                         f"threshold {np.median(threshold[i:j]):.1f}"
                     )
     tracks = {}
@@ -367,6 +388,12 @@ def _self_test():
         import contextlib
         import io
 
+        def say(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(list(argv))
+            return out.getvalue()
+
         noise = 0.05 * rng.standard_normal(3 * RATE).astype(np.float32)
         sf.write(d / "noise.wav", noise, RATE)
         out = io.StringIO()
@@ -398,6 +425,40 @@ def _self_test():
         said = out.getvalue()
         assert "later by 10.0 ms" in said and "speech -6.0 dB" in said and "per octave (Hz dB): 63 -" in said, said
         assert abs(float(said.split("pauses ")[1].split(" dB")[0]) + 16) < 1, said  # the tone's ends spread a little
+        # The second file 0.2 s earlier: the truth (the first file's speech at 0.5-1.0 s) moves with it (#231).
+        y = z[RATE // 5 :].copy()
+        y[: int(0.3 * RATE)] *= 10 ** (-10 / 20)
+        y[int(0.8 * RATE) :] *= 10 ** (-10 / 20)
+        sf.write(d / "earlier.wav", y, RATE)
+        (d / "before.tsv").write_text("before\t0.5\t1.0\n", encoding="utf-8")
+        said = say("compare", str(d / "before.wav"), str(d / "earlier.wav"), "--truth", str(d / "before.tsv"))
+        assert "later by -200.0 ms" in said and abs(float(said.split("speech ")[1].split(" dB")[0])) < 0.3, said
+        assert abs(float(said.split("pauses ")[1].split(" dB")[0]) + 10) < 1, said
+        # A bench error line is listed as missing, and the rest reported (#230).
+        bad = json.dumps({"id": "x", "error": "can't read"})
+        (d / "failed.jsonl").write_text(json.dumps(run) + "\n" + bad + "\n", encoding="utf-8")
+        said = say("cover", str(d / "failed.jsonl"), "--truth", str(d / "truth.tsv"))
+        assert "all: 80.0 %" in said and "missing, the bench failed on them: x" in said, said
+        # One missed cell at 4.00 s: its own power, not the cell before it or none (#232).
+        one = [[-80.0, -60.0, 0]] * 300
+        one[200] = [-44.0, -42.0, 0]
+        (d / "one.trace.json").write_text(json.dumps({**trace, "id": "one", "cells": one, "clips": []}), "utf-8")
+        (d / "one.tsv").write_text("one\t4.0\t4.02\n", encoding="utf-8")
+        said = say("trace", str(d / "one.trace.json"), "--truth", str(d / "one.tsv"))
+        assert "missed 4.00-4.02 s: power -44.0 dBFS" in said, said
+        # A WAV with no samples: said, not a traceback, in every command that measures (#248).
+        sf.write(d / "none.wav", np.zeros(0, np.float32), RATE)
+        assert "too short for one cell" in say("levels", str(d / "none.wav"))
+        for argv in (
+            ["mix", "none.wav", "noise.wav", "--snr", "5", "-o", "m.wav"],
+            ["scale", "none.wav", "--loud", "-30"] + ["-o", "m.wav"],
+            ["compare", "clean.wav", "none.wav"],
+        ):
+            try:
+                say(*[str(d / v) if v.endswith(".wav") else v for v in argv])
+                raise AssertionError(argv)
+            except SystemExit as e:
+                assert "none.wav: too short for one cell" in str(e), e
         for argv, want in [
             (
                 ["cover", str(d / "run.jsonl"), "--truth", str(d / "truth.tsv")],
