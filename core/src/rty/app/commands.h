@@ -50,10 +50,6 @@ public:
     void reached(Stage stage);
     /// The app is closing: every command answers `err app is closing` from now on.
     void closing() { closing_ = true; }
-    /// Until every module registers its commands: what runs a line whose name isn't registered (#281, steps 2 to 4).
-    /// shortcut: goes with the last module moved (#281, step 5).
-    /// @param run Gets the whole line; returns its reply.
-    void fallback(std::function<std::string(const std::string& line)> run) { fallback_ = std::move(run); }
 
     /// Runs one command line.
     /// @param line `<name> [<argument>]`.
@@ -64,10 +60,9 @@ public:
     std::string help() const;
 
 private:
-    std::map<std::string, Command> commands_;                  ///< by name, so help() is sorted
-    int stage_ = -1;                                           ///< the stage reached, as an int; -1: none yet
-    bool closing_ = false;                                     ///< closing() was called
-    std::function<std::string(const std::string&)> fallback_;  ///< fallback()
+    std::map<std::string, Command> commands_;  ///< by name, so help() is sorted
+    int stage_ = -1;                           ///< the stage reached, as an int; -1: none yet
+    bool closing_ = false;                     ///< closing() was called
 };
 
 /// @}

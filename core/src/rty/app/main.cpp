@@ -1904,18 +1904,6 @@ static std::string screenshot_command(HWND hwnd, const std::string& arg) {
     return saved ? "ok" : "err can't save the screenshot";
 }
 
-/// Handles one IPC command on the UI thread.
-/// @param hwnd The subtitle window.
-/// @param line The command line, without the token.
-/// @return The reply line.
-static std::string handle_command(HWND hwnd, const std::string& line) {
-    size_t sp = line.find(' ');
-    std::string name = line.substr(0, sp);
-    std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
-
-    return "err unknown command: " + name;
-}
-
 /// Registers the subtitle's and the overlay's commands (#281, step 3): the text, its style, the message pill, the
 /// subtitle window's state and buttons, the subtitle styles and Home's warning. Their state is main's (g_text, g_pill,
 /// relayout()), so they register from here.
@@ -2080,8 +2068,7 @@ static void register_commands(HWND hwnd) {
          "screenshot <subtitle|settings|debug|picker|anchors|pill|menu|buttons|preview|firstrun|movebar|report> "
          "<path.png>",
          Stage::Window, [hwnd](Arg arg) { return screenshot_command(hwnd, arg); }});
-    rty::app::register_commands(g_commands, *g_window, g_debug_window);            // the settings window's
-    g_commands.fallback([hwnd](Arg line) { return handle_command(hwnd, line); });  // what isn't moved yet
+    rty::app::register_commands(g_commands, *g_window, g_debug_window);  // the settings window's
     register_overlay_commands(hwnd);
     // Plugins, models and the pipeline (#281 step 4).
     add({"shortcut", "shortcut <name>", Stage::Plugins, run_shortcut});  // as if its keys were pressed

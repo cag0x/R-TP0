@@ -24,7 +24,7 @@ std::string Dispatcher::dispatch(const std::string& line) const {
     auto it = commands_.find(name);
     if (it == commands_.end()) {
         if (name == "help") return help();
-        return fallback_ ? fallback_(line) : "err unknown command: " + name;
+        return "err unknown command: " + name;
     }
     const Command& c = it->second;
     if ((int)c.needs > stage_) return "err still starting";
