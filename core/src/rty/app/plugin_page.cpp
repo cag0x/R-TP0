@@ -127,7 +127,8 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
             row.control = view_.add_edit(id, 90, f.min >= 0, L"", [this, r](const std::wstring& text) {
                 if (!syncing_) entered(*r, narrow(text));
             });
-            if (!f.unit.empty()) view_.add_text(id, widen(f.unit));
+            // A unit column of one width, empty or not, so all number boxes end at one edge ("dBFS" fits).
+            view_.add_text(id, widen(f.unit), 40);
         }
         break;
     case Field::Type::Text:

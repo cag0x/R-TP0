@@ -20,7 +20,7 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     const int size = MulDiv(20, GetDpiForWindow(parent), 96);
     if (SUCCEEDED(LoadIconWithScaleDown(inst, MAKEINTRESOURCEW(RTY_IDI_APP), size, size, &logo_)))
         p.set_row_image(top, logo_);
-    p.add_button(top, L"What's new ↗", [this] { open("whats-new"); });
+    p.add_button(top, L"What's new", [this] { open("whats-new"); }, false, true);
 
     p.group(L"Help");
     Page::RowId again =

@@ -174,8 +174,8 @@ public:
                         0,
                         {"true", "false"},
                         false,
-                        "English translates everything to English. \"The spoken language\" writes down what's said, "
-                        "without translating",
+                        "English: everything is translated into English. The spoken language: what's said is written "
+                        "down as it is",
                         "Languages"};
         translate.choice_labels = {"English", "The spoken language"};
         translate.primary = true;
