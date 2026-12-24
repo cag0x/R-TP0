@@ -103,7 +103,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | Command | Reply, what it does |
 |---|---|
 | `plugins` | every plugin found, joined by ` \| `: `<name> <kind> <version>` (kind: `engine`, `output`, `detector`, `denoiser`), or `<file> REJECTED <why>` |
-| `plugin-setting <plugin> <key> [<value>]` | reads or sets a field on a plugin's page, as the page would: `ok <key>=<value>` |
+| `plugin-setting <plugin> <key> [<value>\|--type <text>]` | reads or sets a field on a plugin's page, as the page would: `ok <key>=<value>`; `--type` types the text into the field's box and leaves it, as a user would (a number box takes its number only then, and shows the value in use again if the text isn't valid): `ok <key>=<value> box=<what the box shows>` |
 | `plugin-field <plugin> <key>` | how a field is described (`type`: text, int, bool, choice, color, hotkey, folder or file): `ok type=.. \| label=.. \| description=.. \| group=.. \| unit=.. \| style=number\|slider \| depends_on=.. \| primary=0\|1 \| advanced=0\|1 \| choices=a;b \| labels=A;B \| filter=..` |
 | `plugin-info <plugin>` | a loaded plugin's plain name, description and icon: `ok display_name=.. \| description=.. \| icon=E8BD` |
 | `advanced <plugin> [on\|off\|bottom]` | the page's "Show advanced settings", `bottom` scrolls to the page's end; `subtitles` for the Subtitles page: `ok advanced=on\|off` |

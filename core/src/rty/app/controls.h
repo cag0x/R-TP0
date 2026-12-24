@@ -115,6 +115,10 @@ public:
     HWND add_edit(RowId row, int width, bool number, const std::wstring& text,
                   std::function<void(const std::wstring&)> changed, int lines = 1,
                   const std::wstring& placeholder = L"");
+    /// Calls `left` when an edit loses the focus: where its text is taken whole, not at every key (#205).
+    /// @param edit An edit from add_edit().
+    /// @param left What to do.
+    void on_leave(HWND edit, std::function<void()> left);
     /// Text beside the controls: a unit after a number box, a path.
     /// @param row Its row.
     /// @param text The text.
@@ -399,6 +403,7 @@ private:
         std::function<void(bool)> toggled;                            ///< a toggle's callback
         std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
         std::function<void(const std::wstring&)> typed;               ///< an edit's callback
+        std::function<void()> leave;                                  ///< an edit's callback when it loses the focus
         std::function<void(const std::string&)> keyed;                ///< key chips' callback
         std::string keys;                                             ///< key chips: the keys, "" for none
         bool capturing = false;                                       ///< key chips are taking keys

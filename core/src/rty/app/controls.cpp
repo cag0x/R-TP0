@@ -407,6 +407,10 @@ HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
     return add(row, std::move(c));
 }
 
+void Page::on_leave(HWND edit, std::function<void()> left) {
+    if (Control* c = find(edit)) c->leave = std::move(left);
+}
+
 LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
     const bool empty = (msg == WM_PAINT || msg == WM_PRINTCLIENT) && GetWindowTextLengthW(hwnd) == 0;
     if (msg == WM_PAINT && empty) {  // with the placeholder, below
@@ -1439,6 +1443,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             OffsetRect(&box, 0, -scroll_);
             InvalidateRect(wnd_, &box, TRUE);
         }
+        if (code == EN_KILLFOCUS && c->leave) c->leave();
         if (c->kind == "toggle" && code == BN_CLICKED) {
             InvalidateRect(c->wnd, nullptr, TRUE);
             bool on = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
