@@ -106,6 +106,14 @@ struct Instance {
     std::unique_ptr<T, void (*)(void*)> object{nullptr, nullptr};  ///< the object, or nullptr if not made
 };
 
+/// Whether a plugin's name can be used. It goes into folder names, IPC commands and the settings pages' lookups, so:
+/// 1 to 40 lowercase letters, digits and `-`, starting with a letter, and not one of the app's own pages (`input`,
+/// `listening`, `shortcuts`), which are found by the same names (#246).
+/// @param name The name from the plugin's Info; may be null.
+/// @param why Says what's wrong with it, when it can't be used.
+/// @return True if it can.
+bool valid_name(const char* name, std::string& why);
+
 /// Loads every plugin DLL it's pointed at and keeps the ones that pass the checks.
 /// Rejected plugins are listed with the reason and unloaded; the app never calls into them.
 class Loader {

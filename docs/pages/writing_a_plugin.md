@@ -23,8 +23,8 @@ The whole build is one call:
 
 @include hello-world/CMakeLists.txt
 
-`rty_add_plugin(<name> KIND engine|output|detector|denoiser VERSION <v> LICENSE <SPDX id> SOURCES <files>)` builds `<name>.dll` and
-generates its `rty_plugin_info()` export: the magic, the ABI version and the compiler that the app checks when it
+`rty_add_plugin(<name> KIND engine|output|detector|denoiser VERSION <v> LICENSE <SPDX id> SOURCES <files>)` builds `<name>.dll` (the name: 1 to 40
+lowercase letters, digits and `-`, starting with a letter; not `input`, `listening` or `shortcuts`) and generates its `rty_plugin_info()` export: the magic, the ABI version and the compiler that the app checks when it
 loads the DLL, so you never write them yourself. `DISPLAY_NAME` and `DESCRIPTION` say in plain words what the
 plugin is and does; the Plugins page shows them (and `ICON`, see @ref plugin_reference "the reference").
 

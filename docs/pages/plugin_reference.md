@@ -17,6 +17,8 @@ A DLL is **rejected**, and never called, when:
 | built for plugin ABI `<n>` | it was built against another rty::plugins::ABI_VERSION: rebuild it |
 | built with compiler `"<x>"` | another compiler built it: C++ types would not match; rebuild it with this toolchain |
 | unknown plugin kind | its Info's kind is none of engine, output, detector, denoiser |
+| it has no name, its name `"<name>"` isn't 1 to 40 lowercase letters... | the name goes into folder names and IPC commands: 1 to 40 lowercase letters, digits and `-`, starting with a letter |
+| its name `<name>` is one of the app's own settings pages | `input`, `listening` and `shortcuts` are the app's own |
 | a plugin named `<name>` is already loaded | two DLLs share a name: the first one found wins |
 
 The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h`, `speech.h` or the logger change shape, so a plugin is
