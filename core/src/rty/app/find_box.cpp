@@ -107,7 +107,8 @@ bool FindBox::key(const MSG& msg, bool ctrl) {
     switch (msg.wParam) {
     case VK_DOWN:
     case VK_UP:
-        if (n) SendMessageW(list_, LB_SETCURSEL, msg.wParam == VK_DOWN ? (at + 1) % n : (at + n - 1) % n, 0);
+        if (n)  // from nothing chosen (right after typing): Down the first hit, Up the last (#206)
+            SendMessageW(list_, LB_SETCURSEL, msg.wParam == VK_DOWN ? (at + 1) % n : (at <= 0 ? n : at) - 1, 0);
         return true;
     case VK_RETURN:
         if (n) open(at >= 0 ? at : 0);
@@ -226,7 +227,12 @@ void FindBox::draw_hit(const DRAWITEMSTRUCT& d) const {
     DrawTextW(d.hDC, h.name.c_str(), -1, &name, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(d.hDC, fonts_.small);
     SetTextColor(d.hDC, palette_.muted);
-    DrawTextW(d.hDC, h.place.c_str(), -1, &place, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    std::wstring where = find::shorten(h.place, [&](const std::wstring& t) {
+        SIZE size{};
+        GetTextExtentPoint32W(d.hDC, t.c_str(), (int)t.size(), &size);
+        return size.cx <= place.right - place.left;
+    });
+    DrawTextW(d.hDC, where.c_str(), -1, &place, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(d.hDC, old);
 }
 

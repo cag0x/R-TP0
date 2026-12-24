@@ -43,6 +43,7 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
     // The setups (#80) are read when they're there: they're loaded after the pages (refresh() fills the list).
     view_.group(L"What it's for");
     setup_ = view_.row(L"Use R-TP0 for", L"");
+    view_.set_id(setup_, "setup");  // Find's everyday words point at it
     setup_list_ = view_.add_dropdown(setup_, {}, -1, [this](int i) {
         if (i < 0 || i >= (int)setup_ids_.size() || setup_ids_[(size_t)i] == CUSTOM_SETUP) return;
         if (use_setup_) use_setup_(setup_ids_[(size_t)i]);

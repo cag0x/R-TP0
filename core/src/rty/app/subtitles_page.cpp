@@ -293,6 +293,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     view_.group(L"Box behind the text");
     color_row(L"Color", L"", "background_color", -1);
     row = view_.row(L"See-through", L"0% hides what's behind, 100% shows no box at all");
+    view_.set_id(row, "see_through");  // Find's everyday words point at it
     see_through_ = view_.add_slider(
         row, 0, 100, see_through(style_.background_color.a), [](int v) { return std::to_wstring(v) + L"%"; },
         [this](int v) {
@@ -337,6 +338,7 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
 
     view_.group(L"Place on screen");
     row = view_.row(L"Move or resize the subtitles", L"Drag it where you want it, then press Done");
+    view_.set_id(row, "place");  // Find's everyday words point at it
     view_.add_button(row, L"Move", [this] {
         if (on_move) on_move();
     });

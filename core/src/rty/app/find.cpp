@@ -26,9 +26,17 @@ const std::vector<Synonym>& synonyms() {
         {{L"record", L"transcript"}, "save to a file"},      // an ID: not shown
         {{L"chatbox", L"osc"}, "vrchat chatbox"},            // an ID: not shown
         {{L"font", L"color", L"size"}, page_id::SUBTITLES},  // "colour" is spelt "color" first (search())
-        {{L"dark", L"light", L"dark mode", L"theme", L"colors"}, "theme"},  // greta: dark mode is looked for elsewhere
-        {{L"update", L"updates", L"version"}, page_id::ABOUT},              // What's new is at its top
+        {{L"dark", L"light", L"dark mode", L"light mode", L"theme", L"colors"},  // not shown: words typed
+         "theme"},                                              // greta: dark mode is looked for elsewhere
+        {{L"update", L"updates", L"version"}, page_id::ABOUT},  // What's new is at its top
         {{L"bigger", L"smaller", L"larger"}, "font_size"},
+        // The UI audit's suggestion 1: words people type that name none of the settings' own words.
+        {{L"position", L"place"}, "place"},
+        {{L"transparent", L"transparency", L"opacity", L"background"}, "see_through"},
+        {{L"headphones", L"headset", L"speakers", L"audio"}, "input.source"},
+        {{L"slow", L"lag", L"speed", L"faster", L"accuracy", L"quality"}, page_id::SPEECH_MODEL},
+        {{L"call", L"calls", L"meeting", L"discord", L"zoom", L"teams"}, "setup"},
+        {{L"pause"}, "shortcuts.listen"},
     };
     return table;
 }
@@ -91,7 +99,7 @@ std::wstring last_part(const std::wstring& title) {
 /// @return Its hit.
 Hit hit_for(const std::vector<Item>& items, size_t i) {
     const Item& it = items[i];
-    Hit h{i, it.label, it.page, L""};
+    Hit h{i, it.label, it.page};
     if (it.label.empty()) {  // a page: its name over where it is in the navigation
         h.name = last_part(it.page);
         h.place = h.name == it.page ? L"" : it.page.substr(0, it.page.size() - h.name.size() - 3);
@@ -147,7 +155,8 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
                 if (items[i].id != s.target || taken[i]) continue;
                 taken[i] = true;
                 Hit h = hit_for(items, i);
-                h.reason = L"\"" + whole + L"\" finds " + h.name;
+                // The word that found it, or the hit looks unrelated (#207); the name is right above it (Ada).
+                h.place = L"\"" + whole + L"\"" + (h.place.empty() ? L"" : L" · ") + h.place;
                 tiers[0].push_back(h);
             }
             break;
@@ -202,6 +211,25 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
         if (!dup && out.size() < most) out.push_back(h);
     }
     return out;
+}
+
+std::wstring shorten(const std::wstring& place, const std::function<bool(const std::wstring&)>& fits) {
+    const std::wstring sep = L" › ";
+    std::vector<std::wstring> parts;
+    for (size_t at = 0;;) {
+        size_t next = place.find(sep, at);
+        parts.push_back(place.substr(at, next == std::wstring::npos ? std::wstring::npos : next - at));
+        if (next == std::wstring::npos) break;
+        at = next + sep.size();
+    }
+    if (parts.size() < 3 || fits(place)) return place;
+    std::wstring cut;
+    for (size_t from = 2; from < parts.size(); ++from) {  // parts[1] up to parts[from - 1] become "…"
+        cut = parts[0] + sep + L"…";
+        for (size_t i = from; i < parts.size(); ++i) cut += sep + parts[i];
+        if (fits(cut)) break;
+    }
+    return cut;  // the end may still be cut by the drawing
 }
 
 }  // namespace rty::app::find
