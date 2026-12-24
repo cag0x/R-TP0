@@ -1150,7 +1150,7 @@ static std::string style_command(HWND hwnd, bool set, const std::string& arg) {
     size_t sp = arg.find(' ');
     std::string key = arg.substr(0, sp);
     std::string value = sp == std::string::npos ? "" : arg.substr(sp + 1);
-    if (set && value.empty()) return "err usage: set <key> <value>";
+    if (set && value.empty()) return rty::app::commands::USAGE;
 
     const rty::render::ColorField* color = nullptr;
     for (auto& candidate : rty::render::COLOR_FIELDS)
@@ -1734,9 +1734,7 @@ static std::string subtitle_command(HWND hwnd, const std::string& arg) {
     } else if (arg == "key enter" || arg == "key esc") {  // as Windows sends them: the hotkeys move mode holds
         SendMessageW(hwnd, WM_HOTKEY, arg == "key enter" ? MOVE_ENTER_HOTKEY : MOVE_ESC_HOTKEY, 0);
     } else if (!arg.empty()) {
-        return "err usage: subtitle [place <x> <y> <width> | hit <x> <y> | under <x> <y> | hover [<button>] | leave | "
-               "click|press|release|tip <button> | drag <x> <y> [free] | drop | move | done | cancel | reset | idle | "
-               "key enter|esc]";
+        return rty::app::commands::USAGE;
     }
     RECT r;
     GetWindowRect(hwnd, &r);
@@ -1950,46 +1948,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     std::string name = line.substr(0, sp);
     std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
-    if (name == "text") {  // "\n" in the argument starts a new paragraph
-        for (size_t i; (i = arg.find("\\n")) != std::string::npos;) arg.replace(i, 2, "\n");
-        g_text = widen(arg);
-        g_settled = g_text.size();
-        relayout(hwnd);
-        return "ok";
-    }
-    if (name == "get" || name == "set") return style_command(hwnd, name == "set", arg);
-    // The message pill: what it says; `pill <kind> [<0..1>] <text>` shows one; `pill end` ends the progress, `pill
-    // clear` everything.
-    if (name == "pill") {
-        static const char* const KINDS[] = {"info", "progress", "warning"};
-        if (arg.empty() || arg == "state") {
-            auto m = g_pill.current((int64_t)GetTickCount64());
-            if (!m) return "ok none";
-            std::string out = std::string("ok kind=") + KINDS[(int)m->kind] + " text=" + m->text;
-            if (m->progress >= 0) out += " progress=" + std::to_string((int)std::lround(m->progress * 100)) + "%";
-            out += " shown=" + std::string(g_pill_overlay.visible() ? "1" : "0");
-            return out + " height=" + std::to_string(g_pill_overlay.picture().height);  // follows the subtitle's size
-        }
-        if (arg == "end" || arg == "clear") {
-            arg == "end" ? g_pill.end_progress() : g_pill.clear();
-            refresh_pill(hwnd);
-            return "ok";
-        }
-        std::istringstream in(arg);
-        std::string kind;
-        in >> kind;
-        for (int k = 0; k < 3; ++k) {
-            if (kind != KINDS[k]) continue;
-            float progress = -1;
-            if (k == (int)PillKind::Progress && !(in >> progress)) return "err usage: pill progress <0..1> <text>";
-            std::string text;
-            std::getline(in >> std::ws, text);
-            if (text.empty()) return "err no text";
-            pill(hwnd, (PillKind)k, text, 0, progress);
-            return "ok";
-        }
-        return "err usage: pill [state | end | clear | info|warning <text> | progress <0..1> <text>]";
-    }
     if (name == "shell") {  // what the settings window was made with: fonts and frame (Windows 11 or 10 paths)
         const auto& f = g_window->fonts();
         return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
@@ -2030,7 +1988,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         g_debug_window->set_visible(arg == "" ? !g_debug_window->visible() : arg == "show");
         return std::string("ok debug=") + (g_debug_window->visible() ? "visible" : "hidden");
     }
-    if (name == "subtitle") return subtitle_command(hwnd, arg);
     if (name == "settings-page") {  // no argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link
         if (arg == "list") {
             std::string out = "ok";
@@ -2094,19 +2051,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return "ok theme=" + g_window->theme_id() + " name=" + g_window->theme_preset().name +
                " dark=" + (g_window->dark() ? "true" : "false");
     }
-    if (name == "subtitle-style") {  // no argument: report (`custom` after a change by hand); `<id>` picks one
-        if (!arg.empty() && !g_window->set_subtitle_style(arg))
-            return "err no subtitle style " + arg + " (see `subtitle-styles`)";
-        return "ok subtitle-style=" + g_window->subtitle_style();
-    }
-    if (name == "subtitle-styles") {  // `id=Label`, the one in use as `*id=Label*`
-        std::string out = "ok", now = g_window->subtitle_style();
-        for (auto& [id, label] : g_window->subtitle_styles()) {
-            std::string item = id + "=" + label;
-            out += (out == "ok" ? " " : " | ") + (id == now ? "*" + item + "*" : item);
-        }
-        return out;
-    }
     if (name == "themes") {  // every theme offered: `id=Name`, the picked one as `*id=Name*`
         std::string out = "ok";
         auto add = [&](const std::string& id, const std::string& label) {
@@ -2122,34 +2066,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "dropdown") return g_window->dropdown(arg);
     if (name == "home-setup")
         return g_window->home_setup();  // as shown, not recomputed  // the settings page shown, to a row or an end
-    if (name == "warning") {  // the current warning; `set <id>|<title>|<text>|<action>[|<details>]`, `clear <id>`,
-                              // `click|close|details`
-        std::string verb = arg.substr(0, arg.find(' ')),
-                    rest = arg.find(' ') == std::string::npos ? "" : arg.substr(arg.find(' ') + 1);
-        if (verb == "set") {
-            std::vector<std::string> p;
-            for (size_t at = 0;;) {
-                size_t bar = rest.find('|', at);
-                p.push_back(rest.substr(at, bar - at));
-                if (bar == std::string::npos) break;
-                at = bar + 1;
-            }
-            if ((p.size() != 4 && p.size() != 5) || p[0].empty())
-                return "err usage: warning set <id>|<title>|<text>|<action>[|<details>]";
-            rty::app::set_warning({p[0], widen(p[1]), widen(p[2]), widen(p[3]), p.size() == 5 ? widen(p[4]) : L""});
-        } else if (verb == "clear") {
-            rty::app::clear_warning(rest);
-        } else if (verb == "click" || verb == "close" || verb == "details") {
-            if (!g_window->click_warning(verb == "click" ? "button" : verb))
-                return "err no such button on Home's warning bar";
-        } else if (!verb.empty()) {
-            return "err usage: warning [set <id>|<title>|<text>|<action>[|<details>] | clear <id> | click | close | "
-                   "details]";
-        }
-        const rty::app::Warning* w = rty::app::current_warning();
-        return w ? "ok " + w->id + " | " + narrow(w->title) + " | " + narrow(w->text) + " | " + narrow(w->action)
-                 : "ok none";
-    }
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
          name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups" ||
@@ -2364,18 +2280,121 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         if (!g_window->control_text(key, text)) return "err unknown control: " + key;
         return "ok " + key + "=" + text;
     }
-    if (name == "state") {
-        RECT r;
-        GetWindowRect(hwnd, &r);
-        bool topmost = GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST;
-        char buf[160];
-        std::snprintf(buf, sizeof buf,
-                      "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld settings=%s text=", (int)IsWindowVisible(hwnd),
-                      (int)topmost, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                      g_window->visible() ? "visible" : "hidden");
-        return buf + narrow(g_text);  // text last: it may contain spaces
-    }
     return "err unknown command: " + name;
+}
+
+/// Registers the subtitle's and the overlay's commands (#281, step 3): the text, its style, the message pill, the
+/// subtitle window's state and buttons, the subtitle styles and Home's warning. Their state is main's (g_text, g_pill,
+/// relayout()), so they register from here.
+/// @param hwnd The subtitle window.
+static void register_overlay_commands(HWND hwnd) {
+    using rty::app::commands::Stage;
+    using rty::app::commands::USAGE;
+    using Arg = const std::string&;
+    auto add = [](rty::app::commands::Command c) {
+        if (!g_commands.add(std::move(c))) LOG_ERROR(g_log, "a command is registered twice");
+    };
+    add({"text", "text <text>", Stage::Window, [hwnd](std::string arg) {  // "\n" in the argument starts a paragraph
+             for (size_t i; (i = arg.find("\\n")) != std::string::npos;) arg.replace(i, 2, "\n");
+             g_text = widen(arg);
+             g_settled = g_text.size();
+             relayout(hwnd);
+             return std::string("ok");
+         }});
+    add({"get", "get <key>", Stage::Window, [hwnd](Arg arg) { return style_command(hwnd, false, arg); }});
+    add({"set", "set <key> <value>", Stage::Window, [hwnd](Arg arg) { return style_command(hwnd, true, arg); }});
+    // The message pill: what it says; `pill <kind> [<0..1>] <text>` shows one; `pill end` ends the progress, `pill
+    // clear` everything.
+    add({"pill", "pill [state | end | clear | info|warning <text> | progress <0..1> <text>]", Stage::Window,
+         [hwnd](Arg arg) {
+             static const char* const KINDS[] = {"info", "progress", "warning"};
+             if (arg.empty() || arg == "state") {
+                 auto m = g_pill.current((int64_t)GetTickCount64());
+                 if (!m) return std::string("ok none");
+                 std::string out = std::string("ok kind=") + KINDS[(int)m->kind] + " text=" + m->text;
+                 if (m->progress >= 0) out += " progress=" + std::to_string((int)std::lround(m->progress * 100)) + "%";
+                 out += " shown=" + std::string(g_pill_overlay.visible() ? "1" : "0");
+                 return out + " height=" + std::to_string(g_pill_overlay.picture().height);  // follows the subtitle
+             }
+             if (arg == "end" || arg == "clear") {
+                 arg == "end" ? g_pill.end_progress() : g_pill.clear();
+                 refresh_pill(hwnd);
+                 return std::string("ok");
+             }
+             std::istringstream in(arg);
+             std::string kind;
+             in >> kind;
+             for (int k = 0; k < 3; ++k) {
+                 if (kind != KINDS[k]) continue;
+                 float progress = -1;
+                 if (k == (int)PillKind::Progress && !(in >> progress))
+                     return std::string("err usage: pill progress <0..1> <text>");
+                 std::string text;
+                 std::getline(in >> std::ws, text);
+                 if (text.empty()) return std::string("err no text");
+                 pill(hwnd, (PillKind)k, text, 0, progress);
+                 return std::string("ok");
+             }
+             return USAGE;
+         }});
+    add({"subtitle",
+         "subtitle [place <x> <y> <width> | hit <x> <y> | under <x> <y> | hover [<button>] | leave | "  // not shown
+         "click|press|release|tip <button> | drag <x> <y> [free] | drop | move | done | cancel | reset | idle | "
+         "key enter|esc]",
+         Stage::Window, [hwnd](Arg arg) { return subtitle_command(hwnd, arg); }});
+    // No argument: report (`custom` after a change by hand); `<id>` picks one.
+    add({"subtitle-style", "subtitle-style [<id>]", Stage::Window, [](Arg arg) {
+             if (!arg.empty() && !g_window->set_subtitle_style(arg))
+                 return "err no subtitle style " + arg + " (see `subtitle-styles`)";
+             return "ok subtitle-style=" + g_window->subtitle_style();
+         }});
+    add({"subtitle-styles", "subtitle-styles", Stage::Window, [](Arg) {  // `id=Label`, the one in use as `*id=Label*`
+             std::string out = "ok", now = g_window->subtitle_style();
+             for (auto& [id, label] : g_window->subtitle_styles()) {
+                 std::string item = id + "=" + label;
+                 out += (out == "ok" ? " " : " | ") + (id == now ? "*" + item + "*" : item);
+             }
+             return out;
+         }});
+    add({"state", "state", Stage::Window, [hwnd](Arg) {
+             RECT r;
+             GetWindowRect(hwnd, &r);
+             bool topmost = GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST;
+             char buf[160];
+             std::snprintf(buf, sizeof buf, "ok visible=%d topmost=%d rect=%ld,%ld,%ld,%ld settings=%s text=",
+                           (int)IsWindowVisible(hwnd), (int)topmost, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                           g_window->visible() ? "visible" : "hidden");
+             return buf + narrow(g_text);  // text last: it may contain spaces
+         }});
+    // The current warning; `set <id>|<title>|<text>|<action>[|<details>]`, `clear <id>`, `click|close|details`.
+    add({"warning", "warning [set <id>|<title>|<text>|<action>[|<details>] | clear <id> | click | close | details]",
+         Stage::Window, [](Arg arg) {
+             std::string verb = arg.substr(0, arg.find(' ')),
+                         rest = arg.find(' ') == std::string::npos ? "" : arg.substr(arg.find(' ') + 1);
+             if (verb == "set") {
+                 std::vector<std::string> p;
+                 for (size_t at = 0;;) {
+                     size_t bar = rest.find('|', at);
+                     p.push_back(rest.substr(at, bar - at));
+                     if (bar == std::string::npos) break;
+                     at = bar + 1;
+                 }
+                 if ((p.size() != 4 && p.size() != 5) || p[0].empty())
+                     return std::string("err usage: warning set <id>|<title>|<text>|<action>[|<details>]");
+                 rty::app::set_warning(
+                     {p[0], widen(p[1]), widen(p[2]), widen(p[3]), p.size() == 5 ? widen(p[4]) : L""});
+             } else if (verb == "clear") {
+                 rty::app::clear_warning(rest);
+             } else if (verb == "click" || verb == "close" || verb == "details") {
+                 if (!g_window->click_warning(verb == "click" ? "button" : verb))
+                     return std::string("err no such button on Home's warning bar");
+             } else if (!verb.empty()) {
+                 return USAGE;
+             }
+             const rty::app::Warning* w = rty::app::current_warning();
+             return w ? "ok " + w->id + " | " + narrow(w->title) + " | " + narrow(w->text) + " | " + narrow(w->action)
+                      : std::string("ok none");
+         }});
 }
 
 /// Registers the commands main keeps itself (#281): those of the tray, the first run, About, Report a problem and the
@@ -2425,6 +2444,7 @@ static void register_commands(HWND hwnd) {
              return std::string("ok");
          }});
     g_commands.fallback([hwnd](Arg line) { return handle_command(hwnd, line); });  // what isn't moved yet
+    register_overlay_commands(hwnd);
 }
 
 /// The subtitle window's procedure: drawing, timers, hotkeys, edit mode, and the app's own messages.
