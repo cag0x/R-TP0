@@ -111,7 +111,7 @@ How the page describes a field, all optional (the words follow the UI spec: plai
 | `choice_labels` | Choice and Int steps: what each choice shows as, one per choice ("日本語 · Japanese" for `ja`) |
 | `unit` | Int: shown after the number ("ms", "MB", "%") |
 | `style` | Int: `Number` (a box) or `Slider` |
-| `depends_on` | the key of a Bool field above it: shown nested under it while that one is on |
+| `depends_on` | the key of a Bool field above it: shown nested under it while that one is on. The Bool comes first on the page: not `primary`, not advanced unless this field is, and in this field's group or one that comes before it |
 | `primary` | engine fields shown on Home (the languages) instead of the engine's own page |
 | `filter` | File: the file types offered |
 
@@ -130,7 +130,7 @@ is registered (rty::plugins::check_page()): a bad one is logged and dropped. It 
 `on_change`, with an empty key, or one with a space, `=`, `:` or a line break, or starting with `[`, `;` or `#`, two
 fields with one key, an Int whose `min` is above its `max`, a Choice without choices, an Int choice that isn't a whole
 number written plainly within `min` and `max`, a default that isn't valid for its type, `choice_labels` that don't
-match `choices`, or a `depends_on` that isn't a Bool field above it. A saved value that is no longer valid is skipped and the default used.
+match `choices`, or a `depends_on` that isn't a Bool field the page shows before it. A saved value that is no longer valid is skipped and the default used.
 
 `on_change` runs on the UI thread: once per field at startup, with its saved value, then on every change.
 

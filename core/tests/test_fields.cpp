@@ -146,6 +146,27 @@ static void test_depends_on() {
     p.fields[0].depends_on = "nothing";
     TEST_ASSERT_FALSE(check_page(p, why));
 }
+// #217: the page builds groups in the order they first come, normal ones before advanced ones; a Bool built after the
+// field would leave it not nested and always shown.
+static void test_nested_only_under_a_bool_built_first() {
+    Field p{"p", "P", Field::Type::Text, ""}, a{"a", "A", Field::Type::Bool, "false"},
+        c{"c", "C", Field::Type::Text, ""};
+    p.group = c.group = "Y", a.group = "X", c.depends_on = "a";
+    SettingsPage page{"Echo", {p, a, c}, [](const std::string&, const std::string&) {}};
+    std::string why;
+    TEST_ASSERT_FALSE(check_page(page, why));  // group Y comes first, with C in it, before A's group X
+    ASSERT_STR("c: depends_on must name a Bool the page shows before it", why);
+    page.fields[0].group = "X";  // now X comes first: A is built before C
+    TEST_ASSERT_TRUE_MESSAGE(check_page(page, why), why.c_str());
+    page.fields[1].advanced = true;  // A advanced, C not: C is built first
+    TEST_ASSERT_FALSE(check_page(page, why));
+    page.fields[2].advanced = true;  // both advanced, X first again
+    TEST_ASSERT_TRUE_MESSAGE(check_page(page, why), why.c_str());
+    page.fields[1].advanced = false;  // A normal, C advanced: normal rows come first (the echo test plugin's case)
+    TEST_ASSERT_TRUE_MESSAGE(check_page(page, why), why.c_str());
+    page.fields[1].primary = true;  // A on Home: not on the page at all
+    TEST_ASSERT_FALSE(check_page(page, why));
+}
 static void test_folder_and_file() {
     Field folder{"folder", "Folder", Field::Type::Folder, "C:\\Users"}, file{"t", "Template", Field::Type::File, ""};
     ASSERT_STR("D:\\x", norm(folder, "D:\\x"));
@@ -160,4 +181,5 @@ RTY_TESTS(RUN_TEST(test_int_in_range); RUN_TEST(test_int_bounds_inclusive); RUN_
           RUN_TEST(test_duplicate_key); RUN_TEST(test_key_settings_ini_can_keep); RUN_TEST(test_bad_default);
           RUN_TEST(test_choice_without_choices); RUN_TEST(test_no_on_change);
           RUN_TEST(test_int_steps_only_their_values); RUN_TEST(test_int_steps_page);
-          RUN_TEST(test_choice_labels_one_per_choice); RUN_TEST(test_depends_on); RUN_TEST(test_folder_and_file);)
+          RUN_TEST(test_choice_labels_one_per_choice); RUN_TEST(test_depends_on);
+          RUN_TEST(test_nested_only_under_a_bool_built_first); RUN_TEST(test_folder_and_file);)

@@ -85,6 +85,18 @@ bool check_page(const SettingsPage& page, std::string& why) {
                                    [&](const Field& g) { return g.key == f.depends_on; });
             if (on == page.fields.end() || &*on >= &f || on->type != Field::Type::Bool)
                 return why = f.key + ": depends_on must name a Bool field above it", false;
+            // The page builds normal fields before advanced ones, each kind group by group in the order the groups
+            // first come, and Home's (primary) not at all: a field is nested only under a Bool built before it (#217).
+            auto group_at = [&](const Field& x) {
+                return std::find_if(page.fields.begin(), page.fields.end(),
+                                    [&](const Field& g) {
+                                        return !g.primary && g.advanced == x.advanced && g.group == x.group;
+                                    }) -
+                       page.fields.begin();
+            };
+            if (!f.primary && (on->primary || on->advanced > f.advanced ||
+                               (on->advanced == f.advanced && group_at(*on) > group_at(f))))
+                return why = f.key + ": depends_on must name a Bool the page shows before it", false;  // not shown
         }
         std::string out, bad;
         for (auto& c : f.type == Field::Type::Int ? f.choices : std::vector<std::string>{})
