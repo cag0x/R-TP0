@@ -360,7 +360,6 @@ private:
     std::unique_ptr<OutputsPage> outputs_page_;      ///< "Where subtitles go", once there's a router
     outputs::Router* outputs_ = nullptr;             ///< the router the Outputs page shows, or nullptr
     std::unique_ptr<SubtitlesPage> subtitles_page_;  ///< the Subtitles page
-    HFONT ui_font_ = nullptr;                        ///< the controls' font (fonts_.text)
     std::string theme_id_ = "system";                ///< "system" or a theme's id
     std::vector<presets::Preset> themes_ = presets::builtin_themes();  ///< the themes offered
     presets::Preset theme_preset_;                                     ///< the theme in use, every token
@@ -374,11 +373,10 @@ private:
     std::unique_ptr<ColorPicker> picker_;                              ///< the open color picker, or nullptr
     std::function<std::string(bool)> picker_done_;  ///< logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
-    bool syncing_ = false;                ///< true while sync_settings writes controls: their change events are ours
-    std::unique_ptr<ModelCards> models_;  ///< Speech model's cards, on model_engine_'s page or model_view_
-    std::string model_engine_;            ///< the engine whose page is Speech model
-    std::unique_ptr<Page> model_view_;    ///< Speech model for an engine without a page
-    std::unique_ptr<HomePage> home_;      ///< Home, once the "input" page is there; made again as plugin pages come
+    std::unique_ptr<ModelCards> models_;            ///< Speech model's cards, on model_engine_'s page or model_view_
+    std::string model_engine_;                      ///< the engine whose page is Speech model
+    std::unique_ptr<Page> model_view_;              ///< Speech model for an engine without a page
+    std::unique_ptr<HomePage> home_;  ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
     std::unique_ptr<AboutPage> about_;                       ///< the About and help page, from set_about()
     std::unique_ptr<PluginsPage> plugins_;                   ///< the Plugins page, from set_plugins()

@@ -54,9 +54,6 @@ public:
     /// Changes the icon, if it changed: the logo, or the logo with a badge.
     /// @param resource Its icon's id in app.rc: RTY_IDI_APP, RTY_IDI_TRAY_WARNING, _ERROR or _UPDATE.
     void set_icon(int resource);
-    /// The icon's id in app.rc.
-    /// @return It.
-    int icon_id() const { return icon_id_; }
     /// The icon (tests save it as a picture).
     /// @return It; the tray keeps it.
     HICON icon() const { return icon_; }

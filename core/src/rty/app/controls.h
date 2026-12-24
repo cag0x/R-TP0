@@ -214,13 +214,6 @@ public:
     /// @return The button's text now ("Cancel"), for IPC.
     std::wstring capture_keys(HWND chips);
 
-    /// A control made elsewhere, placed and themed like the others (e.g. Windows' hotkey control).
-    /// @param row Its row.
-    /// @param control The control; the page becomes its parent.
-    /// @param width Its width at 100 %.
-    /// @param changed Called on its EN_CHANGE (a hotkey control sends one), or nullptr.
-    void add_control(RowId row, HWND control, int width, std::function<void()> changed = nullptr);
-
     /// Updates a slider's value text after the code moved it (TBM_SETPOS).
     /// @param slider The slider.
     void slider_moved(HWND slider);
@@ -343,9 +336,9 @@ public:
 private:
     /// A control on a row.
     struct Control {
-        HWND wnd = nullptr;  ///< the window
-        int width = 0;       ///< its width at the current scaling
-        std::string kind;  ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control, fold
+        HWND wnd = nullptr;        ///< the window
+        int width = 0;             ///< its width at the current scaling
+        std::string kind;          ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, fold
         HWND value = nullptr;      ///< a slider's value text
         HWND button = nullptr;     ///< key chips: their Change… button, Cancel while capturing
         bool external = false;     ///< a link or button that opens outside the app
@@ -437,9 +430,7 @@ private:
     /// Whether a control is a text box: drawn as a field, the borderless edit centered in it.
     /// @param c The control.
     /// @return True for one.
-    static bool boxed(const Control& c) {
-        return c.kind == "edit" || c.kind == "number" || c.kind == "control" || c.kind == "area";
-    }
+    static bool boxed(const Control& c) { return c.kind == "edit" || c.kind == "number" || c.kind == "area"; }
     /// A multi-line text box's procedure: paints its placeholder while it's empty.
     /// @subclassproc
     static LRESULT CALLBACK area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);

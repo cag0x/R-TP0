@@ -8,7 +8,10 @@
 
 namespace rty::place {
 
-const Screen& primary(const std::vector<Screen>& screens) {
+/// The main screen.
+/// @param screens The screens there are, at least one.
+/// @return The primary one; the first if none is marked.
+static const Screen& primary(const std::vector<Screen>& screens) {
     auto it = std::find_if(screens.begin(), screens.end(), [](const Screen& s) { return s.primary; });
     return it == screens.end() ? screens.front() : *it;
 }

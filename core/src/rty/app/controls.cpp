@@ -4,8 +4,8 @@
 #include "rty/app/controls.h"
 #include <cwctype>
 #include <algorithm>
-#include <tuple>
 #include <memory>
+#include <tuple>
 #include <commctrl.h>
 #include <windowsx.h>
 #include <objidl.h>
@@ -63,11 +63,6 @@ static void rounded(const Gdiplus::RectF& r, float radius, Gdiplus::GraphicsPath
     path.AddArc(r.X, r.Y + r.Height - d, d, d, 90, 90);
     path.CloseFigure();
 }
-
-/// Whether a window shows keyboard focus cues (after keyboard use, as Windows' own controls).
-/// @param wnd The window.
-/// @return True if they show.
-static bool focus_cues(HWND wnd) { return !(SendMessageW(wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
 
 /// A window's text.
 /// @param h The window.
@@ -137,8 +132,7 @@ void Page::set_palette(const Palette& palette) {
     SetWindowTheme(wnd_, explorer, nullptr);  // the scroll bar
     for (auto& r : rows_)
         for (auto& c : r.controls) {
-            SetWindowTheme(c.wnd, c.kind == "edit" || c.kind == "number" || c.kind == "control" ? cfd : explorer,
-                           nullptr);
+            SetWindowTheme(c.wnd, c.kind == "edit" || c.kind == "number" ? cfd : explorer, nullptr);
             COMBOBOXINFO info{sizeof info};  // drop-downs are drawn in the palette; their list's scroll bar isn't
             if (c.kind == "dropdown" && GetComboBoxInfo(c.wnd, &info)) SetWindowTheme(info.hwndList, explorer, nullptr);
         }
@@ -815,17 +809,6 @@ void Page::paint_keys(const Control& c, HDC dc) {
     SelectObject(dc, old);
 }
 
-void Page::add_control(RowId row, HWND control, int width, std::function<void()> changed) {
-    SetParent(control, wnd_);
-    SendMessageW(control, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
-    Control c;
-    c.wnd = control;
-    c.width = px(width);
-    c.kind = "control";
-    c.clicked = std::move(changed);
-    add(row, std::move(c));
-}
-
 void Page::advanced_row(const std::wstring& description, std::function<void(bool)> changed) {
     group(L"");
     RowId r = row(L"Show advanced settings", description);
@@ -1408,8 +1391,6 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             if (c->picked) c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
         } else if ((c->kind == "edit" || c->kind == "number" || c->kind == "area") && code == EN_CHANGE && c->typed) {
             c->typed(text_of(c->wnd));
-        } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
-            c->clicked();
         } else if ((c->kind == "radio" || c->kind == "card") && code == BN_CLICKED) {
             bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             set_radio(c->wnd);
@@ -2118,7 +2099,7 @@ LRESULT Page::draw_card(NMCUSTOMDRAW& draw, const Control& c) {
         g.FillPath(&fill, &path);
         Gdiplus::Pen pen(gp(picked ? palette_.accent : palette_.border), edge);
         g.DrawPath(&pen, &path);
-        if (draw.uItemState & CDIS_FOCUS && !(SendMessageW(c.wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        if (draw.uItemState & CDIS_FOCUS && focus_cues(c.wnd)) {
             float out = (float)px(3);  // the focus ring, outside the card
             Gdiplus::RectF f(r.X - out, r.Y - out, r.Width + 2 * out, r.Height + 2 * out);
             Gdiplus::GraphicsPath ring;
