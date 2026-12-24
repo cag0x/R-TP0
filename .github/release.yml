@@ -1,0 +1,14 @@
+# The sections of the notes GitHub writes for a release (release.yml's draft), by each pull request's release label.
+# Every pull request gets one when it is opened: enhancement, bug, documentation, tests or internal.
+changelog:
+  exclude:
+    labels: [internal]  # refactors, tools, ci, build: nothing a user sees
+  categories:
+    - title: New
+      labels: [enhancement, accessibility]
+    - title: Fixed
+      labels: [bug]
+    - title: Docs and tests
+      labels: [documentation, tests]
+    - title: Other  # no release label yet: give it one before publishing
+      labels: ["*"]
