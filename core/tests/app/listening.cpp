@@ -24,12 +24,20 @@ RTY_APP_TEST(test_capture_loopback) {
 }
 
 // "Find speech by" offers the voice model only when its plugin is loaded (#173): the test plugins don't have it, so
-// loudness is the only choice and the default. With the plugin (it needs a graphics driver, which CI lacks) it is
-// "voice" by default, checked by hand: see #280.
+// loudness is the only choice and the default, and no row is greyed out or hidden for it. With the plugin (it needs a
+// graphics driver, which CI lacks) it is "voice" by default, the rows only loudness uses greyed out and the loudness
+// group hidden: checked by hand, see #280 and its UI audit pull request.
 RTY_APP_TEST(test_find_speech_by) {
     start_app("find-speech");
     EXPECT("ok find=loudness", "plugin-setting listening find");
     EXPECT("err find must be one of: loudness", "plugin-setting listening find voice");
+    EXPECT("ok advanced=on", "advanced listening on");
+    std::string rows = send("page listening");
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Ignore sound quieter than: edit text |") != std::string::npos, rows.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Voice filter: toggle |") != std::string::npos, rows.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Clips › Cell width: number text |") != std::string::npos, rows.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("| Loudness (CFAR) › Guard cells: number") != std::string::npos, rows.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("(greyed)") == std::string::npos, rows.c_str());
 }
 
 RTY_APP_TEST(test_devices_by_driver) {

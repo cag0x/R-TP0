@@ -97,6 +97,17 @@ public:
     /// @param labels What the first choices show (the rest show themselves); replaces the old list's labels.
     /// @return False if there is no such Choice field.
     bool set_choices(const std::string& key, std::vector<std::string> choices, std::vector<std::string> labels = {});
+    /// Greys a field's row out while it does nothing, or makes it active again (Listening: rows only Loudness uses).
+    /// @param key The field's key.
+    /// @param on Active.
+    /// @param why Added to its description while greyed out: why it does nothing.
+    /// @return False if there is no such field.
+    bool set_active(const std::string& key, bool on, const std::string& why);
+    /// Shows or hides a field's row (Listening: the loudness detector's own group while the voice model decides).
+    /// @param key The field's key.
+    /// @param shown Shown.
+    /// @return False if there is no such field.
+    bool show_field(const std::string& key, bool shown);
     /// Whether the page has advanced fields, so "Show advanced settings".
     /// @return True if it has.
     bool has_advanced() const { return view_.has_advanced(); }
@@ -129,6 +140,7 @@ private:
     struct Row {
         const plugins::Field* field;  ///< the field, in page_
         HWND control = nullptr;       ///< toggle, drop-down, slider, number box, edit, swatch, hotkey or path text
+        Page::RowId id = -1;          ///< its row in the page
         std::string value;            ///< the value the plugin has
     };
     /// Adds a field's row and controls to the page.

@@ -68,7 +68,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
                 const Field& f = *row.field;
                 if (f.primary || f.advanced != advanced || f.group != g) continue;  // primary: on Home
                 auto parent = ids.find(f.depends_on);
-                ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
+                row.id = ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
             }
         }
     };
@@ -339,6 +339,23 @@ void PluginPage::apply(Row& row, const std::string& value, bool announce) {
     if (announce) LOG_INFO(log_, "setting %s = %s", row.field->key.c_str(), value.c_str());
     page_.on_change(row.field->key, value);
     if (on_update) on_update(row.field->key);
+}
+
+bool PluginPage::set_active(const std::string& key, bool on, const std::string& why) {
+    for (auto& r : rows_) {
+        if (r.field->key != key || r.id < 0) continue;
+        view_.set_greyed(r.control, !on);
+        const std::string& base = r.field->description;
+        view_.set_description(r.id, widen(on || why.empty() ? base : base.empty() ? why : base + ". " + why));
+        return true;
+    }
+    return false;
+}
+
+bool PluginPage::show_field(const std::string& key, bool shown) {
+    for (auto& r : rows_)
+        if (r.field->key == key && r.id >= 0) return view_.show_row(r.id, shown), true;
+    return false;
 }
 
 bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices,

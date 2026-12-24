@@ -174,6 +174,20 @@ void Page::show_row(RowId row, bool shown) {
     arrange();
 }
 
+void Page::set_greyed(HWND control, bool greyed) {
+    Control* c = find(control);
+    if (!c || c->greyed == greyed) return;
+    c->greyed = greyed;
+    if (c->kind == "edit" || c->kind == "number") {
+        SendMessageW(control, EM_SETREADONLY, greyed, 0);
+        LONG style = GetWindowLongW(control, GWL_STYLE);
+        SetWindowLongW(control, GWL_STYLE, greyed ? style & ~WS_TABSTOP : style | WS_TABSTOP);
+    } else {
+        EnableWindow(control, !greyed);
+    }
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);  // its label and unit too
+}
+
 void Page::to_left(HWND control) {
     if (Control* c = find(control)) c->left = true;
 }
@@ -1341,7 +1355,7 @@ std::vector<std::string> Page::describe() const {
         std::string line = r.parent >= 0 ? "  " : "";
         if (!groups_[r.group].heading.empty()) line += narrow(groups_[r.group].heading) + " › ";
         line += narrow(text_of(r.label)) + ":";
-        for (auto& c : r.controls) line += " " + c.kind;
+        for (auto& c : r.controls) line += " " + c.kind + (c.greyed ? "(greyed)" : "");
         out.push_back(line);
     }
     return out;
@@ -1509,8 +1523,9 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& r : rows_) {
             muted |= h == r.description;
             bare |= (h == r.label || h == r.description) && groups_[r.group].bare;
-            for (auto& c : r.controls)  // a greyed-out slider: its label and value too
-                if (c.kind == "slider" && !IsWindowEnabled(c.wnd)) muted |= h == r.label || h == c.value;
+            // A row whose control is greyed out (it does nothing now): its label, value and unit too.
+            if (std::any_of(r.controls.begin(), r.controls.end(), [](const Control& c) { return c.greyed; }))
+                for (auto& c : r.controls) muted |= h == r.label || h == c.wnd || h == c.value;
         }
         if (h && (h == info_title_wnd_ || h == info_line_wnd_ || h == info_details_wnd_)) {  // on the bar's ground
             COLORREF fill = info_fill();
@@ -1523,8 +1538,10 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             SetBkColor(dc, fill);
             return (LRESULT)info_brush_;
         }
-        if (Control* c = find(h); c && c->kind == "area") {  // a read-only text box: still a field
-            SetTextColor(dc, palette_.text);
+        if (Control* c = find(h);
+            c && (c->kind == "area" || ((c->kind == "edit" || c->kind == "number") && c->greyed))) {
+            // A read-only text box, or a greyed-out one: still a field, its text grey when greyed out.
+            SetTextColor(dc, c->kind == "area" ? palette_.text : palette_.muted);
             SetBkColor(dc, palette_.field);
             return (LRESULT)field_;
         }
@@ -1967,6 +1984,7 @@ LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {
     FillRect(dc, &rc, surface_);
     bool on = SendMessageW(draw.hdr.hwndFrom, BM_GETCHECK, 0, 0) == BST_CHECKED;
     bool hot = draw.uItemState & CDIS_HOT;
+    const bool enabled = IsWindowEnabled(draw.hdr.hwndFrom);
     // The switch: 40 x 20 at the right; "On"/"Off" before it.
     int sw = px(40), sh = px(20);
     Gdiplus::RectF track((float)(rc.right - sw - px(2)), (float)((rc.top + rc.bottom - sh) / 2), (float)sw, (float)sh);
@@ -1978,9 +1996,9 @@ LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {
     float kx = on ? track.X + track.Width - sh / 2.f - knob / 2 : track.X + sh / 2.f - knob / 2;
     float ky = track.Y + (sh - knob) / 2;
     if (on) {
-        Gdiplus::SolidBrush fill(gp(palette_.accent));
+        Gdiplus::SolidBrush fill(gp(enabled ? palette_.accent : palette_.muted));  // greyed out: no accent
         g.FillPath(&fill, &path);
-        Gdiplus::SolidBrush dot(gp(palette_.accent_text));
+        Gdiplus::SolidBrush dot(gp(enabled ? palette_.accent_text : palette_.field));
         g.FillEllipse(&dot, kx, ky, knob, knob);
     } else {
         Gdiplus::Pen edge(gp(palette_.muted), (float)px(1));
@@ -1997,7 +2015,7 @@ LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {
     }
     RECT tr = {rc.left, rc.top, (LONG)track.X - px(12), rc.bottom};
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, palette_.text);
+    SetTextColor(dc, enabled ? palette_.text : palette_.muted);
     HGDIOBJ old = SelectObject(dc, fonts_.text);
     DrawTextW(dc, on ? L"On" : L"Off", -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
     SelectObject(dc, old);
