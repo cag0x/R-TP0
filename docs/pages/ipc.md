@@ -11,11 +11,13 @@ build/r-tp0.exe --send ping            # ok pong
 build/r-tp0.exe --send "text Hello"    # the words are joined by one space; quotes keep the rest as it is
 ```
 
-`--send` connects to the running app, sends the command and prints the reply. It must be the first argument (or
-come right after `--ipc-port <n>`); everything after it is the command. A reply starts with `ok` or `err <why>`, and
-the exit code says which: 0 `ok`, 1 `err`, 2 no app runs. The app is single-instance: a second copy finds the port
-taken, has the running one show its settings window (`settings show`) and exits with code 3. `--version`, as the
-first argument, prints `R-TP0 <version>` without starting the app.
+`--send` connects to the running app, sends the command and prints the reply. It must be the first argument (or come
+right after `--ipc-port <n>`); everything after it is the command. A reply starts with `ok` or `err <why>`, and the
+exit code says which: 0 `ok`, 1 `err`, 2 no app runs. The app is single-instance: a second copy finds the port taken,
+has the running one show its settings window (`settings show`) and exits with code 3. If the port is taken by
+something else (R-TP0 of another Windows user signed in, whose token it lacks, or a program that never answers within
+20 s), it says so in a message box and exits with code 4. `--version`, as the first argument, prints `R-TP0 <version>`
+without starting the app.
 
 **Several copies.** `--ipc-port <n>` runs a copy on another port, beside the one on 47800, and
 `--ipc-port <n> --send <command>` talks to it: one copy per port. Off the default port the app registers no global

@@ -2473,12 +2473,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     auto serve_results = [](uintptr_t socket, const std::string& command) { g_streams->serve(socket, command); };
     register_commands(hwnd);
     g_commands.reached(rty::app::commands::Stage::Window);
-    if (!ipc_serve(hwnd, g_log, serve_results)) {  // port taken: another instance is already running
+    if (!ipc_serve(hwnd, g_log, serve_results)) {  // port taken: most often another instance is already running
         // Starting it again must not look like nothing happened: the running copy shows its settings window.
         AllowSetForegroundWindow(ASFW_ANY);  // we were just started, so we may hand the foreground on
         std::string reply;
-        ipc_send("settings show", reply);
-        return 3;
+        // A time limit: a program that holds the port but never answers mustn't keep this one waiting (issue #216)
+        bool sent = ipc_send("settings show", reply, 20000);
+        if (sent && (reply.rfind("ok", 0) == 0 || reply == "err still starting")) return 3;
+        // Not ours: the port is shared by every Windows user signed in, or another program holds it. The log isn't
+        // open yet (it's this user's running copy's), so the box is all that tells why.
+        bool other_user = sent && reply == "err bad token";
+        std::wstring port = std::to_wstring(ipc_port());
+        MessageBoxW(nullptr,
+                    rty::lang::text(other_user ? "startup.other_user" : "startup.port_taken", {{"port", port}}).c_str(),
+                    L"R-TP0", MB_ICONWARNING | MB_SETFOREGROUND);
+        return 4;
     }
 
     // Only now, as the single running instance: opening the run log wipes the previous run's.
