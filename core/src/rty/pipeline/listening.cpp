@@ -74,7 +74,7 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
         num("cell_ms", "Step length", d.cell_ms, 5, 100, "ms", clips, "The time each step of finding speech covers"),
         num("reference_cells", "Steps that set the background", d.reference_cells, 1, 200, "", "Loudness (CFAR)",
             "How many steps on each side are measured for the background level"),
-        num("guard_cells", "Steps left out around it", d.guard_cells, 0, 50, "", "Loudness (CFAR)",
+        num("guard_cells", "Steps left out", d.guard_cells, 0, 50, "", "Loudness (CFAR)",
             "Steps right beside the one being judged, which don't count toward the background level"),
         num("pfa_exponent", "How rarely noise passes as speech", d.pfa_exponent, 1, 12, "", "Loudness (CFAR)",
             "Higher lets less noise through as speech, but may miss quiet voices"),
