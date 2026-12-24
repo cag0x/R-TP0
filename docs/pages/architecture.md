@@ -17,9 +17,10 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
   colors, hotkeys and model downloads; also rty::outputs::SubtitleText, the subtitle's text rules, so output plugins
   can show what the subtitle shows.
 - **rty_host** (`core/src/rty/plugins`, `core/src/rty/pipeline`) loads plugins and keeps their settings, and runs
-  audio through the detector and an engine: the Listening settings and the offline runner. The graphs' drawing
-  (`core/src/rty/graphs`) is here too: rty::graphs::draw() turns data into a list of lines, areas and texts, without a
-  window. Nothing shows it yet.
+  audio through the detector and an engine: the Listening settings and the offline runner. The graphs
+  (`core/src/rty/graphs`) are here too, without a window: rty::graphs::Store keeps what is plotted, from the audio thread
+  and under one memory limit for all, and rty::graphs::draw() turns it into a list of lines, areas and texts. Nothing
+  shows it yet.
 - **The plugin API** is three headers: `plugins/plugin_api.h`, `models/engine.h` and `outputs/output.h`. A plugin
   includes only the first; see the @ref plugin_reference "plugin reference".
 - **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC

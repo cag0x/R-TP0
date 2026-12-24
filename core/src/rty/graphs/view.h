@@ -28,7 +28,7 @@ struct Gap {
 /// exist, so that the line runs to the edges.
 struct View {
     std::vector<Point> points;  ///< the values, at most the picture's width + 2
-    std::vector<Gap> gaps;      ///< the gaps, at most as many; short ones in one column are put together
+    std::vector<Gap> gaps;      ///< the gaps, at most twice as many; short ones in one column are put together
 };
 
 /// @}
