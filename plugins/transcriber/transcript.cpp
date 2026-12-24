@@ -250,8 +250,8 @@ std::string srt(const std::vector<Cue>& cues) {
 std::string vtt(const std::vector<Cue>& cues) {
     std::string out = "WEBVTT\n\n";
     for (auto& c : cues) {
-        std::string t = c.text;
-        for (size_t at; (at = t.find("-->")) != std::string::npos;) t.replace(at, 3, "->");  // ends a cue's timing
+        std::string t;  // < starts a tag and & a reference (#227); > escaped, "-->" can't end the cue's timing
+        for (char ch : c.text) t += ch == '&' ? "&amp;" : ch == '<' ? "&lt;" : ch == '>' ? "&gt;" : std::string(1, ch);
         out += timestamp(c.start_ms, '.') + " --> " + timestamp(c.end_ms, '.') + "\n" + t + "\n\n";
     }
     return out;
