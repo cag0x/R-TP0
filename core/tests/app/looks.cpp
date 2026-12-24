@@ -94,6 +94,10 @@ RTY_APP_TEST(test_subtitle_style) {
     EXPECT("ok", "text héllo wörld, 你好");
     EXPECT_HAS("text=héllo wörld, 你好", "state");  // UTF-8 round-trips
     int h1 = box_height();
+    // At the default font: on CI's small screen the box stops at the space below it, too small at font 40
+    EXPECT("ok", "text first paragraph\\nsecond paragraph");
+    TEST_ASSERT_GREATER_THAN_MESSAGE(h1, box_height(), "a second paragraph grows the box");
+    EXPECT("ok", "text héllo wörld, 你好");
     EXPECT("ok font_size=28", "get font_size");
     EXPECT("ok font_size=40", "set font_size 40");
     EXPECT("err font_size must be 8-144", "set font_size 999");
@@ -104,8 +108,6 @@ RTY_APP_TEST(test_subtitle_style) {
     EXPECT("ok paragraph_spacing=30", "set paragraph_spacing 30");
     int h2 = box_height();
     TEST_ASSERT_GREATER_THAN_MESSAGE(h1, h2, "a bigger font grows the box");
-    EXPECT("ok", "text first paragraph\\nsecond paragraph");
-    TEST_ASSERT_GREATER_THAN_MESSAGE(h2, box_height(), "a second paragraph grows the box");
     EXPECT("ok settings=visible", "settings");
     EXPECT("ok page=subtitles", "settings-page subtitles");
     EXPECT("err unknown page: foo", "settings-page foo");

@@ -1,4 +1,5 @@
 // Unit test for the subtitle text rules and the output router.
+#include <algorithm>
 #include "rty/outputs/on_screen.h"
 #include "rty/outputs/router.h"
 #include "rty_test.h"
@@ -164,53 +165,33 @@ static void test_linger() {
     ASSERT_STR("Stays.", shown);  // linger 0: never times out
 }
 
-static Result heard(const std::string& text, int64_t start_ms, int64_t end_ms) {
-    Result r = res(RESULT_FINAL, text);
-    r.start_ms = start_ms;
-    r.end_ms = end_ms;
+// Issue #278: the curve from certainty to extra time, and how words are counted.
+static void test_extra_time_and_words() {
+    TEST_ASSERT_EQUAL_DOUBLE(1, outputs::unsure_stretch(1, 0.5, 8));
+    TEST_ASSERT_EQUAL_DOUBLE(3, outputs::unsure_stretch(0, 0.5, 8));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 2, outputs::unsure_stretch(0.5, 0.5, 8));
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 1.21, outputs::unsure_stretch(0.75, 0.5, 8));  // the table on #278
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 1.5, outputs::unsure_stretch(0.75, 0.5, 0));   // a straight line
+    TEST_ASSERT_EQUAL_DOUBLE(3, outputs::unsure_stretch(-2, 0.5, 8));              // brought within
+    TEST_ASSERT_EQUAL_DOUBLE(3, outputs::count_words("Hello there,  world."));
+    TEST_ASSERT_EQUAL_DOUBLE(
+        2, outputs::count_words("\xD0\xBA\xD0\xBD\xD0\xB8\xD0\xB3\xD0\xB0 \xD0\xBD\xD0\xB0"));  // книга на
+    TEST_ASSERT_EQUAL_DOUBLE(
+        2, outputs::count_words("\xE3\x81\x93\xE3\x82\x8C\xE3\x81\xAF\xE6\x9C\xAC\xE3\x80\x82"));  // これは本。
+    TEST_ASSERT_EQUAL_DOUBLE(0, outputs::count_words(" "));
+}
+
+static Result sure_as(const std::string& text, float confidence, uint32_t flags = RESULT_FINAL) {
+    Result r = res(flags, text);
+    r.confidence = confidence;
     return r;
 }
-// How much audio each sentence came from: overlap counts once, a sentence over several clips adds them up.
-static void test_heard_time() {
-    outputs::SubtitleText t(3);
-    TEST_ASSERT_EQUAL(-1, t.oldest_heard_ms());
-    t.apply(heard("A long talk", 10000, 15500));
-    t.apply(heard("that goes on.", 15000, 20000));  // starts with the last 500 ms of the clip before
-    TEST_ASSERT_EQUAL(10000, t.oldest_heard_ms());
-    t.apply(heard("Short. Two.", 21000, 23000));  // two sentences of one clip: its length each
-    t.drop_oldest();
-    TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());
-    t.drop_oldest();
-    TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());
-    t.drop_oldest();
-    t.apply(heard("Again.", 500, 4500));  // listening started again: the stream's times start over
-    TEST_ASSERT_EQUAL(4000, t.oldest_heard_ms());
-    t.drop_oldest();
-    t.apply(res(RESULT_CLEAR, ""));
-    t.apply(heard("One long clip.", 500, 30000));
-    t.drop_oldest();
-    t.apply(heard("Again.", 1000, 6000));  // started again, and later in the stream than the last clip did
-    TEST_ASSERT_EQUAL(5000, t.oldest_heard_ms());
-    t.drop_oldest();
-    t.apply(heard("Next.", 8000, 20000));
-    TEST_ASSERT_EQUAL(12000, t.oldest_heard_ms());
-    t.drop_oldest();
-    t.apply(res(RESULT_FINAL, "By a script."));  // no times
-    TEST_ASSERT_EQUAL(-1, t.oldest_heard_ms());
-    t.drop_oldest();
-    for (int s = 5; s <= 8; ++s) t.apply(heard("on", s * 1000, s * 1000 + 30000));  // a 30 s window, moved by 1 s
-    TEST_ASSERT_EQUAL(30000 + 3 * 1000, t.oldest_heard_ms());
-    t.apply(res(RESULT_CLEAR, ""));
-    Result partial = heard("still", 38000, 40000);
-    partial.flags = RESULT_PARTIAL;
-    t.apply(partial);
-    TEST_ASSERT_EQUAL(2000, t.oldest_heard_ms());  // only a line being heard
-}
-// LINGER_BY_SPEECH: a sentence stays for a share of the time it was heard, within limits; each one for its own.
-static void test_stays_for_its_share() {
+// Issue #278: by reading speed each sentence stays for its words, longer if unsure; one after the other, and not while
+// it is still being said.
+static void test_stays_by_reading_speed() {
     render::Style style;
-    style.sentences = 2;
-    style.linger_ms = render::LINGER_BY_SPEECH;
+    style.sentences = render::SENTENCES_FIT;
+    style.linger_ms = -300;  // fast: 200 ms a word
     int64_t now = 0;
     std::string shown;
     outputs::OnScreenOutput screen([&](const std::string& s, size_t) { shown = s; }, [](bool) {}, style,
@@ -223,26 +204,39 @@ static void test_stays_for_its_share() {
         screen.tick();
         ASSERT_STR(after, shown);
     };
-    screen.on_result(heard("Ten seconds.", 0, 10000));
-    gone_at(5000, "Ten seconds.", "");
-    now = 10000;
-    screen.on_result(heard("Eight seconds.", 20000, 28000));
-    screen.on_result(heard("Six seconds.", 30000, 36000));
-    gone_at(14000, "Eight seconds.\nSix seconds.", "Six seconds.");
-    gone_at(17000, "Six seconds.", "");
-    now = 20000;
-    screen.on_result(heard("Yes.", 40000, 41000));
-    gone_at(20000 + outputs::LINGER_SHORTEST_MS, "Yes.", "");
-    now = 30000;
-    screen.on_result(heard("A minute.", 50000, 110000));
-    gone_at(30000 + outputs::LINGER_LONGEST_MS, "A minute.", "");
-    now = 50000;
-    screen.on_result(res(RESULT_FINAL, "By a script."));
-    gone_at(50000 + outputs::LINGER_UNKNOWN_MS, "By a script.", "");
+    const std::string ten = "One two three four five six seven eight nine ten.";
+    screen.tick();
+    screen.on_result(sure_as(ten, 1));
+    for (now = 0; now < 1900; now += 700) screen.tick();  // ticks come unevenly: the time runs steadily
+    gone_at(2000, ten, "");
+    screen.on_result(sure_as(ten, 0));  // not sure at all: 3 times as long
+    gone_at(2000 + 6000, ten, "");
+    screen.on_result(sure_as("Yes.", 1));
+    gone_at(8000 + outputs::READING_SHORTEST_MS, "Yes.", "");
+    screen.on_result(sure_as(ten + " " + ten, 1));  // two sentences: the second waits for the first
+    gone_at(9500 + 2000, ten + "\n" + ten, ten);
+    gone_at(11500 + 2000, ten, "");
+    screen.on_result(sure_as("Being said one two three four five six seven eight nine", 1));  // no end yet
+    screen.on_result(sure_as("still", 1, RESULT_PARTIAL));
     now = 60000;
-    style.linger_percent = 100;
-    screen.on_result(heard("Four seconds.", 120000, 124000));
-    gone_at(64000, "Four seconds.", "");
+    screen.tick();
+    ASSERT_STR("Being said one two three four five six seven eight nine still", shown);  // doesn't run down
+    screen.on_result(sure_as("ten.", 1));                                                // the end: 12 words now
+    gone_at(60000 + 2400, "Being said one two three four five six seven eight nine ten.", "");
+    screen.on_result(sure_as("No end and nobody talks", 1));  // an open sentence runs down once nobody talks
+    gone_at(62400 + outputs::READING_SHORTEST_MS, "No end and nobody talks", "");
+    screen.on_result(sure_as(ten, 1));
+    screen.on_result(sure_as("someone talks", 1, RESULT_PARTIAL));  // an ended sentence goes while someone talks
+    gone_at(63900 + 2000, ten + "\nsomeone talks", "someone talks");
+    outputs::SubtitleText t(0);
+    for (int i = 0; i < 8; ++i) t.apply(sure_as(ten + " " + ten, 1));
+    const std::string all = t.text();
+    TEST_ASSERT_EQUAL(16, std::count(all.begin(), all.end(), '\n') + 1);  // 0: no limit
+    std::string long_one;
+    for (int i = 0; i < 150; ++i) long_one += "word ";
+    outputs::SubtitleText one(0);
+    one.apply(sure_as(long_one + "end.", 1));
+    TEST_ASSERT_EQUAL(outputs::READING_LONGEST_MS, one.oldest_reading_ms(300, 0.5, 8));  // 151 words: at most 20 s
 }
 
 struct FakeOutput : outputs::Output {
@@ -320,6 +314,6 @@ static void test_proxy_and_observe() {
 RTY_TESTS(RUN_TEST(test_partial_shows_and_replaces); RUN_TEST(test_partial_after_open_sentence);
           RUN_TEST(test_open_sentence_continued); RUN_TEST(test_long_partial_keeps_the_newest); RUN_TEST(test_unsure);
           RUN_TEST(test_settled_part); RUN_TEST(test_stays_while_someone_talks); RUN_TEST(test_sentence_ends);
-          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_heard_time);
-          RUN_TEST(test_stays_for_its_share); RUN_TEST(test_router); RUN_TEST(test_warns_only_on_failure);
+          RUN_TEST(test_paragraphs_drop_and_clear); RUN_TEST(test_linger); RUN_TEST(test_extra_time_and_words);
+          RUN_TEST(test_stays_by_reading_speed); RUN_TEST(test_router); RUN_TEST(test_warns_only_on_failure);
           RUN_TEST(test_proxy_and_observe);)

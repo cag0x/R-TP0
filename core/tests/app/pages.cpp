@@ -43,13 +43,18 @@ RTY_APP_TEST(test_subtitles_page) {
     EXPECT("err can't set control linger_ms to 4000", "settings-control linger_ms 4000");  // not a step...
     EXPECT("ok linger_ms=4000", "set linger_ms 4000");                                     // ...but set by hand,
     EXPECT("ok linger_ms=4000", "settings-control linger_ms");                             // it's offered too
-    TEST_ASSERT_TRUE(send("page subtitles").find("Share of the speaking time") == std::string::npos);
-    EXPECT("ok linger_ms=-1", "settings-control linger_ms -1");  // "Longer for longer lines"
-    EXPECT_HAS("  Timing › Share of the speaking time: slider", "page subtitles");
-    EXPECT("ok linger_percent=80", "settings-control linger_percent 82");  // in steps of 5
+    // Issue #278: "Unsure words stay longer" only with a reading speed, under the advanced settings
+    EXPECT("ok advanced=on", "advanced subtitles on");
+    TEST_ASSERT_TRUE(send("page subtitles").find("Middle point") == std::string::npos);
+    EXPECT("ok linger_ms=-225", "settings-control linger_ms -225");  // "Normal reading (225 words a minute)"
+    EXPECT_HAS("Unsure words stay longer › Middle point: slider", "page subtitles");
+    EXPECT("ok unsure_middle=40", "settings-control unsure_middle 42");  // in steps of 5
+    EXPECT("ok unsure_steepness=0", "settings-control unsure_steepness 0");
     EXPECT("ok linger_ms=3000", "settings-control linger_ms 3000");
-    TEST_ASSERT_TRUE(send("page subtitles").find("Share of the speaking time") == std::string::npos);
-    EXPECT("ok linger_percent=80", "get linger_percent");  // kept for when it's picked again
+    TEST_ASSERT_TRUE(send("page subtitles").find("Middle point") == std::string::npos);
+    EXPECT("ok unsure_middle=40", "get unsure_middle");  // kept for when a reading speed is picked again
+    EXPECT("ok advanced=off", "advanced subtitles off");
+    EXPECT("ok sentences=0", "settings-control sentences 0");  // "As many as fit"
     EXPECT("ok sentences=3", "settings-control sentences 3");
     EXPECT("err can't set control sentences to 7", "settings-control sentences 7");  // 1-5 on the page
     EXPECT("ok text_border=true", "settings-control text_border true");

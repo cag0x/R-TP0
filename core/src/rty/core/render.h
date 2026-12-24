@@ -13,7 +13,9 @@ namespace rty::render {
 /// @addtogroup core_render
 /// @{
 
-constexpr int LINGER_BY_SPEECH = -1;  ///< Style::linger_ms: the time follows how long the sentence was heard
+/// Style::linger_ms below this: the time follows reading speed, -linger_ms words a minute (issue #278).
+constexpr int LINGER_READING = -100;
+constexpr int SENTENCES_FIT = 0;  ///< Style::sentences: as many as fit in the height draw() gets
 
 /// How the subtitle looks; the Settings page's [style].
 struct Style {
@@ -21,9 +23,10 @@ struct Style {
     int font_size = 28;               ///< points
     int line_spacing = 100;           ///< percent of the font's line height
     int paragraph_spacing = 12;       ///< extra pixels between paragraphs
-    int sentences = 2;                ///< newest whole sentences kept on screen
-    int linger_ms = 3000;     ///< with no new text, the oldest sentence goes after this; 0: never; LINGER_BY_SPEECH
-    int linger_percent = 50;  ///< with LINGER_BY_SPEECH: the share of the time the sentence was heard
+    int sentences = SENTENCES_FIT;    ///< newest whole sentences kept on screen, or SENTENCES_FIT
+    int linger_ms = -225;      ///< with no new text, the oldest sentence goes after this; 0: never; or LINGER_READING
+    int unsure_middle = 50;    ///< reading speed: certainty in % where the extra time for unsure words turns
+    int unsure_steepness = 8;  ///< reading speed: how suddenly it turns there; 0: a straight line
     color::Rgba text_color{255, 255, 255, 255};   ///< the text's color
     color::Rgba background_color{0, 0, 0, 200};   ///< the box's color, behind the text
     bool text_border = false;                     ///< an outline around the letters
@@ -47,9 +50,10 @@ inline const IntField INT_FIELDS[] = {
     {"font_size", &Style::font_size, 8, 144},
     {"line_spacing", &Style::line_spacing, 50, 300},
     {"paragraph_spacing", &Style::paragraph_spacing, 0, 200},
-    {"sentences", &Style::sentences, 1, 10},
-    {"linger_ms", &Style::linger_ms, LINGER_BY_SPEECH, 60000},
-    {"linger_percent", &Style::linger_percent, 25, 200},
+    {"sentences", &Style::sentences, SENTENCES_FIT, 10},
+    {"linger_ms", &Style::linger_ms, -300, 60000},  // -300 to -101: reading speed; -100 to -1 aren't used
+    {"unsure_middle", &Style::unsure_middle, 10, 90},
+    {"unsure_steepness", &Style::unsure_steepness, 0, 20},
     {"text_border_width", &Style::text_border_width, 1, 10},  // PADDING leaves room for 10
     {"background_border_width", &Style::background_border_width, 1, 10},
 };
@@ -111,8 +115,10 @@ color::Rgba provisional_color(const Style& style);
 /// @param width The box's width in pixels.
 /// @param style How it looks.
 /// @param settled How many of its characters can't change any more; the words after them get provisional_color().
+/// @param max_height The most pixels the box may take: the oldest lines go first; 0: no limit. One line always shows.
 /// @return The box; an empty Image if the bitmap can't be made.
-Image draw(const std::wstring& text, int width, const Style& style, size_t settled = std::wstring::npos);
+Image draw(const std::wstring& text, int width, const Style& style, size_t settled = std::wstring::npos,
+           int max_height = 0);
 
 /// The subtitle box's corners, in pixels at 100 % (#54 SPEC: 6 px on the subtitle and in the preview).
 constexpr int BOX_RADIUS = 6;

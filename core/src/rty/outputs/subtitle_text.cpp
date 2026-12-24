@@ -3,6 +3,7 @@
 /// @ingroup core_text
 #include "rty/outputs/subtitle_text.h"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace rty::outputs {
@@ -36,11 +37,35 @@ static std::vector<std::pair<std::string, bool>> split_sentences(const std::stri
     return out;
 }
 
-int64_t SubtitleText::new_audio(const Result& r) {
-    if (r.end_ms <= r.start_ms) return -1;
-    // Each clip of a stream ends later than the one before: if not, listening started again with a new stream.
-    if (r.start_ms < last_start_ms_ || r.end_ms <= heard_until_ms_) last_start_ms_ = heard_until_ms_ = 0;
-    return std::max<int64_t>(0, r.end_ms - std::max(r.start_ms, heard_until_ms_));
+double unsure_stretch(double certainty, double middle, double steepness) {
+    const double c = std::clamp(certainty, 0.0, 1.0);
+    if (steepness <= 0) return 1 + 2 * (1 - c);
+    auto s = [&](double x) { return 1 / (1 + std::exp(steepness * (x - middle))); };
+    return 1 + 2 * (s(c) - s(1)) / (s(0) - s(1));
+}
+
+double count_words(const std::string& text) {
+    double n = 0;
+    bool in_word = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const unsigned char b = (unsigned char)text[i];
+        if (b == ' ' || b == '\n' || b == '\t') {
+            in_word = false;
+            continue;
+        }
+        // U+3000 to U+9FFF are 3 bytes, E3 80 80 to E9 BF BF: CJK stops and commas (E3 80 xx) end a word, and every
+        // kana or CJK letter after them is half a word
+        if (b >= 0xE3 && b <= 0xE9 && i + 2 < text.size()) {
+            if (b > 0xE3 || (unsigned char)text[i + 1] >= 0x81) n += 0.5;
+            in_word = false;
+            i += 2;
+            continue;
+        }
+        if ((b & 0xC0) == 0x80) continue;  // the rest of a letter
+        if (!in_word) n += 1;
+        in_word = true;
+    }
+    return n;
 }
 
 bool SubtitleText::apply(const Result& r) {
@@ -50,7 +75,6 @@ bool SubtitleText::apply(const Result& r) {
         sentences_.clear();
         partial_.clear();
         paragraph_pending_ = false;
-        last_start_ms_ = heard_until_ms_ = 0;  // a device that came back starts a new stream
     }
     if (r.flags & RESULT_NEW_PARAGRAPH) {
         paragraph_pending_ = !sentences_.empty();
@@ -58,27 +82,30 @@ bool SubtitleText::apply(const Result& r) {
     }
     if (r.flags & RESULT_PARTIAL) {
         partial_ = r.text;
-        partial_heard_ms_ = new_audio(r);
-    } else if (!r.text.empty()) {  // final, or no flag: settled
-        const int64_t heard = new_audio(r);
-        if (heard >= 0) {
-            last_start_ms_ = r.start_ms;
-            heard_until_ms_ = std::max(heard_until_ms_, r.end_ms);
-        }
+    } else if (!r.text.empty()) {                                           // final, or no flag: settled
+        const double sure = r.confidence < 0 ? 1.0 : (double)r.confidence;  // unknown (IPC `result`): as sure
         for (auto& [piece, ended] : split_sentences(r.text)) {
             if (!sentences_.empty() && sentences_.back().open && !paragraph_pending_) {
                 sentences_.back().text += " " + piece;
                 sentences_.back().open = !ended;
-                if (heard >= 0) sentences_.back().heard_ms = std::max<int64_t>(0, sentences_.back().heard_ms) + heard;
+                sentences_.back().parts.push_back({count_words(piece), sure});
             } else {
-                sentences_.push_back({piece, !ended, paragraph_pending_, heard});
+                sentences_.push_back({piece, !ended, paragraph_pending_, next_id_++, {{count_words(piece), sure}}});
                 paragraph_pending_ = false;
             }
         }
         partial_.clear();
-        while ((int)sentences_.size() > keep_) sentences_.erase(sentences_.begin());
+        while (keep_ > 0 && (int)sentences_.size() > keep_) sentences_.erase(sentences_.begin());
     }
     return text(&settled) != before || settled != settled_before;
+}
+
+int64_t SubtitleText::oldest_reading_ms(int wpm, double middle, double steepness) const {
+    if (sentences_.empty() || wpm <= 0) return 0;
+    double ms = 0;
+    for (auto& [words, sure] : sentences_.front().parts)
+        ms += words * 60000.0 / wpm * unsure_stretch(sure, middle, steepness);
+    return std::clamp<int64_t>((int64_t)ms, READING_SHORTEST_MS, READING_LONGEST_MS);
 }
 
 bool SubtitleText::drop_oldest() {
@@ -106,7 +133,8 @@ std::string SubtitleText::text(size_t* settled) const {
     std::string out;
     size_t sure = 0;
     // Every sentence on its own line(s) (user): a new one never re-wraps the lines above it.
-    for (size_t i = lines.size() > (size_t)keep_ ? lines.size() - (size_t)keep_ : 0; i < lines.size(); ++i) {
+    for (size_t i = keep_ > 0 && lines.size() > (size_t)keep_ ? lines.size() - (size_t)keep_ : 0; i < lines.size();
+         ++i) {
         if (!out.empty()) out += "\n";
         if (lines[i].second) sure = out.size() + lines[i].second;
         out += lines[i].first;

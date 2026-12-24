@@ -1005,8 +1005,10 @@ static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, 
     refresh_pill(subtitle);
 }
 
+static rty::place::Screen monitor_of(const RECT& r);
+
 /// Redraws the subtitle with per-pixel transparency. The box height fits the text and grows downward: the top edge
-/// stays put.
+/// stays put. It takes at most 40% of its screen's height, and doesn't reach below it (issue #278).
 /// @param hwnd The subtitle window.
 static void relayout(HWND hwnd) {
     RECT r;
@@ -1022,7 +1024,10 @@ static void relayout(HWND hwnd) {
         style.background_border_color = {(uint8_t)(argb >> 16), (uint8_t)(argb >> 8), (uint8_t)argb, 255};
         style.background_border_width = std::max(style.background_border_width, 3);
     }
-    rty::render::Image image = rty::render::draw(text, r.right - r.left, style, hint ? text.size() : g_settled);
+    const rty::place::Rect work = monitor_of(r).work;
+    const int max_h = std::min(work.height() * 2 / 5, (int)(work.bottom - r.top));
+    rty::render::Image image =
+        rty::render::draw(text, r.right - r.left, style, hint ? text.size() : g_settled, std::max(max_h, 1));
     if (!image.bitmap) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
@@ -1287,23 +1292,24 @@ static void move_step(HWND hwnd, RECT& r, POINT cursor, bool free) {
 /// A default that changed: the app saves every setting at its first start, so people who never touched it have the old
 /// one in their settings.
 struct MovedDefault {
-    const char* key;   ///< in [listening]
+    const char* key;   ///< in the section
     const char* from;  ///< the old default
     const char* to;    ///< the new one
 };
 /// Moves saved defaults to the new ones, once: a value set after that stays, also the old one.
-/// @param settings The settings, [listening].
+/// @param settings The settings.
+/// @param section Where they are, e.g. "listening"; the marker goes there too.
 /// @param marker The key that says it was done.
 /// @param moved The defaults.
-static void move_defaults(rty::settings::Store& settings, const char* marker,
+static void move_defaults(rty::settings::Store& settings, const char* section, const char* marker,
                           std::initializer_list<MovedDefault> moved) {
-    if (settings.has("listening", marker)) return;
+    if (settings.has(section, marker)) return;
     for (auto& m : moved)
-        if (settings.get("listening", m.key, "") == m.from) {
-            settings.set("listening", m.key, m.to);
+        if (settings.get(section, m.key, "") == m.from) {
+            settings.set(section, m.key, m.to);
             LOG_INFO(g_log, "the saved %s was moved from %s to %s", m.key, m.from, m.to);
         }
-    settings.set("listening", marker, "true");
+    settings.set(section, marker, "true");
 }
 
 /// Saves the subtitle's place to [subtitle] after a move or resize.
@@ -2681,7 +2687,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                     lang_why);
     rty::place::migrate(settings, rty::app::px(1000) / 1000.0, g_log);
     // Text appears while someone talks: longer clips, so that sentences stay whole (issue #16).
-    move_defaults(settings, "clips_moved", {{"post_ms", "500", "1000"}, {"max_ms", "5000", "25000"}});
+    move_defaults(settings, "listening", "clips_moved", {{"post_ms", "500", "1000"}, {"max_ms", "5000", "25000"}});
+    // Issue #278: reading speed; "by how long it was heard" (-1) is gone (user)
+    move_defaults(settings, "style", "reading_moved",
+                  {{"linger_ms", "3000", "-225"}, {"linger_ms", "-1", "-225"}, {"sentences", "2", "0"}});
     // First start: a new user must learn how to reach the settings (issue #68); on the pill once the window is up.
     std::string start_hint = first_start
                                  ? "R-TP0 is running. Press " +
@@ -2818,11 +2827,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     // Plugins: shipped ones next to the .exe, then the user's in %LOCALAPPDATA%\R-TP0\plugins. `--plugin-dir <dir>`
     // replaces both.
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
-    // shortcut: with LINGER_BY_SPEECH plugins get a fixed time; give them the share in the next plugin ABI (#132).
+    // shortcut: with a reading speed plugins get a fixed time, and a count for "as many as fit"; give them both in the
+    // next plugin ABI (#132).
     plugins.subtitle = [] {
-        bool by_speech = g_style.linger_ms == rty::render::LINGER_BY_SPEECH;
-        return rty::plugins::Subtitle{g_style.sentences,
-                                      by_speech ? rty::outputs::LINGER_UNKNOWN_MS : g_style.linger_ms};
+        return rty::plugins::Subtitle{
+            g_style.sentences == rty::render::SENTENCES_FIT ? rty::outputs::SENTENCES_FOR_PLUGINS : g_style.sentences,
+            g_style.linger_ms < rty::render::LINGER_READING ? rty::outputs::LINGER_FOR_PLUGINS_MS : g_style.linger_ms};
     };
     plugins.set_field = [hwnd](const std::string& plugin, const std::string& key, const std::string& value) {
         PostMessageW(hwnd, WM_PLUGIN_FIELD, 0, (LPARAM) new std::string(plugin + " " + key + " " + value));
