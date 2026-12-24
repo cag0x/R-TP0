@@ -4,6 +4,9 @@ detector measures (issue #193): the band 300-3400 Hz, 20 ms cells, 16 kHz.
     tools/signals.py levels <file.wav> [--csv <out.csv>]
     tools/signals.py cover <run.jsonl> --truth <truth.tsv>
     tools/signals.py trace <file.trace.json> [--truth <clean.wav | truth.tsv>]
+    tools/signals.py mix <speech.wav> <sound.wav> --snr <dB> -o <out.wav> [--pauses <talk s>,<pause s>] [--truth-out <tsv>]
+    tools/signals.py scale <file.wav> --loud <dBFS> -o <out.wav>
+    tools/signals.py compare <before.wav> <after.wav> [--truth <clean.wav | truth.tsv>]
 
 levels  the band's level per cell: loud parts (95th percentile), speech (the median of the cells within 25 dB of the
         loud parts), floor (5th percentile), the share of cells over -50 dBFS (the detector's default minimum), peak,
@@ -12,6 +15,15 @@ cover   how much of the speech r-tp0-bench's clips hold, per file and in all; fo
         clips per minute; the longest stretches of speech no clip holds
 trace   what the detector did (r-tp0-bench --trace): where it found speech, and where it missed speech of the truth,
         by how much the power stayed under the threshold, and the debug marks per track
+
+mix     speech with a sound behind it, the speech's loud cells <dB> over the sound's mean power, both in the band;
+        the sound runs on from the start (or --start) and repeats if it is shorter. With --pauses, the speech comes in
+        pieces with silence between them while the sound runs on, and --truth-out writes where the speech is
+scale   a file made louder or quieter, so that its loud parts lie at a level
+compare what lies between two files of the same sound, such as before and after a filter: the delay, the level
+        change in the speech and in the pauses (the speech: the cells of the first file within 25 dB of its loud
+        parts, or --truth's), per octave band, and how much of the second file is the first one (the signal to
+        difference ratio)
 
 truth.tsv, one line each: `<id> <TAB> <clean.wav>` (its speech: the cells within 25 dB of its loud parts) or
 `<id> <TAB> <from s> <TAB> <to s>` (several lines for several stretches). The id is the bench's (its --list).
@@ -103,6 +115,98 @@ def truth_mask(truth, id, n):
         m = speech_cells(levels(read(t)))
         return np.pad(m, (0, max(0, n - len(m))))[:n]
     return cells_of([(a * 1000, b * 1000) for a, b in t], n)
+
+
+def write(path, x, what):
+    """Writes 16 kHz float WAV, scaled down into -1..1 if needed (said, with by how much).
+    Returns the gain in dB: 0, or what it was turned down by."""
+    peak = float(np.max(np.abs(x))) if len(x) else 0
+    if peak > 1:
+        x = x / peak
+        print(f"{what}: turned down by {20 * np.log10(peak):.1f} dB, it would have clipped")
+    sf.write(path, x.astype(np.float32), RATE, subtype="FLOAT")
+    return -20 * np.log10(peak) if peak > 1 else 0.0
+
+
+def power(db):
+    """The mean power of cells in dB, as dB."""
+    return 10 * np.log10(np.mean(10 ** (db / 10))) if len(db) else float("nan")
+
+
+def cmd_mix(args):
+    x, y = read(args.speech), read(args.sound)
+    spans = [(0, len(x))]
+    if args.pauses:
+        talk, pause = (int(float(v) * RATE) for v in args.pauses.split(","))
+        parts = [x[i : i + talk] for i in range(0, len(x), talk)]
+        x = np.concatenate([np.concatenate([np.zeros(pause, np.float32), p]) for p in parts])
+        spans = [(k * (talk + pause) + pause, k * (talk + pause) + pause + len(p)) for k, p in enumerate(parts)]
+    q = levels(x)
+    speech = power(q[speech_cells(q)])
+    start = int(args.start * RATE) % max(1, len(y))
+    y = np.resize(np.roll(y, -start), len(x))
+    sound = power(levels(y))
+    gain = 10 ** ((speech - sound - args.snr) / 20)
+    down = write(args.out, x + gain * y, args.out)
+    print(
+        f"{args.out}: {len(x) / RATE:.1f} s; speech {speech + down:.1f} dBFS, the sound {speech + down - args.snr:.1f}"
+    )
+    if args.truth_out:
+        id = Path(args.out).stem
+        with open(args.truth_out, "a", encoding="utf-8") as f:
+            f.writelines(f"{id}\t{a / RATE:.3f}\t{b / RATE:.3f}\n" for a, b in spans)
+    return 0
+
+
+def cmd_scale(args):
+    x = read(args.file)
+    gain = 10 ** ((args.loud - np.percentile(levels(x), 95)) / 20)
+    down = write(args.out, x * gain, args.out)
+    print(f"{args.out}: {20 * np.log10(gain) + down:+.1f} dB, loud parts at {args.loud + down:.1f} dBFS")
+    return 0
+
+
+def delay(a, b, most):
+    """By how many samples b comes later than a (cross-correlation, at most `most` either way)."""
+    n = 1 << int(np.ceil(np.log2(len(a) + len(b))))
+    c = np.fft.irfft(np.fft.rfft(b, n) * np.conj(np.fft.rfft(a, n)), n)
+    c = np.concatenate([c[-most:], c[: most + 1]])
+    return int(np.argmax(c)) - most
+
+
+def cmd_compare(args):
+    a, b = read(args.before), read(args.after)
+    d = delay(a, b, min(RATE, len(a), len(b)) - 1)
+    if d > 0:
+        b = b[d:]
+    else:
+        a = a[-d:]
+    n = min(len(a), len(b))
+    a, b = a[:n], b[:n]
+    print(f"{args.after} against {args.before}: {n / RATE:.1f} s, later by {1000 * d / RATE:.1f} ms")
+    qa, qb = levels(a), levels(b)
+    sp = truth_mask(read_truth(args.truth), Path(args.before).stem, len(qa)) if args.truth else None
+    sp = speech_cells(qa) if sp is None else sp
+    change = [
+        f"{what} {power(qb[m]) - power(qa[m]):+.1f} dB" for what, m in (("speech", sp), ("pauses", ~sp)) if m.any()
+    ]
+    print(f"band level change: {', '.join(change)}, all {power(qb) - power(qa):+.1f} dB")
+    if sp.all() or not sp.any():
+        print("no pauses told apart from speech: give --truth (the first file is too noisy for the 25 dB rule)")
+    g = float(np.dot(a, b) / (np.dot(a, a) + 1e-20))  # the gain that leaves the least difference
+    diff = np.sum((b - g * a) ** 2) + 1e-20
+    print(f"signal to difference: {10 * np.log10(np.sum((g * a) ** 2) / diff + 1e-20):.1f} dB, at a gain of {g:.3f}")
+    fa, fb = np.abs(np.fft.rfft(a)) ** 2, np.abs(np.fft.rfft(b)) ** 2
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    bands = []
+    for mid in (63, 125, 250, 500, 1000, 2000, 4000, 8000):
+        m = (f >= mid / np.sqrt(2)) & (f < min(mid * np.sqrt(2), RATE / 2))
+        if m.any():
+            bands.append(
+                f"{mid if mid < 1000 else str(mid // 1000) + 'k'} {10 * np.log10((fb[m].sum() + 1e-20) / (fa[m].sum() + 1e-20)):+.1f}"
+            )
+    print("per octave (Hz dB):", ", ".join(bands))
+    return 0
 
 
 def cmd_levels(args):
@@ -263,6 +367,37 @@ def _self_test():
         import contextlib
         import io
 
+        noise = 0.05 * rng.standard_normal(3 * RATE).astype(np.float32)
+        sf.write(d / "noise.wav", noise, RATE)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["mix", str(d / "clean.wav"), str(d / "noise.wav"), "--snr", "5", "-o", str(d / "mix.wav")])
+            main(
+                ["mix", str(d / "clean.wav"), str(d / "noise.wav"), "--snr", "0", "-o", str(d / "gaps.wav")]
+                + ["--pauses", "0.4,1", "--truth-out", str(d / "gaps.tsv")]
+            )
+            main(["scale", str(d / "noise.wav"), "--loud", "-30", "-o", str(d / "quiet.wav")])
+        behind = read(d / "mix.wav") - x  # the sound alone
+        q = levels(x)
+        assert abs(power(q[speech_cells(q)]) - power(levels(behind)) - 5) < 0.05
+        assert len(read(d / "gaps.wav")) == 2 * RATE + 5 * RATE, len(read(d / "gaps.wav"))  # 5 pieces, 1 s before each
+        assert (d / "gaps.tsv").read_text().splitlines()[1] == "gaps\t2.400\t2.800", (d / "gaps.tsv").read_text()
+        assert abs(np.percentile(levels(read(d / "quiet.wav")), 95) + 30) < 0.01
+        # A filter that halves the sound, 10 ms later, and takes 10 dB more off in the pauses. The pauses are noise
+        # 30 dB under the tone: in cleaner ones the band filter's spread of the tone's sudden ends would count.
+        z = 0.003 * rng.standard_normal(2 * RATE).astype(np.float32)
+        z[RATE // 2 : RATE] += 0.1 * np.sin(2 * np.pi * 1000 * s[: RATE // 2])
+        sf.write(d / "before.wav", z, RATE)
+        y = 0.5 * np.concatenate([np.zeros(160, np.float32), z])
+        y[160 : 160 + RATE // 2] *= 10 ** (-10 / 20)
+        y[160 + RATE :] *= 10 ** (-10 / 20)
+        sf.write(d / "after.wav", y, RATE)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["compare", str(d / "before.wav"), str(d / "after.wav")])
+        said = out.getvalue()
+        assert "later by 10.0 ms" in said and "speech -6.0 dB" in said and "per octave (Hz dB): 63 -" in said, said
+        assert abs(float(said.split("pauses ")[1].split(" dB")[0]) + 16) < 1, said  # the tone's ends spread a little
         for argv, want in [
             (
                 ["cover", str(d / "run.jsonl"), "--truth", str(d / "truth.tsv")],
@@ -289,6 +424,22 @@ def main(argv=None):
     a = sub.add_parser("cover", help="how much speech the clips hold")
     a.add_argument("run", help="r-tp0-bench's output, one JSON line per file")
     a.add_argument("--truth", required=True)
+    a = sub.add_parser("mix", help="speech with a sound behind it")
+    a.add_argument("speech")
+    a.add_argument("sound")
+    a.add_argument("--snr", type=float, required=True, help="dB of the speech's loud cells over the sound")
+    a.add_argument("-o", "--out", required=True)
+    a.add_argument("--start", type=float, default=0, help="where in the sound to begin, s")
+    a.add_argument("--pauses", help="<talk s>,<pause s>: the speech in pieces, with silence between them")
+    a.add_argument("--truth-out", help="adds where the speech is to this truth.tsv")
+    a = sub.add_parser("scale", help="a file at another level")
+    a.add_argument("file")
+    a.add_argument("--loud", type=float, required=True, help="the loud parts' level, dBFS in the band")
+    a.add_argument("-o", "--out", required=True)
+    a = sub.add_parser("compare", help="two files of the same sound")
+    a.add_argument("before")
+    a.add_argument("after")
+    a.add_argument("--truth", help="where the speech is: a clean recording, or truth.tsv by the first file's name")
     a = sub.add_parser("trace", help="what the detector did")
     a.add_argument("file", help="a .trace.json from r-tp0-bench --trace")
     a.add_argument("--truth")
@@ -299,7 +450,8 @@ def main(argv=None):
     if not args.command:
         p.print_help()
         return 2
-    return {"levels": cmd_levels, "cover": cmd_cover, "trace": cmd_trace}[args.command](args)
+    commands = {"levels": cmd_levels, "cover": cmd_cover, "trace": cmd_trace, "mix": cmd_mix, "scale": cmd_scale}
+    return {**commands, "compare": cmd_compare}[args.command](args)
 
 
 if __name__ == "__main__":
