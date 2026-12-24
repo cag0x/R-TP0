@@ -1,5 +1,6 @@
 // The model downloader: the hash, that a failed download says why, that it goes on where it stopped or starts over, and
 // the rate and time left it shows. Downloads come from http_server.h on 127.0.0.1, so no internet.
+#include <windows.h>
 #include <filesystem>
 #include <share.h>
 #include <cstdio>
@@ -8,9 +9,12 @@
 #include "rty/core/download.h"
 #include "rty_test.h"
 
-static const wchar_t* const DEST = L"build_tmp_download_test.bin";
-static const wchar_t* const PART = L"build_tmp_download_test.bin.part";
-static const wchar_t* const RECORD = L"build_tmp_download_test.bin.part.json";
+// Each test is a process of its own, and ctest -j runs several at once: each has its own files, by its process id.
+static const std::wstring g_dest = L"build_tmp_download_test-" + std::to_wstring(GetCurrentProcessId()) + L".bin";
+static const std::wstring g_part = g_dest + L".part", g_record = g_part + L".json";
+static const wchar_t* const DEST = g_dest.c_str();
+static const wchar_t* const PART = g_part.c_str();
+static const wchar_t* const RECORD = g_record.c_str();
 
 static bool exists(const wchar_t* path) {
     FILE* f = _wfopen(path, L"rb");
