@@ -68,14 +68,21 @@ static bool wsa_init() {
     return WSAStartup(MAKEWORD(2, 2), &d) == 0;
 }
 
+/// The longest command line the server reads: far above any command (`result`'s text is the longest), and small
+/// enough that a peer sending without line breaks can't fill the memory (#201).
+static const size_t MAX_LINE = 64 * 1024;
+/// How long a new connection has to send its token: any program on the PC can connect, of any Windows user (#201).
+static const DWORD TOKEN_WITHIN_MS = 3000;
+
 /// Reads one '\\n'-terminated line.
 /// @param s The socket.
 /// @param out Gets the line, without the line break.
-/// @return False when the peer closed before a full line.
-static bool read_line(SOCKET s, std::string& out) {
+/// @param max Gives up once the line is this long.
+/// @return False when the peer closed before a full line, the read timed out or the line got too long.
+static bool read_line(SOCKET s, std::string& out, size_t max = std::string::npos) {
     out.clear();
     char c;
-    while (recv(s, &c, 1, 0) == 1) {
+    while (out.size() < max && recv(s, &c, 1, 0) == 1) {
         if (c == '\n') return true;
         if (c != '\r') out += c;
     }
@@ -123,13 +130,23 @@ bool ipc_serve(HWND ui, const rty::logging::Logger& parent,
             if (c == INVALID_SOCKET) continue;
             std::thread([c, ui, log, token, results] {
                 IpcCommand cmd;
-                if (!read_line(c, cmd.line) || cmd.line != "token " + token) {
+                DWORD wait = TOKEN_WITHIN_MS;
+                setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
+                bool known = read_line(c, cmd.line, MAX_LINE) && cmd.line == "token " + token;
+                if (!known && cmd.line.size() >= MAX_LINE) {  // not drained: it would read the rest of the flood
+                    LOG_WARN(log, "a connection that sent no line break was closed");
+                    closesocket(c);
+                    return;
+                }
+                if (!known) {
                     LOG_WARN(log, "a connection without the right token was refused");
                     send_all(c, "err bad token\n");
                     close_after_reply(c);
                     return;
                 }
-                while (read_line(c, cmd.line)) {
+                wait = 0;  // known: a script may wait as long as it likes between commands
+                setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
+                while (read_line(c, cmd.line, MAX_LINE)) {
                     if (results && cmd.line.rfind("results ", 0) == 0) {  // the connection becomes a result stream
                         results((uintptr_t)c, cmd.line);
                         break;
