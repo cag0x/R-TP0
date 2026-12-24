@@ -202,6 +202,7 @@ public:
         writer_.join();
         while (!PostThreadMessageW(keys_id_, WM_QUIT, 0, 0)) Sleep(1);  // its queue may not be made yet
         keys_.join();
+        keys_id_ = 0;  // else a quick start and stop would post WM_QUIT to this ended thread's id, maybe reused (#236)
     }
 
 private:
