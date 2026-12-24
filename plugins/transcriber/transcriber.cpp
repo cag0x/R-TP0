@@ -19,6 +19,9 @@
 
 namespace {
 
+/// How long after a stop its last clip's text is still taken: a clip lasts up to 25 s, then the engine works on it.
+constexpr int64_t LATE_MS = 60000;
+
 using rty::narrow;
 using rty::widen;
 using rty::plugins::Field;
@@ -176,8 +179,10 @@ public:
     /// @param r The result.
     void on_result(const rty::models::Result& r) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (recording_ && transcript_.on_result(r, now_ms())) {
-            dirty_ = true;
+        rty::models::Result rest = r;
+        if (stopped_ms_ >= 0) add_late(rest);
+        if (recording_ && now_.transcript.on_result(rest, now_ms())) {
+            now_.dirty = true;
             wake_.notify_one();
         }
     }
@@ -205,8 +210,19 @@ private:
         bool on = value == "true";
         if (key == "recording" && on != recording_) {
             recording_ = on;
-            if (running_ && on) begin();
-            dirty_ = running_;  // a stop writes once more, so nothing is left out
+            if (running_ && on) {
+                begin();
+                now_.dirty = true;  // the files are there from the start
+            } else if (running_) {
+                // Written once more now. Someone may be talking: that clip's text comes later, and is added then (#16).
+                // shortcut: one stopped recording; stopped again before that text came, the newer one gets it. Takes
+                // two toggles within one clip; keep a list of stopped recordings if that ever matters.
+                before_ = now_;
+                before_.folder = folder_;
+                before_.dirty = true;
+                now_.dirty = false;
+                stopped_ms_ = now_ms();
+            }
             wake_.notify_one();
         }
         if (key == "shortcut") {
@@ -226,9 +242,31 @@ private:
 
     /// Starts a new recording: new files, no cues. Called with mutex_ held.
     void begin() {
-        transcript_.start(now_ms());
-        name_ = stamp();
-        LOG_INFO(log_, "recording to %s", (folder_ + "\\" + name_).c_str());
+        now_.transcript.start(now_ms());
+        now_.name = stamp();
+        if (now_.name == before_.name) now_.name += " (2)";  // within a second: the old files may still get text
+        LOG_INFO(log_, "recording to %s", (folder_ + "\\" + now_.name).c_str());
+    }
+
+    /// A final result after a stop: what was said before the stop goes to the stopped recording. Called with mutex_
+    /// held.
+    /// @param r The result; what is left of it is for the recording going on now, if any.
+    void add_late(rty::models::Result& r) {
+        if (!(r.flags & rty::models::RESULT_FINAL) || r.end_ms <= r.start_ms) return;  // not heard: IPC `result`
+        auto with = before_.transcript;
+        const int64_t now = now_ms();
+        if (now - stopped_ms_ <= LATE_MS && !with.on_result(r, now)) return;
+        const size_t had = before_.transcript.cues().size();
+        std::string rest = with.cues().size() > had ? with.cut(stopped_ms_) : "";
+        if (with.cues().size() == had) {  // too late, or a clip from after the stop: nothing more comes
+            stopped_ms_ = -1;
+            return;
+        }
+        before_.transcript = with;
+        before_.dirty = before_.late = true;
+        wake_.notify_one();
+        r.text = rest;
+        r.start_ms = std::max(r.start_ms, r.end_ms - (now - stopped_ms_));
     }
 
     /// The writing thread: rewrites the recording's files whenever it changed. Whole files, written to a temporary
@@ -237,14 +275,15 @@ private:
     void write_loop() {
         std::unique_lock<std::mutex> lock(mutex_);
         while (true) {
-            wake_.wait(lock, [this] { return dirty_ || stopping_; });
-            if (dirty_) {
-                dirty_ = false;
-                auto cues = transcript_.cues();
-                std::string base = folder_ + "\\" + name_;
+            wake_.wait(lock, [this] { return before_.dirty || now_.dirty || stopping_; });
+            if (before_.dirty || now_.dirty) {
+                const bool last = before_.dirty;  // a write after a stop
+                Recording& recording = last ? before_ : now_;
+                recording.dirty = false;
+                auto cues = recording.transcript.cues();
+                std::string base = (last ? before_.folder : folder_) + "\\" + recording.name;
                 bool srt = srt_, vtt = vtt_, txt = txt_, jsonl = jsonl_, ass = ass_, rst = rst_, docx = docx_;
-                std::string title = "Transcript " + name_;
-                bool last = !recording_;  // the write after a stop
+                std::string title = "Transcript " + recording.name;
                 std::string tmpl = template_;
                 lock.unlock();
                 auto lines = rty::transcriber::split_sentences(cues);  // for the files with a time on every line
@@ -256,10 +295,14 @@ private:
                 if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
                 if (docx) write(base + ".docx", rty::transcriber::docx(cues, title));
                 if (!tmpl.empty()) write_template(tmpl, base, lines, title);
-                if (last) LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
+                // tests wait for this line: the files are written
+                if (last && !recording.late)
+                    LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
+                if (last && recording.late)
+                    LOG_INFO(log_, "late text added: %zu cues in %s", cues.size(), base.c_str());
                 lock.lock();
             }
-            if (stopping_ && !dirty_) return;
+            if (stopping_ && !before_.dirty && !now_.dirty) return;
         }
     }
 
@@ -333,31 +376,40 @@ private:
         UnregisterHotKey(nullptr, 1);
     }
 
-    rty::plugins::Host& host_;                 ///< the app
-    rty::logging::Logger log_;                 ///< [Transcriber][transcriber]...
-    std::mutex mutex_;                         ///< guards the members below, except failing_, the threads and keys_id_
-    std::condition_variable wake_;             ///< wakes the writer: a new cue, a toggle, or stop
-    rty::transcriber::Transcript transcript_;  ///< the recording
-    std::string name_;                         ///< the recording's file name, without extension
-    bool recording_ = false;                   ///< setting: recording
-    bool running_ = false;                     ///< the output is on (between start and stop)
-    bool dirty_ = false;                       ///< the files are behind the transcript
-    bool stopping_ = false;                    ///< the writer should end
-    std::string shortcut_;                     ///< setting: the shortcut, "" for none
-    std::string folder_;                       ///< setting: where the files go
-    bool srt_ = true;                          ///< setting: write .srt
-    bool vtt_ = false;                         ///< setting: write .vtt
-    bool txt_ = true;                          ///< setting: write .txt
-    bool jsonl_ = false;                       ///< setting: write .jsonl
-    bool ass_ = false;                         ///< setting: write .ass
-    bool rst_ = false;                         ///< setting: write .rst
-    bool docx_ = false;                        ///< setting: write .docx
-    std::string template_;                     ///< setting: the text template file, "" for none
-    bool failing_ = false;                     ///< the writer's own: the last write failed
-    std::string template_error_;               ///< the writer's own: the template's last problem, "" if none
-    std::atomic<DWORD> keys_id_{0};            ///< the shortcut thread, once its queue is made
-    std::thread writer_;                       ///< the writing thread
-    std::thread keys_;                         ///< the shortcut thread
+    /// A recording and its files.
+    struct Recording {
+        rty::transcriber::Transcript transcript;  ///< what was said
+        std::string name;                         ///< the files' name, without extension
+        std::string folder;                       ///< their folder, once stopped: the setting may change
+        bool dirty = false;                       ///< they are behind the transcript
+        bool late = false;                        ///< text said before the stop came after it
+    };
+
+    rty::plugins::Host& host_;       ///< the app
+    rty::logging::Logger log_;       ///< [Transcriber][transcriber]...
+    std::mutex mutex_;               ///< guards the members below, except failing_, the threads and keys_id_
+    std::condition_variable wake_;   ///< wakes the writer: a new cue, a toggle, or stop
+    Recording now_;                  ///< the recording going on
+    Recording before_;               ///< the one stopped last
+    int64_t stopped_ms_ = -1;        ///< the clock at its stop; -1: no more text comes for it
+    bool recording_ = false;         ///< setting: recording
+    bool running_ = false;           ///< the output is on (between start and stop)
+    bool stopping_ = false;          ///< the writer should end
+    std::string shortcut_;           ///< setting: the shortcut, "" for none
+    std::string folder_;             ///< setting: where the files go
+    bool srt_ = true;                ///< setting: write .srt
+    bool vtt_ = false;               ///< setting: write .vtt
+    bool txt_ = true;                ///< setting: write .txt
+    bool jsonl_ = false;             ///< setting: write .jsonl
+    bool ass_ = false;               ///< setting: write .ass
+    bool rst_ = false;               ///< setting: write .rst
+    bool docx_ = false;              ///< setting: write .docx
+    std::string template_;           ///< setting: the text template file, "" for none
+    bool failing_ = false;           ///< the writer's own: the last write failed
+    std::string template_error_;     ///< the writer's own: the template's last problem, "" if none
+    std::atomic<DWORD> keys_id_{0};  ///< the shortcut thread, once its queue is made
+    std::thread writer_;             ///< the writing thread
+    std::thread keys_;               ///< the shortcut thread
 };
 
 }  // namespace

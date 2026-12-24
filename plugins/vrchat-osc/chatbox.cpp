@@ -2,6 +2,7 @@
 /// Implementation of chatbox.h.
 /// @ingroup plugin_vrchat_osc
 #include "chatbox.h"
+#include <utility>
 #include <vector>
 #include "rty/core/utf8.h"
 
@@ -52,6 +53,8 @@ void Chatbox::on_result(const models::Result& r, int sentences, int64_t now) {
     text_.set_keep(sentences);
     text_.apply(r);
     last_change_ = now;
+    fresh_ |= ended_;
+    ended_ = !(r.flags & models::RESULT_PARTIAL) || r.text.empty();  // empty: the clip came to nothing
 }
 
 std::string Chatbox::poll(int64_t now, int linger_ms, int interval_ms) {
@@ -70,6 +73,7 @@ std::string Chatbox::poll(int64_t now, int linger_ms, int interval_ms) {
         return "";
     }
     if (!sent_.empty() && now - last_sent_ < interval_ms) return "";
+    first_ = std::exchange(fresh_, false);
     sent_ = text;
     last_sent_ = now;
     return text;

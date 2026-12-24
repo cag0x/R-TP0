@@ -1,4 +1,5 @@
 """Builds the baseline test sets from the fetched data (run fetch.sh first). Same output on every run (fixed seed).
+A set whose data wasn't fetched is skipped.
 
 Each set is a folder under build/tmp/baseline/sets/ with 16 kHz mono WAV files and refs.tsv (id <TAB> reference).
 
@@ -8,6 +9,7 @@ Each set is a folder under build/tmp/baseline/sets/ with 16 kHz mono WAV files a
   ami_close          several speakers, high SNR: AMI meetings, headset mix, 3-minute windows
   ami_far            several speakers, low SNR: the same windows from a far-field room microphone
   fleurs_af          Afrikaans speech, English references (and refs_src.tsv: the Afrikaans), for translation
+  fleurs_tr          Turkish talks with English references: FLEURS sentences, mostly unrelated, ~60 s each
   tts_baseline       two voices in turn (Windows' built-in Hazel and Zira) speaking tts_script.tsv; exact references
 
 SNR is speech power (over the speech only, not the gaps) against noise power.
@@ -35,6 +37,7 @@ SPEAKERS = 10  # target speakers (the other 30 make the babble)
 AMI_WINDOWS = [(300, 480), (600, 780)]  # seconds into each meeting
 AMI_MEETINGS = ["ES2004a", "EN2002a"]
 FLEURS_COUNT = 60
+TALK_S = 60  # a Turkish talk's length
 
 
 def write_set(name, items, refs, extra_refs=None):
@@ -101,13 +104,17 @@ def librispeech(rng):
             mix += np.concatenate(stream)[:n]
         return mix
 
-    cafe = sf.read(DATA / "PCAFETER/ch01.wav", dtype="float32")[0]
+    kinds = [("babble", babble)]
+    if (DATA / "PCAFETER").is_dir():
+        cafe = sf.read(DATA / "PCAFETER/ch01.wav", dtype="float32")[0]
 
-    def cafeteria(n):
-        start = int(rng.integers(0, len(cafe)))
-        return np.resize(np.roll(cafe, -start), n)  # loops the 5-minute recording if needed
+        def cafeteria(n):
+            start = int(rng.integers(0, len(cafe)))
+            return np.resize(np.roll(cafe, -start), n)  # loops the 5-minute recording if needed
 
-    for kind, make in [("babble", babble), ("cafe", cafeteria)]:
+        kinds.append(("cafe", cafeteria))
+
+    for kind, make in kinds:
         noises = [make(len(a)) for _, a, _, _ in sessions]
         for snr in (10, 0):
             items = []
@@ -136,15 +143,46 @@ def ami():
         write_set(name, items, refs)
 
 
-def fleurs():
-    def table(path):
-        with open(path, encoding="utf-8") as f:
-            return list(csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+def table(path):
+    with open(path, encoding="utf-8") as f:
+        return list(csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
 
+
+def fleurs_english():
+    """The English text of each FLEURS sentence, by its id."""
     english = {}
     for split in ("train", "dev", "test"):
         for row in table(DL / f"fleurs-en_us-{split}.tsv"):
             english.setdefault(row[0], row[2])
+    return english
+
+
+def fleurs_tr():
+    english = fleurs_english()
+    rows = {}
+    for row in table(DL / "fleurs-tr_tr-dev.tsv"):
+        if row[0] in english:
+            rows.setdefault(int(row[0]), row)
+    rng = np.random.default_rng(SEED)
+    items, refs, src = [], {}, {}
+    parts, ids = [], []
+    for sid in sorted(rows):
+        audio, rate = sf.read(DATA / "fleurs-tr/dev" / rows[sid][1], dtype="float32")
+        assert rate == RATE
+        parts += [audio, np.zeros(int(rng.uniform(0.3, 1.0) * RATE))]
+        ids.append(sid)
+        if sum(len(p) for p in parts) >= TALK_S * RATE or sid == max(rows):
+            uid = f"fleurs-tr-{ids[0]}"
+            talk = np.concatenate(parts)
+            items.append((uid, talk + rng.normal(0, 10 ** (-70 / 20), len(talk))))
+            refs[uid] = " ".join(english[str(i)] for i in ids)
+            src[uid] = " ".join(rows[i][2] for i in ids)
+            parts, ids = [], []
+    write_set("fleurs_tr", items, refs, src)
+
+
+def fleurs():
+    english = fleurs_english()
     items, refs, src, seen = [], {}, {}, set()
     for row in table(DL / "fleurs-af_za-test.tsv"):
         sid, wav, text = row[0], row[1], row[2]
@@ -185,13 +223,18 @@ def tts():
 
 
 def main():
-    if not (DATA / "LibriSpeech").is_dir():
-        sys.exit("no data: run tools/baseline/fetch.sh first")
-    rng = np.random.default_rng(SEED)
     random.seed(SEED)
-    librispeech(rng)
-    ami()
-    fleurs()
+    sets = [
+        ("LibriSpeech", lambda: librispeech(np.random.default_rng(SEED))),
+        ("ami", ami),
+        ("fleurs-af", fleurs),
+        ("fleurs-tr", fleurs_tr),
+    ]
+    found = [make for data, make in sets if (DATA / data).is_dir()]
+    if not found:
+        sys.exit("no data: run tools/baseline/fetch.sh first")
+    for make in found:
+        make()
     tts()
 
 

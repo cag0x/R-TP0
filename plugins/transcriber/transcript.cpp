@@ -33,7 +33,7 @@ void Transcript::start(int64_t now_ms) {
 
 bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
     if (!(r.flags & models::RESULT_FINAL)) return false;
-    std::string line = one_line(r.text);
+    std::string line = one_line(narrow(widen(r.text)));  // valid UTF-8: whisper.cpp may cut a letter in two
     if (line.empty()) return false;
     if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_)  // the first, or listening restarted: by the clock
         offset_ = now_ms - start_ - r.end_ms;
@@ -208,6 +208,24 @@ std::vector<Cue> split_sentences(const std::vector<Cue>& cues) {
         }
     }
     return out;
+}
+
+std::string Transcript::cut(int64_t now_ms) {
+    const int64_t at = now_ms - start_;
+    if (cues_.empty() || cues_.back().end_ms <= at) return "";
+    Cue& c = cues_.back();
+    size_t keep = 0;
+    int64_t end = 0;
+    for (auto& line : split_sentences({c})) {
+        if (line.start_ms >= at) break;
+        keep = c.text.find(line.text, keep) + line.text.size();
+        end = line.end_ms;
+    }
+    std::string rest = one_line(c.text.substr(keep));
+    c.text.resize(keep);
+    c.end_ms = end;
+    if (!keep) cues_.pop_back();
+    return rest;
 }
 
 std::string timestamp(int64_t ms, char decimal) {

@@ -22,6 +22,7 @@
 #include <shared_mutex>
 #include "ggml-backend.h"
 #include "rty/plugins/plugin_api.h"
+#include "language.h"
 #include "speech_filter.h"
 #include "whisper.h"
 
@@ -378,14 +379,12 @@ public:
             return "auto";
         }
         std::lock_guard<std::mutex> lock(mutex_);
-        if (tracked_.size() != probs.size()) tracked_.assign(probs.size(), 0.0f);
-        // shortcut: equal weight for the newest clip and all before it; make it a setting if switches feel slow.
-        for (size_t i = 0; i < probs.size(); ++i) tracked_[i] = 0.5f * tracked_[i] + 0.5f * probs[i];
+        const std::vector<float>& tracked = tracked_.add(samples, count, probs);
         int top = (int)(std::max_element(probs.begin(), probs.end()) - probs.begin());
-        int kept = (int)(std::max_element(tracked_.begin(), tracked_.end()) - tracked_.begin());
+        int kept = (int)(std::max_element(tracked.begin(), tracked.end()) - tracked.begin());
         int use = probs[top] >= language_confidence_ ? top : kept;
         LOG_DEBUG(log_, "language: clip says %s %.0f%%, tracked %s %.0f%% -> %s", whisper_lang_str(top),
-                  probs[top] * 100, whisper_lang_str(kept), tracked_[kept] * 100, whisper_lang_str(use));
+                  probs[top] * 100, whisper_lang_str(kept), tracked[kept] * 100, whisper_lang_str(use));
         return whisper_lang_str(use);
     }
 
@@ -681,7 +680,7 @@ private:
     float no_speech_ = 0.6f;            ///< no-speech chance above which a segment may be dropped (whisper::not_speech)
     bool keep_language_ = true;         ///< "auto": an unsure clip uses the tracked language
     float language_confidence_ = 0.7f;  ///< "auto": how sure a clip must be to use its own language
-    std::vector<float> tracked_;        ///< running average of language probabilities, by whisper language id
+    rty::whisper::LanguageAverage tracked_;  ///< the language of the talk so far
 };
 
 }  // namespace

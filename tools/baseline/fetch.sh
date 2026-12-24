@@ -2,6 +2,7 @@
 # Downloads the baseline test's source data into build/tmp/baseline/download and unpacks it into .../data.
 # Every file is checked against its pinned SHA-256. A file without one yet is checked against the MD5 its source
 # publishes, and its SHA-256 is printed to pin here. All data is CC-BY-4.0 (see the README).
+#   tools/baseline/fetch.sh [<name>...]   only the files with one of these in their name, e.g. librispeech fleurs-tr
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 dl="$root/build/tmp/baseline/download" data="$root/build/tmp/baseline/data"
@@ -20,6 +21,8 @@ files=(
     "EN2002a.Array1-01.wav|$ami/AMICorpusMirror/amicorpus/EN2002a/audio/EN2002a.Array1-01.wav|-|6c0644431679e59adc70129f2ba6c2fb737fa731cf1ffe8a033cd7f0c441170e"
     "fleurs-af_za-test.tar.gz|$hf/af_za/audio/test.tar.gz|-|c76ea67a8adfd83ac14e620327a3d5da83cdbad6b8f95a9c53c867c71411c0b2"
     "fleurs-af_za-test.tsv|$hf/af_za/test.tsv|-|4cc1e5f9f50a7829211d5f052d14f12414fa24ca8b6b4d462323fecfb26129f0"
+    "fleurs-tr_tr-dev.tar.gz|$hf/tr_tr/audio/dev.tar.gz|-|7476fc01bc50750f2854dbc1b4fa285f00092808e7e43244e0b978e031cbe712"
+    "fleurs-tr_tr-dev.tsv|$hf/tr_tr/dev.tsv|-|4b2ee8cac0eef03788fbb433d8568ac41ef5c2b037968737095ff6ab1e80ec6f"
     "fleurs-en_us-train.tsv|$hf/en_us/train.tsv|-|3ccfc83672cc03a835143e325abb38b4163e3a21725bc1a7d1165bc309b95852"
     "fleurs-en_us-dev.tsv|$hf/en_us/dev.tsv|-|9d57ee7e91e9d4c92edb39f6bbea668ef8dc2a3ff96eb510d5580b2ad05d17ec"
     "fleurs-en_us-test.tsv|$hf/en_us/test.tsv|-|74c046239374deeb60fa63f258f907388093a32bcaa3140965f70ef05c79f7ca"
@@ -28,6 +31,9 @@ files=(
 unpinned=0
 for entry in "${files[@]}"; do
     IFS='|' read -r name url md5 sha <<<"$entry"
+    wanted=$(($# == 0))
+    for only in "$@"; do [[ $name != *"$only"* ]] || wanted=1; done
+    ((wanted)) || continue
     if [[ ! -f "$dl/$name" ]]; then
         echo "fetching $name"
         curl -sSL --fail -o "$dl/$name.part" "$url"
@@ -44,18 +50,20 @@ for entry in "${files[@]}"; do
     fi
 done
 
-unpack() {  # unpack <archive> <marker dir under data>
-    [[ -d "$data/$2" ]] && return
+unpack() {  # unpack <archive> <marker dir under data> [<dir to unpack into>]
+    [[ -d "$data/$2" || ! -f "$dl/$1" ]] && return
     echo "unpacking $1"
+    mkdir -p "$data/${3:-}"
     case "$1" in
-        *.zip) python3 -I -m zipfile -e "$dl/$1" "$data/" ;;
-        *) tar -xzf "$dl/$1" -C "$data/" ;;
+        *.zip) python3 -I -m zipfile -e "$dl/$1" "$data/${3:-}" ;;
+        *) tar -xzf "$dl/$1" -C "$data/${3:-}" ;;
     esac
 }
 unpack librispeech-test-clean.tar.gz LibriSpeech
 unpack PCAFETER_16k.zip PCAFETER
-mkdir -p "$data/ami"; [[ -d "$data/ami/words" ]] || python3 -I -m zipfile -e "$dl/ami_public_manual_1.6.2.zip" "$data/ami/"
-mkdir -p "$data/fleurs-af"; [[ -d "$data/fleurs-af/test" ]] || tar -xzf "$dl/fleurs-af_za-test.tar.gz" -C "$data/fleurs-af/"
+unpack ami_public_manual_1.6.2.zip ami/words ami
+unpack fleurs-af_za-test.tar.gz fleurs-af/test fleurs-af
+unpack fleurs-tr_tr-dev.tar.gz fleurs-tr/dev fleurs-tr
 echo "data in $data"
 ((unpinned)) && echo "some files have no pinned SHA-256 yet: add the pin: lines above to this script" >&2
 exit 0
