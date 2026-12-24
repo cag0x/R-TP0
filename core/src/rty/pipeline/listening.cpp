@@ -23,8 +23,8 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
     const char* const clips = "Clips";
     plugins::SettingsPage page;
     page.title = "Listening";
-    F method{"method", "How the background level is measured", F::Type::Choice,  "OS", 0, 0, {"CA", "GO", "SO", "OS"},
-             true,     "Sorted copes best with music",         "Loudness (CFAR)"};
+    F method{"method", "How the background level is measured", F::Type::Choice, "OS", 0, 0, {"CA", "GO", "SO", "OS"},
+             true,     "Sorted copes best with music",         "Loudness"};
     method.choice_labels = {
         narrow(lang::text("listening.method_average")), narrow(lang::text("listening.method_louder")),
         narrow(lang::text("listening.method_quieter")), narrow(lang::text("listening.method_sorted"))};
@@ -72,15 +72,15 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
             narrow(lang::text("listening.update_about")).c_str()),
         method,
         num("cell_ms", "Step length", d.cell_ms, 5, 100, "ms", clips, "The time each step of finding speech covers"),
-        num("reference_cells", "Steps that set the background", d.reference_cells, 1, 200, "", "Loudness (CFAR)",
+        num("reference_cells", "Steps that set the background", d.reference_cells, 1, 200, "", "Loudness",
             "How many steps on each side are measured for the background level"),
-        num("guard_cells", "Steps left out", d.guard_cells, 0, 50, "", "Loudness (CFAR)",
+        num("guard_cells", "Steps left out", d.guard_cells, 0, 50, "", "Loudness",
             "Steps right beside the one being judged, which don't count toward the background level"),
-        num("pfa_exponent", "How rarely noise passes as speech", d.pfa_exponent, 1, 12, "", "Loudness (CFAR)",
+        num("pfa_exponent", "How rarely noise passes as speech", d.pfa_exponent, 1, 12, "", "Loudness",
             "Higher lets less noise through as speech, but may miss quiet voices"),
-        num("os_rank_percent", "Which sorted step sets the background", d.os_rank_percent, 1, 100, "%",
-            "Loudness (CFAR)", "With Sorted: how many of the steps are quieter than the one that sets the level"),
-        num("lookahead_ms", "Look-ahead", d.lookahead_ms, 0, 2000, "ms", "Loudness (CFAR)",
+        num("os_rank_percent", "Which sorted step sets the background", d.os_rank_percent, 1, 100, "%", "Loudness",
+            "With Sorted: how many of the steps are quieter than the one that sets the level"),
+        num("lookahead_ms", "Look-ahead", d.lookahead_ms, 0, 2000, "ms", "Loudness",
             "How far ahead it listens: the delay before text appears"),
     };
     auto config = std::make_shared<audio::CfarConfig>();
