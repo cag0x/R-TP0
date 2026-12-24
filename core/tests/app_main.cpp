@@ -17,7 +17,11 @@ static void watch() {
     _exit(1);
 }
 
-void setUp(void) { g_started = GetTickCount64(); }
+// The test's port before its first command: else a ping before start_app() reaches the user's app on 47800 (#197).
+void setUp(void) {
+    g_started = GetTickCount64();
+    ipc_set_port(app_test::port());
+}
 void tearDown(void) { app_test::stop_app(); }
 
 int main(int argc, char** argv) {
