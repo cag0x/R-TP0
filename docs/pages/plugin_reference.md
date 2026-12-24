@@ -115,7 +115,7 @@ under its label.
 
 `advanced = true` puts a field in the groups after the page's "Show advanced settings" toggle, shown only while it's
 on; an advanced Int is always a number box. The app checks a page when it
-is registered (rty::plugins::check_page()): a bad one (an empty key, a default that isn't valid for its type,
+is registered (rty::plugins::check_page()): a bad one (an empty key, or one with a space, `=`, `:` or a line break, or starting with `[`, `;` or `#`, a default that isn't valid for its type,
 `choice_labels` that don't match `choices`, a `depends_on` that isn't a Bool field above it) is logged and dropped. A saved value that is no longer valid is skipped and the default used.
 
 `on_change` runs on the UI thread: once per field at startup, with its saved value, then on every change.
