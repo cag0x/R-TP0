@@ -113,6 +113,61 @@ RTY_APP_TEST(test_back_keeps_the_keyboard) {
     EXPECT("ok focus=Navigation", "settings-focus");
 }
 
+// Enter presses the button the keyboard is on, as Space does: on Back, on the links and on a page's own buttons.
+RTY_APP_TEST(test_enter_presses_a_button) {
+    start_app("enter-button");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = app_window(L"rty-settings");
+    auto press = [&](const char* name, UINT vk) {
+        std::string focus;
+        for (int i = 0; i < 60 && (focus = send("settings-focus")) != std::string("ok focus=") + name; ++i)
+            EXPECT("ok", "settings-key tab");
+        TEST_ASSERT_EQUAL_STRING((std::string("ok focus=") + name).c_str(), focus.c_str());
+        GUITHREADINFO info{sizeof info};
+        TEST_ASSERT_TRUE(GetGUIThreadInfo(GetWindowThreadProcessId(wnd, nullptr), &info));
+        PostMessageW(info.hwndFocus, WM_KEYDOWN, vk, 1);
+        PostMessageW(info.hwndFocus, WM_KEYUP, vk, (LPARAM)0xC0000001);
+    };
+    const char* key = "";
+    auto becomes = [&](const std::string& command, const std::string& want) {
+        std::string got;
+        for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < 2000; Sleep(5))
+            if ((got = send(command)).rfind(want, 0) == 0) return;
+        TEST_FAIL_MESSAGE((std::string(key) + ", " + command + ": " + got + ", not " + want).c_str());
+    };
+    for (UINT vk : {VK_SPACE, VK_RETURN}) {
+        key = vk == VK_SPACE ? "Space" : "Enter";
+        EXPECT("ok page=subtitles", "settings-page subtitles");
+        EXPECT("ok page=echo output", "settings-page echo output");
+        press("Back", vk);
+        becomes("settings-page", "ok page=subtitles");
+        EXPECT("ok page=echo output", "settings-page echo output");
+        press("Subtitles", vk);  // the path's link
+        becomes("settings-page", "ok page=subtitles");
+        EXPECT("ok page=echo output", "settings-page echo output");
+        press("See all plugins", vk);
+        becomes("settings-page", "ok page=plugins");
+        EXPECT("ok page=shortcuts", "settings-page shortcuts");
+        press("Change", vk);
+        becomes("settings-focus", "ok focus=Ctrl");  // its keys wait for the new shortcut
+        EXPECT("ok", "settings-key esc");
+    }
+    // Reached by a click, not by Tab: Windows hasn't made it the default button then.
+    EXPECT("ok listen |", "warning set listen|No model|R-TP0 needs one.|Open Speech model|No file was found.");
+    EXPECT("ok page=home", "settings-page home");
+    HWND page = nullptr;
+    while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+    HWND details = FindWindowExW(page, nullptr, L"Button", L"Details");
+    TEST_ASSERT_NOT_NULL(details);
+    SendMessageW(details, BM_CLICK, 0, 0);
+    EXPECT_HAS("details: No file was found.", "page home");
+    PostMessageW(details, WM_KEYDOWN, VK_RETURN, 1);
+    std::string rows;
+    for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < 2000; Sleep(5))
+        if ((rows = send("page home")).find("details: No file") == std::string::npos) break;
+    TEST_ASSERT_TRUE_MESSAGE(rows.find("details: No file") == std::string::npos, rows.c_str());
+}
+
 // The mouse wheel over a page's control scrolls the page: it never changes a setting (a closed drop-down and a slider
 // take the wheel themselves).
 RTY_APP_TEST(test_wheel_changes_no_setting) {

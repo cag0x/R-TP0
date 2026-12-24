@@ -989,7 +989,8 @@ bool SettingsWindow::translate(MSG& msg) {
         step_page(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
         return true;
     }
-    return IsDialogMessageW(wnd_, &msg);  // Tab and Shift+Tab between controls, arrows in the navigation
+    // Tab and Shift+Tab between controls, arrows in the navigation
+    return enter_presses(msg) || IsDialogMessageW(wnd_, &msg);
 }
 
 bool SettingsWindow::control_text(const std::string& key, std::string& out) const {

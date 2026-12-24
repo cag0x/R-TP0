@@ -365,6 +365,18 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
     }
 }
 
+bool enter_presses(const MSG& msg) {
+    if (msg.message != WM_KEYDOWN || msg.wParam != VK_RETURN) return false;
+    wchar_t cls[16] = L"";
+    GetClassNameW(msg.hwnd, cls, 16);
+    const LONG_PTR type = GetWindowLongPtrW(msg.hwnd, GWL_STYLE) & BS_TYPEMASK;
+    if (lstrcmpiW(cls, L"BUTTON") != 0 || (type != BS_PUSHBUTTON && type != BS_DEFPUSHBUTTON && type != BS_OWNERDRAW))
+        return false;               // a check box or a radio button: Enter isn't theirs
+    if (!(msg.lParam & (1 << 30)))  // not a repeat
+        SendMessageW(GetParent(msg.hwnd), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(msg.hwnd), BN_CLICKED), (LPARAM)msg.hwnd);
+    return true;
+}
+
 bool copy_to_clipboard(HWND owner, const std::wstring& text) {
     if (!OpenClipboard(owner)) return false;
     EmptyClipboard();
