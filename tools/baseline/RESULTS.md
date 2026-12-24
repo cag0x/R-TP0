@@ -37,9 +37,11 @@ The runs (`matrix.sh`):
 - `orig`: the sets as they are (today's pipeline).
 - `<net>-cfar-only`: the CFAR hears the denoised audio; Whisper gets the original audio, cut at the same times.
 - `<net>-both`: the CFAR and Whisper both hear the denoised audio.
-- `vad-<orig|net>`: no CFAR. Each whole file goes to Whisper in one call and whisper.cpp's own speech detector
-  (Silero VAD v5.1.2) keeps the speech. **Not a live result**: Whisper hears minutes of audio at once, with all its
-  context, and its text would appear only at the end. It shows what the clip cutting costs, not a live option.
+- `vad-<orig|net>`: no CFAR. Each whole file goes to Whisper in one call, with **no speech detection at all**. These
+  runs set whisper.cpp's Silero VAD, but the engine's call never used it (#186, and the setting is gone since). So
+  Whisper heard everything, silence included. They can't be repeated: with the setting gone, `--detector none` keeps
+  only the last 30 s of each file. **Not a live result**: Whisper hears minutes of audio at once, with all
+  its context, and its text would appear only at the end. It shows what the clip cutting costs, not a live option.
 
 ### WER per set
 

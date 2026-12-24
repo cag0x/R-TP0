@@ -79,6 +79,12 @@ out="$(echo_run --detector nope)"; code=$?
 out="$(echo_run --detector level-detector --parallel 2)"; code=$?
 [[ $code == 2 && "$out" == *"need --parallel 1"* ]]; check "plugins need --parallel 1" $? "$out"
 
+# Whisper's "Speech detector model" never worked and is gone (#186): the bench refuses it as an unknown setting.
+if [[ -f "$build/plugins/whisper-engine.dll" ]]; then
+    out="$(run --model none --set whisper-engine.vad_model=x "$jfk")"; code=$?
+    [[ $code == 2 && "$out" == *"no setting whisper-engine.vad_model"* ]]; check "no vad_model setting (#186)" $? "$out"
+fi
+
 # Whisper on the GPU, when the model is there.
 model="$root/models/ggml-small-q5_1.bin"
 if [[ -f "$model" && -f "$build/plugins/whisper-engine.dll" ]]; then
