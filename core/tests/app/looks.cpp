@@ -192,9 +192,9 @@ RTY_APP_TEST(test_unsure_words_fade) {
     TEST_ASSERT_TRUE_MESSAGE(sure == shot("partial+sure=0.95 Maybe this is it"), "a little less sure: the same shade");
     const std::string final_sure = shot("clear+final+sure=1 It is.");  // one at a time: == doesn't fix the order
     TEST_ASSERT_TRUE_MESSAGE(final_sure == shot("clear+final+sure=0 It is."), "final words stay full");
-    EXPECT("err usage: result <partial|final|clear|paragraph|late|sure=<0-1>, joined by +> [text]",
+    EXPECT("err usage: result <partial|final|clear|paragraph|late|restart|sure=<0-1>, joined by +> [text]",
            "result partial+sure=2 x");
-    EXPECT("err usage: result <partial|final|clear|paragraph|late|sure=<0-1>, joined by +> [text]",
+    EXPECT("err usage: result <partial|final|clear|paragraph|late|restart|sure=<0-1>, joined by +> [text]",
            "result partial+sure=x x");
 }
 
