@@ -107,7 +107,8 @@ bool FindBox::key(const MSG& msg, bool ctrl) {
     switch (msg.wParam) {
     case VK_DOWN:
     case VK_UP:
-        if (n) SendMessageW(list_, LB_SETCURSEL, msg.wParam == VK_DOWN ? (at + 1) % n : (at + n - 1) % n, 0);
+        if (n)  // from nothing chosen (right after typing): Down the first hit, Up the last (#206)
+            SendMessageW(list_, LB_SETCURSEL, msg.wParam == VK_DOWN ? (at + 1) % n : (at <= 0 ? n : at) - 1, 0);
         return true;
     case VK_RETURN:
         if (n) open(at >= 0 ? at : 0);
