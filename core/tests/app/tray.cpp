@@ -13,7 +13,6 @@ RTY_APP_TEST(test_commands_while_starting) {
     std::error_code ec;
     std::filesystem::remove(log, ec);              // the app wipes it at every start anyway
     std::filesystem::create_directories(log, ec);  // a folder there: "Can't write the log file" stays open
-    ipc_set_port(app_test::port());
     TEST_ASSERT_EQUAL_STRING("err no running instance", send("ping").c_str());
     TEST_ASSERT_EQUAL(STILL_ACTIVE,
                       app_test::launch(L"--plugin-dir \"" + app_test::build_dir() + L"\\test-plugins\"", 0));
