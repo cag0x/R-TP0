@@ -3,6 +3,7 @@
 /// @ingroup core_system
 #include "rty/core/settings.h"
 #include <windows.h>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include "rty/core/utf8.h"
@@ -10,13 +11,21 @@
 
 namespace rty::settings {
 
-/// A value as settings.ini keeps it: if it wouldn't survive as it is (leading or trailing blanks, a leading quote, a
-/// line break), in quotes, with backslashes, quotes and line breaks escaped (`\\`, `\"`, `\n`, `\r`).
+bool valid_key(const std::string& key) {
+    auto blank = [](char c) { return std::isspace((unsigned char)c) != 0; };
+    return !key.empty() && key.find_first_of("=:\n\r") == std::string::npos && !blank(key.front()) &&
+           !blank(key.back()) && key.front() != '[' && key.front() != ';' && key.front() != '#';
+}
+
+/// A value as settings.ini keeps it: if it wouldn't survive as it is (leading or trailing blanks of any kind, which
+/// inih strips; a leading quote; a line break), in quotes, with backslashes, quotes and line breaks escaped (`\\`,
+/// `\"`, `\n`, `\r`).
 /// @param v The value.
 /// @return The value as written.
 static std::string quote(const std::string& v) {
-    bool plain = v.empty() || (v.front() != ' ' && v.back() != ' ' && v.front() != '\t' && v.back() != '\t' &&
-                               v.front() != '"' && v.find_first_of("\n\r") == std::string::npos);
+    auto blank = [](char c) { return std::isspace((unsigned char)c) != 0; };
+    bool plain = v.empty() || (!blank(v.front()) && !blank(v.back()) && v.front() != '"' &&
+                               v.find_first_of("\n\r") == std::string::npos);
     if (plain) return v;
     std::string out = "\"";
     for (char c : v) {
@@ -131,7 +140,12 @@ std::vector<std::pair<std::string, std::string>> Ini::section(const std::string&
 
 Store::Store(std::wstring path, const logging::Logger& parent) : path_(std::move(path)), log_("Settings", parent) {
     std::string why;
-    if (!ini_.load(path_, why)) LOG_WARN(log_, "%s; using defaults", why.c_str());
+    // inih goes on past a bad line: the others are kept and used.
+    if (!ini_.load(path_, why)) {
+        damaged_ = true;
+        LOG_WARN(log_, "%s: that line is left out; the file is kept as %s.bad before it is next saved", why.c_str(),
+                 narrow(path_).c_str());
+    }
 }
 
 std::string Store::get(const std::string& section, const std::string& key, const std::string& fallback) const {
@@ -149,7 +163,16 @@ bool Store::has(const std::string& section, const std::string& key) const {
 void Store::set(const std::string& section, const std::string& key, const std::string& value) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string old, why;
+    if (!valid_key(key)) {
+        LOG_WARN(log_, "[%s] \"%s\" isn't a key settings.ini can keep: not saved", section.c_str(), key.c_str());
+        return;
+    }
     if (ini_.get(section, key, old) && old == value) return;
+    if (damaged_) {  // what couldn't be read stays in the copy
+        damaged_ = false;
+        if (!CopyFileW(path_.c_str(), (path_ + L".bad").c_str(), FALSE))
+            LOG_WARN(log_, "can't copy %s to .bad", narrow(path_).c_str());
+    }
     ini_.set(section, key, value);
     // shortcut: rewrites the whole file per change; fine for a few dozen keys, batch it if pages grow large.
     if (!ini_.save(path_, why)) LOG_WARN(log_, "%s", why.c_str());

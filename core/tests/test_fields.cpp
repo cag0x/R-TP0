@@ -71,6 +71,19 @@ static void test_duplicate_key() {
     TEST_ASSERT_FALSE(check_page(p, why));
     ASSERT_STR("two fields have the key interval", why);
 }
+// #215: a key settings.ini can't keep (it would come back as another key, a comment or a section) is refused.
+static void test_key_settings_ini_can_keep() {
+    for (const char* key : {"a=b", "a:b", "#k", ";k", "[k]", "k\n[other]\nx", " k"}) {
+        auto p = page();
+        p.fields[0].key = key;
+        std::string why;
+        TEST_ASSERT_FALSE_MESSAGE(check_page(p, why), key);
+    }
+    auto p = page();
+    p.fields[0].key = "model.size-2_b";
+    std::string why;
+    TEST_ASSERT_TRUE_MESSAGE(check_page(p, why), why.c_str());
+}
 static void test_bad_default() {
     auto p = page();
     p.fields[0].default_value = "10";
@@ -144,6 +157,7 @@ RTY_TESTS(RUN_TEST(test_int_in_range); RUN_TEST(test_int_bounds_inclusive); RUN_
           RUN_TEST(test_int_leading_zeros); RUN_TEST(test_bad_ints_rejected); RUN_TEST(test_negative_ints);
           RUN_TEST(test_bool_field); RUN_TEST(test_choice_field); RUN_TEST(test_color_normalized);
           RUN_TEST(test_text_field); RUN_TEST(test_hotkey_normalized); RUN_TEST(test_good_page);
-          RUN_TEST(test_duplicate_key); RUN_TEST(test_bad_default); RUN_TEST(test_choice_without_choices);
-          RUN_TEST(test_no_on_change); RUN_TEST(test_int_steps_only_their_values); RUN_TEST(test_int_steps_page);
+          RUN_TEST(test_duplicate_key); RUN_TEST(test_key_settings_ini_can_keep); RUN_TEST(test_bad_default);
+          RUN_TEST(test_choice_without_choices); RUN_TEST(test_no_on_change);
+          RUN_TEST(test_int_steps_only_their_values); RUN_TEST(test_int_steps_page);
           RUN_TEST(test_choice_labels_one_per_choice); RUN_TEST(test_depends_on); RUN_TEST(test_folder_and_file);)

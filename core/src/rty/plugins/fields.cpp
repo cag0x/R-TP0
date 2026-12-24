@@ -8,6 +8,7 @@
 #include <set>
 #include "rty/core/color.h"
 #include "rty/core/hotkey.h"
+#include "rty/core/settings.h"
 
 namespace rty::plugins {
 
@@ -70,8 +71,10 @@ bool check_page(const SettingsPage& page, std::string& why) {
     if (!page.on_change) return why = "the page has no on_change", false;
     std::set<std::string> keys;
     for (auto& f : page.fields) {
-        if (f.key.empty() || f.key.find(' ') != std::string::npos)
-            return why = "field \"" + f.label + "\" needs a key without spaces", false;
+        if (!settings::valid_key(f.key) || f.key.find(' ') != std::string::npos)
+            return why = "field \"" + f.label +
+                         "\" needs a key without spaces, = : or line breaks, not starting with [ ; #",
+                   false;
         if (!keys.insert(f.key).second) return why = "two fields have the key " + f.key, false;
         if (f.type == Field::Type::Int && f.min > f.max) return why = f.key + ": min is above max", false;
         if (f.type == Field::Type::Choice && f.choices.empty()) return why = f.key + ": no choices", false;
