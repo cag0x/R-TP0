@@ -152,7 +152,8 @@ Page::RowId Page::row(const std::wstring& label, const std::wstring& description
         r.icon = make(L"STATIC", std::wstring(1, icon), SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
         SendMessageW(r.icon, WM_SETFONT, (WPARAM)fonts_.icons, FALSE);
     }
-    // A label's static comes right before its controls, so screen readers name them by it.
+    // A label's static comes right before its controls, so screen readers name them by it (add() moves the
+    // description after them).
     r.label = make(L"STATIC", label, SS_LEFT | SS_NOPREFIX);
     if (!description.empty()) {
         r.description = make(L"STATIC", description, SS_LEFT | SS_NOPREFIX);
@@ -211,6 +212,9 @@ void Page::set_description(RowId row, const std::wstring& text) {
 
 HWND Page::add(RowId row, Control c) {
     HWND h = c.wnd;
+    // A text box or drop-down is named for screen readers by the static just before it: the label, not the
+    // description, which row() made between them.
+    if (HWND d = rows_[row].description) SetWindowPos(d, h, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     rows_[row].controls.push_back(std::move(c));
     return h;
 }

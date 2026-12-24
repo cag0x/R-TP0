@@ -1,6 +1,7 @@
 // The settings window around its pages: the menu, the path, Back, Find a setting, the mouse wheel.
 #include <algorithm>
 #include <vector>
+#include <oleacc.h>
 #include "app_test.h"
 #include "window.h"
 
@@ -261,4 +262,69 @@ RTY_APP_TEST(test_title_path) {
         TEST_ASSERT_FALSE_MESSAGE(has(L"Subtitles", look.accent), look.theme);
         TEST_ASSERT_TRUE_MESSAGE(has(L"See all plugins", look.accent), look.theme);
     }
+}
+
+// The name a screen reader says for a window, asked from outside the app as a screen reader does (MSAA). MinGW's
+// IID_IAccessible links to the wrong bytes (E_NOINTERFACE): __uuidof has the right one.
+static std::string spoken_name(HWND wnd) {
+    IAccessible* acc = nullptr;
+    HRESULT hr = AccessibleObjectFromWindow(wnd, (DWORD)OBJID_CLIENT, __uuidof(IAccessible), (void**)&acc);
+    char failed[48];
+    snprintf(failed, sizeof failed, "(no object: 0x%08lx)", (unsigned long)hr);
+    std::string out = failed;
+    if (SUCCEEDED(hr) && acc) {
+        VARIANT self;
+        self.vt = VT_I4;
+        self.lVal = CHILDID_SELF;
+        BSTR name = nullptr;
+        out = acc->get_accName(self, &name) == S_OK && name ? rty::narrow(name) : "";
+        SysFreeString(name);
+        acc->Release();
+    }
+    return out;
+}
+
+// The first window of a class among the settings window's, after the one with a text, or just the first one.
+static HWND find_control(HWND top, const wchar_t* cls, const wchar_t* after = nullptr) {
+    struct Look {
+        const wchar_t* cls;
+        const wchar_t* after;
+        bool seen;
+        HWND found;
+    } look{cls, after, after == nullptr, nullptr};
+    EnumChildWindows(
+        top,
+        [](HWND w, LPARAM lp) -> BOOL {
+            Look& l = *(Look*)lp;
+            wchar_t text[128] = L"", name[64] = L"";
+            GetWindowTextW(w, text, 128);
+            GetClassNameW(w, name, 64);
+            if (!l.seen) {
+                l.seen = wcscmp(text, l.after) == 0;
+                return TRUE;
+            }
+            if (_wcsicmp(name, l.cls) != 0 || !IsWindowVisible(w)) return TRUE;
+            l.found = w;
+            return FALSE;
+        },
+        (LPARAM)&look);
+    return look.found;
+}
+
+// A screen reader names a row's text box by its label, not by the description under it, and the Find box by what
+// it's for (UI audit, finding 1).
+RTY_APP_TEST(test_screen_reader_names) {
+    start_app("spoken-names");
+    CoInitialize(nullptr);  // as screen readers do
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=listening", "settings-page listening");
+    HWND wnd = app_window(L"rty-settings");
+    HWND level = find_control(wnd, L"Edit", L"Ignore sound quieter than");
+    TEST_ASSERT_NOT_NULL(level);
+    ASSERT_STR("Ignore sound quieter than", spoken_name(level));
+    HWND field = find_control(wnd, L"rty-find-field");
+    TEST_ASSERT_NOT_NULL(field);
+    HWND find = find_control(field, L"Edit");
+    TEST_ASSERT_NOT_NULL(find);
+    ASSERT_STR("Find a setting", spoken_name(find));
 }
