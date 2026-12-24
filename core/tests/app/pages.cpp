@@ -163,6 +163,20 @@ RTY_APP_TEST(test_plugin_settings_page) {
 }
 
 // #79: Home shows the "input" page's fields on the kit, and follows them whoever changes them.
+// #205: a number box takes its number when it's left, and text that isn't a valid number gives way to the value in use.
+RTY_APP_TEST(test_number_box_when_left) {
+    start_app("number-box");
+    EXPECT("ok page=echo output", "settings-page Echo output");
+    EXPECT("ok advanced=on", "advanced echo-output on");
+    EXPECT("ok loud=true", "plugin-setting echo-output loud true");  // Volume (1 to 10) shows, nested under Loud
+    EXPECT("ok volume=5", "plugin-setting echo-output volume");
+    EXPECT("ok volume=8 box=8", "plugin-setting echo-output volume --type 8");
+    EXPECT("ok volume=8 box=8", "plugin-setting echo-output volume --type 50");  // too big: the box shows 8 again
+    EXPECT("ok volume=8 box=8", "plugin-setting echo-output volume --type 0");   // too small, likewise
+    EXPECT("ok", "debug-log-has setting volume = 8");
+    EXPECT("err mood has no box to type in", "plugin-setting echo-output mood --type x");  // a drop-down
+}
+
 RTY_APP_TEST(test_home_page) {
     start_app("home");
     EXPECT(

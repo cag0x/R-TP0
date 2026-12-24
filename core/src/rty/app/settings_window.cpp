@@ -421,8 +421,12 @@ std::string SettingsWindow::plugin_setting(const std::string& arg) {
         if (p->plugin() != plugin) continue;
         std::string value, why;
         if (!p->get(key, value)) return "err no field " + key;
-        if (sp2 != std::string::npos && !p->set(key, arg.substr(sp2 + 1), why)) return "err " + key + " " + why;
+        std::string rest = sp2 == std::string::npos ? "" : arg.substr(sp2 + 1), box;
+        bool typed = rest.rfind("--type ", 0) == 0;  // typed into its box, which is then left (#205)
+        if (typed && !p->type(key, rest.substr(7), box)) return "err " + key + " has no box to type in";  // not shown
+        if (!typed && sp2 != std::string::npos && !p->set(key, rest, why)) return "err " + key + " " + why;
         p->get(key, value);
+        if (typed) return "ok " + key + "=" + value + " box=" + box;
         return "ok " + key + "=" + value;
     }
     return "err no settings page for plugin " + plugin;
@@ -1246,7 +1250,7 @@ void register_commands(commands::Dispatcher& commands, SettingsWindow& w, DebugW
     // As shown, not recomputed.
     add({"home-setup", "home-setup", Stage::Window, [&w](Arg) { return w.home_setup(); }});
     add({"output", "output <name> on|off", Stage::Plugins, [&w](Arg arg) { return w.output_command(arg); }});
-    add({"plugin-setting", "plugin-setting <plugin> <key> [<value>]", Stage::Window,
+    add({"plugin-setting", "plugin-setting <plugin> <key> [<value>|--type <text>]", Stage::Window,
          [&w](Arg arg) { return w.plugin_setting(arg); }});
     add({"plugin-field", "plugin-field <plugin> <key>", Stage::Window, [&w](Arg arg) { return w.plugin_field(arg); }});
     add({"advanced", "advanced <plugin> [on|off|bottom]", Stage::Window, [&w](Arg arg) { return w.advanced(arg); }});

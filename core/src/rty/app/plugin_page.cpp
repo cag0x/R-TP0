@@ -124,8 +124,12 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
                     if (!syncing_) entered(*r, std::to_string(v));
                 });
         } else {
-            row.control = view_.add_edit(id, 90, f.min >= 0, L"", [this, r](const std::wstring& text) {
-                if (!syncing_) entered(*r, narrow(text));
+            // A number is taken when the box is left, not at every digit (typing 2000 isn't 2, 20 and 200 first), and
+            // text that isn't a valid number gives way to the value in use (#205).
+            row.control = view_.add_edit(id, 90, f.min >= 0, L"", nullptr);
+            view_.on_leave(row.control, [this, r] {
+                entered(*r, narrow(Page::text_of(r->control)));
+                show(*r);
             });
             // A unit column of one width, empty or not, so all number boxes end at one edge ("dBFS" fits).
             view_.add_text(id, widen(f.unit), 40);
@@ -285,6 +289,21 @@ void PluginPage::browse(Row& row) {
     entered(row, narrow(picked));
     show(row);
     view_.arrange();
+}
+
+bool PluginPage::type(const std::string& key, const std::string& text, std::string& box) {
+    for (auto& row : rows_) {
+        if (row.field->key != key || !row.control) continue;
+        wchar_t cls[16] = L"";
+        GetClassNameW(row.control, cls, 16);
+        if (lstrcmpiW(cls, L"EDIT") != 0) return false;
+        SetFocus(row.control);
+        SetWindowTextW(row.control, widen(text).c_str());  // EN_CHANGE, as keys typed would
+        SetFocus(GetParent(row.control));                  // and the box is left
+        box = narrow(Page::text_of(row.control));
+        return true;
+    }
+    return false;
 }
 
 void PluginPage::show(Row& row) {

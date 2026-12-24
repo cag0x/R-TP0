@@ -90,6 +90,12 @@ public:
     /// @param why What's wrong, on failure.
     /// @return False if there is no such field or the value isn't valid.
     bool set(const std::string& key, const std::string& value, std::string& why);
+    /// Types into a field's box as a user would, then leaves the box (IPC `plugin-setting ... --type`, for tests).
+    /// @param key The field's key.
+    /// @param text What is typed.
+    /// @param box Gets what the box shows after it was left.
+    /// @return False if there's no such field on this page, or it isn't a box to type in.
+    bool type(const std::string& key, const std::string& text, std::string& box);
     /// A Choice field's list, changed while the page is up (devices come and go). The current value stays in the list
     /// even if it's not among choices, so a pick isn't lost while its device is away.
     /// @param key The field's key.
