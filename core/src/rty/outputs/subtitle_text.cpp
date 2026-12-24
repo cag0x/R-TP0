@@ -71,6 +71,7 @@ double count_words(const std::string& text) {
 bool SubtitleText::apply(const Result& r) {
     size_t settled_before = 0, settled = 0;
     std::string before = text(&settled_before);
+    const double certainty_before = partial_certainty_;
     if (r.flags & RESULT_CLEAR) {
         sentences_.clear();
         partial_.clear();
@@ -82,6 +83,7 @@ bool SubtitleText::apply(const Result& r) {
     }
     if (r.flags & RESULT_PARTIAL) {
         partial_ = r.text;
+        partial_certainty_ = r.confidence < 0 ? 1.0 : std::clamp((double)r.confidence, 0.0, 1.0);
     } else if (!r.text.empty()) {                                           // final, or no flag: settled
         const double sure = r.confidence < 0 ? 1.0 : (double)r.confidence;  // unknown (IPC `result`): as sure
         for (auto& [piece, ended] : split_sentences(r.text)) {
@@ -97,7 +99,7 @@ bool SubtitleText::apply(const Result& r) {
         partial_.clear();
         while (keep_ > 0 && (int)sentences_.size() > keep_) sentences_.erase(sentences_.begin());
     }
-    return text(&settled) != before || settled != settled_before;
+    return text(&settled) != before || settled != settled_before || partial_certainty_ != certainty_before;
 }
 
 int64_t SubtitleText::oldest_reading_ms(int wpm, double middle, double steepness) const {

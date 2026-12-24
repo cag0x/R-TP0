@@ -86,7 +86,7 @@ HBITMAP make_dib(int width, int height, void** bits) {
 
 }  // namespace
 
-color::Rgba provisional_color(const Style& style) {
+color::Rgba provisional_color(const Style& style, double fade) {
     const color::Rgba text = style.text_color;
     const color::Rgba back = style.text_border ? style.text_border_color : style.background_color;
     auto mix = [](color::Rgba from, color::Rgba to, int part, int whole) {
@@ -96,14 +96,19 @@ color::Rgba provisional_color(const Style& style) {
     // What the eye sees behind the letters, over the brightest and the darkest picture: the box may be see-through.
     const color::Rgba bright = mix({255, 255, 255, 255}, back, back.a, 255),
                       dark = mix({0, 0, 0, 255}, back, back.a, 255);
-    for (int percent = style.text_border ? PROVISIONAL_OUTLINED : PROVISIONAL_PERCENT; percent > 0; percent -= 5) {
+    auto reads = [&](int percent) {
         color::Rgba c = mix(text, back, percent, 100);
-        if (std::min(color::contrast(c, bright), color::contrast(c, dark)) >= PROVISIONAL_CONTRAST) return c;
-    }
-    return text;  // hard to read as it is: no paler
+        return std::min(color::contrast(c, bright), color::contrast(c, dark)) >= PROVISIONAL_CONTRAST;
+    };
+    int usual = style.text_border ? PROVISIONAL_OUTLINED : PROVISIONAL_PERCENT;
+    while (usual > 0 && !reads(usual)) usual -= 5;  // hard to read as it is: less pale, or not at all
+    int faintest = usual;
+    while (usual > 0 && faintest < 95 && reads(faintest + 1)) ++faintest;
+    const int step = (int)std::lround(std::clamp(fade, 0.0, 1.0) * 3);  // 4 steps (Ada)
+    return mix(text, back, usual + (faintest - usual) * step / 3, 100);
 }
 
-Image draw(const std::wstring& text, int width, const Style& style, size_t settled, int max_height) {
+Image draw(const std::wstring& text, int width, const Style& style, size_t settled, int max_height, double fade) {
     Gdiplus::Font font(style.font.c_str(), (Gdiplus::REAL)style.font_size, Gdiplus::FontStyleRegular,
                        Gdiplus::UnitPoint);
     Gdiplus::Font fallback(L"Segoe UI", (Gdiplus::REAL)style.font_size, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
@@ -169,7 +174,7 @@ Image draw(const std::wstring& text, int width, const Style& style, size_t settl
             Gdiplus::SolidBrush fill(gdip(style.background_color));
             g.FillPath(&fill, &box);
         }
-        Gdiplus::SolidBrush brush(gdip(style.text_color)), provisional(gdip(provisional_color(style)));
+        Gdiplus::SolidBrush brush(gdip(style.text_color)), provisional(gdip(provisional_color(style, fade)));
         // Where the settled words end, counted without spaces: wrap() drops some of those.
         auto settled_left =
             std::count_if(text.begin(), text.begin() + (ptrdiff_t)std::min(settled, text.size()), is_letter) - dropped;
