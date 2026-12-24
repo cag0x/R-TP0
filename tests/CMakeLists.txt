@@ -30,6 +30,11 @@ set_tests_properties(baseline_split PROPERTIES LABELS "unit;build")
 # The signal tools (tools/signals.py), with numpy and soundfile from build/venv (bootstrap.sh), likewise.
 add_test(NAME signals COMMAND ${CMAKE_BINARY_DIR}/venv/bin/python -I ${CMAKE_SOURCE_DIR}/tools/signals.py --self-test)
 set_tests_properties(signals PROPERTIES LABELS "unit;build")
+# The samples of docs/pages/debugging.md: the bench, its trace, the viewer and tools/signals.py (unit only: it runs
+# r-tp0-bench.exe, so not in CI's Linux build).
+add_test(NAME debugging_docs COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/debugging.sh $<TARGET_FILE:r-tp0-bench>
+                                     ${CMAKE_BINARY_DIR}/venv/bin/python)
+set_tests_properties(debugging_docs PROPERTIES LABELS unit)
 # The Python client for results (tools/results) closes its connection when it ends, likewise.
 add_test(NAME results_client COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/results_client.py)
 set_tests_properties(results_client PROPERTIES LABELS "unit;build")
