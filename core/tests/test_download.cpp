@@ -1,6 +1,7 @@
 // The model downloader: the hash, that a failed download says why, that it goes on where it stopped or starts over, and
 // the rate and time left it shows. Downloads come from http_server.h on 127.0.0.1, so no internet.
 #include <filesystem>
+#include <share.h>
 #include <cstdio>
 #include <memory>
 #include "http_server.h"
@@ -227,6 +228,30 @@ static void test_fetch_damaged_file_refused() {
     TEST_ASSERT_FALSE(exists(DEST));
 }
 
+// #234: the file is whole and checked, but another program holds the old one open, so it can't be put in place. The
+// .part is kept, and the next fetch only checks it again and renames it: nothing is downloaded twice.
+static void test_fetch_keeps_a_checked_file_it_cant_put_in_place() {
+    clean();
+    const uint64_t size = 2 << 20;
+    test_http::Server server(size, 64 << 20);
+    std::atomic<bool> stop{false};
+    std::string why;
+    FILE* held = _wfsopen(DEST, L"wb", _SH_DENYRW);
+    TEST_ASSERT_NOT_NULL(held);
+    bool ok = rty::download::fetch(server.url("m.bin"), served_sha256(size), DEST, nullptr, stop, why);
+    fclose(held);
+    TEST_ASSERT_FALSE(ok);
+    TEST_ASSERT_TRUE_MESSAGE(why.rfind("can't rename", 0) == 0, why.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(exists(PART) && exists(RECORD), "the checked download is kept for the next try");
+    const uint64_t asked = server.asked;
+    TEST_ASSERT_TRUE_MESSAGE(rty::download::fetch(server.url("m.bin"), served_sha256(size), DEST, nullptr, stop, why),
+                             why.c_str());
+    TEST_ASSERT_EQUAL_UINT64(0, server.asked - asked);  // nothing fetched again
+    TEST_ASSERT_TRUE(exists(DEST));
+    TEST_ASSERT_FALSE(exists(PART) || exists(RECORD));
+    clean();
+}
+
 // What an unfinished download left goes, but not before its time; without one there's nothing to do.
 static void test_discard() {
     test_http::Server server(FILE_SIZE, 4 << 20);
@@ -277,5 +302,6 @@ RTY_TESTS(RUN_TEST(test_sha256_known_value); RUN_TEST(test_fetch_unreachable_say
           RUN_TEST(test_fetch_goes_on_after_a_crash); RUN_TEST(test_fetch_keeps_no_login_page);
           RUN_TEST(test_fetch_starts_over_without_ranges); RUN_TEST(test_fetch_starts_over_when_the_file_changed);
           RUN_TEST(test_fetch_starts_over_when_the_part_is_damaged); RUN_TEST(test_fetch_damaged_file_refused);
-          RUN_TEST(test_discard); RUN_TEST(test_rate_looks_back_a_few_seconds);
-          RUN_TEST(test_describe_rate_and_time_left); RUN_TEST(test_time_left_in_words);)
+          RUN_TEST(test_fetch_keeps_a_checked_file_it_cant_put_in_place); RUN_TEST(test_discard);
+          RUN_TEST(test_rate_looks_back_a_few_seconds); RUN_TEST(test_describe_rate_and_time_left);
+          RUN_TEST(test_time_left_in_words);)

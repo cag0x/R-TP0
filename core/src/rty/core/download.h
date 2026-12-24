@@ -41,7 +41,8 @@ private:
 /// which ranges of it are in, so the next fetch to dest goes on there. It starts over when the server has no byte
 /// ranges, when the file there is another one (its size, ETag or Last-Modified, or the sha256 asked for) and when the
 /// .part or its record is damaged. Both files are removed once the file is in, when it turns out damaged and when the
-/// disk is full.
+/// disk is full; a whole, checked file that can't replace dest (another program has dest open) is kept, so the next
+/// fetch checks it again and only renames it.
 /// @param url Where to fetch it from.
 /// @param sha256 The file's SHA-256, lowercase hex.
 /// @param dest Where to put it.
