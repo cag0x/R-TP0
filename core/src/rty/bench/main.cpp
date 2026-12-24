@@ -22,7 +22,7 @@
 /// `<page>` is a plugin's name or "listening". `--list` reads one file per line, or `<id>\t<file>`, or
 /// `<id>\t<file>\t<engine file>`: the detector hears the first file and the engine the second, cut at the same times
 /// (the same length; e.g. denoised audio for the detector only, issue #51). `--detector none` skips the detector: the
-/// whole file goes to the engine as one clip (for an engine that finds the speech itself, whisper's vad_model).
+/// whole file goes to the engine as one clip.
 /// `--detector` also takes detector plugins and `cfar`, comma-separated (`cfar,level-detector`): a cell is speech
 /// when any says so. `--denoiser` puts a denoiser plugin in front of the detectors; with `--denoise all` the engine
 /// hears its cleaned audio too. Detector and denoiser plugins need `--parallel 1`; `--set <plugin>.<key>=<value>`

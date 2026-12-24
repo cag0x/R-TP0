@@ -243,22 +243,11 @@ public:
              true,
              "More keeps up with fast talk but needs more graphics memory",
              "Model details"},
-            {"vad_model",
-             "Speech detector model",
-             Field::Type::File,
-             "",
-             0,
-             0,
-             {},
-             true,
-             "Lets Whisper skip silence itself with a Silero VAD model file (.bin). Leave empty to keep it off",
-             "Model details"},
         };
         for (auto& f : page.fields) {
             if (f.key == "vram_reserve_mb") f.unit = "MB";
             if (f.key == "no_speech_percent" || f.key == "language_confidence") f.unit = "%";
             if (f.key == "language_confidence") f.depends_on = "keep_language";
-            if (f.key == "vad_model") f.filter = "Speech detector model|*.bin";
         }
         page.on_change = [this](const std::string& key, const std::string& value) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -268,7 +257,6 @@ public:
             if (key == "vram_reserve_mb") vram_reserve_ = std::stoull(value) * MiB;
             if (key == "threads") threads_ = std::stoi(value);
             if (key == "no_speech_percent") no_speech_ = std::stoi(value) / 100.0f;
-            if (key == "vad_model") vad_model_ = value;
             if (key == "keep_language") keep_language_ = value == "true";
             if (key == "language_confidence") language_confidence_ = std::stoi(value) / 100.0f;
             if (key == "parallel_runs") {
@@ -396,7 +384,7 @@ public:
             return;
         }
         int64_t cut_ms = 0;  // the start left out: results still count from the clip's start (issue #247)
-        if (count > MAX_SECONDS * SAMPLE_RATE && vad_model_.empty()) {  // with the VAD, whisper windows it itself
+        if (count > MAX_SECONDS * SAMPLE_RATE) {
             LOG_WARN(log_, "%zu s of audio in one call: only the last %zu s are used", count / SAMPLE_RATE,
                      MAX_SECONDS);
             cut_ms = (int64_t)((count - MAX_SECONDS * SAMPLE_RATE) * 1000 / SAMPLE_RATE);
@@ -420,7 +408,6 @@ public:
         bool translate = translate_, keep_language = keep_language_;
         int threads = threads_;
         float no_speech_limit = no_speech_;
-        std::string vad_model = vad_model_;
         lock.unlock();
         struct Release {  // the state goes back to the pool however process() ends
             WhisperEngine* e;
@@ -441,8 +428,6 @@ public:
         p.translate = translate;
         p.n_threads = threads;
         p.no_context = true;
-        p.vad = !vad_model.empty();  // whisper.cpp's Silero VAD keeps only the speech (issue #51)
-        p.vad_model_path = vad_model.c_str();
         p.print_progress = p.print_realtime = p.print_timestamps = p.print_special = false;
         if (whisper_full_with_state(ctx_, state, p, samples, (int)count) != 0) {
             LOG_ERROR(log_, "whisper_full failed");
@@ -676,7 +661,6 @@ private:
     std::string device_ = "auto";          ///< "auto", "cpu", or a GPU's label
     uint64_t vram_reserve_ = 1024 * MiB;   ///< VRAM left free for games and the desktop
     int threads_ = 4;                      ///< CPU threads
-    std::string vad_model_;                ///< whisper.cpp's VAD model file (Silero); empty: off
     float no_speech_ = 0.6f;            ///< no-speech chance above which a segment may be dropped (whisper::not_speech)
     bool keep_language_ = true;         ///< "auto": an unsure clip uses the tracked language
     float language_confidence_ = 0.7f;  ///< "auto": how sure a clip must be to use its own language

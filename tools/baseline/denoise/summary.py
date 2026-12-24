@@ -6,7 +6,8 @@
 
 Reads build/tmp/baseline/results/<model>-<run>/scores.json (score.py) and denoise/<denoiser>/speed.json (denoise.py);
 prints Markdown. Runs: orig (the sets as they are), <denoiser>-cfar-only (the CFAR hears the denoised audio, Whisper
-the original), <denoiser>-both (both hear it), vad-<orig|denoiser> (no CFAR: Whisper's own VAD on the whole file).
+the original), <denoiser>-both (both hear it), vad-<orig|denoiser> (no CFAR: the whole file to Whisper, with no speech detection; the
+name is from a VAD setting that never worked, #186).
 """
 
 import json

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fetches the noise-reduction networks tried in issue #51 into build/tmp/baseline/denoise/tools (none is shipped):
 #   RNNoise 0.2 (BSD-3-Clause; built here with its model), DeepFilterNet 0.5.6's deep-filter (MIT/Apache-2.0; release
-#   binary), GTCRN's streaming ONNX model (MIT), DTLN's two ONNX models (MIT); and whisper.cpp's Silero VAD model
-#   (MIT), for whisper-engine.vad_model. Then, once: python3 -m venv build/tmp/baseline/denoise/venv and
+#   binary), GTCRN's streaming ONNX model (MIT), DTLN's two ONNX models (MIT). Then, once:
+#   python3 -m venv build/tmp/baseline/denoise/venv and
 #   build/tmp/baseline/denoise/venv/bin/pip install -r tools/baseline/denoise/requirements.txt.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -19,5 +19,4 @@ chmod +x deep-filter
 get https://raw.githubusercontent.com/Xiaobin-Rong/gtcrn/main/stream/onnx_models/gtcrn_simple.onnx gtcrn_simple.onnx
 get https://raw.githubusercontent.com/breizhn/DTLN/master/pretrained_model/model_1.onnx dtln_1.onnx
 get https://raw.githubusercontent.com/breizhn/DTLN/master/pretrained_model/model_2.onnx dtln_2.onnx
-get https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin ggml-silero-v5.1.2.bin
 echo "denoisers in $dir"
