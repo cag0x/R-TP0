@@ -11,7 +11,8 @@
 BUILD ?= build
 PLUGIN_OUT ?= $(BUILD)/plugins
 DOCS_PORT ?= 8000
-.PHONY: help build plugin clean clean-plugin clean-all distclean format format-all docs docs-check docs-build docs-host
+.PHONY: help build plugin clean clean-plugin clean-all distclean format format-all docs docs-check docs-build docs-host \
+        setup submodules venv sanitize
 
 ## help: lists the targets, the core's and the plugins'
 help:
@@ -23,6 +24,28 @@ build: $(BUILD)/build.ninja
 
 $(BUILD)/build.ninja:
 	cmake -B $(BUILD) -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake
+
+## setup: a new clone or worktree, ready to build: submodules, venv, then configures BUILD (./bootstrap.sh --install gets the packages)
+setup:
+	@$(MAKE) --no-print-directory submodules venv && $(MAKE) --no-print-directory $(BUILD)/build.ninja
+	@echo "set up. build with: make build"
+
+## submodules: fetches the pinned third-party sources (whisper.cpp, llama.cpp, ...), which a new worktree lacks
+submodules:
+	git submodule update --init
+
+VENV_REQUIREMENTS = tools/requirements-dev.txt tools/viewer/requirements.txt tools/baseline/requirements.txt
+
+## venv: build/venv with the Python tools' packages (tools/signals.py, baseline, viewer, pre-commit); again when a requirements file changes
+venv: build/venv/.installed
+# The git hooks are shared by every worktree and run the venv they were installed from, so they are installed only if
+# missing: installing them from a worktree would tie every worktree's commits to that worktree's venv.
+build/venv/.installed: $(VENV_REQUIREMENTS)
+	@[ -x build/venv/bin/python ] || python3 -m venv build/venv
+	build/venv/bin/pip install -q -r tools/viewer/requirements.txt -r tools/requirements-dev.txt
+	@if hook=$$(git rev-parse --git-path hooks/pre-commit 2>/dev/null) && [ ! -f "$$hook" ]; then \
+	    build/venv/bin/pre-commit install; fi
+	@touch $@
 
 # `make plugin whisper`, `make clean-plugin whisper`: the word after the goal is its argument, not a goal of its own.
 ifneq ($(filter plugin clean-plugin,$(firstword $(MAKECMDGOALS))),)
@@ -79,7 +102,7 @@ clean-all:
 	@if [ -f $(BUILD)/build.ninja ]; then ninja -C $(BUILD) -t clean; fi
 	@for d in $(BUILD)/plugin-builds/*/; do [ -f "$$d/build.ninja" ] && ninja -C "$$d" -t clean; done; true
 	rm -rf $(BUILD)/plugin-builds $(BUILD)/stage $(BUILD)/_CPack_Packages $(BUILD)/symbols $(BUILD)/r-tp0-*.zip \
-	       $(BUILD)/r-tp0-*-setup.exe $(BUILD)/docs $(BUILD)/docs-check
+	       $(BUILD)/r-tp0-*-setup.exe $(BUILD)/docs $(BUILD)/docs-check $(BUILD)/sanitize
 
 ## distclean: deletes BUILD entirely, test data, the Python venv and the git hooks' tools too (then ./bootstrap.sh)
 # The guard keeps a stray BUILD=/ or BUILD=.. from deleting anything outside the repository.
@@ -108,6 +131,42 @@ format-all:
 	    $(PRE_COMMIT) run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
 	@git status --short
 
+# `make sanitize`: the core files that build on Linux too, natively with clang's AddressSanitizer and
+# UndefinedBehaviorSanitizer, and the unit tests that use only them. A test that needs windows.h can't be in it.
+SAN = $(BUILD)/sanitize
+SAN_FLAGS = -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -MMD \
+            -DUNITY_INCLUDE_DOUBLE -DUNITY_USE_COMMAND_LINE_ARGS -Icore/src -Icore/tests -Ithird_party/unity/src \
+            -Ithird_party/miniaudio -Ithird_party/json/single_include
+SAN_SOURCES = $(addprefix core/src/rty/core/,anchors.cpp audio_file.cpp cfar.cpp clips.cpp color.cpp device_watch.cpp \
+                                            glue.cpp place.cpp trace.cpp miniaudio_impl.c) \
+              core/src/rty/outputs/subtitle_text.cpp core/src/rty/pipeline/offline.cpp \
+              core/src/rty/graphs/plotter.cpp core/src/rty/graphs/store.cpp core/src/rty/app/pill.cpp \
+              core/src/rty/app/report.cpp core/src/rty/bench/prompt.cpp \
+              third_party/unity/src/unity.c
+SAN_TESTS = $(addprefix core/tests/test_,anchors audio_file cfar clips color device_watch glue graph_store pill \
+                                         plotter prompt report) \
+            plugins/whisper/tests/test_speech_filter
+
+## sanitize: the unit tests that build on Linux too, built with clang's AddressSanitizer and UBSan into BUILD/sanitize, and run
+sanitize: $(addprefix $(SAN)/,$(SAN_TESTS))
+	@cd $(SAN) && fail=0; for t in $(SAN_TESTS); do \
+	    if out=$$(./$$t 2>&1); then echo "$$t: $$(echo "$$out" | tail -1)"; else echo "$$out"; echo "$$t: FAILED"; fail=1; fi; \
+	 done; exit $$fail
+
+$(SAN)/%.o: %.cpp
+	@mkdir -p $(@D)
+	clang++ -std=c++17 $(SAN_FLAGS) -c $< -o $@
+$(SAN)/%.o: %.c
+	@mkdir -p $(@D)
+	clang $(SAN_FLAGS) -c $< -o $@
+# An archive, so each test links only the files it uses.
+$(SAN)/rty.a: $(addprefix $(SAN)/,$(addsuffix .o,$(basename $(SAN_SOURCES))))
+	ar rcs $@ $^
+$(SAN)/%: $(SAN)/%.o $(SAN)/rty.a
+	clang++ -fsanitize=address,undefined $^ -o $@
+.SECONDARY: $(addprefix $(SAN)/,$(addsuffix .o,$(SAN_TESTS)))  # kept, so a second run compiles nothing
+-include $(shell find $(SAN) -name '*.d' 2>/dev/null)
+
 # Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
 DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
           RTY_DOCS_OUT=$(abspath $(BUILD))/docs doxygen
@@ -128,10 +187,9 @@ $(WHISPER_TAG): docs/whisper.Doxyfile docs/whisper_main.md $(DOCS_LOOK) $(WHISPE
 	@mkdir -p $(BUILD)/docs/html
 	@RTY_WHISPER_HEADERS="$(WHISPER_HEADERS)" $(DOXYGEN) docs/whisper.Doxyfile
 
-## docs: checks the documentation, builds it and serves it (docs-check, docs-build, docs-host)
+## docs: builds the documentation, failing on warnings like docs-check, and serves it (docs-build, docs-host)
 docs:
-	@$(MAKE) --no-print-directory docs-check && $(MAKE) --no-print-directory docs-build && \
-	 $(MAKE) --no-print-directory docs-host
+	@$(MAKE) --no-print-directory docs-build && $(MAKE) --no-print-directory docs-host
 
 ## docs-check: fails on any Doxygen warning (an undocumented symbol, a parameter or return value, a broken link)
 # Into a folder it then deletes: with GENERATE_HTML = NO, Doxygen skips the member docs and misses their warnings.

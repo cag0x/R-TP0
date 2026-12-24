@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(r-tp0 VERSION 1.0.1 LANGUAGES C CXX RC)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # build/compile_commands.json, for clangd (.clangd)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
