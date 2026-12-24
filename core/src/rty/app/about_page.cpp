@@ -81,8 +81,15 @@ void AboutPage::refresh() {
 }
 
 bool AboutPage::autostart() const {
-    return RegGetValueW(HKEY_CURRENT_USER, setup_.run_key.c_str(), setup_.run_value.c_str(), RRF_RT_REG_SZ, nullptr,
-                        nullptr, nullptr) == ERROR_SUCCESS;
+    if (RegGetValueW(HKEY_CURRENT_USER, setup_.run_key.c_str(), setup_.run_value.c_str(), RRF_RT_REG_SZ, nullptr,
+                     nullptr, nullptr) != ERROR_SUCCESS)
+        return false;
+    // Task Manager and Windows Settings turn a start off without touching Run (issue #223): 02 or 06 on, 03 or 07 off
+    BYTE state[12] = {};
+    DWORD size = sizeof state;
+    LSTATUS s = RegGetValueW(HKEY_CURRENT_USER, setup_.approved_key.c_str(), setup_.run_value.c_str(),
+                             RRF_RT_REG_BINARY, nullptr, state, &size);
+    return s != ERROR_SUCCESS || size == 0 || (state[0] & 1) == 0;
 }
 
 bool AboutPage::set_autostart(bool on) {
@@ -97,6 +104,9 @@ bool AboutPage::set_autostart(bool on) {
         LSTATUS s = RegDeleteKeyValueW(HKEY_CURRENT_USER, setup_.run_key.c_str(), setup_.run_value.c_str());
         ok = s == ERROR_SUCCESS || s == ERROR_FILE_NOT_FOUND;
     }
+    // Windows' "off" from Task Manager would outlast both; without it Windows takes the start as on
+    LSTATUS s = RegDeleteKeyValueW(HKEY_CURRENT_USER, setup_.approved_key.c_str(), setup_.run_value.c_str());
+    ok = ok && (s == ERROR_SUCCESS || s == ERROR_FILE_NOT_FOUND);
     // The toggle shows what the registry says, also when it refused.
     view_.set_on(autostart_, autostart());
     return ok;
