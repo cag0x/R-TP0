@@ -988,8 +988,11 @@ static const char* default_keys(const std::string& key) {
         if (key == s.key) return s.default_combo;
     return "";
 }
-/// wParam: index into SHORTCUTS; lParam: a std::string*, its keys; told after the page is up
+/// wParam: index into SHORTCUTS, plus 256 times 1 + the index of R-TP0's own shortcut that holds the keys (issue
+/// #202), 0 for another app's; lParam: a std::string*, its keys; told after the page is up
 static const UINT WM_SHORTCUT_TAKEN = WM_APP + 12;
+/// The keys each SHORTCUTS entry holds now (vk 0: none), also in test copies that register none
+static rty::hotkey::Combo g_shortcut_keys[std::size(SHORTCUTS)];
 
 /// The Shortcuts page: a hotkey field per SHORTCUTS entry.
 /// @param hwnd The window the hotkeys are registered to.
@@ -1005,11 +1008,23 @@ static rty::plugins::SettingsPage shortcuts_page(HWND hwnd) {
         for (size_t i = 0; i < std::size(SHORTCUTS); ++i) {
             if (key != SHORTCUTS[i].key) continue;
             UnregisterHotKey(hwnd, (int)i + 1);
+            g_shortcut_keys[i] = {};
             rty::hotkey::Combo c;
             std::string why;
-            if (ipc_port() != IPC_PORT) return;  // a test copy (--ipc-port): no global keys, so copies never clash
-            if (!rty::hotkey::parse(value, c, why) || !c.vk ||
-                RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) {  // none, or it's ours now
+            if (!rty::hotkey::parse(value, c, why) || !c.vk) {  // none
+                rty::app::clear_warning(std::string("shortcut:") + SHORTCUTS[i].key);
+                return;
+            }
+            for (size_t j = 0; j < std::size(SHORTCUTS); ++j) {  // one of ours holds them: Windows would blame "an app"
+                if (g_shortcut_keys[j].vk != c.vk || g_shortcut_keys[j].mods != c.mods) continue;
+                LOG_WARN(g_log, "%s (%s) is already the shortcut for %s", value.c_str(), SHORTCUTS[i].label,
+                         SHORTCUTS[j].label);
+                PostMessageW(hwnd, WM_SHORTCUT_TAKEN, i + 256 * (j + 1), (LPARAM) new std::string(value));
+                return;
+            }
+            // A test copy (--ipc-port) registers no global keys, so copies never clash
+            if (ipc_port() != IPC_PORT || RegisterHotKey(hwnd, (int)i + 1, c.mods | MOD_NOREPEAT, c.vk)) {
+                g_shortcut_keys[i] = c;
                 rty::app::clear_warning(std::string("shortcut:") + SHORTCUTS[i].key);
                 return;
             }
@@ -2192,12 +2207,22 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_SHORTCUT_TAKEN: {
         std::unique_ptr<std::string> combo((std::string*)lp);
+        if (size_t own = wp / 256) {
+            wp %= 256;
+            std::wstring title = rty::lang::text("hotkeys.taken_own",
+                                                 {{"keys", widen(*combo)}, {"other", widen(SHORTCUTS[own - 1].label)}});
+            std::wstring fix = rty::lang::text("hotkeys.taken_own_fix", {{"name", widen(SHORTCUTS[wp].label)}});
+            pill(hwnd, PillKind::Warning, rty::narrow(title + L". " + fix));
+            rty::app::set_warning(
+                {std::string("shortcut:") + SHORTCUTS[wp].key, title, fix, rty::lang::text("hotkeys.change")});
+            return 0;
+        }
         pill(hwnd, PillKind::Warning,  // the same words as Home's bar: the keys, then the action they were for
              *combo + " is taken by another app. Pick other keys for " + SHORTCUTS[wp].label + ".");
         rty::app::set_warning({std::string("shortcut:") + SHORTCUTS[wp].key,
                                widen(*combo) + L" is taken by another app",
                                L"Pick other keys for " + widen(SHORTCUTS[wp].label) + L".",  // which one (greta)
-                               L"Change shortcut"});
+                               rty::lang::text("hotkeys.change")});
         return 0;
     }
     case WM_DEVICES:
