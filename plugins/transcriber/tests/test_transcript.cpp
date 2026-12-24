@@ -189,7 +189,9 @@ static void test_text_template() {
     TEST_ASSERT_TRUE(error.size() > 0);
     ASSERT_STR(".md", transcriber::template_extension("C:\\t\\notes.md.inja"));
     ASSERT_STR(".html", transcriber::template_extension("page.html"));
-    ASSERT_STR(".txt", transcriber::template_extension("plain.j2"));
+    ASSERT_STR(".template.txt", transcriber::template_extension("plain.j2"));  // never over the .txt (#238)
+    ASSERT_STR(".template.txt", transcriber::template_extension("notes.txt"));
+    ASSERT_STR(".template.srt", transcriber::template_extension("subs.srt.jinja"));
 }
 
 // Recording stopped in mid-talk (issue #16): the clip's text comes later, and only what was said before counts.

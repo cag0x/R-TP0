@@ -100,10 +100,13 @@ std::string docx(const std::vector<Cue>& cues, const std::string& title);
 /// @return The rendered text, or empty with error set.
 std::string render_template(const std::vector<Cue>& cues, const std::string& title, const std::string& tmpl,
                             std::string& error);
+/// The extensions of the files a recording gets from its settings, besides a template's.
+inline constexpr const char* FILE_EXTENSIONS[] = {".srt", ".vtt", ".txt", ".jsonl", ".ass", ".rst", ".docx"};
 /// The extension a template's output gets: the template's own, after `.inja`, `.jinja` or `.j2` is taken off
-/// (`notes.md.inja` -> `.md`, `page.html` -> `.html`).
+/// (`notes.md.inja` -> `.md`, `page.html` -> `.html`). One of FILE_EXTENSIONS gets `.template` before it
+/// (`plain.j2` -> `.template.txt`), so the output never takes the place of a file the settings ask for.
 /// @param path The template's file name or path.
-/// @return The extension with its dot, or `.txt` if it has none.
+/// @return The extension with its dot; `.template.txt` if it has none.
 std::string template_extension(const std::string& path);
 
 }  // namespace rty::transcriber

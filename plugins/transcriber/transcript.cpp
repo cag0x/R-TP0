@@ -394,7 +394,10 @@ std::string template_extension(const std::string& path) {
     for (const char* engine : {".inja", ".jinja", ".j2"})
         if (p.extension() == engine) p = p.stem();
     std::string ext = p.extension().u8string();
-    return ext.empty() ? ".txt" : ext;
+    if (ext.empty()) ext = ".txt";
+    for (const char* taken : FILE_EXTENSIONS)
+        if (ext == taken) return ".template" + ext;
+    return ext;
 }
 
 }  // namespace rty::transcriber

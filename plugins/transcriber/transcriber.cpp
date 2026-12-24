@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <set>
 #include <thread>
 #include "rty/core/hotkey.h"
 #include "rty/core/utf8.h"
@@ -243,9 +244,32 @@ private:
     /// Starts a new recording: new files, no cues. Called with mutex_ held.
     void begin() {
         now_.transcript.start(now_ms());
-        now_.name = stamp();
-        if (now_.name == before_.name) now_.name += " (2)";  // within a second: the old files may still get text
+        now_.name = free_name(stamp());
         LOG_INFO(log_, "recording to %s", (folder_ + "\\" + now_.name).c_str());
+    }
+
+    /// A name for a recording's files that no other recording has (#237): the stamp, else with " (2)", " (3)"... A
+    /// quick off and on, or the clock put back an hour, would otherwise write over a transcript. Called with mutex_
+    /// held.
+    /// @param stamp The recording's start, from stamp().
+    /// @return The name.
+    std::string free_name(const std::string& stamp) {
+        std::error_code ec;
+        auto has_files = [&](const std::string& name) {
+            std::string base = folder_ + "\\" + name;
+            if (!template_.empty() &&
+                std::filesystem::exists(widen(base + rty::transcriber::template_extension(template_)), ec))
+                return true;
+            for (const char* ext : rty::transcriber::FILE_EXTENSIONS)
+                if (std::filesystem::exists(widen(base + ext), ec)) return true;
+            return false;
+        };
+        for (int n = 1;; ++n) {
+            std::string name = n == 1 ? stamp : stamp + " (" + std::to_string(n) + ")";
+            if (used_.count(name) || has_files(name)) continue;  // used_: its files may not be written yet
+            used_.insert(name);
+            return name;
+        }
     }
 
     /// A final result after a stop: what was said before the stop goes to the stopped recording. Called with mutex_
@@ -391,6 +415,7 @@ private:
     std::condition_variable wake_;   ///< wakes the writer: a new cue, a toggle, or stop
     Recording now_;                  ///< the recording going on
     Recording before_;               ///< the one stopped last
+    std::set<std::string> used_;     ///< the names given to recordings since start
     int64_t stopped_ms_ = -1;        ///< the clock at its stop; -1: no more text comes for it
     bool recording_ = false;         ///< setting: recording
     bool running_ = false;           ///< the output is on (between start and stop)
