@@ -917,8 +917,10 @@ bool SettingsWindow::visible() const { return IsWindowVisible(wnd_); }
 bool SettingsWindow::focus_cues() const { return rty::app::focus_cues(wnd_); }
 
 void SettingsWindow::press(UINT vk, bool ctrl) {
-    HWND focus = GetFocus();
-    MSG msg{focus && (focus == wnd_ || IsChild(wnd_, focus)) ? focus : nav_, WM_KEYDOWN, vk, 1};
+    HWND focus = GetFocus(), picker = picker_hwnd();
+    bool ours =
+        focus && (focus == wnd_ || IsChild(wnd_, focus) || (picker && (focus == picker || IsChild(picker, focus))));
+    MSG msg{ours ? focus : nav_, WM_KEYDOWN, vk, 1};
     pressing_ctrl_ = ctrl;
     if (!translate(msg)) DispatchMessageW(&msg);  // as the message loop does, but now: IPC replies come first
     pressing_ctrl_ = false;
@@ -992,6 +994,9 @@ void SettingsWindow::step_page(int step) {
 }
 
 bool SettingsWindow::translate(MSG& msg) {
+    // The color picker is a window of its own: Tab between its controls, Enter is OK, Esc is Cancel (#210).
+    if (HWND p = picker_hwnd(); p && IsWindowVisible(p) && (msg.hwnd == p || IsChild(p, msg.hwnd)))
+        return IsDialogMessageW(p, &msg);
     if (!IsWindowVisible(wnd_) || (msg.hwnd != wnd_ && !IsChild(wnd_, msg.hwnd))) return false;
     // Keyboard use shows the focus cues (arrows in the nav included).
     if (msg.message == WM_KEYDOWN && !focus_cues()) {
