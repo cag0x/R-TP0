@@ -1013,8 +1013,13 @@ bool SettingsWindow::translate(MSG& msg) {
         step_page(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
         return true;
     }
-    // Tab and Shift+Tab between controls, arrows in the navigation
-    return enter_presses(msg) || IsDialogMessageW(wnd_, &msg);
+    // Tab and Shift+Tab between controls, arrows in the navigation; the page follows the focus (#244)
+    if (enter_presses(msg)) return true;
+    if (!IsDialogMessageW(wnd_, &msg)) return false;
+    if (msg.message == WM_KEYDOWN)
+        if (HWND focus = GetFocus())
+            if (Page* page = Page::of(GetParent(focus))) page->keep_in_view(focus);
+    return true;
 }
 
 bool SettingsWindow::control_text(const std::string& key, std::string& out) const {
@@ -1181,11 +1186,17 @@ void register_commands(commands::Dispatcher& commands, SettingsWindow& w, DebugW
              w.press(vk, arg.rfind("ctrl+", 0) == 0);
              return std::string("ok");
          }});
-    // The control the keyboard is in: its text, the name screen readers say.
+    // The control the keyboard is in: its text, the name screen readers say, and whether it's in view (#244).
     add({"settings-focus", "settings-focus", Stage::Window, [](Arg) {
              wchar_t text[256] = L"";
-             GetWindowTextW(GetFocus(), text, 256);
-             return "ok focus=" + narrow(text);
+             HWND focus = GetFocus();
+             GetWindowTextW(focus, text, 256);
+             RECT c{}, p{};
+             GetWindowRect(focus, &c);
+             GetClientRect(GetParent(focus), &p);
+             MapWindowPoints(GetParent(focus), nullptr, (POINT*)&p, 2);
+             bool in_view = c.top >= p.top && c.bottom <= p.bottom;
+             return "ok focus=" + narrow(text) + " | in_view=" + (in_view ? "1" : "0");
          }});
     // The debug window; no argument: toggle.
     add({"debug", "debug [show|hide]", Stage::Window, [debug](Arg arg) {

@@ -336,6 +336,9 @@ public:
     /// @param label A row's label or a group's heading, any case; "top" or "bottom" for the ends.
     /// @return False if no row shown has that label.
     bool scroll_to(const std::string& label);
+    /// Scrolls as little as it takes to show the row of a control that got the keyboard's focus (#244).
+    /// @param control One of the page's controls; nothing happens for any other window.
+    void keep_in_view(HWND control);
     /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
     /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
