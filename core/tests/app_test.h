@@ -108,7 +108,7 @@ inline std::string wait_reply_has(const std::string& command, const std::string&
 // ends within ms, else STILL_ACTIVE (it's then the running app).
 inline DWORD launch(const std::wstring& args, DWORD ms) {
     bool own = port() != IPC_PORT && args.rfind(L"--ipc-port ", 0) != 0;
-    bool english = args.find(L"--lang ") == std::wstring::npos && args.find(L"--send ") == std::wstring::npos;
+    bool english = args.find(L"--lang ") == std::wstring::npos && args.find(L"--send") == std::wstring::npos;
     std::wstring line = L"\"" + build_dir() + L"\\r-tp0.exe\" " +
                         (own ? L"--ipc-port " + std::to_wstring(port()) + L" " : L"") + args +
                         (english ? L" --lang en" : L"");
