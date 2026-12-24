@@ -1295,6 +1295,24 @@ COLORREF Page::info_fill() const {  // greta's F4: Windows 11's InfoBar colors
     return palette_.dark ? RGB(0x1f, 0x2a, 0x33) : RGB(0xf0, 0xf6, 0xfc);
 }
 
+void Page::keep_in_view(HWND control) {
+    for (auto& r : rows_)
+        for (auto& c : r.controls) {
+            if (!r.shown || (c.wnd != control && c.button != control)) continue;
+            RECT rc;
+            GetClientRect(wnd_, &rc);
+            int top = r.rect.top - px(8), bottom = r.rect.bottom + px(8);
+            if (top < scroll_)
+                scroll_ = std::max(0, top);
+            else if (bottom > scroll_ + rc.bottom)
+                scroll_ = bottom - rc.bottom;
+            else
+                return;
+            arrange();  // clamps it
+            return;
+        }
+}
+
 bool Page::scroll_to(const std::string& label) {
     if (label == "top" || label == "bottom") {
         SendMessageW(wnd_, WM_VSCROLL, label == "top" ? SB_TOP : SB_BOTTOM, 0);

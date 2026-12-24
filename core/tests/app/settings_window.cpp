@@ -113,16 +113,28 @@ RTY_APP_TEST(test_back_keeps_the_keyboard) {
     EXPECT("ok focus=Navigation", "settings-focus");
 }
 
+// #244: Tab keeps the focused control in view: the page scrolls to it, also past the part shown at first.
+RTY_APP_TEST(test_tab_scrolls_to_the_focus) {
+    start_app("tab-scrolls");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=subtitles", "settings-page subtitles");
+    EXPECT("ok advanced=on", "advanced subtitles on");  // a long page
+    for (int i = 0; i < 50; ++i) {
+        EXPECT("ok", "settings-key tab");
+        EXPECT_HAS("| in_view=1", "settings-focus");
+    }
+}
+
 // Enter presses the button the keyboard is on, as Space does: on Back, on the links and on a page's own buttons.
 RTY_APP_TEST(test_enter_presses_a_button) {
     start_app("enter-button");
     EXPECT("ok settings=visible", "settings show");
     HWND wnd = app_window(L"rty-settings");
     auto press = [&](const char* name, UINT vk) {
-        std::string focus;
-        for (int i = 0; i < 60 && (focus = send("settings-focus")) != std::string("ok focus=") + name; ++i)
+        std::string focus, want = std::string("ok focus=") + name + " | ";
+        for (int i = 0; i < 60 && !app_test::starts_with(focus = send("settings-focus"), want); ++i)
             EXPECT("ok", "settings-key tab");
-        TEST_ASSERT_EQUAL_STRING((std::string("ok focus=") + name).c_str(), focus.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(app_test::starts_with(focus, want), focus.c_str());
         GUITHREADINFO info{sizeof info};
         TEST_ASSERT_TRUE(GetGUIThreadInfo(GetWindowThreadProcessId(wnd, nullptr), &info));
         PostMessageW(info.hwndFocus, WM_KEYDOWN, vk, 1);
