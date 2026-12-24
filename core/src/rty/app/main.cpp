@@ -133,8 +133,16 @@ static rty::plugins::Loader* g_plugins = nullptr;        ///< the loaded plugins
 /// One instance of every loaded plugin for the app's lifetime, so their settings pages stay up.
 static std::vector<rty::plugins::Instance<rty::models::Engine>> g_engines;
 static std::vector<rty::plugins::Instance<rty::outputs::Output>> g_outputs;  ///< the plugins' outputs
-/// The plugins' speech detectors; not in the live chain yet (choosing them is #66).
+/// The plugins' speech detectors. The voice model (silero) decides what is speech while "Find speech by" says so
+/// (#173); other detectors aren't in the live chain yet (choosing them is #66).
 static std::vector<rty::plugins::Instance<rty::audio::Detector>> g_detectors;
+/// The voice model's detector, if its plugin is loaded.
+/// @return It, or nullptr.
+static rty::audio::Detector* voice_detector() {
+    for (auto& d : g_detectors)
+        if (d.host->name() == "silero") return d.object.get();
+    return nullptr;
+}
 /// The plugins' denoisers; not in the live chain yet (choosing them is #66).
 static std::vector<rty::plugins::Instance<rty::audio::Denoiser>> g_denoisers;
 static rty::outputs::Router* g_router = nullptr;             ///< sends results to every output that's on
@@ -917,7 +925,10 @@ static std::string detect_command(const std::string& arg) {
         std::lock_guard<std::mutex> lock(g_listen_mutex);
         config = g_listen;
     }
-    auto run = rty::pipeline::run_offline(samples, config, *engine);
+    std::vector<rty::audio::Detector*>
+        detectors;  // empty: the CFAR; the voice model only while listening doesn't use it
+    if (config.by_voice && voice_detector() && !g_pipeline->running()) detectors = {voice_detector()};
+    auto run = rty::pipeline::run_offline(samples, config, *engine, nullptr, detectors);
     char head[160];
     std::snprintf(head, sizeof head, "ok clips=%zu alarm_cells=%lld/%lld delay=%dms", run.clips.size(),
                   run.stats.alarms, run.stats.cells, config.delay_ms());
@@ -2930,6 +2941,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     debug.set_outputs(&router, output_labels);
     rty::app::Pipeline pipeline(hwnd, WM_PIPELINE_RESULT, g_log, dir + L"\\clips");
     g_pipeline = &pipeline;
+    pipeline.set_voice(voice_detector());
     {
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -2939,12 +2951,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                                              settings, "input", g_log, {"listen"}));
     }
     debug.add_plugin_page("listening",
-                          rty::plugins::persisted(rty::pipeline::listening_page([](const rty::audio::CfarConfig& c) {
-                                                      std::lock_guard<std::mutex> lock(g_listen_mutex);
-                                                      g_listen = c;
-                                                      if (g_pipeline)
-                                                          g_pipeline->set_config(c);  // live: the detector restarts
-                                                  }),
+                          rty::plugins::persisted(rty::pipeline::listening_page(
+                                                      [](const rty::audio::CfarConfig& c) {
+                                                          std::lock_guard<std::mutex> lock(g_listen_mutex);
+                                                          g_listen = c;
+                                                          if (g_pipeline)
+                                                              g_pipeline->set_config(c);  // live: the detector restarts
+                                                      },
+                                                      voice_detector() != nullptr),
                                                   settings, "listening", g_log));
     debug.add_plugin_page("shortcuts", rty::plugins::persisted(shortcuts_page(hwnd), settings, "shortcuts", g_log));
     {
@@ -2968,7 +2982,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                     setup.themes.push_back({t.name, p.name});
         }
         setup.plugins_dir = !plugin_dir.empty() ? plugin_dir : std::wstring(local ? local : L".") + L"\\R-TP0\\plugins";
-        setup.in_use = [](const std::string& plugin) {  // the plugins' detectors aren't in the chain yet (#66)
+        setup.in_use = [](const std::string& plugin) {  // other detectors aren't in the chain yet (#66)
+            if (plugin == "silero") {
+                std::lock_guard<std::mutex> lock(g_listen_mutex);
+                return g_listen.by_voice;
+            }
             return !g_engines.empty() && plugin == g_settings->get("input", "engine", g_engines[0].host->name());
         };
         debug.set_plugins(std::move(setup));

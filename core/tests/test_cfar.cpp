@@ -294,9 +294,55 @@ static void test_pace() {
     TEST_ASSERT_TRUE(card.live(1000));
 }
 
+// A voice detector that hears a voice from 2 to 4 s, whatever the audio: loudness alone hears none in quiet noise.
+struct FakeVoice : Detector {
+    size_t cell = 320, heard = 0, answered = 0;
+    void reset(int cell_ms) override { cell = (size_t)cell_ms * 16, heard = answered = 0; }
+    void feed(const float*, size_t count, std::vector<float>& speech) override {
+        for (heard += count; (answered + 1) * cell <= heard; ++answered) {
+            size_t ms = answered * cell / 16;
+            speech.push_back(ms >= 2000 && ms < 4000 ? 0.9f : 0.1f);
+        }
+    }
+};
+
+static std::vector<Clip> run_with_voice(SpeechDetector& d) {
+    Signal sig;
+    sig.add_noise(6, -60);
+    std::vector<Clip> out;
+    for (size_t i = 0; i < sig.s.size(); i += 800)
+        d.feed(sig.s.data() + i, std::min<size_t>(800, sig.s.size() - i), out);
+    return out;
+}
+
+// The voice detector decides (#173): its speech makes the clip; loudness is only counted.
+static void test_voice_decides() {
+    CfarConfig c;
+    FakeVoice voice;
+    SpeechDetector d(c, &voice, true);
+    auto clips = run_with_voice(d);
+    TEST_ASSERT_EQUAL(1, clips.size());
+    TEST_ASSERT_INT_WITHIN(100, 4000, (int)clips[0].speech_end_ms);
+    TEST_ASSERT_EQUAL(100, d.voice().yes);          // 2 s of 20 ms cells
+    TEST_ASSERT_EQUAL(0, d.loud().yes);             // quiet noise: no speech by loudness
+    TEST_ASSERT_GREATER_THAN(250, d.loud().cells);  // but it heard the audio, for the log
+}
+
+// Loudness decides: the voice detector's speech is only counted, no clip.
+static void test_loudness_decides() {
+    CfarConfig c;
+    FakeVoice voice;
+    SpeechDetector d(c, &voice, false);
+    TEST_ASSERT_EQUAL(0, run_with_voice(d).size());
+    TEST_ASSERT_EQUAL(100, d.voice().yes);
+    d.voice().clear();
+    TEST_ASSERT_EQUAL(0, d.voice().cells);
+}
+
 RTY_TESTS(RUN_TEST(test_alpha_ca); RUN_TEST(test_alpha_os_gives_pfa); RUN_TEST(test_alpha_so_ca_go_order);
           RUN_TEST(test_os25_talk_one_clip); RUN_TEST(test_defaults_keep_sentences_whole); RUN_TEST(test_growing_clip);
           RUN_TEST(test_short_clips_without_updates); RUN_TEST(test_pace); RUN_TEST(test_os25_step_short);
           RUN_TEST(test_os25_long_talk_continues); RUN_TEST(test_os25_short_gap_overlaps);
           RUN_TEST(test_os25_long_gap_apart); RUN_TEST(test_min_clip_adds_earlier_audio);
-          RUN_TEST(test_min_clip_overlaps_previous); RUN_TEST(test_other_methods);)
+          RUN_TEST(test_min_clip_overlaps_previous); RUN_TEST(test_other_methods); RUN_TEST(test_voice_decides);
+          RUN_TEST(test_loudness_decides);)

@@ -32,7 +32,8 @@ option(RTY_WHISPER "Build the whisper engine plugin (whisper.cpp + Vulkan; slow 
 set(RTY_SHIPPED_PLUGINS vrchat-osc transcriber)
 if(RTY_WHISPER)
     add_subdirectory(plugins/whisper)
-    list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine)
+    add_subdirectory(plugins/silero)  # the voice model: built on whisper.cpp
+    list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine silero)
 endif()
 option(RTY_LLAMA "Build rty-llama.dll (llama.cpp + Vulkan), for r-tp0-bench --text-model; needs RTY_WHISPER" ON)
 if(RTY_LLAMA AND RTY_WHISPER)

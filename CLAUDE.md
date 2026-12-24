@@ -25,8 +25,8 @@ Details: `docs/pages/architecture.md` (modules, threads, where data lives), `doc
 | `tools/` | the hooks' checks, benchmarks, the trace viewer, crash dump readers |
 | `docs/pages/` | the developer guides; `make docs` builds and serves them |
 
-Sound to subtitle: capture (WASAPI, 16 kHz mono) > detection (an optional denoiser, then detectors; speech is cut
-into clips) > the engine (clip to text) > glue (drops words that overlapping clips repeat) > the router on the UI
+Sound to subtitle: capture (WASAPI, 16 kHz mono) > detection (an optional denoiser, then detectors: by default the
+silero plugin's voice model, else the CFAR's loudness, Listening's "Find speech by"; speech is cut into clips) > the engine (clip to text) > glue (drops words that overlapping clips repeat) > the router on the UI
 thread > the on-screen subtitle and the output plugins. Plugins plug into that chain: denoiser > detectors > engine >
 outputs.
 

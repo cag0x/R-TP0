@@ -23,6 +23,15 @@ RTY_APP_TEST(test_capture_loopback) {
     EXPECT("err usage: capture", "capture sideways");
 }
 
+// "Find speech by" offers the voice model only when its plugin is loaded (#173): the test plugins don't have it, so
+// loudness is the only choice and the default. With the plugin (it needs a graphics driver, which CI lacks) it is
+// "voice" by default, checked by hand: see #280.
+RTY_APP_TEST(test_find_speech_by) {
+    start_app("find-speech");
+    EXPECT("ok find=loudness", "plugin-setting listening find");
+    EXPECT("err find must be one of: loudness", "plugin-setting listening find voice");
+}
+
 RTY_APP_TEST(test_devices_by_driver) {
     start_app("drivers");
     std::string got = send("devices");

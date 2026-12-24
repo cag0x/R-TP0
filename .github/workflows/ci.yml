@@ -106,7 +106,8 @@ jobs:
       - name: The plugins with tests, for the plugin-tests matrix
         id: plugins
         run: |
-          echo "list=$(cd build/plugins && python3 -c 'import glob, json; print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt"))))')" >> "$GITHUB_OUTPUT"
+          # Not the plugins whose tests all need a GPU: their list is empty (silero's voice model needs vulkan-1.dll).
+          echo "list=$(cd build/plugins && python3 -c 'import glob, json; print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt") if open(p).read().strip())))')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: core-tests

@@ -91,6 +91,12 @@ void Pipeline::set_config(const audio::CfarConfig& config) {
     config_changed_ = true;
 }
 
+void Pipeline::set_voice(audio::Detector* voice) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    voice_ = voice;
+    config_changed_ = true;
+}
+
 void Pipeline::note_wait(std::chrono::steady_clock::time_point arrived) {
     float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - arrived).count();
     std::lock_guard<std::mutex> lock(mutex_);
@@ -154,13 +160,28 @@ void Pipeline::on_audio(const float* samples, size_t count) {
                 growing_.reset();
                 wake = true;
             }
-            detector_ = std::make_unique<audio::SpeechDetector>(config_);
+            const bool by_voice = voice_ && config_.by_voice;
+            detector_ = std::make_unique<audio::SpeechDetector>(config_, voice_, by_voice);
             config_changed_ = false;
-            LOG_DEBUG(log_, "detector (re)started, delay %d ms", config_.delay_ms());
+            heard_s_ = tally_s_ = 0;
+            LOG_DEBUG(log_, "detector (re)started, delay %d ms, speech found by %s", config_.delay_ms(),
+                      by_voice ? "the voice model" : "loudness");
         }
         detector_->shorten(!pace_.live(config_.update_ms));
         detector_->feed(samples, count, clips);
         stats_ = detector_->stats();
+        // One line a second on what was heard, so a log shows why speech was or wasn't found (#173).
+        loudest_db_ = std::max(loudest_db_, stats_.cut_db);
+        heard_s_ += (double)count / audio::SAMPLE_RATE;
+        tally_s_ += (double)count / audio::SAMPLE_RATE;
+        if (tally_s_ >= 1) {
+            audio::Tally &loud = detector_->loud(), &voice = detector_->voice();
+            LOG_DEBUG(log_, "at %.0f s: level %.0f dB, threshold %.0f dB, loud %d/%d, voice %d/%d (surest %.0f%%)%s",
+                      heard_s_, loudest_db_, stats_.threshold_db, loud.yes, loud.cells, voice.yes, voice.cells,
+                      voice.surest * 100, stats_.in_clip ? ", in a clip" : "");
+            loud.clear(), voice.clear();
+            tally_s_ = 0, loudest_db_ = -120;
+        }
         for (auto& c : clips) queue_.push_back(std::move(c));
         if (!clips.empty()) growing_.reset();  // its end is here: the final text comes next
         const audio::Clip* growing = detector_->growing();
