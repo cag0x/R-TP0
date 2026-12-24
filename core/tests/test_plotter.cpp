@@ -1,6 +1,8 @@
 // Unit test for rty::graphs' plotter: what is drawn, and where, without a desktop.
 #include "rty/graphs/plotter.h"
 #include <cmath>
+#include <memory>
+#include "rty/graphs/store.h"
 #include "rty_test.h"
 
 using namespace rty::graphs;
@@ -338,9 +340,34 @@ static void test_colors() {
     }
 }
 
+// The graphs group's sample in the API reference (docs/pages/groups.dox): from the audio thread's values to shapes.
+static void test_store_to_shapes() {
+    //! [store to shapes]
+    // Once, not on the audio thread: the stores under one memory limit, and a store for one curve.
+    rty::graphs::Stores stores([] { return uint64_t(8) << 30; });  // the PC's free memory: 8 GB here
+    std::unique_ptr<rty::graphs::Store> level = stores.add();      // null if there's no memory for it
+
+    // On the audio thread, as the sound comes: 20 ms of a 16 kHz sound. plot() never waits, allocates or locks.
+    std::vector<float> block(320, 0.5f);
+    level->plot(0.0, block.data(), block.size(), 16000);
+
+    // On one thread, about 30 times a second: what came into the store, then the first second as a 400 x 100 picture.
+    stores.drain();
+    rty::graphs::View view;
+    level->read(0, 1, 400, view);
+    rty::graphs::Plot plot;
+    plot.to = 1;
+    plot.curves = {{&view}};
+    std::vector<rty::graphs::Shape> shapes = rty::graphs::draw(plot, {400, 100}, rty::graphs::colors(false));
+    //! [store to shapes]
+    TEST_ASSERT_NOT_NULL(level.get());
+    TEST_ASSERT_EQUAL(1, (int)of(shapes, Kind::Line, C.saved).size());
+}
+
 RTY_TESTS(RUN_TEST(test_line_through_the_values); RUN_TEST(test_two_runs_differ_without_color);
           RUN_TEST(test_cut_at_the_edges); RUN_TEST(test_no_data); RUN_TEST(test_one_value_is_a_dot);
           RUN_TEST(test_band_between_smallest_and_largest); RUN_TEST(test_gaps); RUN_TEST(test_not_a_number);
           RUN_TEST(test_decibels); RUN_TEST(test_ranges_events_and_limit); RUN_TEST(test_two_runs_are_not_shaded);
           RUN_TEST(test_event_beside_the_numbers); RUN_TEST(test_number_on_the_limit); RUN_TEST(test_times);
-          RUN_TEST(test_odd_sizes_and_stretches); RUN_TEST(test_scaling); RUN_TEST(test_colors);)
+          RUN_TEST(test_odd_sizes_and_stretches); RUN_TEST(test_scaling); RUN_TEST(test_colors);
+          RUN_TEST(test_store_to_shapes);)

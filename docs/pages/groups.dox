@@ -33,6 +33,8 @@
 /// @defgroup graphs Graphs
 /// @ingroup host
 /// The graphs for the graph window to come (issue #22), without the window: what they keep, and how it is drawn.
+/// Nothing in the app uses them yet. From the audio thread's values to what to draw (the unit test plotter.test_store_to_shapes runs it):
+/// @snippet test_plotter.cpp store to shapes
 
 /// @defgroup app The app
 /// r-tp0.exe: the settings window and its pages, the first run, the subtitle, the tray icon, the debug window,
