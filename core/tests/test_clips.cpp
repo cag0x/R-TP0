@@ -94,6 +94,22 @@ static void check_denoised(bool denoise_clips, float want) {
     TEST_ASSERT_EQUAL_FLOAT(want, clips[0].samples[15999]);
 }
 static void test_denoiser_delay_taken_out() { check_denoised(false, 0.8f); }
+// A denoiser plugin's NaN is silence to the detectors and in the clip (#200).
+static void test_denoiser_nan_is_silence() {
+    struct Spoiler : Halver {
+        void process(const float* s, size_t count, std::vector<float>& out) override {
+            Halver::process(s, count, out);
+            if (!out.empty()) out[0] = NAN;
+        }
+    } spoiler;
+    std::vector<float> audio(16000 * 4, 0.0f);
+    for (size_t i = 16000; i < 32000; ++i) audio[i] = 0.8f;
+    Level level;
+    Chain chain(rules(), {&level}, &spoiler, true);
+    auto clips = run(chain, audio);
+    TEST_ASSERT_EQUAL(1, (int)clips.size());
+    for (float s : clips[0].samples) TEST_ASSERT_TRUE(std::isfinite(s));
+}
 static void test_denoised_clips() { check_denoised(true, 0.4f); }
 
 // Talk that ends just after a cut at max_ms: its last words still go to the engine (issue #220).
@@ -125,4 +141,5 @@ static void test_no_clip_over_30_s() {
 }
 
 RTY_TESTS(RUN_TEST(test_any_detector_says_speech); RUN_TEST(test_end_after_a_cut_is_sent);
-          RUN_TEST(test_no_clip_over_30_s); RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);)
+          RUN_TEST(test_no_clip_over_30_s); RUN_TEST(test_denoiser_delay_taken_out); RUN_TEST(test_denoised_clips);
+          RUN_TEST(test_denoiser_nan_is_silence);)
