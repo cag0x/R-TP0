@@ -48,6 +48,11 @@ std::wstring PluginsPage::plain_error(const std::string& plugin, plugins::LoadEr
     return who + L"couldn't start. " + SEE_WHY;
 }
 
+/// An engine's or the voice model's row: whether the app uses it now.
+/// @param used It does.
+/// @return The row's text.
+static const wchar_t* usage_text(bool used) { return used ? L"In use" : L"Not in use"; }
+
 PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, Setup setup)
     : setup_(std::move(setup)), view_(inst, parent, fonts, palette) {
     Page& p = view_;
@@ -114,18 +119,22 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         case plugins::Kind::Engine:
         case plugins::Kind::Detector:
         case plugins::Kind::Denoiser: {
-            // Where its settings are; detectors and noise filters aren't in the live chain until #66.
+            // Where its settings are; detectors (but the voice model) and noise filters aren't in the live chain until
+            // #66.
             if (!page_title.empty()) add_sentence((L"Settings: Listening \u203a " + page_title).c_str());
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
-            // shortcut: detectors and noise filters can't be put in the live chain until #66; then In use / Not in use.
-            p.add_text(r, info.kind != plugins::Kind::Engine     ? L"Can't be used yet"
-                          : setup_.in_use && setup_.in_use(name) ? L"In use"
-                                                                 : L"Not in use");
+            // shortcut: other detectors and noise filters can't be put in the live chain until #66; then In use / Not
+            // in use. The voice model already can (#280): Find speech by.
+            if (info.kind == plugins::Kind::Engine || name == "silero")      // not shown
+                usage_.push_back({name, p.add_text(r, usage_text(false))});  // the longer text sets the width
+            else
+                p.add_text(r, L"Can't be used yet");
             if (!target(name).empty()) p.add_link(r, [this, name] { setup_.go(target(name)); });
             break;
         }
         }
     }
+    show_usage();
     for (auto& t : setup_.themes) {
         std::string from = t.plugin;
         if (const plugins::Plugin* pl = setup_.loader->find(t.plugin); pl && pl->info && *pl->info->display_name)
@@ -166,7 +175,15 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
     p.arrange();
 }
 
+void PluginsPage::show_usage() {
+    for (auto& [name, text] : usage_) {
+        SetWindowTextW(text, usage_text(setup_.in_use && setup_.in_use(name)));
+        InvalidateRect(text, nullptr, TRUE);
+    }
+}
+
 void PluginsPage::refresh(const std::vector<outputs::Router::Row>& rows) {
+    show_usage();  // Find speech by, or the engine, may have changed since
     for (auto& o : outputs_)
         for (auto& row : rows) {
             if (row.name != o.name) continue;
