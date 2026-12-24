@@ -4,6 +4,7 @@
 #include <shellapi.h>
 #include <filesystem>
 #include "rty/app/page_ids.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -106,7 +107,7 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
                                                                      : L"";
         switch (info.kind) {
         case plugins::Kind::Output: {
-            add_sentence(L"On Subtitles \u203a Where subtitles go");
+            add_sentence(L"Settings: Subtitles \u203a Where subtitles go");
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
             p.set_id(r, name);
             HWND t = p.add_toggle(r, false, [this, name](bool on) {
@@ -121,7 +122,9 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         case plugins::Kind::Denoiser: {
             // Where its settings are; detectors (but the voice model) and noise filters aren't in the live chain until
             // #66.
-            if (!page_title.empty()) add_sentence((L"Settings: Listening \u203a " + page_title).c_str());
+            // The voice model's one setting sits under Find speech by on Listening, not on a page of its own (#337).
+            std::wstring where = name == "silero" ? lang::text("listening.find") : page_title;  // not shown
+            if (!where.empty()) add_sentence((L"Settings: Listening \u203a " + where).c_str());
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
             // shortcut: other detectors and noise filters can't be put in the live chain until #66; then In use / Not
             // in use. The voice model already can (#280): Find speech by.
