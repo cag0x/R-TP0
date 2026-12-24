@@ -106,6 +106,7 @@ without it the `signals` test doesn't run. clangd works from the root `.clangd` 
 
 From `CONTRIBUTING.md`: a branch `<type>/<what>` from `dev`; small commits whose subject starts with scopes from
 `.github/scopes.toml` (`core::plugin: Plugins can mark settings as advanced`); a pull request into `dev` with its
-template filled in, test results with numbers included. The git hooks check formatting, docs, scopes and the branch
-name: never skip them. New dependencies need a permissive license. Never commit binaries, models, recordings or test
-data.
+template filled in, test results with numbers included, and one release label (`enhancement`, `bug`, `documentation`,
+`tests` or `internal`; `do not merge` while it shouldn't merge yet). The git hooks check formatting, docs, scopes and
+the branch name: never skip them. New dependencies need a permissive license. Never commit binaries, models,
+recordings or test data.

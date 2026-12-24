@@ -23,8 +23,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    `feat/vrchat-chatbox`, `fix/issue-12`. CI checks the name.
 3. Keep each commit small and about one thing, with a message that says what changed and why. The subject, and the
    pull request's title, start with one or more scopes: `core::plugin: Plugins can mark settings as advanced`,
-   `core::plugin, app::ipc: ...`. The scopes are in `.github/scopes.toml`; a git hook and CI
-   check them.
+   `core::plugin, app::ipc: ...`. The scopes are in `.github/scopes.toml`; a git hook (on each commit message) and
+   CI check them.
 4. Run the tests your change touches: `ctest --test-dir build -R <name>` (see the testing guide), and the `gpu` or
    `device` ones if you changed what they test, since CI can't run those; CI runs every other test, the app tests
    included. If you changed the Makefile, `bootstrap.sh` or a `plugin.mk`, also `tests/dev_setup.sh`.
@@ -37,12 +37,21 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
    benchmarks), and what you didn't test. CI checks the format, builds, and runs the core's, each plugin's, the
    cross-module and the app tests on Windows; it has to pass. When it merges, the issue gets the `awaiting release` label; it closes
    when `dev` is released.
+6. Give the pull request one release label: `enhancement` (something new), `bug` (a fix), `documentation`, `tests`
+   or `internal` (refactoring, tools, CI, the build: left out of the release notes). The release notes list each pull
+   request under its label, with its title after the scopes, so write the title as a user would want to read it. One
+   that should run CI but not merge yet also gets `do not merge`; take it off when it is meant to merge. If you can't
+   set labels on the repository, name the label in the description and a maintainer adds it.
 
 The developer guides (building, writing a plugin, testing, IPC, debugging, releasing) and the API reference are in
 the documentation: `make docs` builds it and serves it at http://localhost:8000.
 
-The hooks check formatting with clang-format (C and C++) and ruff (Python), and that the documentation builds without
-a warning (`make docs-check`: every symbol in a header documented), and show what is wrong; they never edit your files.
+The hooks show what is wrong and never edit your files. On each commit: formatting with clang-format (C and C++) and
+ruff (Python); trailing spaces, line endings and the last line; merge-conflict markers, large files, YAML and
+scripts' shebangs; a plugin's `plugin.mk` against the convention; new texts the user sees have an entry in
+`core/lang/en.ini` (the texts guide); and that the documentation builds without a warning (`make docs-check`: every
+symbol in a header documented). Commits straight to `main` are refused. On each commit message: its scopes. On each
+push: the branch's name.
 `make format` applies the fixes to the files your branch changed (since `origin/dev`, committed or not, and new ones);
 `make format-all` to every file. To check everything by hand: `build/venv/bin/pre-commit run --all-files`.
 
