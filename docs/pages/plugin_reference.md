@@ -32,7 +32,7 @@ rebuilt for each such release.
 
 | ABI | R-TP0 | What changed |
 |---|---|---|
-| 8 | 1.1.0 | Within ABI 8, as plugins can ignore them: the result flags RESULT_LATE (#175) and RESTART. |
+| 8 | 1.1.0 | Within ABI 8: the result flag RESULT_LATE (#175). An older output that shows text live shows late text too. |
 | 8 | 1.0.1 | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
 | 7 | 0.1.0 | the first release: Host::set_field() |
 

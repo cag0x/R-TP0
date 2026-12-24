@@ -50,6 +50,8 @@ void Pipeline::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     // What was said before the stop is still transcribed, for the records, not the screen (#175)
     if (const audio::Clip* cut = detector_ ? detector_->growing() : nullptr) queue_.push_back(*cut);
+    // shortcut: stopped again before they're done, the earlier run's clips go out under this one's glue and engine;
+    // harmless with the same engine, and a model switch waits for them (wait_idle). Keep a list per run if it matters.
     for (auto& clip : queue_) late_.push_back(std::move(clip));
     late_engine_ = engine_;
     detector_.reset();  // the next start() hears new audio
@@ -61,7 +63,7 @@ void Pipeline::stop() {
 
 bool Pipeline::wait_idle(int ms) {
     std::unique_lock<std::mutex> lock(mutex_);
-    auto idle = [this] { return !busy_ && late_.empty(); };
+    auto idle = [this] { return quit_ || (!busy_ && late_.empty()); };  // quitting: late clips stay untold
     if (ms >= 0) return idle_.wait_for(lock, std::chrono::milliseconds(ms), idle);
     idle_.wait(lock, idle);
     return true;
@@ -74,6 +76,7 @@ Pipeline::~Pipeline() {
         quit_ = true;
     }
     wake_.notify_all();
+    idle_.notify_all();
     if (thread_.joinable()) thread_.join();
 }
 

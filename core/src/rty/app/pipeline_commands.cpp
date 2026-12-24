@@ -38,6 +38,8 @@ std::string result_command(outputs::Router& router, const std::string& arg) {
             r.flags |= models::RESULT_CLEAR;
         else if (f == "paragraph")
             r.flags |= models::RESULT_NEW_PARAGRAPH;
+        else if (f == "late")
+            r.flags |= models::RESULT_LATE;
         else if (f.rfind("sure=", 0) == 0 && f.size() > 5) {
             char* end = nullptr;
             double v = std::strtod(f.c_str() + 5, &end);
@@ -232,7 +234,8 @@ void register_pipeline_commands(commands::Dispatcher& dispatcher, PipelineState 
                     [s](Arg arg) { return model_command(*s, "transcribe", arg); }});
     dispatcher.add({"detect", "detect <engine plugin> <audio file>", Stage::Plugins,  // not shown
                     [s](Arg arg) { return detect_command(*s, arg); }});
-    dispatcher.add({"result", "result <partial|final|clear|paragraph|sure=<0-1>, joined by +> [text]",  // not shown
+    dispatcher.add({"result",
+                    "result <partial|final|clear|paragraph|late|sure=<0-1>, joined by +> [text]",  // not shown
                     Stage::Plugins, [s](Arg arg) { return result_command(*s->router, arg); }});
     dispatcher.add({"play", "play <audio file>|stop", Stage::Window, [](Arg arg) {  // not shown; on the default output
                         std::string why;
