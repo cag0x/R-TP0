@@ -27,7 +27,7 @@ static std::string one_line(std::string s) {
 
 void Transcript::start(int64_t now_ms) {
     start_ = now_ms;
-    last_stream_ms_ = -1;
+    last_stream_ms_ = last_end_ms_ = -1;
     cues_.clear();
 }
 
@@ -35,9 +35,13 @@ bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
     if (!(r.flags & models::RESULT_FINAL)) return false;
     std::string line = one_line(narrow(widen(r.text)));  // valid UTF-8: whisper.cpp may cut a letter in two
     if (line.empty()) return false;
-    if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_)  // the first, or listening restarted: by the clock
+    // The first, or the stream started over (listening restarted, #226): placed by the clock. Each clip of a stream
+    // starts no earlier and ends later than the one before; IPC `result` has no times, so only the start rule applies.
+    const bool timed = r.end_ms > r.start_ms;
+    if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_ || (timed && r.end_ms <= last_end_ms_))
         offset_ = now_ms - start_ - r.end_ms;
     last_stream_ms_ = r.start_ms;
+    last_end_ms_ = r.end_ms;
     Cue c{r.start_ms + offset_, r.end_ms + offset_, line, r.language, r.confidence};
     // Clips overlap, cues don't; and a clip already going when recording started counts from 0.
     c.start_ms = std::max<int64_t>(c.start_ms, cues_.empty() ? 0 : cues_.back().end_ms);

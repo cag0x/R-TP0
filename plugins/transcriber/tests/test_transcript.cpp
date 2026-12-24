@@ -62,6 +62,23 @@ static void test_restarted_stream_is_placed_by_the_clock() {
     t.on_result(final_at("Two.", 500, 1500), 20000);  // listening restarted: the stream counts from 0 again
     TEST_ASSERT_EQUAL(19000, t.cues()[1].start_ms);
 }
+// Listening restarted, and its first clip starts later in the new stream than the last one did in the old (#226).
+static void test_restarted_stream_with_a_later_start() {
+    Transcript t;
+    t.start(0);
+    t.on_result(final_at("One.", 1000, 9000), 10000);
+    t.on_result(final_at("Two.", 2000, 5000), 100000);  // ends before One did: a new stream
+    TEST_ASSERT_EQUAL(97000, t.cues()[1].start_ms);
+    TEST_ASSERT_EQUAL(100000, t.cues()[1].end_ms);
+}
+// Clips that overlap are still one stream.
+static void test_one_stream_stays_one() {
+    Transcript t;
+    t.start(0);
+    t.on_result(final_at("One.", 0, 5000), 6000);
+    t.on_result(final_at("Two.", 4500, 10000), 11000);
+    TEST_ASSERT_EQUAL(11000, t.cues()[1].end_ms);
+}
 static void test_only_final_text_counts() {
     Transcript t;
     t.start(0);
@@ -233,8 +250,9 @@ static void test_cut_at_the_stop() {
 
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_saving_that_starts_mid_sentence);
           RUN_TEST(test_later_cues_keep_the_streams_spacing); RUN_TEST(test_overlapping_clips_dont_overlap_cues);
-          RUN_TEST(test_restarted_stream_is_placed_by_the_clock); RUN_TEST(test_only_final_text_counts);
-          RUN_TEST(test_cut_at_the_stop); RUN_TEST(test_sentence_ends); RUN_TEST(test_other_scripts);
+          RUN_TEST(test_restarted_stream_is_placed_by_the_clock); RUN_TEST(test_restarted_stream_with_a_later_start);
+          RUN_TEST(test_one_stream_stays_one); RUN_TEST(test_only_final_text_counts); RUN_TEST(test_cut_at_the_stop);
+          RUN_TEST(test_sentence_ends); RUN_TEST(test_other_scripts);
           RUN_TEST(test_long_sentences_are_cut_between_words); RUN_TEST(test_lines_too_short_to_read_stay_together);
           RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass); RUN_TEST(test_rst); RUN_TEST(test_docx);
           RUN_TEST(test_text_template);)
