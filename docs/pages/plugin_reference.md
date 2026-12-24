@@ -51,7 +51,9 @@ which the Plugins page shows: a row per plugin with its icon, name and descripti
 detectors, the outputs and the denoisers. An output's row adds "On Subtitles › Where subtitles go", has its on/off
 (the same switch as on that page) and leads to its own settings page if it registered one. An engine's row adds
 "Settings: Listening › Speech model", says "In use" or "Not in use" and leads to Speech model; a detector's or
-denoiser's names its own page, says "Can't be used yet" (choosing them for live listening is #66) and leads there.
+denoiser's names its own page and leads there; it says "Can't be used yet" (choosing them for live listening is #66),
+except the voice model's (`silero`), which says "In use" while Listening's "Find speech by" is set to it and "Not in
+use" otherwise.
 Themes in the plugin's `themes` folder get a row each. A plugin that didn't load is named in plain words at the top;
 the loader's reason, the version and the DLL are in Details, under Show advanced settings.
 
