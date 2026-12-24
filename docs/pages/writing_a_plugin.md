@@ -35,7 +35,8 @@ plugin is and does; the Plugins page shows them (and `ICON`, see @ref plugin_ref
 What to notice:
 
 - **One include.** `rty/plugins/plugin_api.h` brings the rty::plugins::Host, the settings fields, the
-  rty::outputs::Output and rty::models::Engine interfaces, the logger and the UTF-8 helpers. Nothing else from the
+  rty::outputs::Output, rty::models::Engine, rty::audio::Detector and rty::audio::Denoiser interfaces, the logger and
+  the UTF-8 helpers. Nothing else from the
   app is part of the API.
 - **Two functions.** `rty_plugin_create()` makes the plugin's object, an Output here, and `rty_plugin_destroy()`
   frees it. The app calls them once per run; the object lives until the app exits.
@@ -64,7 +65,8 @@ first build and after every change: quit the app (`build/r-tp0.exe --send quit`)
 ## Try it
 
 Start the app with your trial settings and `--debug` (see @ref getting_started "Getting started"). It loads every DLL in
-`build/plugins`; installed copies also load the user's own from `%LOCALAPPDATA%\R-TP0\plugins`. Then drive it over
+`build/plugins`, then the user's own from `%LOCALAPPDATA%\R-TP0\plugins`; `--plugin-dir <folder>` loads that
+folder instead of both. Then drive it over
 @ref ipc "IPC":
 
 ```sh
@@ -96,8 +98,9 @@ what to change first. Build one with `make plugin examples/<name>`.
 | `noise-gate` | denoiser | sound in, as much sound out, a fixed delay late |
 
 The last three can be tried together in `r-tp0-bench`, without a graphics card or a download. For now it's also the
-only program that uses plugins' detectors and denoisers: the app loads them and shows their pages, but live
-listening still has its own detector only.
+only program that uses any detector and denoiser plugin: the app loads them and shows their pages, but live listening
+uses only its own detector and the voice model (the shipped `silero` plugin, while Listening's "Find speech by" says
+so). Choosing others for live listening is issue #66.
 
 ```sh
 make build  # puts every example into build/example-plugins
@@ -117,6 +120,7 @@ What no example shows, and where to look instead:
 | Network | `plugins/vrchat-osc` |
 | Linking other libraries | `plugins/transcriber`, `plugins/whisper` |
 | The graphics card; a `device` setting that makes the app load the model again | `plugins/whisper` |
+| A detector that runs a model | `plugins/silero` |
 | Several models, and those without a title (More models) | `plugins/whisper` |
 | RESULT_CLEAR, RESULT_NEW_PARAGRAPH and an engine's own flags (bits 16 to 31) | @ref plugin_reference "the reference"; IPC `result` makes the first two |
 | A theme in the plugin's `themes` folder | @ref themes |
