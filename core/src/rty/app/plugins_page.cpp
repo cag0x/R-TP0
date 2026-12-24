@@ -106,7 +106,7 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
                                                                      : L"";
         switch (info.kind) {
         case plugins::Kind::Output: {
-            add_sentence(L"On Subtitles \u203a Where subtitles go");
+            add_sentence(L"Settings: Subtitles \u203a Where subtitles go");
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
             p.set_id(r, name);
             HWND t = p.add_toggle(r, false, [this, name](bool on) {
