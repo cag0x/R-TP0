@@ -47,7 +47,12 @@ static std::string error_text(DWORD code) {
     return out;
 }
 
-void Loader::load(const std::wstring& path) {
+void Loader::load(const std::wstring& given) {
+    // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR needs a full path: a relative one fails with error 87 (#214).
+    // GetFullPathNameW, not std::filesystem::absolute: MinGW's mangles a UNC path (\\wsl.localhost\...).
+    wchar_t full[MAX_PATH * 4];
+    DWORD n = GetFullPathNameW(given.c_str(), (DWORD)std::size(full), full, nullptr);
+    const std::wstring path = n && n < std::size(full) ? std::wstring(full, n) : given;
     Plugin p;
     p.path = path;
     p.name = narrow(std::filesystem::path(path).filename());
