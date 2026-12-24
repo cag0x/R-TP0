@@ -25,7 +25,7 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     p.group(L"Help");
     Page::RowId again =
         p.row(L"Set up again", L"Go through the first start's steps again: the sound, languages and speech model");
-    p.add_button(again, L"Start", [this] { run_setup(); });
+    p.add_button(again, L"Set up", [this] { run_setup(); });  // not "Start": Home's Start turns listening on
     details_row_ = p.row(L"Something doesn't work", details_note_);
     p.add_button(details_row_, L"Copy details", [this] { copy_details(); });
     p.add_button(details_row_, L"Report a problem", [this] {  // a window: no outward glyph

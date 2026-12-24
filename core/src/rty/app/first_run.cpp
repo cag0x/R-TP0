@@ -195,7 +195,7 @@ void FirstRun::go(Step step) {
         build_languages();
         break;
     case MODEL:
-        title_ = L"Download the speech model";
+        title_ = L"Pick the speech model";  // not "Download": the picked one may be there already, and its row says so
         text_ = L"The model is what understands speech. It's downloaded once and stays on your PC.";
         build_model();
         break;

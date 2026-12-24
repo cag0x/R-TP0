@@ -53,7 +53,7 @@ RTY_APP_TEST(test_walk_and_skip) {
     EXPECT_HAS("| picked=1", "firstrun pick 1");
     EXPECT("ok source=Default output (what you hear)", "plugin-setting input source");
     // A card per model the catalog names: echo's one.
-    EXPECT("ok visible=1 step=5/6 title=Download the speech model | buttons=Skip setup,Back,Next | ", "firstrun next");
+    EXPECT("ok visible=1 step=5/6 title=Pick the speech model | buttons=Skip setup,Back,Next | ", "firstrun next");
     EXPECT_HAS("| model=echo-tiny | info=", "firstrun");
     EXPECT_HAS("| Test model: radio badge drawn", "firstrun");
     EXPECT("ok model=echo-tiny.bin", "plugin-setting input model");  // the file on disk, picked
@@ -115,7 +115,7 @@ RTY_APP_TEST(test_summary_names_the_languages) {
     for (int i = 0; i < 100 && SendMessageW(box, CB_GETDROPPEDSTATE, 0, 0); ++i) Sleep(20);
     TEST_ASSERT_FALSE(SendMessageW(box, CB_GETDROPPEDSTATE, 0, 0));
     EXPECT("ok visible=1 step=4/6", "firstrun");
-    EXPECT("ok visible=1 step=5/6 title=Download the speech model", "firstrun next");
+    EXPECT("ok visible=1 step=5/6 title=Pick the speech model", "firstrun next");
     // The pills: a size or ✓ Downloaded on each, and Recommended (a badge after the name) on the model the advice
     // picked, which follows the graphics card (Balanced on a gaming PC, Fast on CI's runner without one).
     std::string step = send("firstrun");
