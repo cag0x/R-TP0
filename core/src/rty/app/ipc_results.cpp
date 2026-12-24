@@ -4,6 +4,7 @@
 #include <winsock2.h>
 #include "rty/app/ipc_results.h"
 #include <algorithm>
+#include <chrono>
 #include <nlohmann/json.hpp>
 
 namespace rty::app {
@@ -167,6 +168,20 @@ void ResultStreams::listen_loop(uintptr_t s, Stream& stream) {
     }
 }
 
+/// Whether the other end closed the socket (or it broke), looked at without waiting and without taking any data.
+/// @param s The socket.
+/// @return True if it's gone.
+static bool socket_gone(SOCKET s) {
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(s, &readable);
+    timeval now{0, 0};
+    if (select(0, &readable, nullptr, nullptr, &now) <= 0) return false;  // nothing to read: still there
+    char c;
+    int n = recv(s, &c, 1, MSG_PEEK);
+    return n == 0 || (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK && WSAGetLastError() != WSAETIMEDOUT);
+}
+
 void ResultStreams::proxy_loop(uintptr_t socket, Stream& stream, int timeout_ms) {
     SOCKET s = (SOCKET)socket;
     DWORD wait = (DWORD)timeout_ms;
@@ -175,7 +190,15 @@ void ResultStreams::proxy_loop(uintptr_t socket, Stream& stream, int timeout_ms)
     uint64_t next_id = 1;
     std::unique_lock<std::mutex> lock(stream.mutex);
     while (true) {
-        stream.wake.wait(lock, [&] { return !stream.queue.empty(); });
+        // While no result comes, look at the socket now and then: a script gone meanwhile frees the proxy's place
+        // at once, so it can connect again (#240).
+        if (!stream.wake.wait_for(lock, std::chrono::milliseconds(200), [&] { return !stream.queue.empty(); })) {
+            lock.unlock();
+            bool gone = socket_gone(s);
+            lock.lock();
+            if (gone) return;
+            continue;
+        }
         models::Result r = stream.queue.front();
         stream.queue.pop_front();
         lock.unlock();

@@ -13,6 +13,21 @@ static std::string subtitle_has(const std::string& part) {
     return "";
 }
 
+// #240: a proxy that disconnects while no result flows frees its place: a new one connects.
+RTY_APP_TEST(test_proxy_comes_back) {
+    start_app("results-proxy-back");
+    std::string line;
+    uintptr_t proxy = ipc_open("results proxy");
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    ASSERT_STR("ok", line);
+    ipc_close(proxy);  // no result flows meanwhile
+    Sleep(1000);
+    uintptr_t again = ipc_open("results proxy");
+    TEST_ASSERT_TRUE(ipc_read(again, line, 2000));
+    ipc_close(again);
+    ASSERT_STR("ok", line);
+}
+
 RTY_APP_TEST(test_results_over_ipc) {
     start_app("results");
     std::string line;
