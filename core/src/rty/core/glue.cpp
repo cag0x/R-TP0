@@ -10,8 +10,8 @@ namespace rty::text {
 
 /// A word of a text, as drop_overlap() compares it.
 struct Word {
-    std::string key;  ///< lower case, letters and digits only
-    size_t end;       ///< where it ends in the original text
+    std::u32string key;  ///< letters and digits only, as code points (issue #221: not bytes); ASCII in lower case
+    size_t end;          ///< where it ends in the original text
 };
 
 /// Splits a text into words at white space.
@@ -23,10 +23,21 @@ static std::vector<Word> words(const std::string& s) {
         while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
         size_t start = i;
         while (i < s.size() && !std::isspace((unsigned char)s[i])) ++i;
-        std::string key;
-        for (size_t j = start; j < i; ++j)
-            if (std::isalnum((unsigned char)s[j]) || (unsigned char)s[j] >= 0x80)  // keep UTF-8 letters as they are
-                key += (char)std::tolower((unsigned char)s[j]);
+        std::u32string key;
+        for (size_t j = start; j < i;) {
+            unsigned char b = (unsigned char)s[j];
+            int more = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC0 ? 1 : 0;  // a broken sequence counts byte by byte
+            char32_t cp = more ? b & (0x3F >> more) : b;
+            size_t k = j + 1;
+            for (; k < i && k <= j + (size_t)more && ((unsigned char)s[k] & 0xC0) == 0x80; ++k)
+                cp = cp << 6 | ((unsigned char)s[k] & 0x3F);
+            if (k != j + 1 + (size_t)more) cp = b, k = j + 1;
+            j = k;
+            if (cp >= 0x80)
+                key += cp;  // letters of other scripts as they are
+            else if (std::isalnum((int)cp))
+                key += (char32_t)std::tolower((int)cp);
+        }
         if (!key.empty()) out.push_back({key, i});
     }
     return out;
@@ -37,11 +48,11 @@ static std::vector<Word> words(const std::string& s) {
 /// @param a A word's key.
 /// @param b Another word's key.
 /// @return Whether they count as the same word.
-static bool alike(const std::string& a, const std::string& b) {
+static bool alike(const std::u32string& a, const std::u32string& b) {
     if (a == b) return true;
     if (a.size() < 4 || b.size() < 4) return false;
     std::vector<size_t> row(b.size() + 1, 0);
-    for (char ca : a)
+    for (char32_t ca : a)
         for (size_t j = 0, diag = 0; j < b.size(); ++j) {
             size_t up = row[j + 1];
             row[j + 1] = ca == b[j] ? diag + 1 : std::max(up, row[j]);
