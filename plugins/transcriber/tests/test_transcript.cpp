@@ -71,6 +71,20 @@ static void test_restarted_stream_with_a_later_start() {
     TEST_ASSERT_EQUAL(97000, t.cues()[1].start_ms);
     TEST_ASSERT_EQUAL(100000, t.cues()[1].end_ms);
 }
+// The app says the stream started over (RESULT_RESTART): the next clip is placed by the clock, though its times go on
+// as if it were the same stream (#226).
+static void test_restart_flag_places_by_the_clock() {
+    Transcript t;
+    t.start(0);
+    t.on_result(final_at("One.", 1000, 2000), 3000);
+    models::Result restart;
+    restart.flags = models::RESULT_CLEAR | models::RESULT_RESTART;
+    TEST_ASSERT_FALSE(t.on_result(restart, 4000));  // no cue of its own
+    t.on_result(final_at("Two.", 5000, 6000), 50000);
+    TEST_ASSERT_EQUAL(2, (int)t.cues().size());
+    TEST_ASSERT_EQUAL(49000, t.cues()[1].start_ms);
+    TEST_ASSERT_EQUAL(50000, t.cues()[1].end_ms);
+}
 // Clips that overlap are still one stream.
 static void test_one_stream_stays_one() {
     Transcript t;
@@ -254,8 +268,8 @@ static void test_cut_at_the_stop() {
 RTY_TESTS(RUN_TEST(test_first_cue_ends_when_it_arrives); RUN_TEST(test_saving_that_starts_mid_sentence);
           RUN_TEST(test_later_cues_keep_the_streams_spacing); RUN_TEST(test_overlapping_clips_dont_overlap_cues);
           RUN_TEST(test_restarted_stream_is_placed_by_the_clock); RUN_TEST(test_restarted_stream_with_a_later_start);
-          RUN_TEST(test_one_stream_stays_one); RUN_TEST(test_only_final_text_counts); RUN_TEST(test_cut_at_the_stop);
-          RUN_TEST(test_sentence_ends); RUN_TEST(test_other_scripts);
-          RUN_TEST(test_long_sentences_are_cut_between_words); RUN_TEST(test_lines_too_short_to_read_stay_together);
-          RUN_TEST(test_formats); RUN_TEST(test_jsonl); RUN_TEST(test_ass); RUN_TEST(test_rst); RUN_TEST(test_docx);
-          RUN_TEST(test_text_template);)
+          RUN_TEST(test_restart_flag_places_by_the_clock); RUN_TEST(test_one_stream_stays_one);
+          RUN_TEST(test_only_final_text_counts); RUN_TEST(test_cut_at_the_stop); RUN_TEST(test_sentence_ends);
+          RUN_TEST(test_other_scripts); RUN_TEST(test_long_sentences_are_cut_between_words);
+          RUN_TEST(test_lines_too_short_to_read_stay_together); RUN_TEST(test_formats); RUN_TEST(test_jsonl);
+          RUN_TEST(test_ass); RUN_TEST(test_rst); RUN_TEST(test_docx); RUN_TEST(test_text_template);)

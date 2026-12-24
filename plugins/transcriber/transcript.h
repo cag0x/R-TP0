@@ -20,15 +20,15 @@ struct Cue {
 };
 
 /// Collects a recording's final results as cues timed from the recording's start (the toggle), not from the audio
-/// stream. The first cue, and the first after the stream starts over (listening restarted: a clip that starts before or
-/// ends no later than the last one did), is placed by the clock: it ends when it arrives, and starts at 0 if it began
-/// before the recording. The cues after it keep the stream's own spacing.
+/// stream. The first cue, and the first after the stream starts over (listening restarted: RESULT_RESTART came, or a
+/// clip starts before or ends no later than the last one did), is placed by the clock: it ends when it arrives, and
+/// starts at 0 if it began before the recording. The cues after it keep the stream's own spacing.
 class Transcript {
 public:
     /// Starts a recording with no cues.
     /// @param now_ms The clock when recording was switched on.
     void start(int64_t now_ms);
-    /// Adds a final result with text as a cue; anything else is ignored.
+    /// Adds a final result with text as a cue; RESULT_RESTART starts the stream over; anything else is ignored.
     /// @param r The result.
     /// @param now_ms The clock now.
     /// @return True if a cue was added.
