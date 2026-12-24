@@ -1,6 +1,7 @@
 // The transcriber in the real app: switched on and recording over IPC, checked by the files it writes.
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <regex>
 #include <sstream>
 #include "app_test.h"
@@ -170,4 +171,72 @@ RTY_APP_TEST(test_stopped_in_mid_talk) {
     Sleep(300);
     becomes(first, "Settled.\nThis one was going on at the stop.\n");
     becomes(second, "This one came long after it.\n");
+}
+
+// The names of dir's files that end in ext, with their text.
+static std::map<std::string, std::string> files_of(const std::string& dir, const std::string& ext) {
+    std::map<std::string, std::string> out;
+    std::error_code ec;
+    for (auto& f : std::filesystem::directory_iterator(rty::widen(dir), ec)) {
+        std::string name = rty::narrow(f.path().filename().wstring());
+        if (name.size() < ext.size() || name.compare(name.size() - ext.size(), ext.size(), ext) != 0) continue;
+        std::ifstream in(f.path(), std::ios::binary);
+        std::stringstream s;
+        s << in.rdbuf();
+        out[name] = s.str();
+    }
+    return out;
+}
+
+// Saving turned off and on again within a second, as a double press of the shortcut does (#237): each recording gets
+// files of its own, and the one stopped keeps its text.
+RTY_APP_TEST(test_quick_toggles_keep_every_recording) {
+    start_app("transcriber-toggles", false, L"plugins");
+    std::string dir = tmp("transcripts-toggles");
+    std::error_code ec;
+    std::filesystem::remove_all(rty::widen(dir), ec);
+    EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
+    EXPECT("ok transcriber running", "output transcriber on");
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    EXPECT("ok", "result final Hello there.");
+    auto with_text = [&] {
+        int n = 0;
+        for (auto& [name, text] : files_of(dir, ".txt")) n += text == "Hello there.\n";
+        return n;
+    };
+    for (int i = 0; i < 100 && with_text() == 0; ++i) Sleep(50);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT("ok recording=false", "plugin-setting transcriber recording false");
+        EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    }
+    for (int i = 0; i < 100 && files_of(dir, ".txt").size() < 3; ++i) Sleep(50);
+    Sleep(300);  // a write over the first one would come by now
+    TEST_ASSERT_EQUAL_MESSAGE(3, (int)files_of(dir, ".txt").size(), "one file per recording");
+    TEST_ASSERT_EQUAL_MESSAGE(1, with_text(), "the first recording keeps its text");
+}
+
+// A template whose output is text (`.j2`, `.jinja`, `.txt`) never takes the place of the plain-text file (#238).
+RTY_APP_TEST(test_template_keeps_the_text_file) {
+    start_app("transcriber-template", false, L"plugins");
+    std::string dir = tmp("transcripts-template"), tmpl = tmp("notes.j2");
+    std::error_code ec;
+    std::filesystem::remove_all(rty::widen(dir), ec);
+    std::ofstream(std::filesystem::path(rty::widen(tmpl)), std::ios::binary) << "Notes: {{ title }}";
+    EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
+    EXPECT("ok template=" + tmpl, "plugin-setting transcriber template " + tmpl);
+    EXPECT("ok txt=true", "plugin-setting transcriber txt");
+    EXPECT("ok transcriber running", "output transcriber on");
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    EXPECT("ok", "result final Hello there.");
+    EXPECT("ok recording=false", "plugin-setting transcriber recording false");
+    std::string written = "ok";
+    for (int i = 0; i < 40 && (written = send("debug-log-has recording stopped: 1 cues")) != "ok"; ++i) Sleep(50);
+    ASSERT_STR("ok", written);
+    auto txt = files_of(dir, ".txt");
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)txt.size(), "the plain text and the template's");
+    for (auto& [name, text] : txt) {
+        bool from_template = name.find(".template.txt") != std::string::npos;
+        ASSERT_STR(from_template ? "Notes: Transcript " + name.substr(0, name.find(".template.txt")) : "Hello there.\n",
+                   text);
+    }
 }
