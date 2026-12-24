@@ -50,9 +50,12 @@ public:
     /// @param extra Adds the app's own rows (Speech model's cards): called with false before the fields, with true
     /// before the advanced ones; nullptr for none.
     /// @param extra_advanced Whether @p extra adds advanced rows, so the page has the advanced toggle.
+    /// @param primary_on_home Home shows this plugin's primary Choice fields (it's the speech model's engine), so this
+    /// page leaves them out; every other field, primary or not, is shown here (#245).
     PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, const std::string& plugin,
                const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log,
-               const std::function<void(Page&, bool advanced)>& extra = nullptr, bool extra_advanced = false);
+               const std::function<void(Page&, bool advanced)>& extra = nullptr, bool extra_advanced = false,
+               bool primary_on_home = false);
     PluginPage(const PluginPage&) = delete;
     PluginPage& operator=(const PluginPage&) = delete;
 
@@ -128,9 +131,15 @@ public:
     /// @param button Gets the button's text now ("Cancel").
     /// @return False if there is no such Hotkey field.
     bool capture_keys(const std::string& key, std::string& button);
-    /// The fields shown on Home instead of here (Field::primary: an engine's languages).
+    /// The fields shown on Home instead of here: the speech model engine's primary Choice fields (its languages).
     /// @return Them, in page order.
     std::vector<const plugins::Field*> primary_fields() const;
+    /// Whether Home shows a field instead of this page.
+    /// @param f One of the page's fields.
+    /// @return True for a primary Choice field of the speech model's engine.
+    bool on_home(const plugins::Field& f) const {
+        return on_home_ && f.primary && f.type == plugins::Field::Type::Choice;
+    }
     /// Called after a value or a Choice's list changed, whoever changed it (the page, IPC, a shortcut), with the
     /// field's key: Home follows the fields it shows.
     std::function<void(const std::string& key)> on_update;
@@ -178,6 +187,7 @@ private:
     std::vector<std::pair<std::string, HWND>> link_chips_;  ///< link_hotkeys(): "<plugin>/<key>" and its chips
     std::vector<Row> rows_;  ///< a row per field, in page order; doesn't reallocate after the constructor
     bool syncing_ = false;   ///< true while show() writes controls: their change events are ours
+    bool on_home_ = false;   ///< Home shows the primary Choice fields: see on_home()
 };
 
 /// @}

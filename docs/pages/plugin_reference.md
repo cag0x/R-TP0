@@ -112,7 +112,7 @@ How the page describes a field, all optional (the words follow the UI spec: plai
 | `unit` | Int: shown after the number ("ms", "MB", "%") |
 | `style` | Int: `Number` (a box) or `Slider` |
 | `depends_on` | the key of a Bool field above it: shown nested under it while that one is on. The Bool comes first on the page: not `primary`, not advanced unless this field is, and in this field's group or one that comes before it |
-| `primary` | engine fields shown on Home (the languages) instead of the engine's own page |
+| `primary` | the speech model engine's Choice fields shown on Home and in the first run (the languages) instead of the engine's own page; any other primary field stays on its plugin's page |
 | `filter` | File: the file types offered |
 
 Members are added at the end of Field, so `{key, label, type, default, min, max, choices, advanced, description,

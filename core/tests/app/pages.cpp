@@ -113,7 +113,7 @@ RTY_APP_TEST(test_plugin_settings_page) {
         "style=slider | depends_on= | primary=0 | advanced=0 | choices= | labels= | filter=",
         "plugin-field echo-output repeat");
     EXPECT(
-        "ok type=int | label=Pause | description= | group= | unit= | style=number | depends_on= | primary=0 | "
+        "ok type=int | label=Pause | description= | group= | unit= | style=number | depends_on= | primary=1 | "
         "advanced=0 | choices=0;1500;3000 | labels=Never;1.5 seconds;3 seconds | filter=",
         "plugin-field echo-output pause_ms");
     EXPECT("ok pause_ms=1500", "plugin-setting echo-output pause_ms 1500");  // a step: drawn as a drop-down

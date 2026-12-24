@@ -185,7 +185,7 @@ void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::S
         inst_, wnd_, fonts_, palette_, plugin, page,
         [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
-        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more()));
+        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more(), plugin == model_engine_));
     // Shortcuts lists every plugin's shortcuts too, whichever page comes first (greta, N6).
     PluginPage* shortcuts = nullptr;
     for (auto& p : plugin_pages_)
