@@ -2071,7 +2071,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return std::string("ok debug=") + (g_debug_window->visible() ? "visible" : "hidden");
     }
     if (name == "subtitle") return subtitle_command(hwnd, arg);
-    if (name == "tray") return tray_command(hwnd, arg);
+    if (name == "tray") return g_tray ? tray_command(hwnd, arg) : "err still starting";  // made after the plugins
     if (name == "firstrun") return g_first_run ? g_first_run->command(arg) : "err still starting";
     if (name == "settings-page") {  // no argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link
         if (arg == "list") {
@@ -2195,7 +2195,8 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     }
     if ((name == "plugins" || name == "plugin-test" || name == "outputs" || name == "output" || name == "result" ||
          name == "model" || name == "transcribe" || name == "capture" || name == "detect" || name == "live" ||
-         name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups") &&
+         name == "devices" || name == "shortcut" || name == "plugin-info" || name == "setup" || name == "setups" ||
+         name == "models") &&
         !g_plugins)
         return "err still starting";
     if (name == "result") return result_command(arg);

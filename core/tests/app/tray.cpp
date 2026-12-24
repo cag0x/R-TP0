@@ -5,6 +5,34 @@ using app_test::send;
 using app_test::start_app;
 using app_test::tmp;
 
+// #222: a box shown while starting (here: the log can't be written) runs a message loop, so commands arrive before the
+// plugins and the tray are there. Those that need them say "err still starting" instead of crashing the app.
+RTY_APP_TEST(test_commands_while_starting) {
+    std::wstring log = app_test::local_dir() + L"\\run" + app_test::suffix() + L".log";
+    std::error_code ec;
+    std::filesystem::remove(log, ec);              // the app wipes it at every start anyway
+    std::filesystem::create_directories(log, ec);  // a folder there: "Can't write the log file" stays open
+    ipc_set_port(app_test::port());
+    TEST_ASSERT_EQUAL_STRING("err no running instance", send("ping").c_str());
+    TEST_ASSERT_EQUAL(STILL_ACTIVE,
+                      app_test::launch(L"--plugin-dir \"" + app_test::build_dir() + L"\\test-plugins\"", 0));
+    std::string reply;
+    for (ULONGLONG t = GetTickCount64(); GetTickCount64() - t < 10000 && (reply = send("ping")) != "ok pong";)
+        Sleep(100);
+    std::string tray = send("tray"), open = send("tray open"), models = send("models");
+    std::string after = send("ping");                // still alive
+    TerminateProcess(app_test::g_proc.hProcess, 0);  // the box would wait for good
+    WaitForSingleObject(app_test::g_proc.hProcess, 5000);
+    CloseHandle(app_test::g_proc.hProcess);
+    app_test::g_proc = {};
+    std::filesystem::remove(log, ec);
+    ASSERT_STR("ok pong", reply);
+    ASSERT_STR("err still starting", tray);
+    ASSERT_STR("err still starting", open);
+    ASSERT_STR("err still starting", models);
+    ASSERT_STR("ok pong", after);
+}
+
 // The message pill above the subtitle (SPEC §5): each kind in both themes, for the PR's screenshots; info doesn't
 // replace a young warning; a warning also goes to the tray; progress stays until it ends.
 RTY_APP_TEST(test_message_pill) {
