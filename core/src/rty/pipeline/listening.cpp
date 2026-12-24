@@ -33,6 +33,17 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
              true,
              "How the background level is estimated: OS (ordered statistic) copes best with music",
              "Detector (CFAR)"};
+    F find{"find",  // not shown
+           narrow(lang::text("listening.find")),
+           F::Type::Choice,
+           "voice",  // not shown
+           0,
+           0,
+           {"voice", "loudness"},  // not shown
+           false,
+           narrow(lang::text("listening.find_note")),
+           ""};
+    find.choice_labels = {narrow(lang::text("listening.find_voice")), narrow(lang::text("listening.find_loudness"))};
     F filter{"band_filter",
              "Voice filter",
              F::Type::Bool,
@@ -44,6 +55,7 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
              "Ignores rumble and hiss outside the voice range",
              ""};
     page.fields = {
+        find,
         num("min_level_db", "Ignore sound quieter than", d.min_level_db, -100, 0, "dBFS", "",
             "In dBFS: 0 is the loudest possible"),
         filter,
@@ -80,6 +92,8 @@ plugins::SettingsPage listening_page(std::function<void(const audio::CfarConfig&
                        : value == "GO" ? audio::CfarConfig::Method::GO
                        : value == "SO" ? audio::CfarConfig::Method::SO
                                        : audio::CfarConfig::Method::OS;
+        else if (key == "find")
+            c.by_voice = value == "voice";
         else if (key == "band_filter")
             c.band_filter = value == "true";
         else {

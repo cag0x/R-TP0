@@ -70,6 +70,10 @@ public:
     /// New speech detection settings; they take effect at the next audio block (the detector restarts).
     /// @param config The settings.
     void set_config(const audio::CfarConfig& config);
+    /// The voice detector that decides what is speech while config.by_voice is on; it takes effect like set_config.
+    /// @param voice A detector plugin's object, or nullptr for loudness alone; not owned, must outlive the pipeline's
+    ///              last audio (stop()).
+    void set_voice(audio::Detector* voice);
     /// For IPC: how listening goes.
     /// @return running, waiting, the detector's level, threshold and alarm, in_clip, the clip and result counts, and
     /// wait_p50 / wait_p99: how long audio waited, from its arrival until the detector was done with it (ms, the last
@@ -144,6 +148,10 @@ private:
     audio::Pace pace_;                                   ///< whether the engine is fast enough for growing clips
     audio::CfarConfig config_;                           ///< the speech detection settings
     bool config_changed_ = false;                        ///< set_config was called; the thread restarts the detector
+    audio::Detector* voice_ = nullptr;                   ///< set_voice()'s detector, not owned
+    double heard_s_ = 0;                                 ///< audio fed to the detector since it (re)started, s
+    double tally_s_ = 0;                                 ///< of which since the log's last line about it
+    double loudest_db_ = -120;                           ///< the loudest cell since then
     audio::CfarStats stats_;                             ///< the detector's stats, for state()
     std::string heard_;                                  ///< the text shown since take_heard() last ran
     std::vector<float> waits_;                           ///< the last 1000 note_wait()s, ms; a ring

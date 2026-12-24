@@ -47,7 +47,10 @@ capture --> detector --> engine --> glue --> UI thread --> router --> on-screen 
    little audio before and after, so the engine only works when someone talks. Its settings are the Listening tab.
    A rty::audio::Chain joins them: an optional denoiser (rty::audio::Denoiser) cleans what the detectors hear, any
    number of detectors (rty::audio::Detector) decide each cell, speech when any says so, and the clip rules cut the
-   clips; the CFAR is one such detector (rty::audio::CfarDetector).
+   clips; the CFAR is one such detector (rty::audio::CfarDetector). Loudness alone takes speech under steady loud
+   sound for background (#173), so by default the voice model decides instead: the `silero` detector plugin, Silero
+   VAD v6.2.0 built into the DLL, on the processor. The Listening tab's "Find speech by" switches back to loudness;
+   the one that doesn't decide still runs, and a debug line every second logs what both heard.
 3. **The engine** (rty::models::Engine) turns each clip into results: text, the language, timing, a confidence.
    A clip ends after 1 s of silence or at 25 s, since an engine makes far fewer mistakes with whole sentences. So that
    text doesn't wait for that, the engine also hears the clip so far every second (`update_ms`): provisional text

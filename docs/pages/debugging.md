@@ -38,7 +38,8 @@ reads the audio files from a list (one per line, or `<id>\t<file>`, or `<id>\t<f
 hears the first and the engine the second, cut at the same times), `--parallel <n>` runs several at once, and
 `--detector none` sends each whole file to the engine as one clip, without the detector (for an engine that finds the
 speech itself: `--set whisper-engine.vad_model=<Silero model>`). `--detector` also takes detector plugins and `cfar`,
-comma-separated (`--detector cfar,level-detector`: speech where either says so); `--denoiser <name>` puts a denoiser
+comma-separated (`--detector cfar,level-detector`: speech where either says so); the app's default is the voice model,
+`--detector silero` (the bench doesn't follow "Find speech by"); `--denoiser <name>` puts a denoiser
 plugin in front of the detectors, and `--denoise all` gives the engine its cleaned audio too (by default only the
 detectors hear it). Detector and denoiser plugins run one file at a time (`--parallel 1`).
 
