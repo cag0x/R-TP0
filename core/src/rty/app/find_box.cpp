@@ -62,11 +62,15 @@ FindBox::FindBox(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette&
 
     field_ = CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-find-field", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0,
                              0, 0, parent, nullptr, inst, this);
+    const wchar_t* const name = L"Find a setting";  // its hint and, for screen readers, its name
+    // A screen reader names a text box by the static just before it: one with no size, so nothing shows.
+    CreateWindowExW(0, L"STATIC", name, WS_CHILD | WS_VISIBLE | SS_NOPREFIX, 0, 0, 0, 0, field_, nullptr, inst,
+                    nullptr);
     edit_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0, 0, field_,
                             nullptr, inst, nullptr);
     SendMessageW(edit_, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
-    set_hint(edit_, L"Find a setting", palette_);
-    SetWindowTextW(field_, L"Find a setting");  // its name for screen readers
+    set_hint(edit_, name, palette_);
+    SetWindowTextW(field_, name);
 
     list_panel_ = CreateWindowExW(0, L"rty-find-list", L"Settings found", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                   0, 0, 0, 0, parent, nullptr, inst, this);
