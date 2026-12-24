@@ -52,10 +52,13 @@ public:
     /// @param extra_advanced Whether @p extra adds advanced rows, so the page has the advanced toggle.
     /// @param primary_on_home Home shows this plugin's primary Choice fields (it's the speech model's engine), so this
     /// page leaves them out; every other field, primary or not, is shown here (#245).
+    /// @param after_field Adds the app's own rows after a field's row (Listening: the voice model's certainty under
+    /// Find speech by): called with the field's key and its row after each normal field; nullptr for none.
     PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, const std::string& plugin,
                const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log,
                const std::function<void(Page&, bool advanced)>& extra = nullptr, bool extra_advanced = false,
-               bool primary_on_home = false);
+               bool primary_on_home = false,
+               const std::function<void(Page&, const std::string& key, Page::RowId row)>& after_field = nullptr);
     PluginPage(const PluginPage&) = delete;
     PluginPage& operator=(const PluginPage&) = delete;
 
@@ -77,6 +80,9 @@ public:
     /// Follows a theme change.
     /// @param palette The new colors.
     void set_palette(const Palette& palette) { view_.set_palette(palette); }
+    /// The page kit's page, for the rows the app adds to it (after_field).
+    /// @return It.
+    Page& view() { return view_; }
 
     /// For IPC: reads a value.
     /// @param key The field's key.
