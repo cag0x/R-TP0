@@ -2,12 +2,24 @@
 /// Implementation of rty/plugins/loader.h.
 /// @ingroup host
 #include "rty/plugins/loader.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 #include "rty/plugins/fields.h"
 #include <cstring>
 #include <filesystem>
 
 namespace rty::plugins {
+
+bool valid_name(const char* name, std::string& why) {
+    if (!name || !*name) return why = narrow(lang::text("loader.no_name")), false;
+    std::string n = name;
+    bool ok = n.size() <= 40 && n[0] >= 'a' && n[0] <= 'z';
+    for (char c : n) ok = ok && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+    if (!ok) return why = narrow(lang::text("loader.bad_name", {{"name", widen(n)}})), false;
+    for (const char* own : {"input", "listening", "shortcuts"})
+        if (n == own) return why = narrow(lang::text("loader.page_name", {{"name", widen(n)}})), false;
+    return true;
+}
 
 Loader::~Loader() {
     for (auto& p : plugins_)
@@ -74,6 +86,8 @@ void Loader::load(const std::wstring& path) {
                                                    "\", this app with \"" + __VERSION__ +
                                                    "\": rebuild it with make plugin <its folder>");
     if (kind_name(info->kind) == std::string("unknown")) return reject(LoadError::Other, "unknown plugin kind");
+    std::string bad_name;
+    if (!valid_name(info->name, bad_name)) return reject(LoadError::Other, bad_name);
     if (find(info->name))
         return reject(LoadError::Twice, std::string("a plugin named ") + info->name + " is already loaded");
 
