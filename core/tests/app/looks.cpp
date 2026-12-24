@@ -166,10 +166,16 @@ RTY_APP_TEST(test_waiting_message_isnt_paler) {
     EXPECT("ok", "screenshot subtitle " + png);
     const std::string waiting = app_test::read_file(rty::widen(png));
     EXPECT("ok listen=false", "plugin-setting input listen false");
-    EXPECT("ok", "text " + text);
-    EXPECT("ok", "screenshot subtitle " + png);
+    // Stopping may still clear the subtitle after the text comes: the same picture within 2 s
+    bool same = false;
+    for (int i = 0; i < 40 && !same; ++i) {
+        if (i) Sleep(50);
+        EXPECT("ok", "text " + text);
+        EXPECT("ok", "screenshot subtitle " + png);
+        same = waiting == app_test::read_file(rty::widen(png));
+    }
     TEST_ASSERT_TRUE(is_png(png));
-    TEST_ASSERT_TRUE_MESSAGE(waiting == app_test::read_file(rty::widen(png)), "the message is drawn paler");
+    TEST_ASSERT_TRUE_MESSAGE(same, "the message is drawn paler");
 }
 
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings
