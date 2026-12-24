@@ -23,7 +23,7 @@ bool valid_key(const std::string& key);
 /// Comments in a hand-edited file are not kept when it is saved again.
 class Ini {
 public:
-    /// Reads an INI file's text, adding to what's there.
+    /// Reads an INI file's text, in place of what's there.
     /// @param text The text.
     /// @param why What's wrong with it, when it can't be read.
     /// @return False if it isn't valid INI.
@@ -89,9 +89,6 @@ public:
     /// @param key Its key.
     /// @param value The value.
     void set(const std::string& section, const std::string& key, const std::string& value);
-    /// The file.
-    /// @return Its full path.
-    const std::wstring& path() const { return path_; }
 
 private:
     std::wstring path_;         ///< the file

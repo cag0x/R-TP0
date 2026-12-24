@@ -94,10 +94,6 @@ public:
     void write(Level level, const char* file, int line, const char* fmt, ...) const
         __attribute__((format(printf, 5, 6)));
 
-    /// Its tags, e.g. "[ClassB][ClassA]".
-    /// @return The tags.
-    const std::string& tags() const { return tags_; }
-
 private:
     std::string tags_;        ///< its tags, then its parents'
     const Backend* backend_;  ///< where its lines go

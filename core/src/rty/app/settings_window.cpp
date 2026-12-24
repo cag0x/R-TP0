@@ -10,7 +10,6 @@
 #include <uxtheme.h>
 #include <cstdio>
 #include <cstdlib>
-#include <set>
 
 namespace rty::app {
 
@@ -54,7 +53,6 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     wc.lpfnWndProc = page_proc;
     wc.lpszClassName = L"rty-settings-page";
     RegisterClassW(&wc);
-    ui_font_ = fonts_.text;
     s_instance = this;
 
     wnd_ = CreateWindowExW(0, L"rty-settings", L"R-TP0", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
@@ -895,7 +893,7 @@ void SettingsWindow::set_visible(bool visible) {
 
 bool SettingsWindow::visible() const { return IsWindowVisible(wnd_); }
 
-bool SettingsWindow::focus_cues() const { return !(SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
+bool SettingsWindow::focus_cues() const { return rty::app::focus_cues(wnd_); }
 
 void SettingsWindow::press(UINT vk, bool ctrl) {
     HWND focus = GetFocus();
@@ -975,7 +973,7 @@ void SettingsWindow::step_page(int step) {
 bool SettingsWindow::translate(MSG& msg) {
     if (!IsWindowVisible(wnd_) || (msg.hwnd != wnd_ && !IsChild(wnd_, msg.hwnd))) return false;
     // Keyboard use shows the focus cues (arrows in the nav included).
-    if (msg.message == WM_KEYDOWN && (SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+    if (msg.message == WM_KEYDOWN && !focus_cues()) {
         SendMessageW(wnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
         InvalidateRect(nav_, nullptr, FALSE);
     }

@@ -9,7 +9,7 @@ namespace rty::app::report {
 /// @addtogroup app
 /// @{
 
-/// The longest URL report_url() makes. GitHub documents no limit, only "414 URI Too Long"; browsers and
+/// The longest URL url() makes. GitHub documents no limit, only "414 URI Too Long"; browsers and
 /// ShellExecute take far more, so this keeps a safe margin.
 constexpr size_t MAX_URL = 6144;
 

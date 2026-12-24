@@ -35,11 +35,6 @@ struct Screen {
     bool primary = false;  ///< the main one
 };
 
-/// The main screen.
-/// @param screens The screens there are, at least one.
-/// @return The primary one; the first if none is marked.
-const Screen& primary(const std::vector<Screen>& screens);
-
 /// The screen a rectangle's center is on, or the nearest one.
 /// @param screens The screens there are, at least one.
 /// @param r The rectangle.

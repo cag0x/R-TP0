@@ -354,7 +354,7 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
     DrawTextW(dc, name, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old);
     // 2 px ring, only while the window shows focus cues (after keyboard use)
-    if ((d.itemState & ODS_FOCUS) && !(SendMessageW(d.hwndItem, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+    if ((d.itemState & ODS_FOCUS) && focus_cues(d.hwndItem)) {
         HPEN pen = CreatePen(PS_INSIDEFRAME, px(2), p.focus);
         HGDIOBJ old_p = SelectObject(dc, pen), old_b = SelectObject(dc, GetStockObject(NULL_BRUSH));
         RoundRect(dc, rc.left + px(2), rc.top, rc.right - px(2), rc.bottom, px(10),

@@ -146,16 +146,16 @@ inline int nav_width() { return px(280); }
 /// @return The width in pixels.
 int text_width(HWND control, const std::wstring& text);
 
-/// The width of a check box that shows only its box: its label stays as the accessible name, clipped away. The box
-/// is drawn at Windows' own scaling, not px()'s (--dpi), so this one isn't px().
-/// @return The width in pixels.
-inline int check_width() { return MulDiv(16, (int)GetDpiForSystem(), 96); }
-
 /// Enter presses the button the keyboard is on, as Space does. IsDialogMessage() does so only for Windows' own look of
 /// button, reached with Tab; for ours it tells the window IDOK instead. Call it first.
 /// @param msg A message for one of the window's controls.
 /// @return True if it was Enter on a button: handled. Held down, it presses once.
 bool enter_presses(const MSG& msg);
+
+/// Whether a window shows keyboard focus cues (after keyboard use, as Windows' own controls).
+/// @param wnd The window.
+/// @return True if they show.
+inline bool focus_cues(HWND wnd) { return !(SendMessageW(wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
 
 /// Puts text on the clipboard (About's Copy details, Report a problem's Copy the report).
 /// @param owner The window that copies.
