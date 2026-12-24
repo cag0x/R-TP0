@@ -245,3 +245,33 @@ RTY_APP_TEST(test_picking_the_open_page_repaints_nothing) {
         TEST_ASSERT_TRUE_MESSAGE(window_pixels(wnd, w, h) == marked, page);
     }
 }
+
+// A link row's focus ring goes around the whole row, not a small box around its arrow (UI audit, finding 6): the row's
+// left edge, far from the arrow, changes when the keyboard comes to it.
+RTY_APP_TEST(test_link_row_focus_ring) {
+    start_app("link-ring");
+    EXPECT("ok settings=visible", "settings show");
+    EXPECT("ok page=listening", "settings-page listening");
+    HWND wnd = app_window(L"rty-settings");
+    std::string focus;
+    for (int i = 0; i < 60 && (focus = send("settings-focus")) != "ok focus=Speech model"; ++i)
+        EXPECT("ok", "settings-key tab");
+    ASSERT_STR("ok focus=Speech model", focus);
+    GUITHREADINFO info{sizeof info};
+    TEST_ASSERT_TRUE(GetGUIThreadInfo(GetWindowThreadProcessId(wnd, nullptr), &info));
+    RECT link;
+    GetWindowRect(info.hwndFocus, &link);
+    MapWindowPoints(nullptr, wnd, (POINT*)&link, 2);
+    auto row_line = [&] {  // the pixels left of the arrow, across its middle
+        finish_painting(wnd);
+        int w = 0, h = 0;
+        std::vector<COLORREF> px = window_pixels(wnd, w, h);
+        int y = (link.top + link.bottom) / 2;
+        return std::vector<COLORREF>(px.begin() + (size_t)y * (size_t)w,
+                                     px.begin() + (size_t)y * (size_t)w + link.left);
+    };
+    std::vector<COLORREF> focused = row_line();
+    EXPECT("ok", "settings-key tab");  // the keyboard moves on
+    TEST_ASSERT_TRUE(send("settings-focus") != "ok focus=Speech model");
+    TEST_ASSERT_TRUE_MESSAGE(row_line() != focused, "the row looks the same with and without the focus");
+}
