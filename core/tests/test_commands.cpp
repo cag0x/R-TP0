@@ -7,9 +7,9 @@ using namespace rty::app::commands;
 // A dispatcher with an echo that needs the plugins and a strict one that knows one argument.
 static Dispatcher made() {
     Dispatcher d;
-    TEST_ASSERT_TRUE(d.add(
-        {"echo", "echo <text>", "says it back", Stage::Plugins, [](const std::string& arg) { return "ok " + arg; }}));
-    TEST_ASSERT_TRUE(d.add({"strict", "strict on|off", "takes on or off", Stage::Window,
+    TEST_ASSERT_TRUE(
+        d.add({"echo", "echo <text>", Stage::Plugins, [](const std::string& arg) { return "ok " + arg; }}));
+    TEST_ASSERT_TRUE(d.add({"strict", "strict on|off", Stage::Window,
                             [](const std::string& arg) { return arg == "on" || arg == "off" ? "ok " + arg : USAGE; }}));
     return d;
 }
@@ -53,9 +53,9 @@ static void test_closing() {
 static void test_bad_names_refused() {
     Dispatcher d = made();
     auto ok = [](const std::string&) { return std::string("ok"); };
-    TEST_ASSERT_FALSE(d.add({"echo", "echo", "", Stage::Window, ok}));  // taken: the first stays
-    TEST_ASSERT_FALSE(d.add({"", "", "", Stage::Window, ok}));
-    TEST_ASSERT_FALSE(d.add({"two words", "", "", Stage::Window, ok}));
+    TEST_ASSERT_FALSE(d.add({"echo", "echo", Stage::Window, ok}));  // taken: the first stays
+    TEST_ASSERT_FALSE(d.add({"", "", Stage::Window, ok}));
+    TEST_ASSERT_FALSE(d.add({"two words", "", Stage::Window, ok}));
     d.reached(Stage::Tray);
     ASSERT_STR("ok x", d.dispatch("echo x"));
 }

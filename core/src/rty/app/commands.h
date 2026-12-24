@@ -26,7 +26,6 @@ inline const std::string USAGE = "\x01usage";
 struct Command {
     std::string name;             ///< the first word of the line: "tray"
     std::string usage;            ///< the whole line, for `err usage: ` and `help`: "tray [open|menu [<id>]]"
-    std::string help;             ///< what it does, in one line, for `help`
     Stage needs = Stage::Window;  ///< before this stage: `err still starting`
     /// Runs it on the UI thread.
     /// @param arg The rest of the line after the name and one space; "" if there's none.

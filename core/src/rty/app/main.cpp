@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/core/anchors.h"
 #include "rty/core/color.h"
+#include "rty/app/commands.h"
 #include "rty/app/debug_window.h"
 #include "rty/app/settings_window.h"
 #include "rty/app/page_ids.h"
@@ -126,6 +127,7 @@ static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings windo
 static rty::app::DebugWindow* g_debug_window = nullptr;  ///< the debug window, only with --debug
 static rty::app::Tray* g_tray = nullptr;                 ///< the tray icon; lives all of the message loop
 static rty::app::ReportWindow* g_report = nullptr;       ///< Report a problem's window; lives all of the message loop
+static rty::app::commands::Dispatcher g_commands;        ///< every command, by name (#281)
 static rty::app::FirstRun* g_first_run = nullptr;        ///< the first run's window; lives all of the message loop
 static const UINT WM_TRAY_MENU = WM_APP + 31;            ///< IPC `tray-menu open`: opens the menu, not inside the call
 static rty::render::Image g_image;                       ///< what the subtitle window shows now
@@ -658,7 +660,7 @@ static std::string report_command(const std::string& arg) {
     } else if (arg == "url")
         return w.visible() ? "ok " + w.url() : "err the report window is hidden";
     else if (!arg.empty())
-        return "err usage: report [show|close|type \"<text>\"|expand on|off|copy|url [\"<text>\"]]";
+        return rty::app::commands::USAGE;
     std::string out = std::string("ok visible=") + (w.visible() ? "1" : "0");
     if (!w.visible()) return out;
     out += std::string(" continue=") + (w.can_continue() ? "on" : "off");
@@ -697,7 +699,7 @@ static std::string plugins_page_command(const std::string& arg) {
         std::string t = page->target(arg.substr(5));
         return t.empty() ? "err no link for " + arg.substr(5) : "ok " + t;
     }
-    return "err usage: plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]";
+    return rty::app::commands::USAGE;
 }
 
 /// IPC `about [link <name>|autostart [on|off]|details|copy]`: the About and help page. Links answer with their
@@ -736,7 +738,7 @@ static std::string about_command(const std::string& arg) {
     }
     if (arg == "copy") return about->copy_details() ? "ok " + narrow(about->details_note()) : "err clipboard busy";
     if (arg == "run-setup") return about->run_setup() ? "ok" : "err no first run";
-    return "err usage: about [link <name>|autostart [on|off]|details|copy|run-setup]";
+    return rty::app::commands::USAGE;
 }
 
 /// The audio device a source choice means; one away now is remembered from its ID, so listening can wait for it.
@@ -1925,7 +1927,7 @@ static std::string tray_command(HWND hwnd, const std::string& arg) {
         }
         return "err no tray menu entry " + id;
     }
-    return "err usage: tray [open | menu [<id> | open | close]]";
+    return rty::app::commands::USAGE;
 }
 
 /// Handles one IPC command on the UI thread.
@@ -1937,8 +1939,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     std::string name = line.substr(0, sp);
     std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
-    if (name == "ping") return "ok pong";
-    if (name == "version") return "ok " RTY_VERSION;
     if (name == "text") {  // "\n" in the argument starts a new paragraph
         for (size_t i; (i = arg.find("\\n")) != std::string::npos;) arg.replace(i, 2, "\n");
         g_text = widen(arg);
@@ -2020,8 +2020,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
         return std::string("ok debug=") + (g_debug_window->visible() ? "visible" : "hidden");
     }
     if (name == "subtitle") return subtitle_command(hwnd, arg);
-    if (name == "tray") return g_tray ? tray_command(hwnd, arg) : "err still starting";  // made after the plugins
-    if (name == "firstrun") return g_first_run ? g_first_run->command(arg) : "err still starting";
     if (name == "settings-page") {  // no argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link
         if (arg == "list") {
             std::string out = "ok";
@@ -2260,9 +2258,6 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "advanced") return g_window->advanced(arg);
     if (name == "page") return g_window->page_rows(arg);
     if (name == "dialog-check") return rty::app::dialog_check();  // the folder/file dialogs' thread, never shown
-    if (name == "about") return about_command(arg);
-    if (name == "report") return report_command(arg);
-    if (name == "plugins-page") return plugins_page_command(arg);
     if (name == "find") return g_window->find(arg);
     if (name == "keys") return g_window->capture_keys(arg);
     if (name == "plugin-test") {  // drives a plugin's instance once: proves the whole ABI round trip
@@ -2369,32 +2364,56 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
                       g_window->visible() ? "visible" : "hidden");
         return buf + narrow(g_text);  // text last: it may contain spaces
     }
-    if (name == "log-level") {  // no argument: report the current level
-        rty::logging::Level level;
-        if (!arg.empty()) {
-            if (!rty::logging::level_from_name(arg, level)) return "err unknown log level: " + arg;
-            rty::logging::set_level(level);
-        }
-        return std::string("ok log-level=") + rty::logging::level_name(rty::logging::level());
-    }
-    if (name == "verbosity") {  // no argument: report the current verbosity
-        if (!arg.empty()) {
-            if (arg.size() != 1 || arg[0] < '0' || arg[0] > '0' + rty::logging::MAX_VERBOSITY)
-                return "err verbosity must be 0-" + std::to_string(rty::logging::MAX_VERBOSITY);
-            rty::logging::set_verbosity(arg[0] - '0');
-        }
-        return "ok verbosity=" + std::to_string(rty::logging::verbosity());
-    }
-    if (name == "crash") {  // tests the crash handler: "crash" = access violation, "crash cpp" = uncaught exception
-        if (arg == "cpp") throw std::runtime_error("deliberate crash for testing");
-        *(volatile int*)16 = 1;
-    }
-    if (name == "quit") {
-        // shortcut: quit after 200 ms so the reply gets sent first; fine for a local socket.
-        SetTimer(hwnd, QUIT_TIMER, 200, nullptr);
-        return "ok";
-    }
     return "err unknown command: " + name;
+}
+
+/// Registers the commands main keeps itself (#281): those of the tray, the first run, About, Report a problem and the
+/// Plugins page, and the app's own. Each module registers the rest next to its code (docs/pages/ipc.md).
+/// @param hwnd The subtitle window.
+static void register_commands(HWND hwnd) {
+    using rty::app::commands::Stage;
+    using Arg = const std::string&;
+    auto add = [](rty::app::commands::Command c) {
+        if (!g_commands.add(std::move(c))) LOG_ERROR(g_log, "a command is registered twice");
+    };
+    add({"ping", "ping", Stage::Window, [](Arg) { return std::string("ok pong"); }});
+    add({"version", "version", Stage::Window, [](Arg) { return std::string("ok " RTY_VERSION); }});
+    add({"tray", "tray [open | menu [<id> | open | close] | update <version>|none | icon <path.png>]", Stage::Tray,
+         [hwnd](Arg arg) { return tray_command(hwnd, arg); }});
+    add({"firstrun", "firstrun [state | show | next | back | skip | pick <n> | choose <key> <value> | cancel]",
+         Stage::Tray, [](Arg arg) { return g_first_run->command(arg); }});
+    add({"about", "about [link <name>|autostart [on|off]|details|copy|run-setup]", Stage::Tray, about_command});
+    add({"report", "report [show|close|type \"<text>\"|expand on|off|copy|url [\"<text>\"]]", Stage::Tray,  // not shown
+         report_command});
+    add({"plugins-page", "plugins-page [info|advanced on|off|toggle <output> on|off|link <name>]",  // not shown
+         Stage::Tray, plugins_page_command});
+    add({"log-level", "log-level [<level>]", Stage::Window, [](Arg arg) {
+             rty::logging::Level level;
+             if (!arg.empty()) {
+                 if (!rty::logging::level_from_name(arg, level)) return "err unknown log level: " + arg;
+                 rty::logging::set_level(level);
+             }
+             return std::string("ok log-level=") + rty::logging::level_name(rty::logging::level());
+         }});
+    add({"verbosity", "verbosity [0-" + std::to_string(rty::logging::MAX_VERBOSITY) + "]", Stage::Window, [](Arg arg) {
+             if (!arg.empty()) {
+                 if (arg.size() != 1 || arg[0] < '0' || arg[0] > '0' + rty::logging::MAX_VERBOSITY)
+                     return "err verbosity must be 0-" + std::to_string(rty::logging::MAX_VERBOSITY);
+                 rty::logging::set_verbosity(arg[0] - '0');
+             }
+             return "ok verbosity=" + std::to_string(rty::logging::verbosity());
+         }});
+    add({"crash", "crash [cpp]", Stage::Window, [](Arg arg) {
+             if (arg == "cpp") throw std::runtime_error("deliberate crash for testing");
+             *(volatile int*)16 = 1;
+             return std::string("ok");
+         }});
+    add({"quit", "quit", Stage::Window, [hwnd](Arg) {
+             // shortcut: quit after 200 ms so the reply gets sent first; fine for a local socket.
+             SetTimer(hwnd, QUIT_TIMER, 200, nullptr);
+             return std::string("ok");
+         }});
+    g_commands.fallback([hwnd](Arg line) { return handle_command(hwnd, line); });  // what isn't moved yet
 }
 
 /// The subtitle window's procedure: drawing, timers, hotkeys, edit mode, and the app's own messages.
@@ -2407,7 +2426,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_IPC_COMMAND: {
         auto* cmd = (IpcCommand*)lp;
-        cmd->reply = handle_command(hwnd, cmd->line);
+        cmd->reply = g_commands.dispatch(cmd->line);
         return 0;
     }
     case WM_INPUT_APPLY:
@@ -2756,6 +2775,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
     g_streams = new rty::app::ResultStreams(hwnd, WM_RESULT_DELIVER, g_log);
     auto serve_results = [](uintptr_t socket, const std::string& command) { g_streams->serve(socket, command); };
+    register_commands(hwnd);
+    g_commands.reached(rty::app::commands::Stage::Window);
     if (!ipc_serve(hwnd, g_log, serve_results)) {  // port taken: another instance is already running
         // Starting it again must not look like nothing happened: the running copy shows its settings window.
         AllowSetForegroundWindow(ASFW_ANY);  // we were just started, so we may hand the foreground on
@@ -2994,6 +3015,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     for (auto& v : rty::app::resume_setup())
         LOG_INFO(g_log, "Setup %s: %s turned on again", rty::app::current_setup().c_str(), v.c_str());
     g_plugins = &plugins;  // only now: IPC may use the plugins and outputs
+    g_commands.reached(rty::app::commands::Stage::Plugins);
 
     // The tray icon, always there (issue #54): every start shows something, even with the subtitle off.
     std::optional<rty::app::Tray> tray(std::in_place, hwnd, tray_state().tip);
@@ -3132,6 +3154,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     rty::app::ReportWindow report(inst, debug.fonts(), debug.colors(),
                                   {RTY_VERSION, [] { return report_details(); }, [] { return std::wstring(); }});
     g_report = &report;
+    g_commands.reached(rty::app::commands::Stage::Tray);  // the tray, the first run and Report a problem are there
     auto theme2 = debug.on_theme;
     debug.on_theme = [theme2, &report](const rty::app::Palette& p) {
         if (theme2) theme2(p);
@@ -3154,6 +3177,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         DispatchMessageW(&msg);
     }
     LOG_INFO(g_log, "quitting");  // up to "exiting": a hang in between is one at quit (#162)
+    g_commands.closing();
     // Nothing of the app stays on the screen while the rest ends.
     g_tray = nullptr;
     tray.reset();
