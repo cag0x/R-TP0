@@ -2684,11 +2684,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         for (int i = 1; i + 1 < argc; ++i) test |= std::wstring(argv[i]) == L"--settings-dir";
         wchar_t exe[MAX_PATH];
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        debug.set_about({widen(RTY_VERSION), [&plugins, &debug] { return details_text(plugins, debug); },
-                         std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt").wstring(), dir,
-                         test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                         L"R-TP0",
-                         [] { return widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo)); }});
+        debug.set_about(
+            {widen(RTY_VERSION), [&plugins, &debug] { return details_text(plugins, debug); },
+             std::filesystem::path(exe).replace_filename(L"THIRD_PARTY_NOTICES.txt").wstring(), dir,
+             test ? L"Software\\R-TP0\\test\\Run" : L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"R-TP0",
+             test ? L"Software\\R-TP0\\test\\StartupApproved\\Run"                                    // not shown
+                  : L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",  // not shown
+             [] { return widen(g_settings->get("shortcuts", "listen", SHORTCUTS[1].default_combo)); }});
     }
     {
         rty::app::PluginsPage::Setup setup;

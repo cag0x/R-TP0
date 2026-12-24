@@ -315,6 +315,26 @@ RTY_APP_TEST(test_about_page) {
     TEST_ASSERT_TRUE_MESSAGE(value.find(L"r-tp0.exe") != std::wstring::npos, "it starts this exe");
     EXPECT("ok autostart=off", "about autostart off");
     TEST_ASSERT_TRUE_MESSAGE(run_value(test_run).empty(), "off removes the value");
+
+    // Task Manager turned it off (issue #223): Run stays, StartupApproved says 03. It reads as off, and on clears that.
+    const wchar_t* test_approved = L"Software\\R-TP0\\test\\StartupApproved\\Run";
+    const BYTE off[12] = {3}, on[12] = {2};
+    auto approved = [&](const BYTE* state) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, test_approved, L"R-TP0", REG_BINARY, state, sizeof off);
+    };
+    auto approved_gone = [&] {
+        return RegGetValueW(HKEY_CURRENT_USER, test_approved, L"R-TP0", RRF_RT_REG_BINARY, nullptr, nullptr, nullptr) ==
+               ERROR_FILE_NOT_FOUND;
+    };
+    EXPECT("ok autostart=on", "about autostart on");
+    approved(off);
+    EXPECT("ok autostart=off", "about autostart");
+    EXPECT("ok autostart=on", "about autostart on");
+    TEST_ASSERT_TRUE_MESSAGE(approved_gone(), "on takes Windows' \"off\" away, so Windows starts it again");
+    approved(on);
+    EXPECT("ok autostart=on", "about autostart");  // 02: Windows' own "on"
+    EXPECT("ok autostart=off", "about autostart off");
+    TEST_ASSERT_TRUE_MESSAGE(approved_gone(), "off leaves nothing behind");
     TEST_ASSERT_TRUE_MESSAGE(run_value(real_run) == real_before, "tests never touch Windows' Run key");
 
     EXPECT("ok visible=0", "firstrun");

@@ -25,6 +25,9 @@ public:
         std::wstring log_dir;                   ///< the folder of run.log
         std::wstring run_key;    ///< the HKCU key holding "Start with Windows" (Windows' Run key; a test key in tests)
         std::wstring run_value;  ///< its value's name, "R-TP0" as the installer writes it
+        /// The HKCU key where Task Manager and Windows Settings keep an app's start turned off (Windows'
+        /// `Explorer\StartupApproved\Run`; a test key in tests): a value named run_value whose first byte is odd.
+        std::wstring approved_key;
         std::function<std::wstring()> listen_keys;  ///< the Start/stop shortcut ("Ctrl+Alt+L"), "" if none
         std::function<void()> report;               ///< Report a problem: opens its window
         std::function<void()> run_setup;            ///< Set up again's Set up button: opens the first run (issue #81)
