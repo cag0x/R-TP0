@@ -262,6 +262,21 @@ RTY_APP_TEST(test_shortcuts_page) {
     EXPECT("ok on-screen built-in running", "outputs");
     EXPECT("ok clear", "shortcut clear");
     EXPECT("err no shortcut nope", "shortcut nope");
+
+    // Two of its own shortcuts on the same keys (issue #202): the warning names the other one, not "another app",
+    // and the other keeps its keys
+    EXPECT("ok subtitle=Ctrl+Alt+S", "plugin-setting shortcuts subtitle");
+    EXPECT("ok listen=Ctrl+Alt+S", "plugin-setting shortcuts listen ctrl+alt+s");
+    const char* own =
+        "ok shortcut:listen | Ctrl+Alt+S is already the shortcut for Show or hide subtitles on screen | "
+        "Pick other keys for Start or stop listening. | Change shortcut";
+    TEST_ASSERT_EQUAL_STRING(own,
+                             app_test::wait_reply_has("warning", "shortcut:listen", 5000).c_str());  // posted to Home
+    EXPECT("ok listen=Ctrl+Alt+L", "plugin-setting shortcuts listen ctrl+alt+l");
+    EXPECT("ok none", "warning");
+    EXPECT("ok subtitle=", "plugin-setting shortcuts subtitle ");  // freed: listen can take them
+    EXPECT("ok listen=Ctrl+Alt+S", "plugin-setting shortcuts listen ctrl+alt+s");
+    EXPECT("ok none", "warning");
 }
 
 RTY_APP_TEST(test_advanced_and_about) {
