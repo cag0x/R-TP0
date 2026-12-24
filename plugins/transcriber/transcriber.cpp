@@ -215,6 +215,8 @@ private:
                 now_.dirty = true;  // the files are there from the start
             } else if (running_) {
                 // Written once more now. Someone may be talking: that clip's text comes later, and is added then (#16).
+                // shortcut: one stopped recording; stopped again before that text came, the newer one gets it. Takes
+                // two toggles within one clip; keep a list of stopped recordings if that ever matters.
                 before_ = now_;
                 before_.folder = folder_;
                 before_.dirty = true;
@@ -261,7 +263,7 @@ private:
             return;
         }
         before_.transcript = with;
-        before_.dirty = true;
+        before_.dirty = before_.late = true;
         wake_.notify_one();
         r.text = rest;
         r.start_ms = std::max(r.start_ms, r.end_ms - (now - stopped_ms_));
@@ -293,7 +295,11 @@ private:
                 if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
                 if (docx) write(base + ".docx", rty::transcriber::docx(cues, title));
                 if (!tmpl.empty()) write_template(tmpl, base, lines, title);
-                if (last) LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
+                // tests wait for this line: the files are written
+                if (last && !recording.late)
+                    LOG_INFO(log_, "recording stopped: %zu cues in %s", cues.size(), base.c_str());
+                if (last && recording.late)
+                    LOG_INFO(log_, "late text added: %zu cues in %s", cues.size(), base.c_str());
                 lock.lock();
             }
             if (stopping_ && !before_.dirty && !now_.dirty) return;
@@ -376,6 +382,7 @@ private:
         std::string name;                         ///< the files' name, without extension
         std::string folder;                       ///< their folder, once stopped: the setting may change
         bool dirty = false;                       ///< they are behind the transcript
+        bool late = false;                        ///< text said before the stop came after it
     };
 
     rty::plugins::Host& host_;       ///< the app

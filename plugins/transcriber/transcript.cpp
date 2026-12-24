@@ -33,7 +33,7 @@ void Transcript::start(int64_t now_ms) {
 
 bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
     if (!(r.flags & models::RESULT_FINAL)) return false;
-    std::string line = one_line(r.text);
+    std::string line = one_line(narrow(widen(r.text)));  // valid UTF-8: whisper.cpp may cut a letter in two
     if (line.empty()) return false;
     if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_)  // the first, or listening restarted: by the clock
         offset_ = now_ms - start_ - r.end_ms;

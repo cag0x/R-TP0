@@ -215,6 +215,17 @@ static void test_cut_at_the_stop() {
     japanese.start(0);
     TEST_ASSERT_TRUE(japanese.on_result(final_at("これは最初の文です。これは次の文です。", 0, 10000), 10000));
     ASSERT_STR("これは次の文です。", japanese.cut(4000));
+    for (int64_t at : {3000, 9000}) {  // bytes that aren't UTF-8 (whisper.cpp may cut a letter in two): the same cuts
+        Transcript broken, good;
+        broken.start(0), good.start(0);
+        TEST_ASSERT_TRUE(
+            broken.on_result(final_at("First \xff one \xff. Second one here. Third one here.", 0, 10000), 0));
+        TEST_ASSERT_TRUE(good.on_result(
+            final_at("First \xe3\x81\x82 one \xe3\x81\x82. Second one here. Third one here.", 0, 10000), 0));
+        ASSERT_STR(good.cut(at).c_str(), broken.cut(at));
+        TEST_ASSERT_EQUAL(good.cues().size(), broken.cues().size());
+        TEST_ASSERT_EQUAL(good.cues()[0].text.size(), broken.cues()[0].text.size());  // U+FFFD and あ: 3 bytes each
+    }
     ASSERT_STR("これは最初の文です。", japanese.cues()[0].text);
 }
 
