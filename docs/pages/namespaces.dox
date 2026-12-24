@@ -4,11 +4,30 @@
 /// @namespace rty
 /// R-TP0: everything of ours, and the UTF-8 helpers widen() and narrow().
 
+/// @namespace rty::anchors
+/// The lines the subtitle snaps to while it's dragged.
+
 /// @namespace rty::app
 /// The app (r-tp0.exe): its windows, pages, IPC and crash handling.
 
+/// @namespace rty::app::commands
+/// The command dispatcher: each module registers its IPC commands, and dispatch() runs a command line.
+
+/// @namespace rty::app::find
+/// Find a setting: what the search box at the top of the settings window matches.
+
+/// @namespace rty::app::page_id
+/// The settings pages' IDs, which links, Back and IPC name a page by.
+
+/// @namespace rty::app::report
+/// Report a problem: the GitHub issue address with the bug form filled in.
+
 /// @namespace rty::audio
-/// Audio in and out: capture, files, playback, and the speech detector.
+/// Audio in and out: capture, files, playback, the speech detector, and the interfaces of detector and denoiser
+/// plugins.
+
+/// @namespace rty::bench
+/// r-tp0-bench's own code: the prompt file and the language model of its second step.
 
 /// @namespace rty::color
 /// Colors: RGBA, HSV and HSL, and their "#RRGGBBAA" form.
@@ -37,11 +56,17 @@
 /// @namespace rty::pipeline
 /// What runs audio through the detector and an engine: the Listening settings and the offline runner.
 
+/// @namespace rty::place
+/// The subtitle's place on the screens: its first place, snapping, and what settings.ini keeps of it.
+
 /// @namespace rty::plugins
 /// The plugin API, and the host that loads plugins and their settings.
 
 /// @namespace rty::render
 /// Drawing the subtitle.
+
+/// @namespace rty::silero
+/// The voice detector plugin's own code (Silero VAD).
 
 /// @namespace rty::settings
 /// settings.ini: reading, writing, and where it lives.
@@ -51,6 +76,9 @@
 
 /// @namespace rty::trace
 /// Debug marks on the audio's timeline, for tools/viewer.
+
+/// @namespace rty::transcriber
+/// The transcriber plugin's own code.
 
 /// @namespace rty::vrchat
 /// The VRChat chatbox plugin's own code.

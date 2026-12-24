@@ -12,6 +12,9 @@
 
 namespace rty::app {
 
+/// @addtogroup app
+/// @{
+
 /// The search box and its list.
 class FindBox {
 public:
@@ -111,5 +114,7 @@ private:
     std::wstring typed_;                ///< what was searched
     int bottom_ = 0;                    ///< how far down the list may reach
 };
+
+/// @}
 
 }  // namespace rty::app

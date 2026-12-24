@@ -8,6 +8,9 @@
 
 namespace rty::app::find {
 
+/// @addtogroup app
+/// @{
+
 /// Something a user can find: a page, or a row on it.
 struct Item {
     std::wstring page;                  ///< the page's title as the navigation names it ("Plugins › VRChat chatbox")
@@ -45,5 +48,7 @@ bool word_starts(const std::wstring& text, const std::wstring& typed);
 /// @param most At most this many hits.
 /// @return The hits.
 std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& typed, size_t most = 8);
+
+/// @}
 
 }  // namespace rty::app::find

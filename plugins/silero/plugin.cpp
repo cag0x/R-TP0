@@ -1,5 +1,6 @@
 /// @file
 /// The voice detector plugin: VoiceDetector and its setting.
+/// @ingroup plugin_silero
 #include <string>
 #include "detector.h"
 #include "rty/plugins/plugin_api.h"

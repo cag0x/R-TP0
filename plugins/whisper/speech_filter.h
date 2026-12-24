@@ -8,6 +8,9 @@
 
 namespace rty::whisper {
 
+/// @addtogroup plugin_whisper
+/// @{
+
 /// Whether a segment's text is a sound tag rather than words: one bracketed or starred tag such as `[BLANK_AUDIO]`,
 /// `(laughing)` or `*laughs*`, or text without a single letter or digit (`-`, `...`).
 /// @param text The segment's text, leading spaces already removed.
@@ -32,5 +35,7 @@ inline bool is_sound_tag(const std::string& text) {
 inline bool not_speech(const std::string& text, float no_speech, float no_speech_limit, double mean_logprob) {
     return text.empty() || is_sound_tag(text) || (no_speech > no_speech_limit && mean_logprob < -1.0);
 }
+
+/// @}
 
 }  // namespace rty::whisper

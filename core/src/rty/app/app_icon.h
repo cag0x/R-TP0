@@ -14,6 +14,9 @@
 
 namespace rty::app {
 
+/// @addtogroup app
+/// @{
+
 /// Gives @p wnd the app icon at the sizes for its DPI: the small one in the title bar (16 px at 100 %, the logo's
 /// hand-drawn frame), the big one for Alt-Tab and the taskbar. Frees the icons it replaces, so it can run again
 /// when the DPI changes.
@@ -33,6 +36,8 @@ inline void set_app_icon(HWND wnd) {
             DestroyIcon(old);
     }
 }
+
+/// @}
 
 }  // namespace rty::app
 #endif

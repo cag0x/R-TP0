@@ -1,6 +1,7 @@
 /// @file
 /// rty-llama.dll: language models for r-tp0-bench's second step (rty/bench/text_model.h), run by llama.cpp on the
 /// graphics card through Vulkan. Not a plugin yet: the app doesn't load it, and it isn't shipped (issue #107).
+/// @ingroup plugin_llama
 #include <algorithm>
 #include <chrono>
 #include <string>
