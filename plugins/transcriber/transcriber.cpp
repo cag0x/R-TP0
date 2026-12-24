@@ -330,27 +330,30 @@ private:
         }
     }
 
-    /// Writes one file whole. Logs only when writing starts or stops working.
+    /// Writes one file whole. Logs only when writing that file starts or stops working.
     /// @param path UTF-8.
     /// @param body The file's bytes.
     void write(const std::string& path, const std::string& body) {
         std::filesystem::path file(widen(path)), tmp(widen(path + ".tmp"));
         std::error_code ec;
         std::filesystem::create_directories(file.parent_path(), ec);
-        bool ok;
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            ok = out.write(body.data(), (std::streamsize)body.size()).good();
-        }
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(body.data(), (std::streamsize)body.size());
+        out.close();  // a small file reaches the disk only now: a full disk shows here (#243)
+        bool ok = !out.fail();
         if (ok) std::filesystem::rename(tmp, file, ec);
         ok = ok && !ec;
-        if (ok == failing_) {
+        if (!ok) std::filesystem::remove(tmp, ec);  // nothing half-written stays in the user's folder (#242)
+        if (ok == (failing_.count(path) > 0)) {     // each file on its own: one that's locked doesn't flip the rest
             if (ok)
                 LOG_INFO(log_, "writing %s again", path.c_str());
             else
                 LOG_WARN(log_, "can't write %s", path.c_str());
         }
-        failing_ = !ok;
+        if (ok)
+            failing_.erase(path);
+        else
+            failing_.insert(path);
     }
 
     /// Renders the template, read afresh so edits apply at once, into base + its extension. Logs a problem once,
@@ -430,7 +433,7 @@ private:
     bool rst_ = false;               ///< setting: write .rst
     bool docx_ = false;              ///< setting: write .docx
     std::string template_;           ///< setting: the text template file, "" for none
-    bool failing_ = false;           ///< the writer's own: the last write failed
+    std::set<std::string> failing_;  ///< the writer's own: the files whose last write failed
     std::string template_error_;     ///< the writer's own: the template's last problem, "" if none
     std::atomic<DWORD> keys_id_{0};  ///< the shortcut thread, once its queue is made
     std::thread writer_;             ///< the writing thread

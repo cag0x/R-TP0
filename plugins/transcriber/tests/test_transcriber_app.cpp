@@ -240,3 +240,37 @@ RTY_APP_TEST(test_template_keeps_the_text_file) {
                    text);
     }
 }
+
+// A player keeps the .srt open, so it can't be replaced (#242): that's said once, the other files go on without a word
+// in the log, and no half-written file is left in the folder.
+RTY_APP_TEST(test_a_locked_file_is_reported_once) {
+    start_app("transcriber-locked", false, L"plugins");
+    std::string dir = tmp("transcripts-locked");
+    std::error_code ec;
+    std::filesystem::remove_all(rty::widen(dir), ec);
+    EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
+    EXPECT("ok transcriber running", "output transcriber on");
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    EXPECT("ok", "result final One.");
+    auto file = [&](const std::string& ext) {
+        for (auto& f : std::filesystem::directory_iterator(rty::widen(dir), ec))
+            if (f.path().extension() == rty::widen(ext)) return f.path();
+        return std::filesystem::path();
+    };
+    for (int i = 0; i < 100 && read_file(dir, ".txt") != "One.\n"; ++i) Sleep(50);
+    // Open as a player does: reading and writing are shared, deleting (and so replacing) isn't.
+    HANDLE srt = CreateFileW(file(".srt").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                             OPEN_EXISTING, 0, nullptr);
+    TEST_ASSERT_TRUE(srt != INVALID_HANDLE_VALUE);
+    for (const char* text : {"Two.", "Three.", "Four."}) EXPECT("ok", std::string("result final ") + text);
+    std::string txt;
+    for (int i = 0; i < 100 && (txt = read_file(dir, ".txt")) != "One.\nTwo.\nThree.\nFour.\n"; ++i) Sleep(50);
+    CloseHandle(srt);
+    ASSERT_STR("One.\nTwo.\nThree.\nFour.\n", txt);
+    std::string log = app_test::run_log();
+    std::regex cant(R"(can't write .*\.srt)");
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)std::distance(std::sregex_iterator(log.begin(), log.end(), cant), {}),
+                              "the .srt's trouble is said once");
+    TEST_ASSERT_FALSE_MESSAGE(std::regex_search(log, std::regex(R"(writing .*\.txt again)")), "the .txt never failed");
+    TEST_ASSERT_TRUE_MESSAGE(file(".tmp").empty(), "no .tmp left in the folder");
+}
