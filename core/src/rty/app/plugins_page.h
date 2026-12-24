@@ -63,7 +63,8 @@ public:
     /// @param on Shown.
     void set_advanced(bool on) { view_.set_advanced(on); }
 
-    /// Follows the outputs: each toggle and Details line from the router's rows.
+    /// Follows the outputs (each toggle and Details line from the router's rows) and which engine and detector are in
+    /// use.
     /// @param rows Router::rows().
     void refresh(const std::vector<outputs::Router::Row>& rows);
     /// Switches an output as its toggle does, for IPC.
@@ -99,7 +100,11 @@ private:
     Setup setup_;                     ///< what it shows
     Page view_;                       ///< the page
     std::vector<OutputRow> outputs_;  ///< the outputs' rows
-    std::wstring info_;               ///< the info bar's title and text, for info_text()
+    /// The rows that say In use / Not in use (engines, the voice model): the plugin's name and that text.
+    std::vector<std::pair<std::string, HWND>> usage_;
+    /// Sets each usage_ text from Setup::in_use.
+    void show_usage();
+    std::wstring info_;  ///< the info bar's title and text, for info_text()
 };
 
 /// @}
