@@ -29,6 +29,10 @@
 /// rty_host: loading plugins, their settings fields, the listening pipeline (detector -> engine -> outputs), the
 /// offline runner, and the output router.
 
+/// @defgroup graphs Graphs
+/// @ingroup host
+/// The graphs of the graph window, without the window: what they keep, and how it is drawn.
+
 /// @defgroup app The app
 /// r-tp0.exe: the subtitle window, the debug window and its pages, IPC, crash dumps.
 
