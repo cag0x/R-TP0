@@ -33,6 +33,14 @@ struct Shown {
     std::string text;  ///< everything shown: the committed text and the provisional words after it
 };
 
+/// Provisional text of a growing clip.
+struct Update {
+    double ms = 0;           ///< when it would show, on the simulated clock
+    long long start_ms = 0;  ///< the clip's audio, start: its ClipRun has the same
+    std::string text;        ///< the provisional words
+    int unsure = 0;          ///< models::unsure()
+};
+
 /// What an offline run found.
 struct OfflineRun {
     std::vector<ClipRun> clips;           ///< in time order
@@ -40,6 +48,7 @@ struct OfflineRun {
     std::vector<audio::CellTrace> cells;  ///< every decided cell, for plotting
     std::vector<trace::Mark> marks;       ///< debug marks from the detector and the engine (Host::trace_*)
     std::vector<Shown> timeline;          ///< the subtitle each time it changed, for the jank metrics
+    std::vector<Update> updates;          ///< every update of a growing clip
     double audio_ms = 0;                  ///< the audio's length
     double compute_ms = 0;                ///< the engine's time, all clips
     /// The whole transcript.

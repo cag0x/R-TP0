@@ -56,6 +56,28 @@ RTY_APP_TEST(test_results_over_ipc) {
     ipc_close(listener);
 }
 
+// How unsure provisional words are reaches scripts, and a proxy can keep or change it (issue #16).
+RTY_APP_TEST(test_unsure_over_ipc) {
+    start_app("unsure");
+    std::string line;
+    uintptr_t listener = ipc_open("results listen"), proxy = ipc_open("results proxy 5000");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+    auto through = [&](const std::string& command, const std::string& answer, const char* want) {
+        EXPECT("ok", command);
+        TEST_ASSERT_TRUE(ipc_read(proxy, line, 2000));
+        ipc_write(proxy, answer);
+        TEST_ASSERT_TRUE(ipc_read(listener, line, 4000));
+        TEST_ASSERT_TRUE_MESSAGE(line.find(want) != std::string::npos, line.c_str());
+    };
+    through("result partial one", R"({"id":1})", R"("unsure":0)");
+    through("result partial two", R"({"id":2,"unsure":200})", R"("unsure":200)");
+    through("result partial three", R"({"id":3,"unsure":200,"flags":["final"]})", R"("flags":["final"])");
+    TEST_ASSERT_TRUE_MESSAGE(line.find("unsure") == std::string::npos, line.c_str());  // settled words are sure
+    ipc_close(proxy);
+    ipc_close(listener);
+}
+
 RTY_APP_TEST(test_outputs_get_results) {
     start_app("outputs");
     EXPECT("ok on-screen built-in running | echo-output 1.0 off", "outputs");  // the subtitle on, plugins off

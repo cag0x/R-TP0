@@ -134,4 +134,16 @@ std::string format(Rgba c) {
     return buf;
 }
 
+double contrast(Rgba a, Rgba b) {
+    auto light = [](Rgba c) {
+        auto part = [](uint8_t v) {
+            double x = v / 255.0;
+            return x <= 0.04045 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b);
+    };
+    double x = light(a), y = light(b);
+    return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+}
+
 }  // namespace rty::color

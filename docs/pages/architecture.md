@@ -49,6 +49,12 @@ capture --> detector --> engine --> glue --> UI thread --> router --> on-screen 
    number of detectors (rty::audio::Detector) decide each cell, speech when any says so, and the clip rules cut the
    clips; the CFAR is one such detector (rty::audio::CfarDetector).
 3. **The engine** (rty::models::Engine) turns each clip into results: text, the language, timing, a confidence.
+   A clip ends after 1 s of silence or at 25 s, since an engine makes far fewer mistakes with whole sentences. So that
+   text doesn't wait for that, the engine also hears the clip so far every second (`update_ms`): provisional text
+   (rty::models::RESULT_PARTIAL) that the next update or the clip's final text replaces. An engine that needs more than
+   half of that time gets it less often (rty::audio::Pace). One that needs more than 1 s, or any with `update_ms` 0,
+   gets finished clips only; they then end after 0.5 s of silence or at 5 s, so that text doesn't come later than it
+   needs to. That only holds for `post_ms` and `max_ms` at their defaults (1000, 25000): other values stay.
 4. **Glue** (rty::text): clips overlap, so the words a clip repeats from the one before are dropped.
 5. **The router** (rty::outputs::Router), on the UI thread, hands each result to every output that is on: the
    on-screen subtitle (rty::outputs::OnScreenOutput, which decides which sentences show and when they fade) and the
@@ -65,7 +71,7 @@ the app's `detect` IPC command use it, so benchmarks measure what users get.
 | Thread | What runs there |
 |---|---|
 | UI thread | the windows and their messages, the router and every output, plugins' settings pages, every IPC command |
-| capture | miniaudio's audio thread (MMCSS "Pro Audio" with WASAPI): the speech detector runs on each block as it arrives, never stalled by the engine, and queues finished clips (rty::app::Pipeline) |
+| capture | miniaudio's audio thread (MMCSS "Pro Audio" with WASAPI): the speech detector runs on each block as it arrives, never stalled by the engine, and queues finished clips, and the growing one when it is due (rty::app::Pipeline) |
 | pipeline | the engine and the glue on the queued clips while Listening is on; results are posted to the UI thread. Stopping never waits for the engine: a clip in it is finished here, its result dropped, and the next run's clips or a model load wait for it |
 | IPC listener | accepts connections, each on its own thread that hands its lines to the UI thread (SendMessage), waiting for the reply; a `results` connection's thread sends it results instead |
 | model load, download | loading a model and fetching one, so the windows stay responsive |

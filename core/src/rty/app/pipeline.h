@@ -11,6 +11,7 @@
 #include <thread>
 #include "rty/core/audio_capture.h"
 #include "rty/core/cfar.h"
+#include "rty/core/glue.h"
 #include "rty/core/logging.h"
 #include "rty/models/engine.h"
 
@@ -63,6 +64,9 @@ public:
     /// Whether it runs (or waits for its device).
     /// @return True between start() and stop().
     bool running() const { return running_; }
+    /// Whether it waits for its device: the provisional text is then its "Waiting for <device>...", not words heard.
+    /// @return True until the device is back.
+    bool waiting() const { return running_ && waiting_; }
     /// New speech detection settings; they take effect at the next audio block (the detector restarts).
     /// @param config The settings.
     void set_config(const audio::CfarConfig& config);
@@ -95,6 +99,18 @@ private:
     /// @param result The result.
     /// @param run The run it's from.
     void post(std::unique_ptr<models::Result> result, unsigned long long run);
+    /// On the thread: what a clip's text is so far, posted as provisional (RESULT_PARTIAL).
+    /// @param clip The clip being made.
+    /// @param glue The run's glue; not changed.
+    /// @param engine The run's engine.
+    /// @param run The run it's from.
+    void update(const audio::Clip& clip, text::Gluer& glue, models::Engine& engine, unsigned long long run);
+    /// Runs the engine and notes its time.
+    /// @param engine The engine.
+    /// @param clip What it hears.
+    /// @param run The run it belongs to.
+    /// @return Its results.
+    std::vector<models::Result> transcribe(models::Engine& engine, const audio::Clip& clip, unsigned long long run);
     /// Posts the subtitle line "Waiting for <device>...".
     /// @param name The device.
     /// @param run The run it's from.
@@ -119,18 +135,21 @@ private:
     bool quit_ = false;                       ///< asks the thread to end
     bool busy_ = false;                       ///< the thread has clips for the engine
     std::mutex mutex_;              ///< guards everything the UI's, the capture's and the pipeline's thread share
-    std::condition_variable wake_;  ///< wakes run(): clips queued, a new run, or quit
+    std::condition_variable wake_;  ///< wakes run(): clips queued, one due for an update, a new run, or quit
     std::condition_variable idle_;  ///< wakes wait_idle()
     std::unique_ptr<audio::SpeechDetector> detector_;  ///< fed by on_audio(); null: made from config_ on the next audio
     std::deque<audio::Clip> queue_;                    ///< clips detected, not transcribed yet
-    audio::CfarConfig config_;                         ///< the speech detection settings
-    bool config_changed_ = false;                      ///< set_config was called; the thread restarts the detector
-    audio::CfarStats stats_;                           ///< the detector's stats, for state()
-    std::string heard_;                                ///< the text shown since take_heard() last ran
-    std::vector<float> waits_;                         ///< the last 1000 note_wait()s, ms; a ring
-    size_t waits_next_ = 0;                            ///< where the next one goes in waits_
-    std::atomic<long long> clips_{0};                  ///< clips detected since start()
-    std::atomic<long long> results_{0};                ///< results posted since start()
+    std::unique_ptr<audio::Clip> growing_;             ///< the clip being made, due for provisional text; or null
+    std::chrono::steady_clock::time_point last_update_;  ///< when a growing clip was last taken
+    audio::Pace pace_;                                   ///< whether the engine is fast enough for growing clips
+    audio::CfarConfig config_;                           ///< the speech detection settings
+    bool config_changed_ = false;                        ///< set_config was called; the thread restarts the detector
+    audio::CfarStats stats_;                             ///< the detector's stats, for state()
+    std::string heard_;                                  ///< the text shown since take_heard() last ran
+    std::vector<float> waits_;                           ///< the last 1000 note_wait()s, ms; a ring
+    size_t waits_next_ = 0;                              ///< where the next one goes in waits_
+    std::atomic<long long> clips_{0};                    ///< clips detected since start()
+    std::atomic<long long> results_{0};                  ///< results posted since start()
 };
 
 /// @}

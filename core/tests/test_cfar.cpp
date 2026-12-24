@@ -41,6 +41,13 @@ static std::vector<Clip> run(const CfarConfig& c, const Signal& sig) {
     return out;
 }
 
+// The cuts these tests were written for: short clips after a short pause, whatever the defaults are.
+static CfarConfig short_clips() {
+    CfarConfig c;
+    c.post_ms = 500, c.max_ms = 5000;
+    return c;
+}
+
 static std::string describe(const std::vector<Clip>& clips) {
     std::string out = std::to_string(clips.size()) + " clips:";
     char buf[64];
@@ -125,7 +132,7 @@ static void holds_basics(const CfarConfig& c, const char* name) {
 
 // The default, OS 25%: the only one that held on syllable-like and real VRChat audio, so held to every case.
 static void test_os25_talk_one_clip() {
-    CfarConfig c;
+    CfarConfig c = short_clips();
     auto clips = run(c, talk_2s());
     std::printf("  2 s of talk -> %s\n", describe(clips).c_str());
     TEST_ASSERT_EQUAL(1, clips.size());
@@ -136,13 +143,13 @@ static void test_os25_talk_one_clip() {
 static void test_os25_step_short() {
     // OS-CFAR's known edge effect: at a lasting step up, the window behind the CUT is still quiet for a moment.
     // With at most lookahead_ms of the window ahead (user: 200 ms), it takes ~0.6 s of the new level behind it.
-    auto clips = run(CfarConfig(), step_up());
+    auto clips = run(short_clips(), step_up());
     std::printf("  background step -> %s\n", describe(clips).c_str());
     TEST_ASSERT_LESS_OR_EQUAL(1, clips.size());
     if (!clips.empty()) TEST_ASSERT_LESS_OR_EQUAL(800, clips[0].speech_ms);
 }
 static void test_os25_long_talk_continues() {
-    auto clips = run(CfarConfig(), talk_12s());
+    auto clips = run(short_clips(), talk_12s());
     std::printf("  12 s of talk -> %s\n", describe(clips).c_str());
     TEST_ASSERT_GREATER_OR_EQUAL(3, clips.size());  // cut at max_ms
     TEST_ASSERT_TRUE(clips[0].talk_continues);
@@ -156,16 +163,16 @@ static void test_os25_long_talk_continues() {
     TEST_ASSERT_TRUE(clips[1].overlapped);
 }
 static void test_os25_short_gap_overlaps() {  // 600 ms apart: separate clips, the second starting with the first's end
-    auto clips = run(CfarConfig(), two_talks(0.6));
+    auto clips = run(short_clips(), two_talks(0.6));
     std::printf("  two talks -> %s\n", describe(clips).c_str());
     TEST_ASSERT_EQUAL(2, clips.size());
     TEST_ASSERT_TRUE(clips[1].overlapped);
 }
 static void test_min_clip_adds_earlier_audio() {  // 2 s of talk is a ~3.1 s clip; at least 5 s asked
-    CfarConfig c;
+    CfarConfig c = short_clips();
     c.min_clip_ms = 5000;
     auto talk = talk_2s();  // its noise is random: one signal for both runs
-    auto plain = run(CfarConfig(), talk), longer = run(c, talk);
+    auto plain = run(short_clips(), talk), longer = run(c, talk);
     TEST_ASSERT_EQUAL(1, plain.size());
     TEST_ASSERT_EQUAL(1, longer.size());
     TEST_ASSERT_EQUAL(5 * 16000, longer[0].samples.size());
@@ -176,14 +183,14 @@ static void test_min_clip_adds_earlier_audio() {  // 2 s of talk is a ~3.1 s cli
     TEST_ASSERT_FALSE(longer[0].overlapped);  // nothing was sent before it
 }
 static void test_min_clip_overlaps_previous() {  // two talks 3 s apart: lengthened, the second reaches into the first
-    CfarConfig c;
+    CfarConfig c = short_clips();
     c.min_clip_ms = 8000;
     auto clips = run(c, two_talks(3));
     TEST_ASSERT_EQUAL(2, clips.size());
     TEST_ASSERT_TRUE(clips[1].overlapped);
 }
 static void test_os25_long_gap_apart() {  // 3 s apart: the old end left the 1 s backlog, no overlap
-    auto clips = run(CfarConfig(), two_talks(3));
+    auto clips = run(short_clips(), two_talks(3));
     TEST_ASSERT_EQUAL(2, clips.size());
     TEST_ASSERT_FALSE(clips[1].overlapped);
 }
@@ -197,7 +204,7 @@ static void test_other_methods() {
     };
     for (Case cs : {Case{CfarConfig::Method::CA, 75, "CA"}, Case{CfarConfig::Method::GO, 75, "GO"},
                     Case{CfarConfig::Method::SO, 75, "SO"}, Case{CfarConfig::Method::OS, 75, "OS 75%"}}) {
-        CfarConfig c;
+        CfarConfig c = short_clips();
         c.method = cs.method;
         c.os_rank_percent = cs.rank;
         holds_basics(c, cs.name);
@@ -207,8 +214,89 @@ static void test_other_methods() {
     }
 }
 
+// The defaults (issue #16): a pause inside a sentence doesn't cut it, and talk goes on in one clip past 5 s.
+static void test_defaults_keep_sentences_whole() {
+    TEST_ASSERT_EQUAL(1, run(CfarConfig(), two_talks(0.8)).size());
+    TEST_ASSERT_EQUAL(2, run(CfarConfig(), two_talks(3)).size());
+    TEST_ASSERT_EQUAL(1, run(CfarConfig(), talk_12s()).size());
+}
+// The clip being made can be heard before it ends: the same audio as the finished clip's start.
+static void test_growing_clip() {
+    SpeechDetector d{CfarConfig()};
+    auto talk = talk_2s();
+    std::vector<Clip> out;
+    Clip so_far;
+    for (size_t i = 0; i < talk.s.size(); i += 800) {
+        d.feed(talk.s.data() + i, std::min<size_t>(800, talk.s.size() - i), out);
+        if (const Clip* g = d.growing()) {
+            TEST_ASSERT_TRUE(out.empty());
+            TEST_ASSERT_GREATER_OR_EQUAL(CfarConfig().min_speech_ms, g->speech_ms);
+            TEST_ASSERT_GREATER_OR_EQUAL(so_far.samples.size(), g->samples.size());
+            so_far = *g;
+        }
+    }
+    TEST_ASSERT_EQUAL(1, out.size());
+    TEST_ASSERT_GREATER_THAN(2 * 16000, so_far.samples.size());
+    TEST_ASSERT_EQUAL(out[0].start_ms, so_far.start_ms);
+    TEST_ASSERT_TRUE(std::equal(so_far.samples.begin(), so_far.samples.end(), out[0].samples.begin()));
+    TEST_ASSERT_NULL(d.growing());
+}
+
+// Without provisional text the clips are short, or text would come late; what the user set stays.
+static void test_short_clips_without_updates() {
+    auto shortened = [](CfarConfig c, const std::vector<float>& s, size_t from) {
+        SpeechDetector d(c);
+        std::vector<Clip> out;
+        for (size_t i = 0; i < s.size(); i += 800) {
+            d.shorten(i >= from);
+            d.feed(s.data() + i, std::min<size_t>(800, s.size() - i), out);
+        }
+        return out;
+    };
+    const Signal signal = talk_12s();
+    const auto& talk = signal.s;
+    auto expected = run(short_clips(), signal);
+    auto clips = shortened(CfarConfig(), talk, 0);
+    TEST_ASSERT_EQUAL(expected.size(), clips.size());
+    TEST_ASSERT_GREATER_THAN(2, clips.size());
+    for (size_t i = 0; i < clips.size(); ++i) {
+        TEST_ASSERT_EQUAL(expected[i].start_ms, clips[i].start_ms);
+        TEST_ASSERT_EQUAL(expected[i].samples.size(), clips[i].samples.size());
+    }
+    auto late = shortened(CfarConfig(), talk, 9 * 16000);  // a clip of 8 s ends at once when the engine gets slow
+    TEST_ASSERT_GREATER_THAN(6 * 16000, late[0].samples.size());
+    TEST_ASSERT_LESS_THAN(10 * 16000, late[0].samples.size());
+    TEST_ASSERT_TRUE(late[0].talk_continues);
+    CfarConfig own;
+    own.max_ms = 20000;
+    TEST_ASSERT_EQUAL(1, shortened(own, talk, 0).size());
+}
+// When the engine keeps up: one slow run changes nothing, and it doesn't go back and forth.
+static void test_pace() {
+    Pace p;
+    auto live_after = [&](std::initializer_list<double> runs) {
+        for (double ms : runs) p.ran(ms);
+        return p.live(1000);
+    };
+    TEST_ASSERT_TRUE(p.live(1000));
+    TEST_ASSERT_FALSE(p.live(0));  // turned off
+    TEST_ASSERT_TRUE(live_after({300, 3000, 300, 1200, 900}));
+    TEST_ASSERT_FALSE(live_after({1200, 1001}));
+    TEST_ASSERT_FALSE(live_after({900, 900, 900, 900}));  // not slow any more, but not clearly fast
+    TEST_ASSERT_FALSE(live_after({500, 500, 600, 500, 500}));
+    TEST_ASSERT_TRUE(live_after({160}));
+    TEST_ASSERT_TRUE(p.gap_ms(1000) == 1000);
+    TEST_ASSERT_TRUE(p.gap_ms(300) == 320);  // at most half of the engine's time
+    Pace processor, card;
+    processor.ran(4001);  // never fast: one is enough
+    TEST_ASSERT_FALSE(processor.live(1000));
+    card.ran(300), card.ran(4900);  // one odd clip on a fast PC
+    TEST_ASSERT_TRUE(card.live(1000));
+}
+
 RTY_TESTS(RUN_TEST(test_alpha_ca); RUN_TEST(test_alpha_os_gives_pfa); RUN_TEST(test_alpha_so_ca_go_order);
-          RUN_TEST(test_os25_talk_one_clip); RUN_TEST(test_os25_step_short); RUN_TEST(test_os25_long_talk_continues);
-          RUN_TEST(test_os25_short_gap_overlaps); RUN_TEST(test_os25_long_gap_apart);
-          RUN_TEST(test_min_clip_adds_earlier_audio); RUN_TEST(test_min_clip_overlaps_previous);
-          RUN_TEST(test_other_methods);)
+          RUN_TEST(test_os25_talk_one_clip); RUN_TEST(test_defaults_keep_sentences_whole); RUN_TEST(test_growing_clip);
+          RUN_TEST(test_short_clips_without_updates); RUN_TEST(test_pace); RUN_TEST(test_os25_step_short);
+          RUN_TEST(test_os25_long_talk_continues); RUN_TEST(test_os25_short_gap_overlaps);
+          RUN_TEST(test_os25_long_gap_apart); RUN_TEST(test_min_clip_adds_earlier_audio);
+          RUN_TEST(test_min_clip_overlaps_previous); RUN_TEST(test_other_methods);)

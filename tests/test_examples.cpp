@@ -124,8 +124,8 @@ RTY_APP_TEST(test_subtitle_file) {
     EXPECT("ok", "result final One. Two.");
     wait_for("One.\nTwo.", file);
     EXPECT("ok", "result partial and thr");  // partial results show too
-    wait_for("One.\nTwo.\nand thr", file);
-    EXPECT("ok", "result final Three.");  // the newest two, and nothing left of the longer text before
+    wait_for("Two.\nand thr", file);         // two sentences at a time, the unfinished one too
+    EXPECT("ok", "result final Three.");     // the newest two, and nothing left of the longer text before
     wait_for("Two.\nThree.", file);
     EXPECT("ok linger_ms=500", "set linger_ms 500");
     EXPECT("ok", "result final Four.");

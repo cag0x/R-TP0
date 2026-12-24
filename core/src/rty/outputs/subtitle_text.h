@@ -25,7 +25,7 @@ public:
     void set_keep(int keep) { keep_ = keep; }
     /// Adds a result: a partial replaces the line being heard, a final adds or continues sentences, a clear empties.
     /// @param r The result.
-    /// @return True if the text changed.
+    /// @return True if the text changed, or how much of it is settled.
     bool apply(const models::Result& r);
     /// Removes the oldest sentence (the linger time-out).
     /// @return True if anything went.
@@ -33,13 +33,17 @@ public:
     /// Whether there's nothing to show.
     /// @return True if there are no sentences and no partial line.
     bool empty() const { return sentences_.empty() && partial_.empty(); }
+    /// Whether the last line can still change.
+    /// @return True if there is provisional text.
+    bool provisional() const { return !partial_.empty(); }
     /// How much audio the oldest sentence came from (the partial line's, if that's all there is): the new audio of
     /// every result with a part of it, so an overlap counts once and a sentence over several clips adds them up.
     /// @return Milliseconds; -1 if its results had no times (end_ms not after start_ms).
     int64_t oldest_heard_ms() const { return sentences_.empty() ? partial_heard_ms_ : sentences_.front().heard_ms; }
     /// The text to show.
+    /// @param settled Gets how many of its bytes, from the start, can't change any more; the rest is provisional.
     /// @return UTF-8; '\n' starts a paragraph.
-    std::string text() const;
+    std::string text(size_t* settled = nullptr) const;
 
 private:
     /// A sentence, whole or still open.

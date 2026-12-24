@@ -127,6 +127,12 @@ public:
         s.in_clip = chain_.in_clip();
         return s;
     }
+    /// The clip being made, as far as it got.
+    /// @return Chain::growing(), until the next feed().
+    const Clip* growing() const { return chain_.growing(); }
+    /// Short clips.
+    /// @param on See ClipMaker::shorten().
+    void shorten(bool on) { chain_.shorten(on); }
     /// Records every decided cell, for plotting.
     /// @param cells The cells are appended here, in order; nullptr stops.
     void set_trace(std::vector<CellTrace>* cells) { cfar_.set_trace(cells); }

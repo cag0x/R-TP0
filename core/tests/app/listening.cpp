@@ -70,7 +70,13 @@ RTY_APP_TEST(test_listening_and_lost_device) {
     EXPECT_HAS(" wait_p99=", "live state");  // how long audio waits for the detector
     EXPECT_LOG("the default output is gone: waiting for it");
     EXPECT_LOG("the default output is back: listening again");
+    EXPECT("ok linger_ms=0", "set linger_ms 0");  // words stay, but not those that would never settle
+    EXPECT("ok", "result final Settled.");
+    EXPECT("ok", "result partial not settled");
+    EXPECT_HAS("not settled", "state");
     EXPECT("ok running=0", "live stop");
+    EXPECT_HAS("Settled.", "state");
+    TEST_ASSERT_TRUE(send("state").find("not settled") == std::string::npos);
 }
 
 // Windows' audio service takes a minute for each device list (#178): the app starts, answers and quits meanwhile.

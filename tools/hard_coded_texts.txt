@@ -40,7 +40,7 @@
    6 core/src/rty/core/settings.cpp
    1 core/src/rty/outputs/router.cpp
    1 core/src/rty/outputs/router.h
-  44 core/src/rty/pipeline/listening.cpp
+  39 core/src/rty/pipeline/listening.cpp
   16 core/src/rty/plugins/fields.cpp
   12 core/src/rty/plugins/loader.cpp
    1 core/src/rty/plugins/loader.h

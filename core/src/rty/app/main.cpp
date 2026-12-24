@@ -119,6 +119,7 @@ static void draw_row(HWND hwnd);
 static bool g_hover = false;      ///< the mouse is over the subtitle
 static bool g_hover_ipc = false;  ///< IPC `subtitle hover`: over it until `subtitle leave`, whatever the cursor does
 static std::wstring g_text;       ///< the subtitle's text; none: nothing drawn
+static size_t g_settled = 0;      ///< how many of its characters can't change any more; the rest is drawn paler
 static const rty::logging::Logger g_log("App");          ///< the app's logger
 static rty::render::Style g_style;                       ///< the subtitle's look, from [style]
 static rty::app::SettingsWindow* g_window = nullptr;     ///< the settings window; lives all of wWinMain
@@ -811,13 +812,20 @@ static std::string load_key(const std::string& engine, const std::string& path) 
     return engine + "|" + path + "|" + g_engine_device[engine];
 }
 
+/// Stops the pipeline. The clip it was hearing gets no final text any more, so its provisional words go.
+static void stop_listening() {
+    const bool ran = g_pipeline->running();
+    g_pipeline->stop();
+    if (ran && g_router) g_router->send(rty::models::Result{"", rty::models::RESULT_PARTIAL});
+}
+
 /// Brings the pipeline in line with the Input page. On failure listening is switched off again and the user told.
 /// @param hwnd The subtitle window, the message box's owner.
 static void apply_input(HWND hwnd) {
     if (g_input == g_input_applied) return;
     bool was_listening = g_input_applied.listen;
     g_input_applied = g_input;
-    g_pipeline->stop();
+    stop_listening();
     if (!g_input.listen) {
         // Turning listening off cancels a download; one the first run started goes on while not listening.
         if (was_listening) cancel_fetch(hwnd);
@@ -990,7 +998,8 @@ static void pill(HWND subtitle, PillKind kind, const std::string& text, int ms, 
 static void relayout(HWND hwnd) {
     RECT r;
     GetWindowRect(hwnd, &r);
-    const std::wstring& text = g_text.empty() && editing() ? EDIT_HINT : g_text;
+    const bool hint = g_text.empty() && editing();
+    const std::wstring& text = hint ? EDIT_HINT : g_text;
     rty::render::Style style = g_style;
     if (editing() && g_hover) {  // edit mode: the mouse over it highlights its frame, so it reads as movable
         DWORD argb = 0;
@@ -1000,7 +1009,7 @@ static void relayout(HWND hwnd) {
         style.background_border_color = {(uint8_t)(argb >> 16), (uint8_t)(argb >> 8), (uint8_t)argb, 255};
         style.background_border_width = std::max(style.background_border_width, 3);
     }
-    rty::render::Image image = rty::render::draw(text, r.right - r.left, style);
+    rty::render::Image image = rty::render::draw(text, r.right - r.left, style, hint ? text.size() : g_settled);
     if (!image.bitmap) {
         LOG_ERROR(g_log, "can't draw the subtitle (%dx? px)", (int)(r.right - r.left));
         return;
@@ -1260,6 +1269,28 @@ static void drag(HWND hwnd, RECT& r, bool free) {
 static void move_step(HWND hwnd, RECT& r, POINT cursor, bool free) {
     OffsetRect(&r, cursor.x - g_grab.x - r.left, cursor.y - g_grab.y - r.top);
     drag(hwnd, r, free);
+}
+
+/// A default that changed: the app saves every setting at its first start, so people who never touched it have the old
+/// one in their settings.
+struct MovedDefault {
+    const char* key;   ///< in [listening]
+    const char* from;  ///< the old default
+    const char* to;    ///< the new one
+};
+/// Moves saved defaults to the new ones, once: a value set after that stays, also the old one.
+/// @param settings The settings, [listening].
+/// @param marker The key that says it was done.
+/// @param moved The defaults.
+static void move_defaults(rty::settings::Store& settings, const char* marker,
+                          std::initializer_list<MovedDefault> moved) {
+    if (settings.has("listening", marker)) return;
+    for (auto& m : moved)
+        if (settings.get("listening", m.key, "") == m.from) {
+            settings.set("listening", m.key, m.to);
+            LOG_INFO(g_log, "the saved %s was moved from %s to %s", m.key, m.from, m.to);
+        }
+    settings.set("listening", marker, "true");
 }
 
 /// Saves the subtitle's place to [subtitle] after a move or resize.
@@ -1911,6 +1942,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
     if (name == "text") {  // "\n" in the argument starts a new paragraph
         for (size_t i; (i = arg.find("\\n")) != std::string::npos;) arg.replace(i, 2, "\n");
         g_text = widen(arg);
+        g_settled = g_text.size();
         relayout(hwnd);
         return "ok";
     }
@@ -2177,7 +2209,7 @@ static std::string handle_command(HWND hwnd, const std::string& line) {
             return "ok " + g_pipeline->state();
         }
         if (arg == "stop")
-            g_pipeline->stop();
+            stop_listening();
         else if (arg != "state")
             return "err usage: live start <engine>|stop|state|heard|lose|feed <audio file>";
         return "ok " + g_pipeline->state();
@@ -2618,6 +2650,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             rty::lang::set_language(narrow(argv[i + 1]), settings_dir + L"\\languages\\" + argv[i + 1] + L".ini",
                                     lang_why);
     rty::place::migrate(settings, rty::app::px(1000) / 1000.0, g_log);
+    // Text appears while someone talks: longer clips, so that sentences stay whole (issue #16).
+    move_defaults(settings, "clips_moved", {{"post_ms", "500", "1000"}, {"max_ms", "5000", "25000"}});
     // First start: a new user must learn how to reach the settings (issue #68); on the pill once the window is up.
     std::string start_hint = first_start
                                  ? "R-TP0 is running. Press " +
@@ -2853,8 +2887,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
     // Outputs: the subtitle first and on, then every output plugin, off until the user turns it on.
     rty::outputs::OnScreenOutput on_screen(
-        [hwnd](const std::string& text) {
+        [hwnd](const std::string& text, size_t settled) {
             g_text = widen(text);
+            // Paler means only "these words may still change", which "Waiting for <device>..." isn't.
+            const bool status = g_pipeline && g_pipeline->waiting();
+            g_settled = status ? g_text.size() : widen(text.substr(0, settled)).size();
             relayout(hwnd);
         },
         [hwnd](bool visible) {

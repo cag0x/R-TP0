@@ -314,13 +314,7 @@ static void test_scaling() {
 }
 
 // Numbers and texts can be read on the background of every theme (WCAG: 4.5 : 1), curves told from it (3 : 1).
-static double light(rty::color::Rgba c) {
-    auto part = [](double v) { return (v /= 255) <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
-    return 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b) + 0.05;
-}
-static double contrast(rty::color::Rgba a, rty::color::Rgba b) {
-    return std::max(light(a), light(b)) / std::min(light(a), light(b));
-}
+using rty::color::contrast;
 static void test_colors() {
     for (bool dark : {false, true}) {
         Colors c = colors(dark);

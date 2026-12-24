@@ -17,7 +17,7 @@
 namespace rty::app {
 
 /// A result as scripts get it: one JSON object on one line, `{"id":..,"text":..,"flags":["final",..],"language":..,
-/// "confidence":..,"start_ms":..,"end_ms":..}`.
+/// "confidence":..,"start_ms":..,"end_ms":..}`, and `"unsure":0..255` for a partial one (models::unsure()).
 /// @param r The result.
 /// @param id Its number, for the proxy's reply; 0 leaves it out.
 /// @return The line, without line break.

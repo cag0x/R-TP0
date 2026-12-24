@@ -130,8 +130,11 @@ rty::outputs::Output gets each rty::models::Result while the user has it on (the
 - start(): when turned on; return false if it can't start (log the reason: the "Where subtitles go" page only says
   to see the log).
 - on_result(): each result. `flags` says what it is: rty::models::RESULT_PARTIAL (may still change; the next one
-  replaces it), RESULT_FINAL (settled), RESULT_CLEAR (clear what is shown), RESULT_NEW_PARAGRAPH. Bits 16-31 are
-  the engine's own; bits 4-15 are reserved.
+  replaces it), RESULT_FINAL (settled), RESULT_CLEAR (clear what is shown), RESULT_NEW_PARAGRAPH. Bits 4-11 say how
+  unsure the words of a partial result are: read them with rty::models::unsure(), 0 not known, else 1 to 255. It is how much
+  the text changed since the previous update of the same clip (1 nothing, 255 all of it, or the first update), not how
+  sure the engine is. Words with a high score change more often, but the link is only moderate. Bits 16-31 are
+  the engine's own; bits 12-15 are reserved. So test one flag with `&`, never compare `flags` as a whole.
 - stop(): when turned off, and when the app exits.
 
 All on the UI thread. `language`, `confidence`, `start_ms` and `end_ms` are filled in when the engine knows them.
@@ -143,7 +146,9 @@ rty::models::Engine turns clips of speech into results:
 - load(): loads a model file, before any process(); on any thread. Returns false if it can't (log why). It is called
   again for another model, and when the engine's settings field with the key `device` changes (what the model runs on).
 - process(): one clip, 16 kHz mono float samples; append the results to `out`. It runs on the pipeline's thread
-  (or r-tp0-bench's), one clip at a time, and may take as long as the model needs: the app measures it.
+  (or r-tp0-bench's), one clip at a time, and may take as long as the model needs: the app measures it. While someone
+  talks it also gets the clip so far, about every second, and then the whole clip: each call stands on its own, so an engine
+  that counts its calls or keeps something from one to the next sees a clip many times (up to about 25).
 
 Live listening takes one clip's results as one settled text: it joins their texts, sends them as RESULT_FINAL with the
 clip's place in the stream, and drops the other flags. So don't return partial results for live listening yet: their

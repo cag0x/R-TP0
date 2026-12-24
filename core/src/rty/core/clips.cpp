@@ -11,6 +11,7 @@ namespace rty::audio {
 /// The clip rules' state: the clip being made, the audio before it, and the end of the last one sent.
 struct ClipMaker::Impl {
     ClipConfig c;                            ///< the rules
+    ClipConfig set;                          ///< the rules as configured, without shorten()
     size_t cell_samples;                     ///< samples per cell
     long long decided = 0;                   ///< the index of the cell being handled
     bool active = false;                     ///< a clip is being made
@@ -24,7 +25,8 @@ struct ClipMaker::Impl {
 
     /// Rules that have had no cells yet.
     /// @param config The rules.
-    explicit Impl(const ClipConfig& config) : c(config), cell_samples((size_t)SAMPLE_RATE * c.cell_ms / 1000) {}
+    explicit Impl(const ClipConfig& config)
+        : c(config), set(config), cell_samples((size_t)SAMPLE_RATE * c.cell_ms / 1000) {}
 
     /// Sends the clip, unless it's too little speech, and starts a new one.
     /// @param out The clip is appended here.
@@ -116,6 +118,16 @@ void ClipMaker::cell(std::vector<float> audio, bool speech, std::vector<Clip>& o
 
 bool ClipMaker::in_clip() const { return impl_->active; }
 
+const Clip* ClipMaker::growing() const {
+    return impl_->active && impl_->clip.speech_ms >= impl_->c.min_speech_ms ? &impl_->clip : nullptr;
+}
+
+void ClipMaker::shorten(bool on) {
+    const ClipConfig usual;
+    impl_->c.post_ms = on && impl_->set.post_ms == usual.post_ms ? 500 : impl_->set.post_ms;
+    impl_->c.max_ms = on && impl_->set.max_ms == usual.max_ms ? 5000 : impl_->set.max_ms;
+}
+
 /// The chain's state: the audio waiting for the detectors' decisions on it.
 struct Chain::Impl {
     std::vector<Detector*> detectors;          ///< not owned
@@ -190,5 +202,9 @@ void Chain::feed(const float* samples, size_t count, std::vector<Clip>& out) {
 }
 
 bool Chain::in_clip() const { return impl_->clips.in_clip(); }
+
+const Clip* Chain::growing() const { return impl_->clips.growing(); }
+
+void Chain::shorten(bool on) { impl_->clips.shorten(on); }
 
 }  // namespace rty::audio
