@@ -14,6 +14,21 @@ static void wait_subtitle(const std::string& want) {
     TEST_ASSERT_TRUE_MESSAGE(got.find(want) != std::string::npos, ("want " + want + " in " + got).c_str());
 }
 
+// #239: a subtitle of two paragraphs puts a line break into `state`'s reply. It goes out as \n, so the reply stays one
+// line and the next command on the same connection gets its own reply, not the rest of this one.
+RTY_APP_TEST(test_reply_with_line_break) {
+    start_app("reply-break");
+    EXPECT("ok", "text a\\nb");
+    uintptr_t c = ipc_open("state");
+    std::string first, second;
+    ipc_read(c, first, 2000);
+    ipc_write(c, "ping");
+    ipc_read(c, second, 2000);
+    ipc_close(c);
+    TEST_ASSERT_TRUE_MESSAGE(second == "ok pong", ("state: " + first + " | then ping: " + second).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(first.find("text=a\\nb") != std::string::npos, first.c_str());
+}
+
 // The Windows 10 paths (SPEC §5b), forced on any Windows with --compat win10: Segoe UI, MDL2 Assets, a flat frame.
 RTY_APP_TEST(test_compat_win10) {
     start_app("win10", false, L"test-plugins", L"--compat win10");

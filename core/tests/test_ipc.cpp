@@ -100,6 +100,13 @@ static void test_silent_connection_closed() {
     closesocket(s);
 }
 
+// #239: a reply goes out as one line; its breaks as \n and \r, as `text` takes them.
+static void test_reply_is_one_line() {
+    ASSERT_STR("ok text=a\\nb\\r\\nc", ipc_one_line("ok text=a\nb\r\nc"));
+    ASSERT_STR("ok pong", ipc_one_line("ok pong"));
+    ASSERT_STR("\\n\\n", ipc_one_line("\n\n"));
+}
+
 // Nobody listens: known at once, not after Windows' 2 s of trying again.
 static void test_closed_port_is_known_at_once() {
     WSADATA wsa;
@@ -124,5 +131,5 @@ static void test_closed_port_is_known_at_once() {
 }
 
 RTY_TESTS(RUN_TEST(test_right_token_reaches_the_app); RUN_TEST(test_wrong_token_always_gets_its_reply);
-          RUN_TEST(test_closed_port_is_known_at_once); RUN_TEST(test_endless_line_closed);
-          RUN_TEST(test_silent_connection_closed);)
+          RUN_TEST(test_closed_port_is_known_at_once); RUN_TEST(test_reply_is_one_line);
+          RUN_TEST(test_endless_line_closed); RUN_TEST(test_silent_connection_closed);)

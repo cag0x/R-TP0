@@ -1,7 +1,8 @@
 # IPC: driving the app {#ipc}
 
-The app takes commands over TCP on `127.0.0.1:47800`, one line each, with one reply line back. Tests drive it this
-way, and so can you: every feature has a command, so it can be checked without a person at the screen.
+The app takes commands over TCP on `127.0.0.1:47800`, one line each, with one reply line back (a line break inside a
+reply, such as a subtitle's two paragraphs in `state`, is sent as `\n`). Tests drive it this way, and so can you:
+every feature has a command, so it can be checked without a person at the screen.
 
 ## Sending a command
 
