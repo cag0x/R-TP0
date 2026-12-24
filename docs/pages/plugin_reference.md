@@ -77,7 +77,7 @@ rty::plugins::Host is valid from create() until destroy().
 | setting(), set_setting() | its own `settings.ini` (`%APPDATA%\R-TP0\plugins\<name>`), saved at once | any |
 | set_field() | sets a field on its page as if the user had: shown, saved, on_change called later on the UI thread (a toggle flipped by its own shortcut) | any |
 | data_dir() | that folder, for its other files | any |
-| subtitle() | the subtitle's sentence count and linger time, to show what it shows (with rty::outputs::SubtitleText); 3 seconds while the subtitle's own time follows how long a line was heard | UI thread |
+| subtitle() | the subtitle's sentence count and linger time, to show what it shows (with rty::outputs::SubtitleText); 3 sentences and 3 seconds while the subtitle shows as many as fit and follows reading speed | UI thread |
 | tracing(), trace_value(), trace_event() | debug marks on the audio's timeline (see @ref debugging "Debugging") | during an app call |
 
 ## Settings pages

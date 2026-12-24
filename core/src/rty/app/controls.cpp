@@ -838,7 +838,7 @@ void Page::paint_keys(const Control& c, HDC dc) {
     SelectObject(dc, old);
 }
 
-void Page::advanced_row(const std::wstring& description, std::function<void(bool)> changed) {
+Page::RowId Page::advanced_row(const std::wstring& description, std::function<void(bool)> changed) {
     group(L"");
     RowId r = row(L"Show advanced settings", description);
     on_advanced_ = std::move(changed);
@@ -846,6 +846,7 @@ void Page::advanced_row(const std::wstring& description, std::function<void(bool
         set_advanced(on);
         if (on_advanced_) on_advanced_(on);
     });
+    return r;
 }
 
 void Page::set_advanced(bool on) {
@@ -1508,6 +1509,8 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& r : rows_) {
             muted |= h == r.description;
             bare |= (h == r.label || h == r.description) && groups_[r.group].bare;
+            for (auto& c : r.controls)  // a greyed-out slider: its label and value too
+                if (c.kind == "slider" && !IsWindowEnabled(c.wnd)) muted |= h == r.label || h == c.value;
         }
         if (h && (h == info_title_wnd_ || h == info_line_wnd_ || h == info_details_wnd_)) {  // on the bar's ground
             COLORREF fill = info_fill();
@@ -2015,14 +2018,16 @@ LRESULT Page::draw_slider(NMCUSTOMDRAW& draw) {
         GetClientRect(slider, &client);
         FillRect(draw.hdc, &client, surface_);
         float y = cy - px(2), left = (float)draw.rc.left, right = (float)draw.rc.right;
-        Gdiplus::SolidBrush done(gp(palette_.accent)), rest(gp(palette_.muted));
+        Gdiplus::SolidBrush done(gp(IsWindowEnabled(slider) ? palette_.accent : palette_.muted)),
+            rest(gp(palette_.muted));
         g.FillRectangle(&rest, cx, y, right - cx, (float)px(4));
         g.FillRectangle(&done, left, y, cx - left, (float)px(4));
         return CDRF_SKIPDEFAULT;
     }
     if (draw.dwItemSpec == TBCD_THUMB) {  // a ring with an accent dot
         float d = (float)px(20), inner = (float)px((draw.uItemState & CDIS_HOT) ? 12 : 10);
-        Gdiplus::SolidBrush outer(gp(palette_.field)), dot(gp(palette_.accent));
+        Gdiplus::SolidBrush outer(gp(palette_.field)),
+            dot(gp(IsWindowEnabled(slider) ? palette_.accent : palette_.muted));
         Gdiplus::Pen edge(gp(palette_.border), 1);
         g.FillEllipse(&outer, cx - d / 2, cy - d / 2, d, d);
         g.DrawEllipse(&edge, cx - d / 2, cy - d / 2, d, d);
@@ -2058,7 +2063,13 @@ void Page::intro(const std::wstring& text) {
 HWND Page::block(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint) {
     group(L"");
     groups_.back().bare = true;
+    return block_row(height, name, std::move(paint));
+}
+
+HWND Page::block_row(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint,
+                     RowId* row_id) {
     RowId r = row(L"", L"");
+    if (row_id) *row_id = r;
     Control c;
     c.wnd = make(L"STATIC", name, SS_OWNERDRAW);  // its window text names it for screen readers
     c.kind = "block";

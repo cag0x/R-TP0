@@ -103,7 +103,7 @@ color::Rgba provisional_color(const Style& style) {
     return text;  // hard to read as it is: no paler
 }
 
-Image draw(const std::wstring& text, int width, const Style& style, size_t settled) {
+Image draw(const std::wstring& text, int width, const Style& style, size_t settled, int max_height) {
     Gdiplus::Font font(style.font.c_str(), (Gdiplus::REAL)style.font_size, Gdiplus::FontStyleRegular,
                        Gdiplus::UnitPoint);
     Gdiplus::Font fallback(L"Segoe UI", (Gdiplus::REAL)style.font_size, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
@@ -129,7 +129,19 @@ Image draw(const std::wstring& text, int width, const Style& style, size_t settl
     int line_step = text_height * style.line_spacing / 100;
     int lines = 0;
     for (auto& p : paragraphs) lines += (int)p.size();
-    int height = 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
+    auto height_now = [&] {
+        return 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
+    };
+    auto is_letter = [](wchar_t c) { return c != L' ' && c != L'\n'; };
+    ptrdiff_t dropped = 0;  // letters of the lines dropped from the top, to fit max_height
+    while (max_height > 0 && lines > 1 && height_now() > max_height) {
+        auto& first = paragraphs.front();
+        dropped += std::count_if(first.front().begin(), first.front().end(), is_letter);
+        first.erase(first.begin());
+        --lines;
+        if (first.empty()) paragraphs.erase(paragraphs.begin());
+    }
+    const int height = height_now();
 
     // The box hugs the text (#54 S5): its longest line and the padding, centered; the width is the most a line takes.
     int longest = 0;
@@ -159,9 +171,8 @@ Image draw(const std::wstring& text, int width, const Style& style, size_t settl
         }
         Gdiplus::SolidBrush brush(gdip(style.text_color)), provisional(gdip(provisional_color(style)));
         // Where the settled words end, counted without spaces: wrap() drops some of those.
-        auto is_letter = [](wchar_t c) { return c != L' ' && c != L'\n'; };
         auto settled_left =
-            std::count_if(text.begin(), text.begin() + (ptrdiff_t)std::min(settled, text.size()), is_letter);
+            std::count_if(text.begin(), text.begin() + (ptrdiff_t)std::min(settled, text.size()), is_letter) - dropped;
         // Each line is drawn whole and only colored in two parts, or its words would move a little once they're
         // settled.
         struct Line {

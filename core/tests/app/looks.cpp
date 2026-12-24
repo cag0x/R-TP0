@@ -94,6 +94,10 @@ RTY_APP_TEST(test_subtitle_style) {
     EXPECT("ok", "text héllo wörld, 你好");
     EXPECT_HAS("text=héllo wörld, 你好", "state");  // UTF-8 round-trips
     int h1 = box_height();
+    // At the default font: on CI's small screen the box stops at the space below it, too small at font 40
+    EXPECT("ok", "text first paragraph\\nsecond paragraph");
+    TEST_ASSERT_GREATER_THAN_MESSAGE(h1, box_height(), "a second paragraph grows the box");
+    EXPECT("ok", "text héllo wörld, 你好");
     EXPECT("ok font_size=28", "get font_size");
     EXPECT("ok font_size=40", "set font_size 40");
     EXPECT("err font_size must be 8-144", "set font_size 999");
@@ -104,8 +108,6 @@ RTY_APP_TEST(test_subtitle_style) {
     EXPECT("ok paragraph_spacing=30", "set paragraph_spacing 30");
     int h2 = box_height();
     TEST_ASSERT_GREATER_THAN_MESSAGE(h1, h2, "a bigger font grows the box");
-    EXPECT("ok", "text first paragraph\\nsecond paragraph");
-    TEST_ASSERT_GREATER_THAN_MESSAGE(h2, box_height(), "a second paragraph grows the box");
     EXPECT("ok settings=visible", "settings");
     EXPECT("ok page=subtitles", "settings-page subtitles");
     EXPECT("err unknown page: foo", "settings-page foo");
@@ -164,10 +166,16 @@ RTY_APP_TEST(test_waiting_message_isnt_paler) {
     EXPECT("ok", "screenshot subtitle " + png);
     const std::string waiting = app_test::read_file(rty::widen(png));
     EXPECT("ok listen=false", "plugin-setting input listen false");
-    EXPECT("ok", "text " + text);
-    EXPECT("ok", "screenshot subtitle " + png);
+    // Stopping may still clear the subtitle after the text comes: the same picture within 2 s
+    bool same = false;
+    for (int i = 0; i < 40 && !same; ++i) {
+        if (i) Sleep(50);
+        EXPECT("ok", "text " + text);
+        EXPECT("ok", "screenshot subtitle " + png);
+        same = waiting == app_test::read_file(rty::widen(png));
+    }
     TEST_ASSERT_TRUE(is_png(png));
-    TEST_ASSERT_TRUE_MESSAGE(waiting == app_test::read_file(rty::widen(png)), "the message is drawn paler");
+    TEST_ASSERT_TRUE_MESSAGE(same, "the message is drawn paler");
 }
 
 // Borders around the text and the box: off by default, each with its width and color, over IPC and on the Settings

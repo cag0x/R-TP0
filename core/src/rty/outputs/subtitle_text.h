@@ -12,16 +12,34 @@ namespace rty::outputs {
 /// @addtogroup core_text
 /// @{
 
+constexpr int READING_SHORTEST_MS = 1500;  ///< the least a sentence stays by reading speed (issue #278)
+constexpr int READING_LONGEST_MS = 20000;  ///< the most
+
+/// How much longer an unsure word stays (issue #278): from 1 (sure) to 3 (not sure at all), along a logistic curve
+/// scaled to end there, so it turns at middle; a straight line at steepness 0.
+/// @param certainty 0 to 1; outside, brought within.
+/// @param middle Where the curve turns, 0 to 1.
+/// @param steepness How suddenly; 0: a straight line.
+/// @return 1 to 3.
+double unsure_stretch(double certainty, double middle, double steepness);
+
+/// How many words a text has, for reading speed: Chinese and Japanese letters count as half a word each, as they have
+/// no spaces.
+/// shortcut: Thai and other scripts without spaces count as one word per piece; count them when someone reads them.
+/// @param text UTF-8.
+/// @return Words.
+double count_words(const std::string& text);
+
 /// What the subtitle shows: the newest whole sentences, each starting a line, then the line still being heard. Text is
 /// only ever removed a whole sentence at a time. A sentence ends at . ! ? or …; text after the last end stays open, and
 /// the next final result continues it.
 class SubtitleText {
 public:
     /// Empty text.
-    /// @param keep How many whole sentences to show at most.
+    /// @param keep How many whole sentences to show at most; 0: no limit.
     explicit SubtitleText(int keep = 2) : keep_(keep) {}
     /// Changes how many whole sentences to show; applied at the next result.
-    /// @param keep The number.
+    /// @param keep The number; 0: no limit.
     void set_keep(int keep) { keep_ = keep; }
     /// Adds a result: a partial replaces the line being heard, a final adds or continues sentences, a clear empties.
     /// @param r The result.
@@ -36,10 +54,20 @@ public:
     /// Whether the last line can still change.
     /// @return True if there is provisional text.
     bool provisional() const { return !partial_.empty(); }
-    /// How much audio the oldest sentence came from (the partial line's, if that's all there is): the new audio of
-    /// every result with a part of it, so an overlap counts once and a sentence over several clips adds them up.
-    /// @return Milliseconds; -1 if its results had no times (end_ms not after start_ms).
-    int64_t oldest_heard_ms() const { return sentences_.empty() ? partial_heard_ms_ : sentences_.front().heard_ms; }
+    /// Which sentence is the oldest: its number changes when it goes.
+    /// @return A number, 0 if there's no whole or open sentence (a partial line alone has none).
+    uint64_t oldest_id() const { return sentences_.empty() ? 0 : sentences_.front().id; }
+    /// Whether the oldest sentence has ended: no final text continues it.
+    /// @return False if it is open, or there is none.
+    bool oldest_ended() const { return !sentences_.empty() && !sentences_.front().open; }
+    /// How long the oldest sentence stays by reading speed (issue #278): each of its words 60000 / wpm ms, times
+    /// unsure_stretch() of the certainty of the result it came in (Result::confidence; unknown counts as sure), within
+    /// READING_SHORTEST_MS and READING_LONGEST_MS.
+    /// @param wpm Words a minute.
+    /// @param middle unsure_stretch()'s, 0 to 1.
+    /// @param steepness unsure_stretch()'s.
+    /// @return Milliseconds; 0 if there's no sentence.
+    int64_t oldest_reading_ms(int wpm, double middle, double steepness) const;
     /// The text to show.
     /// @param settled Gets how many of its bytes, from the start, can't change any more; the rest is provisional.
     /// @return UTF-8; '\n' starts a paragraph.
@@ -51,19 +79,15 @@ private:
         std::string text;  ///< UTF-8
         bool open;         ///< no end punctuation yet: the next final text continues it
         bool paragraph;    ///< starts a new paragraph
-        int64_t heard_ms;  ///< see oldest_heard_ms()
+        uint64_t id;       ///< see oldest_id()
+        /// Its pieces from each result: how many words, and how sure the engine was of them (0 to 1).
+        std::vector<std::pair<double, double>> parts;
     };
-    /// The audio a result adds to what was heard before it.
-    /// @param r The result.
-    /// @return Milliseconds, or -1 if it has no times.
-    int64_t new_audio(const models::Result& r);
     std::vector<Sentence> sentences_;  ///< oldest first
     std::string partial_;              ///< the line still being heard
-    int64_t partial_heard_ms_ = -1;    ///< its audio, as Sentence::heard_ms
-    int64_t last_start_ms_ = 0;        ///< the last final result's start_ms
-    int64_t heard_until_ms_ = 0;       ///< where the audio of the final results so far ends
     bool paragraph_pending_ = false;   ///< the next sentence starts a paragraph
-    int keep_;                         ///< how many whole sentences to show at most
+    int keep_;                         ///< how many whole sentences to show at most; 0: no limit
+    uint64_t next_id_ = 1;             ///< the next sentence's id
 };
 
 /// @}

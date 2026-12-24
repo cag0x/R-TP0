@@ -13,15 +13,11 @@ namespace rty::outputs {
 /// @addtogroup host
 /// @{
 
-constexpr int LINGER_SHORTEST_MS = 2000;  ///< the least a sentence stays by its share, or while someone talks
-constexpr int LINGER_LONGEST_MS = 10000;  ///< the most it stays by its share
-constexpr int LINGER_UNKNOWN_MS = 3000;   ///< how long it stays if how long it was heard isn't known (IPC `result`)
-
-/// How long the oldest sentence stays without new text.
-/// @param style The subtitle style: a fixed time, or a share of the time it was heard (LINGER_BY_SPEECH).
-/// @param heard_ms SubtitleText::oldest_heard_ms().
-/// @return Milliseconds; 0: it never goes.
-int64_t linger_time(const render::Style& style, int64_t heard_ms);
+constexpr int LINGER_SHORTEST_MS = 2000;  ///< with a fixed time: the least a sentence stays while someone talks
+/// What plugins get for a reading speed (plugins::Subtitle): a fixed time, until the plugin ABI has reading speed.
+constexpr int LINGER_FOR_PLUGINS_MS = 3000;
+/// What plugins get for SENTENCES_FIT.
+constexpr int SENTENCES_FOR_PLUGINS = 3;
 
 /// The built-in output: the subtitle window. Call tick() regularly (UI thread) for the linger time-out.
 class OnScreenOutput : public Output {
@@ -37,7 +33,9 @@ public:
     bool start() override;
     void on_result(const models::Result& r) override;
     void stop() override;
-    /// The linger time-out: the oldest sentence goes once the text has been unchanged for linger_time().
+    /// The linger time-out. With a fixed time the oldest sentence goes once the text has been unchanged that long. With
+    /// a reading speed (issue #278) the oldest sentence's time (SubtitleText::oldest_reading_ms()) runs down while it
+    /// has ended, or nobody talks; it goes at 0, and then the next one's time runs.
     void tick();
 
 private:
@@ -49,6 +47,9 @@ private:
     const render::Style& style_;                            ///< the subtitle style
     Clock now_;                                             ///< the clock
     int64_t last_change_ = 0;                               ///< when the text last changed, by now_
+    int64_t last_tick_ = -1;                                ///< the last tick(), by now_; -1: none yet
+    uint64_t reading_id_ = 0;                               ///< the sentence whose reading time runs
+    int64_t read_ms_ = 0;                                   ///< how much of it has run
 };
 
 /// @}

@@ -262,7 +262,8 @@ public:
     /// Adds the "Show advanced settings" row; the advanced groups go after it.
     /// @param description What the advanced settings are about.
     /// @param changed Called after the user flipped it.
-    void advanced_row(const std::wstring& description, std::function<void(bool)> changed = nullptr);
+    /// @return The row, to change its description.
+    RowId advanced_row(const std::wstring& description, std::function<void(bool)> changed = nullptr);
     /// Whether the page has advanced settings.
     /// @return True if advanced_row() was added.
     bool has_advanced() const { return advanced_toggle_ != nullptr; }
@@ -348,6 +349,14 @@ public:
     /// @param paint Paints it.
     /// @return The control (a static: InvalidateRect it to repaint).
     HWND block(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint);
+    /// A full-width drawn area as a row of the current group, in its card (a curve), as block() draws one.
+    /// @param height Its height at 100 %.
+    /// @param name Its name, for screen readers and describe(); change it with SetWindowTextW.
+    /// @param paint Paints it, the card's color too.
+    /// @param row Gets its row, to hide it with show_row(); nullptr if not needed.
+    /// @return The control (a static: InvalidateRect it to repaint).
+    HWND block_row(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint,
+                   RowId* row = nullptr);
     /// Cards side by side, one picked (the Subtitles page's styles): each a drawn sample above its name. A group of
     /// its own, with no card drawn around them. They're radio buttons, so arrow keys move between them and screen
     /// readers read them as a set. Equal widths, wrapping to more lines when the page is narrow.

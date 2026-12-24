@@ -24,7 +24,7 @@
   23 core/src/rty/app/settings_window.cpp
    6 core/src/rty/app/setups.cpp
   10 core/src/rty/app/shell.cpp
-  46 core/src/rty/app/subtitles_page.cpp
+  42 core/src/rty/app/subtitles_page.cpp
    1 core/src/rty/app/warnings.cpp
    6 core/src/rty/core/audio_capture.cpp
    4 core/src/rty/core/audio_file.cpp

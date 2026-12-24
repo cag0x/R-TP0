@@ -10,12 +10,6 @@ namespace rty::outputs {
 
 using namespace models;
 
-int64_t linger_time(const render::Style& style, int64_t heard_ms) {
-    if (style.linger_ms != render::LINGER_BY_SPEECH) return style.linger_ms;
-    if (heard_ms < 0) return LINGER_UNKNOWN_MS;
-    return std::clamp<int64_t>(heard_ms * style.linger_percent / 100, LINGER_SHORTEST_MS, LINGER_LONGEST_MS);
-}
-
 OnScreenOutput::OnScreenOutput(std::function<void(const std::string&, size_t)> show,
                                std::function<void(bool)> set_visible, const render::Style& style, Clock now)
     : text_(style.sentences),
@@ -40,7 +34,19 @@ void OnScreenOutput::on_result(const Result& r) {
 }
 
 void OnScreenOutput::tick() {
-    int64_t linger = linger_time(style_, text_.oldest_heard_ms());
+    const int64_t now = now_(), since = last_tick_ < 0 ? 0 : now - last_tick_;
+    last_tick_ = now;
+    if (style_.linger_ms < render::LINGER_READING) {
+        if (text_.oldest_id() != reading_id_) reading_id_ = text_.oldest_id(), read_ms_ = 0;
+        if (!reading_id_ || (!text_.oldest_ended() && text_.provisional())) return;  // still being said
+        read_ms_ += since;  // steadily, however unevenly results come (user)
+        if (read_ms_ <
+            text_.oldest_reading_ms(-style_.linger_ms, style_.unsure_middle / 100.0, style_.unsure_steepness))
+            return;
+        if (text_.drop_oldest()) show();
+        return;
+    }
+    int64_t linger = style_.linger_ms;
     if (linger > 0 && text_.provisional())  // someone talks: the next update comes, so nothing goes just before it
         linger = std::max<int64_t>(linger, LINGER_SHORTEST_MS);
     if (linger <= 0 || text_.empty() || now_() - last_change_ < linger) return;

@@ -11,17 +11,19 @@
 #include "rty/app/color_picker.h"
 #include "rty/app/page_ids.h"
 #include "rty/app/settings_window.h"
+#include "rty/core/lang.h"
 #include "rty/core/presets.h"
 #include "rty/core/utf8.h"
+#include "rty/outputs/subtitle_text.h"
 
 namespace rty::app {
 
 /// The Theme choice that follows Windows' light or dark mode.
 static const wchar_t FOLLOW_WINDOWS[] = L"Follow Windows";
-/// "Clear old lines after": the steps offered, in ms; 0 is "Never".
-static const int LINGER_STEPS[] = {render::LINGER_BY_SPEECH, 1000, 2000, 3000, 5000, 10000, 30000, 60000, 0};
-/// "Lines on screen": 1-5 (greta: more covers the game).
-static const int LINE_STEPS[] = {1, 2, 3, 4, 5};
+/// "How long a sentence stays": reading speeds (-words a minute), then times in ms; 0 is "Never" (issue #278).
+static const int LINGER_STEPS[] = {-150, -225, -300, 1000, 2000, 3000, 5000, 10000, 30000, 60000, 0};
+/// "Sentences on screen": as many as fit, then 1-5 (greta: more covers the game).
+static const int LINE_STEPS[] = {render::SENTENCES_FIT, 1, 2, 3, 4, 5};
 
 /// EnumFontFamiliesExW's callback: collects the font names, without the vertical ('@') variants.
 /// @param lf The font.
@@ -40,7 +42,10 @@ static int CALLBACK add_font(const LOGFONTW* lf, const TEXTMETRICW* tm, DWORD ty
 /// @param ms The time.
 /// @return The words.
 static std::wstring time_words(int ms) {
-    if (ms == render::LINGER_BY_SPEECH) return L"Longer for longer lines";
+    if (ms == -150) return lang::text("subtitles.reading_slow");
+    if (ms == -225) return lang::text("subtitles.reading_normal");
+    if (ms == -300) return lang::text("subtitles.reading_fast");
+    if (ms < render::LINGER_READING) return lang::text("subtitles.reading_other", {{"wpm", (long long)-ms}});
     if (ms <= 0) return L"Never";
     if (ms % 60000 == 0) return std::to_wstring(ms / 60000) + (ms == 60000 ? L" minute" : L" minutes");
     wchar_t s[32];
@@ -55,6 +60,98 @@ static std::wstring time_words(int ms) {
 /// @param alpha The alpha, 0-255.
 /// @return The percentage.
 static int see_through(uint8_t alpha) { return (int)std::lround((255 - alpha) * 100 / 255.0); }
+
+/// How long a sentence of 10 words stays at a certainty, as the example under the curve says.
+/// @param style The style: its reading speed and curve.
+/// @param certainty 0 to 1.
+/// @return The time, as "2.7 s".
+static std::wstring example_time(const render::Style& style, double certainty) {
+    double s = 10 * 60.0 / -style.linger_ms *
+               outputs::unsure_stretch(certainty, style.unsure_middle / 100.0, style.unsure_steepness);
+    s = std::clamp(s, outputs::READING_SHORTEST_MS / 1000.0, outputs::READING_LONGEST_MS / 1000.0);
+    return lang::text("subtitles.seconds", {{"seconds", s, std::fabs(s - std::round(s)) < 0.05 ? 0 : 1}});
+}
+
+/// The curve's name for screen readers: the curve in words.
+/// @param style The style.
+/// @return The name.
+static std::wstring curve_name(const render::Style& style) {
+    auto at = [&](double c) {
+        return lang::Value("at" + std::to_string((int)(c * 100)),
+                           outputs::unsure_stretch(c, style.unsure_middle / 100.0, style.unsure_steepness), 1);
+    };
+    return lang::text("subtitles.curve_name", {at(0.75), at(0.5), at(0.25)});
+}
+
+/// Paints "Unsure words stay longer"'s curve (issue #278, Ada's design): how much longer a word stays, 1x to 3x, by
+/// how sure the app is, 0% to 100%; a dashed line at the middle point; the example under it.
+/// @param dc Where.
+/// @param rc Its rectangle.
+/// @param pal The page's colors.
+/// @param style The style: reading speed and curve.
+/// @param scale The screen's scaling.
+static void paint_curve(HDC dc, const RECT& rc, const Palette& pal, const render::Style& style, float scale) {
+    Gdiplus::Graphics g(dc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+    auto color = [](COLORREF c, BYTE a = 255) { return Gdiplus::Color(a, GetRValue(c), GetGValue(c), GetBValue(c)); };
+    Gdiplus::SolidBrush card(color(pal.surface)), muted(color(pal.muted)), area(color(pal.accent, 31));
+    g.FillRectangle(&card, (INT)rc.left, (INT)rc.top, (INT)(rc.right - rc.left), (INT)(rc.bottom - rc.top));
+    // Ada's 560 x 150 drawing, at most that wide, after the card's 16 px inside
+    const float pad = 16 * scale, u = std::min(scale, (rc.right - rc.left - 2 * pad) / 560.0f);
+    const float ox = rc.left + pad, oy = rc.top + 12 * scale;
+    auto x = [&](double c) { return ox + (float)(44 + c * 500) * u; };
+    auto y = [&](double f) { return oy + (float)(112 - (f - 1) * 48) * u; };
+    const double mid = style.unsure_middle / 100.0, k = style.unsure_steepness;
+    Gdiplus::Pen grid(color(pal.muted, 77), 1), axis(color(pal.muted), 1), curve(color(pal.accent), 2 * u);
+    g.DrawLine(&grid, x(0), y(3), x(1), y(3));
+    g.DrawLine(&grid, x(0), y(2), x(1), y(2));
+    g.DrawLine(&axis, x(0), y(1), x(1), y(1));
+    std::vector<Gdiplus::PointF> points;
+    for (int i = 0; i <= 100; ++i) points.push_back({x(i / 100.0), y(outputs::unsure_stretch(i / 100.0, mid, k))});
+    Gdiplus::GraphicsPath fill;
+    fill.AddLines(points.data(), (INT)points.size());
+    fill.AddLine(x(1), y(1), x(0), y(1));
+    fill.CloseFigure();
+    g.FillPath(&area, &fill);
+    curve.SetLineJoin(Gdiplus::LineJoinRound);
+    g.DrawLines(&curve, points.data(), (INT)points.size());
+    Gdiplus::Font small(L"Segoe UI", 12 * u, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::StringFormat right, center, left;
+    right.SetAlignment(Gdiplus::StringAlignmentFar);
+    center.SetAlignment(Gdiplus::StringAlignmentCenter);
+    right.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    auto text = [&](const std::wstring& s, float px, float py, Gdiplus::StringFormat& f) {
+        g.DrawString(s.c_str(), (INT)s.size(), &small, Gdiplus::PointF(px, py), &f, &muted);
+    };
+    text(L"3\u00D7", x(0) - 8 * u, y(3), right);
+    text(L"2\u00D7", x(0) - 8 * u, y(2), right);
+    text(L"1\u00D7", x(0) - 8 * u, y(1), right);
+    text(L"0%", x(0), y(1) + 6 * u, left);
+    Gdiplus::StringFormat to_end;
+    to_end.SetAlignment(Gdiplus::StringAlignmentFar);
+    text(lang::text("subtitles.curve_sure"), x(1), y(1) + 6 * u, to_end);
+    if (k > 0) {
+        Gdiplus::Pen dashed(color(pal.muted), 1);
+        dashed.SetDashStyle(Gdiplus::DashStyleDash);
+        g.DrawLine(&dashed, x(mid), y(3), x(mid), y(1));
+        if (style.unsure_middle >= 15 && style.unsure_middle <= 80)
+            text(std::to_wstring(style.unsure_middle) + L"%", x(mid), y(1) + 6 * u, center);
+    }
+    text(lang::text("subtitles.curve_axis"), x(0.5), y(1) + 21 * u, center);
+    // the example, wrapped across the width
+    const int wpm = -style.linger_ms;
+    // shortcut: a reading speed set by hand is named after the nearest of the three; it's only an example
+    const char* speed = wpm < 188   ? "subtitles.speed_slow"
+                        : wpm < 263 ? "subtitles.speed_normal"
+                                    : "subtitles.speed_fast";
+    std::wstring example = lang::text("subtitles.example", {{"speed", lang::Text{speed, {}}},
+                                                            {"sure", example_time(style, 1)},
+                                                            {"mid", example_time(style, 0.75)},
+                                                            {"unsure", example_time(style, 0)}});
+    Gdiplus::RectF box(ox, oy + 152 * u, rc.right - pad - ox, rc.bottom - (oy + 152 * u));
+    g.DrawString(example.c_str(), (INT)example.size(), &small, box, &left, &muted);
+}
 
 /// Draws a bitmap into a rectangle with smooth rounded corners (a GDI+ path filled with it; GDI's clipping would
 /// give jagged ones), then frees it.
@@ -223,32 +320,20 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
     slider_row(L"Frame thickness", L"", "background_border_width", row, L" px");
 
     view_.group(L"Timing");
-    row = view_.row(L"Lines on screen", L"");
-    details_["sentences"] = {view_.add_dropdown(row, {}, -1,
-                                                [this](int i) {
-                                                    style_.sentences = step_value("sentences", i);
-                                                    changed("sentences");
-                                                }),
-                             "steps"};
-    row = view_.row(L"Clear old lines after", L"When nobody speaks, the oldest line goes after this");
-    details_["linger_ms"] = {view_.add_dropdown(row, {}, -1,
+    stay_row_ = view_.row(lang::text("subtitles.stay"), L"");
+    details_["linger_ms"] = {view_.add_dropdown(stay_row_, {}, -1,
                                                 [this](int i) {
                                                     style_.linger_ms = step_value("linger_ms", i);
                                                     changed("linger_ms");
                                                 }),
                              "steps"};
-    share_row_ =
-        view_.row(L"Share of the speaking time",
-                  L"At 50%, a line that took 10 seconds to say stays for 5. Always between 2 and 10 seconds", row);
-    HWND share = view_.add_slider(
-        share_row_, 25, 200, style_.linger_percent, [](int v) { return std::to_wstring(v) + L"%"; },
-        [this](int v) {
-            style_.linger_percent = (v + 2) / 5 * 5;  // a drag stops at every 5: changed() moves the slider there
-            changed("linger_percent");
-        });
-    SendMessageW(share, TBM_SETLINESIZE, 0, 5);  // the arrow keys
-    SendMessageW(share, TBM_SETPAGESIZE, 0, 25);
-    details_["linger_percent"] = {share, "slider"};
+    sentences_row_ = view_.row(lang::text("subtitles.sentences"), L"");
+    details_["sentences"] = {view_.add_dropdown(sentences_row_, {}, -1,
+                                                [this](int i) {
+                                                    style_.sentences = step_value("sentences", i);
+                                                    changed("sentences");
+                                                }),
+                             "steps"};
 
     view_.group(L"Place on screen");
     row = view_.row(L"Move or resize the subtitles", L"Drag it where you want it, then press Done");
@@ -259,7 +344,35 @@ SubtitlesPage::SubtitlesPage(HINSTANCE inst, SettingsWindow& window, const Fonts
         if (on_reset) on_reset();
     });
 
-    view_.advanced_row(L"Spacing between lines and sentences, outline thickness");
+    advanced_row_ = view_.advanced_row(L"Spacing between lines and sentences, outline thickness");
+    // Issue #278: only with a reading speed (sync() hides its rows otherwise)
+    view_.group(lang::text("subtitles.unsure"), true);
+    curve_ = view_.block_row(
+        200, curve_name(style_),
+        [this](HDC dc, const RECT& rc, const Palette& pal) {
+            if (style_.linger_ms < render::LINGER_READING)
+                paint_curve(dc, rc, pal, style_, GetDpiForWindow(view_.hwnd()) / 96.0f);
+        },
+        &curve_row_);
+    middle_row_ = view_.row(lang::text("subtitles.middle"), lang::text("subtitles.middle_about"));
+    middle_ = view_.add_slider(
+        middle_row_, 10, 90, style_.unsure_middle, [](int v) { return std::to_wstring(v) + L"%"; },
+        [this](int v) {
+            style_.unsure_middle = (v + 2) / 5 * 5;  // a drag stops at every 5: changed() moves the slider there
+            changed("unsure_middle");
+        });
+    SendMessageW(middle_, TBM_SETLINESIZE, 0, 5);  // the arrow keys
+    SendMessageW(middle_, TBM_SETPAGESIZE, 0, 10);
+    details_["unsure_middle"] = {middle_, "slider"};
+    steepness_row_ = view_.row(lang::text("subtitles.steepness"), lang::text("subtitles.steepness_about"));
+    details_["unsure_steepness"] = {
+        view_.add_slider(
+            steepness_row_, 0, 20, style_.unsure_steepness, [](int v) { return std::to_wstring(v); },
+            [this](int v) {
+                style_.unsure_steepness = v;
+                changed("unsure_steepness");
+            }),
+        "slider"};
     view_.group(L"Spacing", true);
     slider_row(L"Line spacing", L"Space between lines of one sentence, in % of the font", "line_spacing", -1, L"%");
     slider_row(L"Sentence spacing", L"Space between sentences, in pixels", "paragraph_spacing", -1, L" px");
@@ -314,7 +427,23 @@ void SubtitlesPage::sync() {
                  0);
     fill_steps("sentences");
     fill_steps("linger_ms");
-    view_.show_row(share_row_, style_.linger_ms == render::LINGER_BY_SPEECH);
+    const bool reading = style_.linger_ms < render::LINGER_READING;
+    view_.set_description(stay_row_, lang::text(reading                 ? "subtitles.stay_reading"
+                                                : style_.linger_ms == 0 ? "subtitles.stay_never"
+                                                                        : "subtitles.stay_time"));
+    view_.set_description(sentences_row_,
+                          lang::text(style_.sentences == render::SENTENCES_FIT ? "subtitles.sentences_fit_about"
+                                                                               : "subtitles.sentences_count_about"));
+    view_.set_description(advanced_row_, reading ? lang::text("subtitles.advanced_reading")
+                                                 : L"Spacing between lines and sentences, outline thickness");
+    for (auto r : {curve_row_, middle_row_, steepness_row_}) view_.show_row(r, reading);
+    if (!IsWindowEnabled(middle_) != !(style_.unsure_steepness > 0)) {  // a straight line has no turning point
+        EnableWindow(middle_, style_.unsure_steepness > 0);
+        RedrawWindow(view_.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);  // its label and value greyed
+    }
+    view_.set_description(middle_row_,
+                          lang::text(style_.unsure_steepness > 0 ? "subtitles.middle_about" : "subtitles.middle_off"));
+    SetWindowTextW(curve_, curve_name(style_).c_str());
     view_.arrange();  // rows nested under a toggle show or hide
     redraw_samples();
     syncing_ = was;
@@ -326,11 +455,19 @@ void SubtitlesPage::fill_steps(const std::string& key) {
     std::vector<int> steps = lines ? std::vector<int>(std::begin(LINE_STEPS), std::end(LINE_STEPS))
                                    : std::vector<int>(std::begin(LINGER_STEPS), std::end(LINGER_STEPS));
     if (std::find(steps.begin(), steps.end(), now) == steps.end())  // set by hand in settings.ini or over IPC
-        steps.insert(std::find_if(steps.begin(), steps.end(), [&](int s) { return s > now || s == 0; }), now);
+        steps.insert(std::find_if(steps.begin(), steps.end(),
+                                  [&](int s) { return lines ? s > now && s != 0 : s > now || s == 0; }),
+                     now);
     HWND h = details_[key].control;
     SendMessageW(h, CB_RESETCONTENT, 0, 0);
-    for (int s : steps) SendMessageW(h, CB_ADDSTRING, 0, (LPARAM)(lines ? std::to_wstring(s) : time_words(s)).c_str());
+    for (int s : steps)
+        SendMessageW(h, CB_ADDSTRING, 0,
+                     (LPARAM)(!lines                       ? time_words(s)
+                              : s == render::SENTENCES_FIT ? lang::text("subtitles.sentences_fit")
+                                                           : std::to_wstring(s))
+                         .c_str());
     SendMessageW(h, CB_SETCURSEL, std::find(steps.begin(), steps.end(), now) - steps.begin(), 0);
+    view_.fit_dropdown(h);  // "Normal reading (225 words a minute)" whole: the speed tells the three apart (Ada)
     steps_[key] = std::move(steps);
 }
 
@@ -341,6 +478,7 @@ int SubtitlesPage::step_value(const std::string& key, int item) const {
 
 void SubtitlesPage::redraw_samples() {
     InvalidateRect(preview_, nullptr, FALSE);
+    InvalidateRect(curve_, nullptr, FALSE);
     for (HWND c : cards_) InvalidateRect(c, nullptr, FALSE);
     for (auto& [key, d] : details_)
         if (d.kind == "color") InvalidateRect(d.control, nullptr, FALSE);
