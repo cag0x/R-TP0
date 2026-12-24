@@ -220,15 +220,21 @@ jobs:
           fail=0
           for dir in build/tests build/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
           exit $fail
+      # upload-artifact takes files under one folder only, and the log is on C: while the build is on D:
+      - name: The app's log beside the screenshots
+        if: failure()
+        shell: bash
+        run: cp ~/AppData/Local/R-TP0/run.log build/tmp/ || true
+      # No comments in the list: they'd be part of a path. hang-*: the log and the threads of an app that didn't answer
       - name: The app's log and the tests' screenshots, when a test failed or the app hung
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: app-tests-output
           path: |
-            ~/AppData/Local/R-TP0/run.log
+            build/tmp/run.log
             build/tmp/*.png
-            build/tmp/hang-*  # the log and the threads of an app that didn't answer
+            build/tmp/hang-*
 
   # The one check the branch rules require for building and testing. A job skipped because another failed would count
   # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
