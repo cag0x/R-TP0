@@ -87,9 +87,10 @@ gets it through `--catalog-url` into its own `--models-dir`.
 
 ## What CI runs
 
-CI builds once on Debian, runs the `build` tests, then on Windows runs the headless tests: the core's, each plugin's
-(one job per plugin with tests) and the cross-module ones, the tests labelled `unit`; each test folder's build lists
-their programs in `ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. The `app-tests` job starts the app on
+CI builds once on Debian, runs the `build` tests, then on Windows runs the headless tests: the core's and each plugin's
+(one job per plugin with tests), the tests labelled `unit`; each test folder's build lists their programs in
+`ci-tests.txt`, which `tools/run_tests.sh <folder>` runs. An empty list fails, so that a job never passes without a
+test. The cross-module tests all start the app, so they run with the app tests. The `app-tests` job starts the app on
 the runner's desktop and runs every app test that needs neither a GPU (`gpu`) nor a real audio device (`device`;
 the runners have none), one at a time: `ci-app-tests.txt` lists them as `<program> -n <test>`, and
 `tools/run_tests.sh <folder> ci-app-tests.txt` runs them. A plugin's app tests are built into `build/tests`, next to

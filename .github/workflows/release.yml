@@ -53,14 +53,20 @@ jobs:
         run: ctest --test-dir build -L build --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: tests  # every test group: the core's, each plugin's, the cross-module ones
+          name: tests  # every test group, and the app with its plugins in the build's layout, as app_test.h finds them
           path: |
+            build/r-tp0.exe
+            build/r-tp0-bench.exe
+            build/plugins/*.dll
+            build/test-plugins/*.dll
+            build/example-plugins/*.dll
             build/tests/*.exe
             build/tests/ci-tests.txt
+            build/tests/ci-app-tests.txt
             build/plugins/*/tests/*.exe
             build/plugins/*/tests/ci-tests.txt
             build/cross-tests/*.exe
-            build/cross-tests/ci-tests.txt
+            build/cross-tests/ci-app-tests.txt
       - uses: actions/upload-artifact@v7
         with:
           name: release
@@ -79,12 +85,29 @@ jobs:
         with:
           name: tests
           path: tests
-      - name: The core's, each plugin's, then the cross-module tests (as in CI)
+      - name: The core's and each plugin's tests (as in CI)
         shell: bash
         run: |
           fail=0
-          for dir in tests/tests tests/plugins/*/tests tests/cross-tests; do tools/run_tests.sh "$dir" || fail=1; done
+          for dir in tests/tests tests/plugins/*/tests; do tools/run_tests.sh "$dir" || fail=1; done
           exit $fail
+      - name: The app tests, the core's and the cross-module ones (as in CI)
+        if: ${{ !cancelled() }}  # also after failed headless tests: in CI they are jobs of their own, and both report
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          fail=0
+          for dir in tests/tests tests/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
+          exit $fail
+      - name: The app's log and the tests' screenshots, when a test failed or the app hung
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-tests-output
+          path: |
+            ~/AppData/Local/R-TP0/run.log
+            tests/tmp/*.png
+            tests/tmp/hang-*
 
   release:
     needs: [version, build, tests]
