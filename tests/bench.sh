@@ -33,6 +33,10 @@ assert [s[0] for s in t] == [c["emit_ms"] for c in r["clips"]], t
 assert all(b[1].startswith(a[1] + " ") for a, b in zip(t, t[1:])) and t[-1][1] == r["text"], t
 ' "$out" && check "JSON: clips, times, timeline, the last words kept" 0 || check "JSON: clips, times, timeline, the last words kept" 1 "$out"
 
+# A relative --plugin-dir (#214): Windows loads a plugin only from a full path, so the loader makes it one.
+out="$(cd "$build" && run --plugin-dir test-plugins --engine echo-engine --model none "$jfk")"; code=$?
+check "a relative --plugin-dir loads its plugins" "$code" "$out"
+
 rm -rf "$build/tmp/bench-trace" && mkdir -p "$build/tmp/bench-trace"
 run --plugin-dir "$echo_dir" --engine echo-engine --model none --trace "$(win "$build/tmp/bench-trace")" "$jfk" >/dev/null
 python3 -I -c '
