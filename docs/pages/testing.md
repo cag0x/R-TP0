@@ -39,7 +39,7 @@ in the run's `app-tests-output` artifact and the build in its `app-tests` artifa
 
 | Folder | What | Built into |
 |---|---|---|
-| `core/tests/` | the core's unit tests, its app tests (`app/`, a file per area, and `test_app_*.cpp`), `crash.sh`, and the loader's fixture plugins (`plugins/`: an echo engine and output, a DLL without the plugin export, and copies of two examples, built into `build/test-plugins`) | `build/tests` |
+| `core/tests/` | the core's unit tests, its app tests (`app/`, a file per area, and `test_app_*.cpp`), `crash.sh`, and the loader's fixture plugins (`plugins/`: an echo engine and output, three copies of the engine stamped wrong for the loader to refuse (`bad-magic`, `bad-abi`, `bad-compiler`), a DLL without the plugin export, a text file named `.dll`, and copies of two examples, built into `build/test-plugins`) | `build/tests` |
 | `plugins/<name>/tests/` | one plugin's own tests, without the app | `build/plugins/<name>/tests` |
 | `tests/` | only what needs several modules: the core with a plugin, the whole repository (`test_whisper`, `test_text_model`, `test_vrchat_osc`, the example plugins in `test_examples`, `bench.sh`, `results_client.py`, `dev_setup.sh`, `build_plugin`) | `build/cross-tests` |
 

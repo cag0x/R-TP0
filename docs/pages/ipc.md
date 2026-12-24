@@ -32,7 +32,9 @@ ipc_send()) do this for you. `--send` says `err no running instance` (exit code 
 port; an app that closes the connection without a reply gives `err the app closed the connection without a reply`.
 The port listens on the loopback address only.
 
-Commands that need the plugins reply `err still starting` until they are loaded.
+While the app starts, a command that needs what isn't there yet (the windows, the plugins, or the tray at the end of
+the start) replies `err still starting`; once the app quits, every command replies `err app is closing`. A name the
+app doesn't know gets `err unknown command: <name>`, and a wrong argument `err usage: <the command's usage>`.
 
 **Developer flags.** `--debug` adds the debug window (the Log page, `debug`, `debug-log-has`; the app tests start with
 it). `--dpi <n>` lays the app out as at that DPI on any screen (`--dpi 144`: 150 %), for screenshots; Windows still
