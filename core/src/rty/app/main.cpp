@@ -2704,6 +2704,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         }
         return L"";
     };
+    debug.model_source.to_download = []() -> std::wstring {
+        std::error_code ec;
+        for (auto& f : g_model_facts)
+            if (f.value == g_input.model && f.download_bytes && !std::filesystem::exists(f.path, ec))
+                return rty::app::size_text(f.download_bytes);
+        return L"";
+    };
     debug.model_source.choice = [](const std::string& name) -> std::string {
         for (auto& f : g_model_facts)
             if (f.name == name) return f.value;

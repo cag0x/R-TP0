@@ -6,6 +6,7 @@
 #include "rty/app/page_ids.h"
 #include "rty/app/setups.h"
 #include "rty/app/warnings.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -125,9 +126,11 @@ void HomePage::refresh() {
     input_.get("listen", on);
     bool listening = on == "true";
     view_.set_label(start_, listening ? L"Listening" : L"R-TP0 is off");
-    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak"
-                                            : L"Press Start, then play something with speech. Subtitles appear at "
-                                              L"the bottom of your screen");
+    const std::wstring need = listening || !to_download ? L"" : to_download();
+    view_.set_description(start_, listening      ? L"Subtitles appear at the bottom of your screen as people speak"
+                                  : need.empty() ? L"Press Start, then play something with speech. Subtitles appear at "
+                                                   L"the bottom of your screen"
+                                                 : lang::text("home.start_no_model", {{"size", need}}));
     view_.set_text(start_button_, listening ? L"Stop" : L"Start");
     view_.redraw(start_button_);
 

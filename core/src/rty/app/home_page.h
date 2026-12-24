@@ -57,6 +57,10 @@ public:
     /// @return False if the bar has no such button.
     bool click_warning(const std::string& which) { return view_.info_click(which); }
 
+    /// The picked model's download size while it isn't on this PC ("181 MB"), else "" (ModelSource::to_download). Start
+    /// downloads it first, so the Start card says so.
+    std::function<std::wstring()> to_download;
+
 private:
     /// A drop-down showing a field of a plugin page.
     struct Choice {

@@ -651,6 +651,8 @@ void SettingsWindow::rebuild_nav() {
             [this](const std::string& id) {
                 if (on_setup) on_setup(id);
             });
+        home_->to_download = model_source.to_download;
+        home_->refresh();
         auto home = input->on_update;  // Home's; Speech model follows the same changes
         input->on_update = [this, home](const std::string& key) {
             if (home) home(key);

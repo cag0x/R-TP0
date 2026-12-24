@@ -36,6 +36,8 @@ struct ModelSource {
     std::function<std::wstring(const std::string& name)> status;
     /// The "input" page's Model choice for a model: what picking its card sets.
     std::function<std::string(const std::string& name)> choice;
+    /// What the picked model still needs: its download's size ("181 MB") while it isn't on this PC, else "".
+    std::function<std::wstring()> to_download;
 };
 
 /// The model cards, on a page that someone else owns.
