@@ -51,11 +51,11 @@ RTY_APP_TEST(test_ipc_token) {
     std::thread closer([&box_text] {
         for (int i = 0; i < 1200; ++i, Sleep(50)) {  // a busy PC starts slowly
             HWND box = FindWindowW(L"#32770", L"R-TP0");
-            if (!box && !box_text.empty()) break;  // pressed: gone
-            if (!box) continue;
+            if (!box && !box_text.empty()) break;         // pressed: gone
+            if (!box || !IsWindowVisible(box)) continue;  // found while it's made: its text comes with WM_INITDIALOG
             wchar_t text[1024] = L"";
             if (box_text.empty() && GetDlgItemTextW(box, 0xFFFF, text, 1024)) box_text = text;  // a message box's text
-            PostMessageW(box, WM_CLOSE, 0, 0);  // its one button, OK, has the id of Cancel, which Close presses
+            if (!box_text.empty()) PostMessageW(box, WM_CLOSE, 0, 0);  // its one button, OK, has Cancel's id: Close
         }
     });
     PROCESS_INFORMATION first = app_test::g_proc;
