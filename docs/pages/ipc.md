@@ -45,6 +45,7 @@ without `--settings-dir`, so tests and tools never get it; `--first-run` opens i
 | Command | Reply, what it does |
 |---|---|
 | `ping` | `ok pong` |
+| `help` | every registered command's usage, sorted by name: `ok <usage> \| <usage> \| ...` (commands not yet moved to the dispatcher aren't listed, #281) |
 | `version` | the app's version: `ok <version>`, e.g. `ok 1.0.1` |
 | `state` | the subtitle window: `ok visible=<0\|1> topmost=<0\|1> rect=<x>,<y>,<width>,<height> settings=visible\|hidden text=<its text>` (the text is last, as it may hold spaces) |
 | `pill [state\|end\|clear\|info <text>\|warning <text>\|progress <0..1> <text>]` | the message pill above the subtitle, the app's own messages, never sent to an output: `ok none`, or `ok kind=<info\|progress\|warning> text=<text> [progress=<n>%] shown=<0\|1> height=<px>` (shown=0: hidden while one of the app's windows is in front, which shows the progress itself; height: its last drawing's, which follows the subtitle's size when that is under 16 px). Info goes after 8 s (4 s for the short ones), a warning after 15 s; progress stays until it ends. A short message over progress doesn't end it, and info doesn't replace a warning under 4 s old. `pill <kind> <text>` shows one, `end` ends the progress, `clear` everything (tests, screenshots) |
@@ -174,7 +175,29 @@ can't reach the app's loopback port.
 
 ## Adding a command
 
-Commands are handled on the UI thread in `handle_command()` (`core/src/rty/app/main.cpp`); the listener thread
-(`core/src/rty/app/ipc.cpp`) only passes lines through. Add a command with each feature, reply `ok ...` with what a
-test needs to check, `err usage: ...` for a malformed one, and add an `app` test that uses it (see @ref testing
-"Testing"). Then add it to this page.
+Commands run on the UI thread through the command dispatcher (`rty::app::commands::Dispatcher`,
+`core/src/rty/app/commands.h`, #281); the listener thread (`core/src/rty/app/ipc.cpp`) only passes lines through,
+and sends each reply as one line (a line break as `\n`). A module registers its own commands next to its code:
+
+```cpp
+dispatcher.add({"tray", "tray [open | menu [<id> | open | close] | update <version>|none | icon <path.png>]",
+                Stage::Tray, [hwnd](const std::string& arg) { return tray_command(hwnd, arg); }});
+```
+
+- **name**: the line's first word. Registering a taken name fails (`add()` returns false).
+- **usage**: the whole command, as `help` lists it; when `run` returns `rty::app::commands::USAGE`, the reply is
+  `err usage: <usage>`. Write it once, here, next to the parser, so the two can't drift.
+- **needs**: the start stage the command needs: `Window` (the windows exist), `Plugins` (the plugins, outputs and
+  pipeline are loaded) or `Tray` (the start is done: the tray, the first run, Report a problem). Before it the reply
+  is `err still starting`, and once the app quits `err app is closing`: don't check for null pointers yourself.
+- **run**: gets the rest of the line after the name and one space, and returns `ok ...` with what a test needs to
+  check, or `err <why>`.
+
+Add an `app` test that uses it (see @ref testing "Testing"), and a row on this page.
+
+**Moving commands out of `handle_command()`** (#281, steps 2 to 4): commands not yet registered still reach the old
+`handle_command()` in `main.cpp`, through the dispatcher's fallback. To move a module's commands: add a
+`register_commands(rty::app::commands::Dispatcher&, ...)` next to its code that registers them as above, call it from
+`register_commands()` in `main.cpp`, and delete their branches from `handle_command()` (with their names in its
+"still starting" list). Keep every reply and usage text exactly as it was: the app tests check them. If a command
+needs something the dispatcher doesn't offer, extend the dispatcher (with its test) rather than working around it.
