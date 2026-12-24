@@ -2933,7 +2933,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_on_screen = nullptr;
     g_fetch_stop = true;  // a download in progress gives up; the next one goes on there
     if (g_fetch.joinable()) g_fetch.join();
+    // What was said before quitting still goes to the records (#175), but quitting doesn't wait long for a slow engine
+    pipeline.keep_results();
     pipeline.stop();
+    if (!pipeline.wait_idle(5000)) LOG_INFO(g_log, "quitting without the text of what was said last");
+    for (auto& r : pipeline.take_kept()) router.deliver(r);  // not to a proxy: it couldn't answer in time
     first_run.stop_meters();
     debug.set_outputs(nullptr);
     router.on_switch = nullptr;  // quitting isn't the user turning outputs off

@@ -131,22 +131,28 @@ RTY_APP_TEST(test_live_times) {
     EXPECT_HAS("ok running=0", "live stop");
 }
 
-// Listening is stopped in mid-sentence (#175): what was said before Stop is still written to the recording, and isn't
-// counted as shown.
-RTY_APP_TEST(test_listening_stopped_in_mid_talk) {
+// The shipped transcriber and the test engine, in tmp\transcriber-stop-plugins: for live listening.
+// @return The folder, for start_app().
+static std::wstring stop_plugins() {
     std::wstring plugins = app_test::build_dir() + L"\\tmp\\transcriber-stop-plugins";
     std::filesystem::create_directories(plugins);
     for (const wchar_t* dll : {L"\\plugins\\transcriber.dll", L"\\test-plugins\\echo-engine.dll"})
         std::filesystem::copy_file(app_test::build_dir() + dll,
                                    plugins + L"\\" + std::filesystem::path(dll).filename().wstring(),
                                    std::filesystem::copy_options::overwrite_existing);
+    return L"tmp\\transcriber-stop-plugins";
+}
+
+// Listening is stopped in mid-sentence (#175): what was said before Stop is still written to the recording, and isn't
+// counted as shown.
+RTY_APP_TEST(test_listening_stopped_in_mid_talk) {
     std::string wav = tmp("transcriber-cut.wav"), dir = tmp("transcripts-stop"), why;
     std::vector<float> said = talk();
     said.resize(26000);  // 1 s of quiet, then 0.6 s of syllables: cut off while talking
     TEST_ASSERT_TRUE_MESSAGE(rty::audio::write_wav(rty::widen(wav), said, why), why.c_str());
     std::error_code ec;
     std::filesystem::remove_all(rty::widen(dir), ec);
-    start_app("transcriber-stop", false, L"tmp\\transcriber-stop-plugins");
+    start_app("transcriber-stop", false, stop_plugins());
     EXPECT("ok transcriber running", "output transcriber on");
     EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
     EXPECT("ok recording=true", "plugin-setting transcriber recording true");
@@ -158,6 +164,26 @@ RTY_APP_TEST(test_listening_stopped_in_mid_talk) {
     TEST_ASSERT_TRUE_MESSAGE(txt.rfind("echo ", 0) == 0, txt.c_str());  // the echo engine's text for the clip
     EXPECT("ok", "live heard");                                         // late: not for the screen
     EXPECT("ok", "debug-log-has what was said before is still written down");
+}
+
+// Quitting in mid-sentence (#175): what was said before is still written to the recording.
+RTY_APP_TEST(test_quit_in_mid_talk) {
+    std::string wav = tmp("transcriber-cut.wav"), dir = tmp("transcripts-quit"), why;
+    std::vector<float> said = talk();
+    said.resize(26000);  // 1 s of quiet, then 0.6 s of syllables: cut off while talking
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::write_wav(rty::widen(wav), said, why), why.c_str());
+    std::error_code ec;
+    std::filesystem::remove_all(rty::widen(dir), ec);
+    start_app("transcriber-quit", false, stop_plugins());
+    EXPECT("ok transcriber running", "output transcriber on");
+    EXPECT("ok folder=" + dir, "plugin-setting transcriber folder " + dir);
+    EXPECT("ok recording=true", "plugin-setting transcriber recording true");
+    EXPECT_HAS("ok running=1", "live start echo-engine");
+    EXPECT_HAS("ok running=1", "live feed " + wav);
+    EXPECT("ok", "quit");
+    TEST_ASSERT_EQUAL(0, app_test::wait_exit(9000));
+    std::string txt = read_file(dir, ".txt");
+    TEST_ASSERT_TRUE_MESSAGE(txt.rfind("echo ", 0) == 0, txt.c_str());  // the echo engine's text for the clip
 }
 
 // Recording is turned off in mid-talk (issue #16): the clip's text comes later. What was said before is added to the

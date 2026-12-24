@@ -169,6 +169,7 @@ RTY_APP_TEST(test_stop_while_transcribing) {
     TEST_ASSERT_TRUE_MESSAGE(send("state").find("echo") == std::string::npos, "the stopped clip's text is shown");
     feed();
     EXPECT("ok", "quit");
-    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(4500), "quitting waits for the engine");
-    EXPECT_LOG("exiting without waiting for the engine");
+    // The clip's text is for the records (#175): quitting waits for it 5 s at most, the engine takes 6
+    TEST_ASSERT_EQUAL_MESSAGE(0, app_test::wait_exit(9000), "quitting waits for the engine");
+    EXPECT_LOG("quitting without the text of what was said last");
 }
