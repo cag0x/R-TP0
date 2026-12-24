@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 #include "rty/core/audio_capture.h"
 #include "rty/core/capture_worker.h"
 #include "rty/core/cfar.h"
@@ -61,6 +62,15 @@ public:
     /// @param ms For how long at most; -1: as long as it takes.
     /// @return False if it's still busy.
     bool wait_idle(int ms = -1);
+    /// From now on final results are kept, not posted: at quit the window is gone, and what was said before still goes
+    /// to the records (#175). Any thread.
+    void keep_results() { keep_ = true; }
+    /// The results kept since keep_results(), handed over.
+    /// @return Them, oldest first.
+    std::vector<models::Result> take_kept() {
+        std::lock_guard<std::mutex> lock(kept_mutex_);
+        return std::move(kept_);
+    }
     /// Whether a posted result is from the run going on now, not from one stopped since.
     /// @param run The message's wParam.
     /// @return True if it's to be shown.
@@ -166,6 +176,9 @@ private:
     std::atomic<long long> clips_{0};                    ///< clips detected since start()
     std::atomic<long long> results_{0};                  ///< results posted since start()
     std::atomic<bool> provisional_{false};               ///< the last result posted was non-empty provisional text
+    std::atomic<bool> keep_{false};                      ///< keep_results() was called
+    std::mutex kept_mutex_;                              ///< guards kept_
+    std::vector<models::Result> kept_;                   ///< final results kept since then
 };
 
 /// @}

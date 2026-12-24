@@ -134,6 +134,11 @@ std::string Pipeline::take_heard() {
 }
 
 void Pipeline::post(std::unique_ptr<models::Result> result, unsigned long long run) {
+    if (keep_) {  // quitting: the window is gone
+        std::lock_guard<std::mutex> lock(kept_mutex_);
+        if (result->flags & models::RESULT_FINAL) kept_.push_back(*result);
+        return;
+    }
     const bool partial = result->flags & models::RESULT_PARTIAL;
     // An empty partial takes back provisional text: only ours, so another source's (IPC `result`) stays
     if (partial && result->text.empty() && !provisional_.exchange(false)) return;
