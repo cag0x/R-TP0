@@ -171,6 +171,12 @@ Function StartWithWindows
     WriteRegStr HKCU "${RUN_KEY}" "${APP}" '"$INSTDIR\${EXE}"'
 FunctionEnd
 
+; A silent install (/S) shows no pages, so the instfiles page's close step doesn't run: close it here (#213).
+Function .onInit
+    IfSilent 0 +2
+        Call CloseRunningForInstall
+FunctionEnd
+
 Section "Install"
     SetOutPath "$INSTDIR"
     DetailPrint "Copying the files…"
@@ -211,15 +217,11 @@ FunctionEnd
 
 Section "un.${APP} (the app)" SecApp
     SectionIn RO
+    ; un.onInit made sure $INSTDIR is the installed R-TP0 (#212). The install folder is always ours (no folder
+    ; choice), so all of it goes, models put next to the app included.
     Delete "$SMPROGRAMS\${APP}.lnk"
     DeleteRegKey HKCU "${UNINST_KEY}"
     DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
-    ; The install folder is always ours (no folder choice), so all of it goes, models put next to the app included.
-    ; Guard: only a folder named R-TP0 (an uninstall.exe copied elsewhere must not delete that folder).
-    StrCpy $1 "$INSTDIR" "" -6
-    StrCmp $1 "\${APP}" +3
-        MessageBox MB_OK|MB_ICONSTOP "$INSTDIR isn't an ${APP} folder: nothing removed." /SD IDOK
-        Abort
     RMDir /r "$INSTDIR"
 SectionEnd
 
@@ -233,6 +235,25 @@ Documents are still there.$\r$\n$\r$\nThanks for trying ${APP}."
 SectionEnd
 
 Function un.onInit
+    ; Guard, before anything is touched (#212): only a folder named R-TP0, and the one Installed apps knows if it
+    ; knows one. An uninstall.exe copied elsewhere must remove nothing: not that folder, nor the real install's
+    ; shortcut, entry and autostart.
+    StrCpy $1 "$INSTDIR" "" -6
+    ReadRegStr $2 HKCU "${UNINST_KEY}" "InstallLocation"
+    StrCpy $3 "ours"
+    ${If} $1 != "\${APP}"
+        StrCpy $3 ""
+    ${ElseIf} $2 != ""  ; != ignores case, as Windows' paths do
+    ${AndIf} $2 != $INSTDIR
+        StrCpy $3 ""
+    ${EndIf}
+    ${If} $3 == ""
+        MessageBox MB_OK|MB_ICONSTOP "$INSTDIR isn't the installed ${APP}: nothing removed." /SD IDOK
+        Abort
+    ${EndIf}
+    ; A silent uninstall (/S) shows no pages, so the instfiles page's close step doesn't run: close it here (#213).
+    IfSilent 0 +2
+        Call un.CloseRunningForUninstall
     ${GetSize} "$INSTDIR" "/S=0K" $3 $4 $5
     ${GetSize} "$APPDATA\${APP}" "/S=0K" $6 $4 $5
     ${GetSize} "$LOCALAPPDATA\${APP}" "/S=0K" $7 $4 $5

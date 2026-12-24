@@ -11,18 +11,41 @@
 BUILD ?= build
 PLUGIN_OUT ?= $(BUILD)/plugins
 DOCS_PORT ?= 8000
-.PHONY: help build plugin clean clean-plugin clean-all distclean format format-all docs docs-check docs-build docs-host
+.PHONY: help build plugin clean clean-plugin clean-all distclean format format-all docs docs-check docs-build docs-host \
+        setup submodules venv sanitize
 
 ## help: lists the targets, the core's and the plugins'
 help:
 	@sed -n 's/^## //p' $(MAKEFILE_LIST)
 
-## build: the app, r-tp0-bench, the tests and the plugins in plugins/ (configures BUILD the first time)
+## build: the app, r-tp0-bench, the tests, the plugins in plugins/ and the examples (configures BUILD the first time)
 build: $(BUILD)/build.ninja
 	cmake --build $(BUILD)
 
 $(BUILD)/build.ninja:
 	cmake -B $(BUILD) -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake
+
+## setup: a new clone or worktree, ready to build: submodules, venv, then configures BUILD (./bootstrap.sh --install gets the packages)
+setup:
+	@$(MAKE) --no-print-directory submodules venv && $(MAKE) --no-print-directory $(BUILD)/build.ninja
+	@echo "set up. build with: make build"
+
+## submodules: fetches the pinned third-party sources (whisper.cpp, llama.cpp, ...), which a new worktree lacks
+submodules:
+	git submodule update --init
+
+VENV_REQUIREMENTS = tools/requirements-dev.txt tools/viewer/requirements.txt tools/baseline/requirements.txt
+
+## venv: build/venv with the Python tools' packages (tools/signals.py, baseline, viewer, pre-commit); again when a requirements file changes
+venv: build/venv/.installed
+# The git hooks are shared by every worktree and run the venv they were installed from, so they are installed only if
+# missing: installing them from a worktree would tie every worktree's commits to that worktree's venv.
+build/venv/.installed: $(VENV_REQUIREMENTS)
+	@[ -x build/venv/bin/python ] || python3 -m venv build/venv
+	build/venv/bin/pip install -q -r tools/viewer/requirements.txt -r tools/requirements-dev.txt
+	@if hook=$$(git rev-parse --git-path hooks/pre-commit 2>/dev/null) && [ ! -f "$$hook" ]; then \
+	    build/venv/bin/pre-commit install; fi
+	@touch $@
 
 # `make plugin whisper`, `make clean-plugin whisper`: the word after the goal is its argument, not a goal of its own.
 ifneq ($(filter plugin clean-plugin,$(firstword $(MAKECMDGOALS))),)
@@ -49,10 +72,10 @@ plugin:
 	    cmake --build "$(OUT_OF_TREE)" && echo "built into $(PLUGIN_OUT)"; \
 	else echo "no plugin $(NAME): not a folder in plugins/ nor a folder with a CMakeLists.txt"; exit 2; fi
 
-# The app's own outputs: the programs, and whatever the build puts in tests/, cross-tests/ and test-plugins/ (the
-# test programs and the tests' fixture plugins), as Ninja lists them.
+# The app's own outputs: the programs, and whatever the build puts in tests/, cross-tests/, test-plugins/ and
+# example-plugins/ (the test programs, the tests' fixture plugins and the example plugins), as Ninja lists them.
 CORE = r-tp0.exe r-tp0-bench.exe \
-       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^((cross-)?tests/[^/:]*\.exe|test-plugins/[^/:]*\.dll)')
+       $(shell ninja -C $(BUILD) -t targets all 2>/dev/null | grep -oE '^((cross-)?tests/[^/:]*\.exe|(test|example)-plugins/[^/:]*\.dll)')
 
 ## clean: the app, r-tp0-bench and the tests; plugins keep their libraries (and only relink)
 clean:
@@ -79,7 +102,7 @@ clean-all:
 	@if [ -f $(BUILD)/build.ninja ]; then ninja -C $(BUILD) -t clean; fi
 	@for d in $(BUILD)/plugin-builds/*/; do [ -f "$$d/build.ninja" ] && ninja -C "$$d" -t clean; done; true
 	rm -rf $(BUILD)/plugin-builds $(BUILD)/stage $(BUILD)/_CPack_Packages $(BUILD)/symbols $(BUILD)/r-tp0-*.zip \
-	       $(BUILD)/r-tp0-*-setup.exe $(BUILD)/docs $(BUILD)/docs-check
+	       $(BUILD)/r-tp0-*-setup.exe $(BUILD)/docs $(BUILD)/docs-check $(BUILD)/sanitize
 
 ## distclean: deletes BUILD entirely, test data, the Python venv and the git hooks' tools too (then ./bootstrap.sh)
 # The guard keeps a stray BUILD=/ or BUILD=.. from deleting anything outside the repository.
@@ -89,20 +112,60 @@ distclean:
 	@echo "deleted $(BUILD). Set up again with ./bootstrap.sh (the git hooks need its venv)."
 
 FIX_HOOKS = clang-format-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer
+PRE_COMMIT = build/venv/bin/pre-commit
+NEED_PRE_COMMIT = @test -x $(PRE_COMMIT) || { echo "make $@: no $(PRE_COMMIT) (get it with ./bootstrap.sh)" >&2; exit 1; }
 
 ## format: fixes what the git hooks report (clang-format, ruff, whitespace, final newlines) in the branch's files only: changed since origin/dev, uncommitted or untracked
 format:
+	$(NEED_PRE_COMMIT)
 	@base=$$(git merge-base origin/dev HEAD) || { echo "make format: no origin/dev to compare with (git fetch origin)" >&2; exit 1; }; \
 	 for hook in $(FIX_HOOKS); do \
 	    { git diff -z --name-only --diff-filter=d "$$base" --; git ls-files -z --others --exclude-standard; } | \
-	    xargs -0r build/venv/bin/pre-commit run --hook-stage manual "$$hook" --files >/dev/null || true; done
+	    xargs -0r $(PRE_COMMIT) run --hook-stage manual "$$hook" --files >/dev/null || true; done
 	@git status --short
 
 ## format-all: the same fixes in every file of the repository, not only the branch's
 format-all:
+	$(NEED_PRE_COMMIT)
 	@for hook in $(FIX_HOOKS); do \
-	    build/venv/bin/pre-commit run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
+	    $(PRE_COMMIT) run --hook-stage manual --all-files "$$hook" >/dev/null || true; done
 	@git status --short
+
+# `make sanitize`: the core files that build on Linux too, natively with clang's AddressSanitizer and
+# UndefinedBehaviorSanitizer, and the unit tests that use only them. A test that needs windows.h can't be in it.
+SAN = $(BUILD)/sanitize
+SAN_FLAGS = -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -MMD \
+            -DUNITY_INCLUDE_DOUBLE -DUNITY_USE_COMMAND_LINE_ARGS -Icore/src -Icore/tests -Ithird_party/unity/src \
+            -Ithird_party/miniaudio -Ithird_party/json/single_include
+SAN_SOURCES = $(addprefix core/src/rty/core/,anchors.cpp audio_file.cpp cfar.cpp clips.cpp color.cpp device_watch.cpp \
+                                            glue.cpp place.cpp trace.cpp miniaudio_impl.c) \
+              core/src/rty/outputs/subtitle_text.cpp core/src/rty/pipeline/offline.cpp \
+              core/src/rty/graphs/plotter.cpp core/src/rty/graphs/store.cpp core/src/rty/app/pill.cpp \
+              core/src/rty/app/report.cpp core/src/rty/bench/prompt.cpp \
+              third_party/unity/src/unity.c
+SAN_TESTS = $(addprefix core/tests/test_,anchors audio_file cfar clips color device_watch glue graph_store pill \
+                                         plotter prompt report) \
+            plugins/whisper/tests/test_speech_filter
+
+## sanitize: the unit tests that build on Linux too, built with clang's AddressSanitizer and UBSan into BUILD/sanitize, and run
+sanitize: $(addprefix $(SAN)/,$(SAN_TESTS))
+	@cd $(SAN) && fail=0; for t in $(SAN_TESTS); do \
+	    if out=$$(./$$t 2>&1); then echo "$$t: $$(echo "$$out" | tail -1)"; else echo "$$out"; echo "$$t: FAILED"; fail=1; fi; \
+	 done; exit $$fail
+
+$(SAN)/%.o: %.cpp
+	@mkdir -p $(@D)
+	clang++ -std=c++17 $(SAN_FLAGS) -c $< -o $@
+$(SAN)/%.o: %.c
+	@mkdir -p $(@D)
+	clang $(SAN_FLAGS) -c $< -o $@
+# An archive, so each test links only the files it uses.
+$(SAN)/rty.a: $(addprefix $(SAN)/,$(addsuffix .o,$(basename $(SAN_SOURCES))))
+	ar rcs $@ $^
+$(SAN)/%: $(SAN)/%.o $(SAN)/rty.a
+	clang++ -fsanitize=address,undefined $^ -o $@
+.SECONDARY: $(addprefix $(SAN)/,$(addsuffix .o,$(SAN_TESTS)))  # kept, so a second run compiles nothing
+-include $(shell find $(SAN) -name '*.d' 2>/dev/null)
 
 # Doxygen (docs/Doxyfile) reads the version and the output folder from the environment.
 DOXYGEN = RTY_VERSION=$(shell sed -n 's/^project.r-tp0 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt) \
@@ -124,10 +187,9 @@ $(WHISPER_TAG): docs/whisper.Doxyfile docs/whisper_main.md $(DOCS_LOOK) $(WHISPE
 	@mkdir -p $(BUILD)/docs/html
 	@RTY_WHISPER_HEADERS="$(WHISPER_HEADERS)" $(DOXYGEN) docs/whisper.Doxyfile
 
-## docs: checks the documentation, builds it and serves it (docs-check, docs-build, docs-host)
+## docs: builds the documentation, failing on warnings like docs-check, and serves it (docs-build, docs-host)
 docs:
-	@$(MAKE) --no-print-directory docs-check && $(MAKE) --no-print-directory docs-build && \
-	 $(MAKE) --no-print-directory docs-host
+	@$(MAKE) --no-print-directory docs-build && $(MAKE) --no-print-directory docs-host
 
 ## docs-check: fails on any Doxygen warning (an undocumented symbol, a parameter or return value, a broken link)
 # Into a folder it then deletes: with GENERATE_HTML = NO, Doxygen skips the member docs and misses their warnings.

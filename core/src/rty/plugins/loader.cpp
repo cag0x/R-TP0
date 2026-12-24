@@ -2,12 +2,24 @@
 /// Implementation of rty/plugins/loader.h.
 /// @ingroup host
 #include "rty/plugins/loader.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 #include "rty/plugins/fields.h"
 #include <cstring>
 #include <filesystem>
 
 namespace rty::plugins {
+
+bool valid_name(const char* name, std::string& why) {
+    if (!name || !*name) return why = narrow(lang::text("loader.no_name")), false;
+    std::string n = name;
+    bool ok = n.size() <= 40 && n[0] >= 'a' && n[0] <= 'z';
+    for (char c : n) ok = ok && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+    if (!ok) return why = narrow(lang::text("loader.bad_name", {{"name", widen(n)}})), false;
+    for (const char* own : {"input", "listening", "shortcuts"})
+        if (n == own) return why = narrow(lang::text("loader.page_name", {{"name", widen(n)}})), false;
+    return true;
+}
 
 Loader::~Loader() {
     for (auto& p : plugins_)
@@ -35,12 +47,18 @@ static std::string error_text(DWORD code) {
     return out;
 }
 
-void Loader::load(const std::wstring& path) {
+void Loader::load(const std::wstring& given) {
+    // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR needs a full path: a relative one fails with error 87 (#214).
+    // GetFullPathNameW, not std::filesystem::absolute: MinGW's mangles a UNC path (\\wsl.localhost\...).
+    wchar_t full[MAX_PATH * 4];
+    DWORD n = GetFullPathNameW(given.c_str(), (DWORD)std::size(full), full, nullptr);
+    const std::wstring path = n && n < std::size(full) ? std::wstring(full, n) : given;
     Plugin p;
     p.path = path;
     p.name = narrow(std::filesystem::path(path).filename());
-    auto reject = [&](const std::string& why) {
+    auto reject = [&](LoadError reason, const std::string& why) {
         p.error = why;
+        p.reason = reason;
         if (p.dll) FreeLibrary(p.dll);
         p.dll = nullptr;
         p.info = nullptr;
@@ -56,22 +74,27 @@ void Loader::load(const std::wstring& path) {
     DWORD load_error = GetLastError();
     SetThreadErrorMode(old_mode, nullptr);
     if (!p.dll)
-        return reject("can't load it (Windows error " + std::to_string(load_error) + ": " + error_text(load_error) +
-                      ")");
+        return reject(LoadError::Other, "can't load it (Windows error " + std::to_string(load_error) + ": " +
+                                            error_text(load_error) + ")");
     auto info_fn = (InfoFunction)(void*)GetProcAddress(p.dll, INFO_EXPORT);
-    if (!info_fn) return reject("not an R-TP0 plugin (no rty_plugin_info export)");
+    if (!info_fn) return reject(LoadError::NotAPlugin, "not an R-TP0 plugin (no rty_plugin_info export)");
     const Info* info = info_fn();
     // Only the first three fields are read before they pass: they're the ones that never move.
     if (!info || std::memcmp(info->magic, RTY_PLUGIN_MAGIC, sizeof info->magic) != 0)
-        return reject("not an R-TP0 plugin (wrong magic)");
+        return reject(LoadError::NotAPlugin, "not an R-TP0 plugin (wrong magic)");
     if (info->abi_version != ABI_VERSION)
-        return reject("built for plugin ABI " + std::to_string(info->abi_version) + ", this app needs " +
-                      std::to_string(ABI_VERSION) + ": rebuild it with make plugin <its folder>");
+        return reject(LoadError::OtherVersion, "built for plugin ABI " + std::to_string(info->abi_version) +
+                                                   ", this app needs " + std::to_string(ABI_VERSION) +
+                                                   ": rebuild it with make plugin <its folder>");
     if (std::strncmp(info->compiler, __VERSION__, sizeof info->compiler) != 0)
-        return reject(std::string("built with compiler \"") + info->compiler + "\", this app with \"" + __VERSION__ +
-                      "\": rebuild it with make plugin <its folder>");
-    if (kind_name(info->kind) == std::string("unknown")) return reject("unknown plugin kind");
-    if (find(info->name)) return reject(std::string("a plugin named ") + info->name + " is already loaded");
+        return reject(LoadError::OtherVersion, std::string("built with compiler \"") + info->compiler +
+                                                   "\", this app with \"" + __VERSION__ +
+                                                   "\": rebuild it with make plugin <its folder>");
+    if (kind_name(info->kind) == std::string("unknown")) return reject(LoadError::Other, "unknown plugin kind");
+    std::string bad_name;
+    if (!valid_name(info->name, bad_name)) return reject(LoadError::Other, bad_name);
+    if (find(info->name))
+        return reject(LoadError::Twice, std::string("a plugin named ") + info->name + " is already loaded");
 
     p.info = info;
     p.name = info->name;

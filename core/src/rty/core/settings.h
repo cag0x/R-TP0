@@ -12,12 +12,18 @@ namespace rty::settings {
 /// @addtogroup core_system
 /// @{
 
+/// Whether a key can be written to an INI file and read back as itself: not empty, no `=`, `:` or line break, no
+/// blank at either end, and not starting with `[`, `;` or `#`, which inih reads as a section or a comment.
+/// @param key The key.
+/// @return True if it can.
+bool valid_key(const std::string& key);
+
 /// An INI file's contents: [section] then key=value lines, UTF-8, kept in file order. Read with inih; values with
 /// spaces at either end, quotes or line breaks are written quoted, with escapes, so they come back as they were.
 /// Comments in a hand-edited file are not kept when it is saved again.
 class Ini {
 public:
-    /// Reads an INI file's text, adding to what's there.
+    /// Reads an INI file's text, in place of what's there.
     /// @param text The text.
     /// @param why What's wrong with it, when it can't be read.
     /// @return False if it isn't valid INI.
@@ -76,17 +82,17 @@ public:
     /// @param key Its key.
     /// @return True if it's set.
     bool has(const std::string& section, const std::string& key) const;
-    /// Sets one value and saves the file; logs if it can't save.
+    /// Sets one value and saves the file; logs if it can't save. A key that isn't valid_key() is logged and not set.
+    /// Before the first save of a file that couldn't be read whole, the file is copied to `<file>.bad`, so that what
+    /// couldn't be read isn't lost.
     /// @param section Its section.
     /// @param key Its key.
     /// @param value The value.
     void set(const std::string& section, const std::string& key, const std::string& value);
-    /// The file.
-    /// @return Its full path.
-    const std::wstring& path() const { return path_; }
 
 private:
     std::wstring path_;         ///< the file
+    bool damaged_ = false;      ///< the file had lines that couldn't be read, and isn't copied to `.bad` yet
     logging::Logger log_;       ///< the store's logger
     mutable std::mutex mutex_;  ///< guards ini_
     Ini ini_;                   ///< the file's contents

@@ -22,6 +22,7 @@ public:
         mood.choice_labels = {"Calm", "Happy", "Grumpy"};
         Field pause{"pause_ms", "Pause", Field::Type::Int, "0", 0, 3000, {"0", "1500", "3000"}};
         pause.choice_labels = {"Never", "1.5 seconds", "3 seconds"};
+        pause.primary = true;  // an output's, not a Choice: Home doesn't show it, so its own page does (#245)
         Field volume{"volume", "Volume", Field::Type::Int, "5", 1, 10, {}, true};
         volume.depends_on = "loud";
         page.fields = {
@@ -36,12 +37,14 @@ public:
         };
         page.on_change = [this](const std::string& key, const std::string& value) {
             if (key == "prefix") prefix_ = value;
+            if (key == "folder") no_folder_ = value.empty();
             if (key == "repeat") repeat_ = std::stoi(value);  // safe: the app only passes valid values
             LOG_INFO(log_, "on_change %s = %s", key.c_str(), value.c_str());
         };
         host.register_settings_page(page);
     }
     bool start() override {
+        if (no_folder_) return false;  // how a test gets an output that can't start
         LOG_INFO(log_, "started");
         return true;
     }
@@ -62,6 +65,7 @@ private:
     rty::logging::Logger log_;
     std::string prefix_;
     int repeat_ = 1;
+    bool no_folder_ = false;
 };
 
 }  // namespace

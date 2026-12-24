@@ -4,15 +4,16 @@
 #include <winsock2.h>
 #include "rty/app/ipc_results.h"
 #include <algorithm>
+#include <chrono>
 #include <nlohmann/json.hpp>
 
 namespace rty::app {
 
 /// The flags scripts see, by name.
-static const std::pair<uint32_t, const char*> FLAGS[] = {{models::RESULT_PARTIAL, "partial"},
-                                                         {models::RESULT_FINAL, "final"},
-                                                         {models::RESULT_CLEAR, "clear"},
-                                                         {models::RESULT_NEW_PARAGRAPH, "paragraph"}};
+static const std::pair<uint32_t, const char*> FLAGS[] = {
+    {models::RESULT_PARTIAL, "partial"},         {models::RESULT_FINAL, "final"}, {models::RESULT_CLEAR, "clear"},
+    {models::RESULT_NEW_PARAGRAPH, "paragraph"}, {models::RESULT_LATE, "late"},  // a proxy keeps it (#175)
+    {models::RESULT_RESTART, "restart"}};
 
 /// Most results a listener may fall behind by; past that the oldest are dropped, so a stuck script costs no memory.
 constexpr size_t MAX_QUEUE = 1000;
@@ -24,6 +25,7 @@ std::string result_json(const models::Result& r, uint64_t id) {
     if (id) j["id"] = id;
     for (auto& f : FLAGS)
         if (r.flags & f.first) j["flags"].push_back(f.second);
+    if (r.flags & models::RESULT_PARTIAL) j["unsure"] = models::unsure(r);
     return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
@@ -48,6 +50,7 @@ bool parse_reply(const std::string& line, const models::Result& base, uint64_t& 
                 if (!known) throw std::runtime_error("unknown flag " + name.dump());
             }
         }
+        models::set_unsure(out, out.flags & models::RESULT_PARTIAL ? j.value("unsure", models::unsure(base)) : 0);
         return true;
     } catch (const std::exception& e) {
         why = e.what();
@@ -165,6 +168,20 @@ void ResultStreams::listen_loop(uintptr_t s, Stream& stream) {
     }
 }
 
+/// Whether the other end closed the socket (or it broke), looked at without waiting and without taking any data.
+/// @param s The socket.
+/// @return True if it's gone.
+static bool socket_gone(SOCKET s) {
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(s, &readable);
+    timeval now{0, 0};
+    if (select(0, &readable, nullptr, nullptr, &now) <= 0) return false;  // nothing to read: still there
+    char c;
+    int n = recv(s, &c, 1, MSG_PEEK);
+    return n == 0 || (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK && WSAGetLastError() != WSAETIMEDOUT);
+}
+
 void ResultStreams::proxy_loop(uintptr_t socket, Stream& stream, int timeout_ms) {
     SOCKET s = (SOCKET)socket;
     DWORD wait = (DWORD)timeout_ms;
@@ -173,7 +190,15 @@ void ResultStreams::proxy_loop(uintptr_t socket, Stream& stream, int timeout_ms)
     uint64_t next_id = 1;
     std::unique_lock<std::mutex> lock(stream.mutex);
     while (true) {
-        stream.wake.wait(lock, [&] { return !stream.queue.empty(); });
+        // While no result comes, look at the socket now and then: a script gone meanwhile frees the proxy's place
+        // at once, so it can connect again (#240).
+        if (!stream.wake.wait_for(lock, std::chrono::milliseconds(200), [&] { return !stream.queue.empty(); })) {
+            lock.unlock();
+            bool gone = socket_gone(s);
+            lock.lock();
+            if (gone) return;
+            continue;
+        }
         models::Result r = stream.queue.front();
         stream.queue.pop_front();
         lock.unlock();

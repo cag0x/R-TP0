@@ -116,6 +116,14 @@ private:
     std::map<std::string, Detail> details_;          ///< by style key
     std::vector<std::wstring> fonts_list_;           ///< the Font drop-down's items
     std::map<std::string, std::vector<int>> steps_;  ///< a drop-down's values now, by style key
+    Page::RowId stay_row_ = -1;                      ///< "How long a sentence stays"
+    Page::RowId sentences_row_ = -1;                 ///< "Sentences on screen"
+    Page::RowId advanced_row_ = -1;                  ///< "Show advanced settings"
+    Page::RowId curve_row_ = -1;                     ///< "Unsure words stay longer"'s curve (issue #278)
+    Page::RowId middle_row_ = -1;                    ///< its "Middle point"
+    Page::RowId steepness_row_ = -1;                 ///< its "Steepness"
+    HWND curve_ = nullptr;                           ///< the curve
+    HWND middle_ = nullptr;                          ///< the "Middle point" slider
     HWND see_through_ = nullptr;                     ///< the box color's alpha, as "see-through"
     bool syncing_ = false;                           ///< true while sync() sets controls: not the user's changes
 };

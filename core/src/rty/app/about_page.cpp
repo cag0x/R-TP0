@@ -20,12 +20,12 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
     const int size = MulDiv(20, GetDpiForWindow(parent), 96);
     if (SUCCEEDED(LoadIconWithScaleDown(inst, MAKEINTRESOURCEW(RTY_IDI_APP), size, size, &logo_)))
         p.set_row_image(top, logo_);
-    p.add_button(top, L"What's new ↗", [this] { open("whats-new"); });
+    p.add_button(top, L"What's new", [this] { open("whats-new"); }, false, true);
 
     p.group(L"Help");
     Page::RowId again =
         p.row(L"Set up again", L"Go through the first start's steps again: the sound, languages and speech model");
-    p.add_button(again, L"Start", [this] { run_setup(); });
+    p.add_button(again, L"Set up", [this] { run_setup(); });  // not "Start": Home's Start turns listening on
     details_row_ = p.row(L"Something doesn't work", details_note_);
     p.add_button(details_row_, L"Copy details", [this] { copy_details(); });
     p.add_button(details_row_, L"Report a problem", [this] {  // a window: no outward glyph
@@ -43,6 +43,7 @@ AboutPage::AboutPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pale
 
     p.group(L"Starting");
     start_row_ = p.row(L"Start with Windows", start_text());
+    p.set_id(start_row_, "autostart");
     autostart_ = p.add_toggle(start_row_, autostart(), [this](bool on) { set_autostart(on); });
 
     p.group(L"Licenses");
@@ -76,12 +77,19 @@ std::wstring AboutPage::start_text() const {
 
 void AboutPage::refresh() {
     view_.set_description(start_row_, start_text());
-    SendMessageW(autostart_, BM_SETCHECK, autostart() ? BST_CHECKED : BST_UNCHECKED, 0);
+    view_.set_on(autostart_, autostart());
 }
 
 bool AboutPage::autostart() const {
-    return RegGetValueW(HKEY_CURRENT_USER, setup_.run_key.c_str(), setup_.run_value.c_str(), RRF_RT_REG_SZ, nullptr,
-                        nullptr, nullptr) == ERROR_SUCCESS;
+    if (RegGetValueW(HKEY_CURRENT_USER, setup_.run_key.c_str(), setup_.run_value.c_str(), RRF_RT_REG_SZ, nullptr,
+                     nullptr, nullptr) != ERROR_SUCCESS)
+        return false;
+    // Task Manager and Windows Settings turn a start off without touching Run (issue #223): 02 or 06 on, 03 or 07 off
+    BYTE state[12] = {};
+    DWORD size = sizeof state;
+    LSTATUS s = RegGetValueW(HKEY_CURRENT_USER, setup_.approved_key.c_str(), setup_.run_value.c_str(),
+                             RRF_RT_REG_BINARY, nullptr, state, &size);
+    return s != ERROR_SUCCESS || size == 0 || (state[0] & 1) == 0;
 }
 
 bool AboutPage::set_autostart(bool on) {
@@ -96,9 +104,11 @@ bool AboutPage::set_autostart(bool on) {
         LSTATUS s = RegDeleteKeyValueW(HKEY_CURRENT_USER, setup_.run_key.c_str(), setup_.run_value.c_str());
         ok = s == ERROR_SUCCESS || s == ERROR_FILE_NOT_FOUND;
     }
+    // Windows' "off" from Task Manager would outlast both; without it Windows takes the start as on
+    LSTATUS s = RegDeleteKeyValueW(HKEY_CURRENT_USER, setup_.approved_key.c_str(), setup_.run_value.c_str());
+    ok = ok && (s == ERROR_SUCCESS || s == ERROR_FILE_NOT_FOUND);
     // The toggle shows what the registry says, also when it refused.
-    SendMessageW(autostart_, BM_SETCHECK, autostart() ? BST_CHECKED : BST_UNCHECKED, 0);
-    InvalidateRect(autostart_, nullptr, TRUE);
+    view_.set_on(autostart_, autostart());
     return ok;
 }
 

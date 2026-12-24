@@ -305,12 +305,26 @@ bool fetch(const std::string& url, const std::string& sha256, const std::wstring
         if (!in || ferror(in)) why = "can't read " + narrow(part_path);
         if (in) fclose(in);
         if (why.empty() && sha.hex() != sha256) why = "the file is damaged (its SHA-256 doesn't match)";
-        keep = false;
+        keep = why.empty();  // whole and checked: kept if it can't be put in place, so the next fetch only renames it
     }
-    if (why.empty() && !MoveFileExW(part_path.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING))
+    if (why.empty() && !MoveFileExW(part_path.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         why = "can't rename " + narrow(part_path);
-    if (!keep) _wremove(part_path.c_str()), _wremove(record_path.c_str());
+        save_record(record_path, source, part);  // every range in
+    } else if (why.empty()) {
+        keep = false;  // in place: the record goes
+    }
+    if (!keep) discard(dest);
     return why.empty();
+}
+
+bool discard(const std::wstring& dest, std::chrono::hours unused_for) {
+    std::wstring part = dest + L".part";
+    std::error_code ec;
+    auto written = std::filesystem::last_write_time(part, ec);
+    if (!ec && unused_for.count() && std::filesystem::file_time_type::clock::now() - written < unused_for) return false;
+    bool gone = _wremove(part.c_str()) == 0;
+    _wremove((part + L".json").c_str());
+    return gone;
 }
 
 void Rate::add(double seconds, uint64_t got) {

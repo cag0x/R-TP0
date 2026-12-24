@@ -25,6 +25,17 @@ static void test_times_by_kind() {
     ASSERT_STR("", at(p, 30000 + Pill::WARNING_MS));
 }
 
+// A download starts or ends: a message about the one before goes, any other stays.
+static void test_download_news_ends() {
+    Pill p;
+    p.show({PillKind::Info, "Download cancelled", -1, true}, 0, Pill::SHORT_MS);
+    p.end_download_news();
+    ASSERT_STR("", at(p, 0));
+    p.show({PillKind::Warning, "Microphone gone"}, 0);
+    p.end_download_news();
+    ASSERT_STR("Microphone gone", at(p, 0));
+}
+
 // A short message over a download's progress doesn't end it; ending it hides the pill.
 static void test_progress_comes_back() {
     Pill p;
@@ -51,4 +62,5 @@ static void test_warning_holds_against_info() {
     ASSERT_STR("hint", at(p, 200 + Pill::WARNING_HOLD_MS));
 }
 
-RTY_TESTS(RUN_TEST(test_times_by_kind); RUN_TEST(test_progress_comes_back); RUN_TEST(test_warning_holds_against_info);)
+RTY_TESTS(RUN_TEST(test_download_news_ends); RUN_TEST(test_times_by_kind); RUN_TEST(test_progress_comes_back);
+          RUN_TEST(test_warning_holds_against_info);)

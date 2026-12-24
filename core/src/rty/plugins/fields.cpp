@@ -8,6 +8,7 @@
 #include <set>
 #include "rty/core/color.h"
 #include "rty/core/hotkey.h"
+#include "rty/core/settings.h"
 
 namespace rty::plugins {
 
@@ -70,8 +71,10 @@ bool check_page(const SettingsPage& page, std::string& why) {
     if (!page.on_change) return why = "the page has no on_change", false;
     std::set<std::string> keys;
     for (auto& f : page.fields) {
-        if (f.key.empty() || f.key.find(' ') != std::string::npos)
-            return why = "field \"" + f.label + "\" needs a key without spaces", false;
+        if (!settings::valid_key(f.key) || f.key.find(' ') != std::string::npos)
+            return why = "field \"" + f.label +
+                         "\" needs a key without spaces, = : or line breaks, not starting with [ ; #",
+                   false;
         if (!keys.insert(f.key).second) return why = "two fields have the key " + f.key, false;
         if (f.type == Field::Type::Int && f.min > f.max) return why = f.key + ": min is above max", false;
         if (f.type == Field::Type::Choice && f.choices.empty()) return why = f.key + ": no choices", false;
@@ -82,6 +85,18 @@ bool check_page(const SettingsPage& page, std::string& why) {
                                    [&](const Field& g) { return g.key == f.depends_on; });
             if (on == page.fields.end() || &*on >= &f || on->type != Field::Type::Bool)
                 return why = f.key + ": depends_on must name a Bool field above it", false;
+            // The page builds normal fields before advanced ones, each kind group by group in the order the groups
+            // first come, and Home's (primary) not at all: a field is nested only under a Bool built before it (#217).
+            auto group_at = [&](const Field& x) {
+                return std::find_if(page.fields.begin(), page.fields.end(),
+                                    [&](const Field& g) {
+                                        return !g.primary && g.advanced == x.advanced && g.group == x.group;
+                                    }) -
+                       page.fields.begin();
+            };
+            if (!f.primary && (on->primary || on->advanced > f.advanced ||
+                               (on->advanced == f.advanced && group_at(*on) > group_at(f))))
+                return why = f.key + ": depends_on must name a Bool the page shows before it", false;  // not shown
         }
         std::string out, bad;
         for (auto& c : f.type == Field::Type::Int ? f.choices : std::vector<std::string>{})

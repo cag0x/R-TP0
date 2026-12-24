@@ -62,11 +62,15 @@ FindBox::FindBox(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette&
 
     field_ = CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-find-field", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0,
                              0, 0, parent, nullptr, inst, this);
+    const wchar_t* const name = L"Find a setting";  // its hint and, for screen readers, its name
+    // A screen reader names a text box by the static just before it: one with no size, so nothing shows.
+    CreateWindowExW(0, L"STATIC", name, WS_CHILD | WS_VISIBLE | SS_NOPREFIX, 0, 0, 0, 0, field_, nullptr, inst,
+                    nullptr);
     edit_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0, 0, field_,
                             nullptr, inst, nullptr);
     SendMessageW(edit_, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
-    SendMessageW(edit_, EM_SETCUEBANNER, TRUE, (LPARAM)L"Find a setting");  // TRUE: shown while focused too
-    SetWindowTextW(field_, L"Find a setting");                              // its name for screen readers
+    set_hint(edit_, name, palette_);
+    SetWindowTextW(field_, name);
 
     list_panel_ = CreateWindowExW(0, L"rty-find-list", L"Settings found", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                   0, 0, 0, 0, parent, nullptr, inst, this);
@@ -107,7 +111,8 @@ bool FindBox::key(const MSG& msg, bool ctrl) {
     switch (msg.wParam) {
     case VK_DOWN:
     case VK_UP:
-        if (n) SendMessageW(list_, LB_SETCURSEL, msg.wParam == VK_DOWN ? (at + 1) % n : (at + n - 1) % n, 0);
+        if (n)  // from nothing chosen (right after typing): Down the first hit, Up the last (#206)
+            SendMessageW(list_, LB_SETCURSEL, msg.wParam == VK_DOWN ? (at + 1) % n : (at <= 0 ? n : at) - 1, 0);
         return true;
     case VK_RETURN:
         if (n) open(at >= 0 ? at : 0);
@@ -226,7 +231,12 @@ void FindBox::draw_hit(const DRAWITEMSTRUCT& d) const {
     DrawTextW(d.hDC, h.name.c_str(), -1, &name, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(d.hDC, fonts_.small);
     SetTextColor(d.hDC, palette_.muted);
-    DrawTextW(d.hDC, h.place.c_str(), -1, &place, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    std::wstring where = find::shorten(h.place, [&](const std::wstring& t) {
+        SIZE size{};
+        GetTextExtentPoint32W(d.hDC, t.c_str(), (int)t.size(), &size);
+        return size.cx <= place.right - place.left;
+    });
+    DrawTextW(d.hDC, where.c_str(), -1, &place, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(d.hDC, old);
 }
 

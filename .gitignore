@@ -31,6 +31,8 @@ Thumbs.db
 Zone.Identifier
 *:Zone.Identifier
 
-# Claude Code's working files: design notes, temp files, its instructions (kept local)
+# Claude Code's working files: design notes, temp files
 claude/
-CLAUDE.md
+
+# clangd's index (.clangd)
+.cache/

@@ -7,7 +7,8 @@
 
 /// @defgroup core_audio Audio
 /// @ingroup core
-/// Capture (WASAPI loopback and microphones), audio files, playback, and the CFAR speech detector.
+/// Capture (WASAPI loopback and microphones), audio files, playback, the CFAR speech detector, and the interfaces
+/// of detector and denoiser plugins with the chain that runs them.
 
 /// @defgroup core_text Text
 /// @ingroup core
@@ -22,25 +23,42 @@
 /// The log, debug traces, settings.ini, global hotkeys and model downloads.
 
 /// @defgroup plugin_api Plugin API
-/// What a plugin DLL and the app share: plugin_api.h, the engine and output interfaces. A plugin includes only
-/// rty/plugins/plugin_api.h.
+/// What a plugin DLL and the app share: plugin_api.h, and the engine and output interfaces. A plugin includes only
+/// rty/plugins/plugin_api.h; the detector and denoiser interfaces are under @ref core_audio.
 
 /// @defgroup host Plugin host and pipeline
 /// rty_host: loading plugins, their settings fields, the listening pipeline (detector -> engine -> outputs), the
 /// offline runner, and the output router.
 
+/// @defgroup graphs Graphs
+/// @ingroup host
+/// The graphs for the graph window to come (issue #22), without the window: what they keep, and how it is drawn.
+/// Nothing in the app uses them yet. From the audio thread's values to what to draw (the unit test plotter.test_store_to_shapes runs it):
+/// @snippet test_plotter.cpp store to shapes
+
 /// @defgroup app The app
-/// r-tp0.exe: the subtitle window, the debug window and its pages, IPC, crash dumps.
+/// r-tp0.exe: the settings window and its pages, the first run, the subtitle, the tray icon, the debug window,
+/// IPC and its commands, crash dumps.
 
 /// @defgroup bench Benchmark tool
 /// r-tp0-bench.exe: the pipeline without the GUI, audio files in, JSON results out.
 
 /// @defgroup plugins Plugins
-/// The plugins shipped with R-TP0.
+/// The plugins in this repository: those shipped with R-TP0, and the bench's language model.
 
 /// @defgroup plugin_whisper Whisper engine
 /// @ingroup plugins
 /// Speech in any language to English text, with whisper.cpp on the GPU (Vulkan).
+
+/// @defgroup plugin_silero Voice detector
+/// @ingroup plugins
+/// Which audio is speech, with the Silero VAD model on whisper.cpp; live listening uses it while "Find speech by"
+/// says so.
+
+/// @defgroup plugin_llama Language model (bench only)
+/// @ingroup plugins
+/// rty-llama.dll: text in, text out with llama.cpp on the GPU, for r-tp0-bench's second step. Not a plugin yet and
+/// not shipped.
 
 /// @defgroup plugin_vrchat_osc VRChat chatbox
 /// @ingroup plugins

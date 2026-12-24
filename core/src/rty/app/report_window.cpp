@@ -179,7 +179,7 @@ bool ReportWindow::translate(MSG& msg) {
         close();
         return true;
     }
-    return IsDialogMessageW(wnd_, &msg) != FALSE;
+    return enter_presses(msg) || IsDialogMessageW(wnd_, &msg);
 }
 
 void ReportWindow::set_what(const std::wstring& text) {

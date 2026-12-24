@@ -18,12 +18,22 @@ namespace rty::plugins {
 /// @addtogroup host
 /// @{
 
+/// Why a plugin was rejected, for the app's own words about it.
+enum class LoadError {
+    None,          ///< it wasn't
+    NotAPlugin,    ///< a DLL, but no R-TP0 plugin
+    OtherVersion,  ///< built for another plugin ABI or with another compiler
+    Twice,         ///< a plugin of its name is loaded already
+    Other,         ///< anything else, such as a file that can't be loaded
+};
+
 /// A plugin DLL found by Loader::load_dir: loaded and checked, or rejected and why.
 struct Plugin {
-    std::wstring path;           ///< the DLL
-    std::string name;            ///< from its Info, or the file name if it was rejected
-    const Info* info = nullptr;  ///< nullptr: rejected
-    std::string error;           ///< why it was rejected
+    std::wstring path;                   ///< the DLL
+    std::string name;                    ///< from its Info, or the file name if it was rejected
+    const Info* info = nullptr;          ///< nullptr: rejected
+    std::string error;                   ///< why it was rejected, in technical words
+    LoadError reason = LoadError::None;  ///< the same, for the app's own words
     /// The loaded DLL; nullptr when rejected.
     HMODULE dll = nullptr;
 };
@@ -95,6 +105,14 @@ struct Instance {
     std::unique_ptr<PluginHost> host;                              ///< the object's host; outlives the object
     std::unique_ptr<T, void (*)(void*)> object{nullptr, nullptr};  ///< the object, or nullptr if not made
 };
+
+/// Whether a plugin's name can be used. It goes into folder names, IPC commands and the settings pages' lookups, so:
+/// 1 to 40 lowercase letters, digits and `-`, starting with a letter, and not one of the app's own pages (`input`,
+/// `listening`, `shortcuts`), which are found by the same names (#246).
+/// @param name The name from the plugin's Info; may be null.
+/// @param why Says what's wrong with it, when it can't be used.
+/// @return True if it can.
+bool valid_name(const char* name, std::string& why);
 
 /// Loads every plugin DLL it's pointed at and keeps the ones that pass the checks.
 /// Rejected plugins are listed with the reason and unloaded; the app never calls into them.

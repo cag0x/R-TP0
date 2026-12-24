@@ -23,6 +23,7 @@ struct PillMessage {
     PillKind kind = PillKind::Info;  ///< its kind
     std::string text;                ///< what it says, UTF-8
     float progress = -1;             ///< Progress: how far, 0..1, for the bar; -1: no bar
+    bool download = false;           ///< Info, Warning: about a download, outdated once one starts or ends
 };
 
 /// The pill's messages: a lasting one (Progress) and a short one shown over it. When the short one ends the lasting
@@ -42,6 +43,10 @@ public:
     bool show(const PillMessage& m, int64_t now_ms, int ms = 0);
     /// Ends the lasting message (the download finished or stopped).
     void end_progress() { lasting_.reset(); }
+    /// Ends the short message if it's about a download: one starts or ended, so "Download cancelled" is no longer true.
+    void end_download_news() {
+        if (short_ && short_->download) short_.reset();
+    }
     /// Ends every message (IPC `pill clear`, for tests).
     void clear() {
         lasting_.reset();

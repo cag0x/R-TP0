@@ -17,7 +17,10 @@ enum ResultFlags : uint32_t {
     RESULT_FINAL = 1u << 1,          ///< text is settled: commit it
     RESULT_CLEAR = 1u << 2,          ///< clear the subtitle (e.g. long silence)
     RESULT_NEW_PARAGRAPH = 1u << 3,  ///< start a new paragraph (uses the paragraph spacing setting)
-    // bits 4-15: reserved for the core
+    RESULT_UNSURE = 0xffu << 4,      ///< how unsure provisional words are: see unsure() and set_unsure()
+    // bits 12-15: the core's; 14 and 15 reserved
+    RESULT_RESTART = 1u << 12,  ///< with RESULT_CLEAR: the stream starts over, times count from 0 again (#226)
+    RESULT_LATE = 1u << 13,     ///< said before listening stopped, settled after it: for records, not for the screen
     // bits 16-31: engine-specific, ignored by the core, logged
 };
 
@@ -32,6 +35,28 @@ struct Result {
     std::string data;       ///< reserved: free-form engine data, logged, never shown
 };
 
+/// The texts of one call's results, joined with spaces.
+/// @param results The results.
+/// @return Their texts, in order.
+inline std::string join_text(const std::vector<Result>& results) {
+    std::string text;
+    for (auto& r : results) text += (text.empty() ? "" : " ") + r.text;
+    return text;
+}
+
+/// How likely the provisional words of a result still change (issue #16). The core fills it in for the RESULT_PARTIAL
+/// it makes of a growing clip: how much the text changed since the clip's previous update (text::Gluer::unsure()). It
+/// isn't how sure the engine is: that is Result::confidence, which doesn't tell what will change. The link is moderate.
+/// @param r The result.
+/// @return 0 if not known, else 1 (sure) to 255 (unsure).
+inline int unsure(const Result& r) { return (int)((r.flags & RESULT_UNSURE) >> 4); }
+/// Writes what unsure() reads; the other flags stay.
+/// @param r The result.
+/// @param value 0 if not known, else 1 (sure) to 255 (unsure); anything outside is brought within.
+inline void set_unsure(Result& r, int value) {
+    r.flags = (r.flags & ~(uint32_t)RESULT_UNSURE) | (uint32_t)(value < 0 ? 0 : value > 255 ? 255 : value) << 4;
+}
+
 /// One entry of an engine plugin's model catalog. Plain strings so a plugin can keep its catalog in a static table.
 struct ModelInfo {
     const char* name;         ///< what the app shows, e.g. "base-q5_1"
@@ -45,15 +70,6 @@ struct ModelInfo {
     const char* description = nullptr;  ///< the line under the title ("Good for most games and videos")
     bool recommended = false;           ///< the one to pick when unsure; one per catalog
 };
-
-/// The texts of one call's results, joined with spaces.
-/// @param results The results.
-/// @return Their texts, in order.
-inline std::string join_text(const std::vector<Result>& results) {
-    std::string text;
-    for (auto& r : results) text += (text.empty() ? "" : " ") + r.text;
-    return text;
-}
 
 /// An engine plugin's object: turns speech into text.
 class Engine {

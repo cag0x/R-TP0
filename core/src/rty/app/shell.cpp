@@ -3,6 +3,7 @@
 /// @ingroup app
 #include "rty/app/shell.h"
 #include <algorithm>
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <oleacc.h>
 #include <cstdlib>
@@ -130,9 +131,27 @@ Fonts::~Fonts() {
     DeleteObject(heading);
 }
 
+/// Menus (the tray's) in the app's theme. Windows has no public way: uxtheme's SetPreferredAppMode (ordinal 135,
+/// Windows 10 1903 and later) and FlushMenuThemes (136) are what other Win32 apps use. Where they're missing, menus
+/// stay light.
+/// @param dark The theme in use is dark.
+static void style_menus(bool dark) {
+    using SetMode = int(WINAPI*)(int);  // 2: always dark, 3: always light
+    using Flush = void(WINAPI*)();
+    static HMODULE ux = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    static auto set_mode = ux ? (SetMode)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(135)) : nullptr;
+    static auto flush = ux ? (Flush)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(136)) : nullptr;
+    // shortcut: on Windows 10 1809, 135 is AllowDarkModeForApp(BOOL), so menus follow Windows' mode, not the app's;
+    // 1809 is out of support, check the build number if anyone still runs it.
+    if (!set_mode || !flush) return;
+    set_mode(dark ? 2 : 3);
+    flush();
+}
+
 void style_frame(HWND wnd, const Palette& p) {
     BOOL dark = p.dark;
     DwmSetWindowAttribute(wnd, DWMWA_DARK_MODE, &dark, sizeof dark);
+    style_menus(p.dark);
     // Both fail harmlessly before Windows 11: the frame stays flat.
     s_mica = !s_win10 && SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_CORNERS, &CORNERS_ROUND, sizeof CORNERS_ROUND)) &&
              SUCCEEDED(DwmSetWindowAttribute(wnd, DWMWA_BACKDROP, &BACKDROP_MICA, sizeof BACKDROP_MICA));
@@ -204,6 +223,54 @@ void draw_window(HWND wnd, HDC mem, const std::function<void(HDC)>& paint, HDC s
         });
         SetViewportOrgEx(mem, 0, 0, nullptr);
     }
+}
+
+/// A text box with a hint (set_hint()): paints it while it's empty.
+/// @wndproc
+/// @param id The subclass's id.
+/// @param ref The Palette.
+static LRESULT CALLBACK hint_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+    auto empty = [&] { return DefSubclassProc(hwnd, WM_GETTEXTLENGTH, 0, 0) == 0; };
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, hint_proc, id);
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    const bool was_empty = empty();
+    if (was_empty && msg == WM_ERASEBKGND) return 1;
+    if (was_empty && msg == WM_PAINT) {
+        commit_control(hwnd);
+        return 0;
+    }
+    if (was_empty && msg == WM_PRINTCLIENT) {
+        const Palette& p = *(const Palette*)ref;
+        HDC dc = (HDC)wp;
+        wchar_t hint[128] = L"";
+        DefSubclassProc(hwnd, EM_GETCUEBANNER, (WPARAM)hint, (LPARAM)std::size(hint));
+        RECT all, text;
+        GetClientRect(hwnd, &all);
+        DefSubclassProc(hwnd, EM_GETRECT, 0, (LPARAM)&text);  // where the typed text goes
+        HBRUSH field = CreateSolidBrush(p.field);
+        FillRect(dc, &all, field);
+        DeleteObject(field);
+        HGDIOBJ old = SelectObject(dc, (HFONT)DefSubclassProc(hwnd, WM_GETFONT, 0, 0));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, p.muted);
+        DrawTextW(dc, hint, -1, &text, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, old);
+        return 0;
+    }
+    LRESULT out = DefSubclassProc(hwnd, msg, wp, lp);
+    // The text box draws some changes straight to the screen, with Windows' hint or (after a click) none: ours goes
+    // over it.
+    if (empty() != was_empty || (was_empty && (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_LBUTTONDOWN ||
+                                               msg == WM_LBUTTONDBLCLK || msg == WM_LBUTTONUP)))
+        InvalidateRect(hwnd, nullptr, TRUE);
+    return out;
+}
+
+void set_hint(HWND edit, const std::wstring& hint, const Palette& palette) {
+    SendMessageW(edit, EM_SETCUEBANNER, TRUE, (LPARAM)hint.c_str());  // TRUE: shown while focused too
+    SetWindowSubclass(edit, hint_proc, 0, (DWORD_PTR)&palette);
 }
 
 void commit_window(HWND wnd, const std::function<void(HDC)>& paint, const std::vector<HWND>& keep) {
@@ -305,7 +372,7 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
     DrawTextW(dc, name, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old);
     // 2 px ring, only while the window shows focus cues (after keyboard use)
-    if ((d.itemState & ODS_FOCUS) && !(SendMessageW(d.hwndItem, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+    if ((d.itemState & ODS_FOCUS) && focus_cues(d.hwndItem)) {
         HPEN pen = CreatePen(PS_INSIDEFRAME, px(2), p.focus);
         HGDIOBJ old_p = SelectObject(dc, pen), old_b = SelectObject(dc, GetStockObject(NULL_BRUSH));
         RoundRect(dc, rc.left + px(2), rc.top, rc.right - px(2), rc.bottom, px(10),
@@ -314,6 +381,18 @@ void draw_nav_item(const DRAWITEMSTRUCT& d, const Palette& p, const Fonts& fonts
         SelectObject(dc, old_b);
         DeleteObject(pen);
     }
+}
+
+bool enter_presses(const MSG& msg) {
+    if (msg.message != WM_KEYDOWN || msg.wParam != VK_RETURN) return false;
+    wchar_t cls[16] = L"";
+    GetClassNameW(msg.hwnd, cls, 16);
+    const LONG_PTR type = GetWindowLongPtrW(msg.hwnd, GWL_STYLE) & BS_TYPEMASK;
+    if (lstrcmpiW(cls, L"BUTTON") != 0 || (type != BS_PUSHBUTTON && type != BS_DEFPUSHBUTTON && type != BS_OWNERDRAW))
+        return false;               // a check box or a radio button: Enter isn't theirs
+    if (!(msg.lParam & (1 << 30)))  // not a repeat
+        SendMessageW(GetParent(msg.hwnd), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(msg.hwnd), BN_CLICKED), (LPARAM)msg.hwnd);
+    return true;
 }
 
 bool copy_to_clipboard(HWND owner, const std::wstring& text) {

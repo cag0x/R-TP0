@@ -1,6 +1,6 @@
 #pragma once
 /// @file
-/// Screenshots of windows and images, as PNG files, for tests over IPC.
+/// Screenshots of windows and images, as PNG files, for tests over IPC. GDI+ must be running: the app starts it.
 #include <windows.h>
 #include <string>
 

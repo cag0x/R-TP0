@@ -2,12 +2,16 @@
 /// Implementation of transcript.h.
 /// @ingroup plugin_transcriber
 #include "transcript.h"
+#include <windows.h>
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <filesystem>
 #include <inja/inja.hpp>
 #include <nlohmann/json.hpp>
+#include <set>
 #include "miniz.h"
+#include "rty/core/utf8.h"
 
 namespace rty::transcriber {
 
@@ -23,22 +27,211 @@ static std::string one_line(std::string s) {
 
 void Transcript::start(int64_t now_ms) {
     start_ = now_ms;
-    last_stream_ms_ = -1;
+    last_stream_ms_ = last_end_ms_ = -1;
     cues_.clear();
 }
 
 bool Transcript::on_result(const models::Result& r, int64_t now_ms) {
+    if (r.flags & models::RESULT_RESTART) last_stream_ms_ = last_end_ms_ = -1;  // the next one is placed by the clock
     if (!(r.flags & models::RESULT_FINAL)) return false;
-    std::string line = one_line(r.text);
+    std::string line = one_line(narrow(widen(r.text)));  // valid UTF-8: whisper.cpp may cut a letter in two
     if (line.empty()) return false;
-    if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_)  // the first, or listening restarted: by the clock
-        offset_ = std::max<int64_t>(now_ms - start_ - (r.end_ms - r.start_ms), 0) - r.start_ms;
+    // The first, or the stream started over (listening restarted, #226): placed by the clock. RESULT_RESTART says so;
+    // without it (IPC `result`, an older app), each clip of a stream starts no earlier and ends later than the one
+    // before, and IPC `result` has no times, so only the start rule applies.
+    const bool timed = r.end_ms > r.start_ms;
+    if (last_stream_ms_ < 0 || r.start_ms < last_stream_ms_ || (timed && r.end_ms <= last_end_ms_))
+        offset_ = now_ms - start_ - r.end_ms;
     last_stream_ms_ = r.start_ms;
+    last_end_ms_ = r.end_ms;
     Cue c{r.start_ms + offset_, r.end_ms + offset_, line, r.language, r.confidence};
-    if (!cues_.empty()) c.start_ms = std::max(c.start_ms, cues_.back().end_ms);  // clips overlap: no cue does
+    // Clips overlap, cues don't; and a clip already going when recording started counts from 0.
+    c.start_ms = std::max<int64_t>(c.start_ms, cues_.empty() ? 0 : cues_.back().end_ms);
     c.end_ms = std::max(c.end_ms, c.start_ms);
     cues_.push_back(c);
     return true;
+}
+
+/// @name Windows' own ICU (icu.dll), which knows where sentences end and lines may break in every language.
+/// MinGW has no header for it, and Windows 10 before 1903 no such file: loaded when first used.
+/// @{
+struct UBreakIterator;  ///< a walk through a text's breaks
+/// Which breaks (UBreakIteratorType).
+enum BreakType {
+    BREAK_LINE = 2,      ///< where a line may break
+    BREAK_SENTENCE = 3,  ///< where a sentence ends
+};
+/// The three functions used of it; null without icu.dll.
+struct Icu {
+    HMODULE dll = LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);  ///< null if there is none
+    /// Starts a walk (ubrk_open).
+    UBreakIterator* (*open)(int type, const char* locale, const wchar_t* text, int32_t size, int* error) = nullptr;
+    int32_t (*next)(UBreakIterator*) = nullptr;  ///< the next break, -1 after the last (ubrk_next)
+    void (*close)(UBreakIterator*) = nullptr;    ///< ends the walk (ubrk_close)
+    /// Loads them.
+    Icu() {
+        if (!dll) return;
+        open = (decltype(open))(void*)GetProcAddress(dll, "ubrk_open");
+        next = (decltype(next))(void*)GetProcAddress(dll, "ubrk_next");
+        close = (decltype(close))(void*)GetProcAddress(dll, "ubrk_close");
+    }
+};
+/// @}
+
+/// A text's breaks as ICU sees them.
+/// @param s The text.
+/// @param type Which breaks.
+/// @return Their places, the text's end last; empty if ICU is missing.
+static std::vector<size_t> breaks(const std::wstring& s, BreakType type) {
+    static const Icu icu;
+    std::vector<size_t> out;
+    if (!icu.open || !icu.next || !icu.close) return out;
+    int error = 0;
+    UBreakIterator* it = icu.open(type, "", s.data(), (int32_t)s.size(), &error);
+    if (!it) return out;
+    for (int32_t at; (at = icu.next(it)) != -1;) out.push_back(at);
+    icu.close(it);
+    return out;
+}
+
+/// If c is in set.
+/// @param c The character.
+/// @param set The characters.
+/// @return True if it is.
+static bool in(wchar_t c, const wchar_t* set) { return c && wcschr(set, c); }
+
+/// If a sentence can't end where ICU ended one: after an abbreviation, an initial or a German date's day ("3. Mai"), or
+/// before a small letter ("Go!" he said). In doubt it goes on: a line that is too long is cut anyway.
+/// @param s The text.
+/// @param at The place, after the spaces.
+/// @return True if the sentence goes on.
+static bool goes_on(const std::wstring& s, size_t at) {
+    if (at < s.size() && IsCharLowerW(s[at])) return true;
+    size_t end = at;
+    while (end && s[end - 1] == L' ') --end;
+    if (!end || s[end - 1] != L'.') return false;
+    size_t from = --end;
+    while (from && !in(s[from - 1], L" (\"'“‘«¿¡-")) --from;
+    std::wstring word = s.substr(from, end - from);
+    if (word.empty() || word.back() == L'.') return false;  // "..."
+    if (word.find_first_not_of(L"0123456789.,") == std::wstring::npos)
+        return word.size() <= 2;                                                 // not after 3.5 or 1990
+    if (word.size() == 1 || word.find(L'.') != std::wstring::npos) return true;  // J. or U.S.
+    static const std::set<std::wstring> ABBREVIATIONS = {
+        L"Mr",  L"Mrs", L"Ms",  L"Dr",  L"Prof", L"St",   L"Jr",  L"Sr",  L"vs", L"Mt", L"Gen", L"Col", L"Capt", L"Lt",
+        L"Sgt", L"Rev", L"Gov", L"Sen", L"Mme",  L"Mlle", L"Sra", L"Dra", L"Hr", L"Fr", L"Nr",  L"bzw", L"ca"};
+    return ABBREVIATIONS.count(word) > 0;
+}
+
+/// Reading rules for subtitles, as the big streaming services have them: two lines of 42 letters, or of 16 or 17
+/// Chinese, Japanese or Korean characters, shown for 5/6 of a second or longer.
+static const int NARROW = 2, WIDE = 5;  ///< a letter's and a wide character's width; also their share of the time
+static const int MAX_WIDTH = 2 * 42 * NARROW;  ///< of a line of the file
+static const int64_t MIN_MS = 833;             ///< a line's shortest time
+
+/// How wide a piece of text is, without the spaces at its end.
+/// @param s The text.
+/// @param from The piece's start.
+/// @param to Its end.
+/// @return Its width, a letter being NARROW.
+static int width(const std::wstring& s, size_t from, size_t to) {
+    while (to > from && s[to - 1] == L' ') --to;
+    int w = 0;
+    for (size_t i = from; i < to; ++i) {
+        wchar_t c = s[i];
+        bool wide = (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) ||
+                    (c >= 0xFF01 && c <= 0xFF60);
+        w += wide ? WIDE : NARROW;
+    }
+    return w;
+}
+
+/// Cuts a sentence that is too long into lines of about the same width, best after a comma, else at a space, else where
+/// the language breaks a line (Chinese, Japanese and Thai have no spaces).
+/// @param s The text.
+/// @param from The sentence's start.
+/// @param to Its end.
+/// @param places Where s may break a line.
+/// @param ends Gets the end of each line.
+static void cut(const std::wstring& s, size_t from, size_t to, const std::vector<size_t>& places,
+                std::vector<size_t>& ends) {
+    for (int w; (w = width(s, from, to)) > MAX_WIDTH;) {
+        int goal = w / ((w + MAX_WIDTH - 1) / MAX_WIDTH), best_cost = INT_MAX;
+        size_t best = 0;
+        for (size_t at : places) {
+            if (at <= from) continue;
+            if (at >= to) break;
+            int here = width(s, from, at);
+            if (here > MAX_WIDTH && best) break;  // a single word may be longer: it stays whole
+            bool space = s[at - 1] == L' ';
+            bool comma = in(s[at - (space && at > 1 ? 2 : 1)], L",;:،؛、，；：");
+            int cost = std::abs(here - goal) + (comma ? 0 : space ? goal / 3 : goal);
+            if (cost < best_cost) best_cost = cost, best = at;
+        }
+        if (!best) break;
+        ends.push_back(best);
+        from = best;
+    }
+    ends.push_back(to);
+}
+
+std::vector<Cue> split_sentences(const std::vector<Cue>& cues) {
+    std::vector<Cue> out;
+    for (auto& c : cues) {
+        std::wstring s = widen(c.text);
+        std::vector<size_t> places = breaks(s, BREAK_LINE), ends;
+        size_t from = 0;
+        for (size_t at : breaks(s, BREAK_SENTENCE)) {
+            while (at < s.size() && at > from + 1 && in(s[at - 1], L"「『（【《")) --at;  // it opens the next one
+            if (at < s.size() && goes_on(s, at)) continue;
+            cut(s, from, at, places, ends);
+            from = at;
+        }
+        int64_t total = 0, before = 0, ms = c.end_ms - c.start_ms;
+        std::vector<std::pair<size_t, size_t>> lines;
+        from = 0;
+        for (size_t end : ends) {
+            auto brief = [&](size_t a, size_t b) { return width(s, a, b) * ms < MIN_MS * width(s, 0, s.size()); };
+            if (!lines.empty() && width(s, lines.back().first, end) <= MAX_WIDTH &&
+                (brief(from, end) || brief(lines.back().first, from)))
+                lines.back().second = end;
+            else
+                lines.push_back({from, end});
+            from = end;
+        }
+        if (lines.size() < 2) {
+            out.push_back(c);
+            continue;
+        }
+        for (auto [a, b] : lines) total += width(s, a, b);
+        for (auto [a, b] : lines) {
+            Cue line = c;
+            line.text = one_line(narrow(s.substr(a, b - a)));
+            line.start_ms = c.start_ms + ms * before / total;
+            before += width(s, a, b);
+            line.end_ms = c.start_ms + ms * before / total;
+            out.push_back(line);
+        }
+    }
+    return out;
+}
+
+std::string Transcript::cut(int64_t now_ms) {
+    const int64_t at = now_ms - start_;
+    if (cues_.empty() || cues_.back().end_ms <= at) return "";
+    Cue& c = cues_.back();
+    size_t keep = 0;
+    int64_t end = 0;
+    for (auto& line : split_sentences({c})) {
+        if (line.start_ms >= at) break;
+        keep = c.text.find(line.text, keep) + line.text.size();
+        end = line.end_ms;
+    }
+    std::string rest = one_line(c.text.substr(keep));
+    c.text.resize(keep);
+    c.end_ms = end;
+    if (!keep) cues_.pop_back();
+    return rest;
 }
 
 std::string timestamp(int64_t ms, char decimal) {
@@ -59,8 +252,8 @@ std::string srt(const std::vector<Cue>& cues) {
 std::string vtt(const std::vector<Cue>& cues) {
     std::string out = "WEBVTT\n\n";
     for (auto& c : cues) {
-        std::string t = c.text;
-        for (size_t at; (at = t.find("-->")) != std::string::npos;) t.replace(at, 3, "->");  // ends a cue's timing
+        std::string t;  // < starts a tag and & a reference (#227); > escaped, "-->" can't end the cue's timing
+        for (char ch : c.text) t += ch == '&' ? "&amp;" : ch == '<' ? "&lt;" : ch == '>' ? "&gt;" : std::string(1, ch);
         out += timestamp(c.start_ms, '.') + " --> " + timestamp(c.end_ms, '.') + "\n" + t + "\n\n";
     }
     return out;
@@ -207,7 +400,10 @@ std::string template_extension(const std::string& path) {
     for (const char* engine : {".inja", ".jinja", ".j2"})
         if (p.extension() == engine) p = p.stem();
     std::string ext = p.extension().u8string();
-    return ext.empty() ? ".txt" : ext;
+    if (ext.empty()) ext = ".txt";
+    for (const char* taken : FILE_EXTENSIONS)
+        if (ext == taken) return ".template" + ext;
+    return ext;
 }
 
 }  // namespace rty::transcriber

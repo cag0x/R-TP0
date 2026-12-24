@@ -53,14 +53,20 @@ jobs:
         run: ctest --test-dir build -L build --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: tests  # every test group: the core's, each plugin's, the cross-module ones
+          name: tests  # every test group, and the app with its plugins in the build's layout, as app_test.h finds them
           path: |
+            build/r-tp0.exe
+            build/r-tp0-bench.exe
+            build/plugins/*.dll
+            build/test-plugins/*.dll
+            build/example-plugins/*.dll
             build/tests/*.exe
             build/tests/ci-tests.txt
+            build/tests/ci-app-tests.txt
             build/plugins/*/tests/*.exe
             build/plugins/*/tests/ci-tests.txt
             build/cross-tests/*.exe
-            build/cross-tests/ci-tests.txt
+            build/cross-tests/ci-app-tests.txt
       - uses: actions/upload-artifact@v7
         with:
           name: release
@@ -79,12 +85,35 @@ jobs:
         with:
           name: tests
           path: tests
-      - name: The core's, each plugin's, then the cross-module tests (as in CI)
+      - name: The core's and each plugin's tests (as in CI)
         shell: bash
         run: |
           fail=0
-          for dir in tests/tests tests/plugins/*/tests tests/cross-tests; do tools/run_tests.sh "$dir" || fail=1; done
+          for dir in tests/tests tests/plugins/*/tests; do tools/run_tests.sh "$dir" || fail=1; done
           exit $fail
+      - name: The app tests, the core's and the cross-module ones (as in CI)
+        if: ${{ !cancelled() }}  # also after failed headless tests: in CI they are jobs of their own, and both report
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          fail=0
+          for dir in tests/tests tests/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
+          exit $fail
+      # upload-artifact takes files under one folder only, and the log is on C: while the build is on D:
+      - name: The app's log beside the screenshots
+        if: failure()
+        shell: bash
+        run: cp ~/AppData/Local/R-TP0/run.log tests/tmp/ || true
+      # No comments in the list: they'd be part of a path. hang-*: the log and the threads of an app that didn't answer
+      - name: The app's log and the tests' screenshots, when a test failed or the app hung
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-tests-output
+          path: |
+            tests/tmp/run.log
+            tests/tmp/*.png
+            tests/tmp/hang-*
 
   release:
     needs: [version, build, tests]
@@ -97,9 +126,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "release/v${{ needs.version.outputs.version }}" --repo "$GITHUB_REPOSITORY" --draft \
-            --target "$GITHUB_SHA" \
-            --title "R-TP0 ${{ needs.version.outputs.version }}" --generate-notes \
+          tag="release/v${{ needs.version.outputs.version }}"
+          # GitHub's notes, sorted by .github/release.yml, in users' words: "* app, core::tests: Home says ... by @x in
+          # https://.../pull/304" becomes "* Home says ... (#304)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+            --jq .body | sed -E \
+              -e 's/^\* [a-z][a-z0-9_-]*(::[a-z0-9_-]+)*(, [a-z][a-z0-9_-]*(::[a-z0-9_-]+)*)*: /* /' \
+              -e 's| by @[^ ]+ in https://github\.com/[^ ]+/pull/([0-9]+)$| (#\1)|' >notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "R-TP0 ${{ needs.version.outputs.version }}" --notes-file notes.md \
             r-tp0-*.zip r-tp0-*-setup.exe
 
   close-issues:  # the issues fixed in dev (issues.yml labelled them) ship in this release

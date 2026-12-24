@@ -13,6 +13,7 @@
 #include "rty/app/controls.h"
 #include "rty/app/shell.h"
 #include "rty/core/audio_capture.h"
+#include "rty/core/capture_worker.h"
 #include "rty/core/gpu.h"
 
 namespace rty::app {
@@ -50,6 +51,27 @@ struct FirstRunModel {
     bool recommended = false;     ///< the engine's pick when unsure
 };
 
+/// The model download: the one running, or how the last one ended.
+struct Download {
+    /// How far it is.
+    enum class Phase {
+        Idle,       ///< none since the app's start
+        Running,    ///< under way
+        Done,       ///< in, and verified
+        Cancelled,  ///< stopped by the user
+        Failed,     ///< ended with an error
+    };
+    Phase phase = Phase::Idle;    ///< how far it is
+    std::string model;            ///< its catalog name
+    uint64_t got = 0;             ///< bytes so far
+    uint64_t total = 0;           ///< its size; 0: not known, or it's only starting
+    double bytes_per_second = 0;  ///< its rate; 0: not measured yet
+    std::string error;            ///< Failed: what went wrong, in English; IPC answers it too
+    /// Whether it runs.
+    /// @return True if so.
+    bool running() const { return phase == Phase::Running; }
+};
+
 /// What the first run asks the app and tells it. The app fills these in; the window keeps no settings itself.
 struct FirstRunHooks {
     std::function<std::wstring()> summary;                 ///< Try it's line: "Sound on this PC · ... · Balanced model"
@@ -65,9 +87,7 @@ struct FirstRunHooks {
     std::function<std::string()> model;                    ///< the Model choice now (a FirstRunModel id)
     std::function<void(const std::string& id)> set_model;  ///< sets it, as the Input page does
     std::function<bool(const std::string& id)> download;   ///< sets it and starts its download; false if one runs
-    /// The download: "idle", "downloading <name>: 42% of 181 MB, ...", "done ...", "cancelled" or "err ..." (IPC
-    /// `fetch`).
-    std::function<std::string()> download_state;
+    std::function<Download()> download_state;              ///< the download now
     std::function<void()> cancel_download;  ///< Cancel: stops it (closing the window doesn't)  ///< the name of
                                             ///< Windows' default output now; "" if unknown
     /// Welcome's picture: the subtitle as it will look, over a scene (the Subtitles page's preview); the caller
@@ -117,6 +137,8 @@ public:
     void set_palette(const Palette& palette);
     /// Updates Try it's Start or Stop after listening started or stopped.
     void listening_changed();
+    /// Closes the Sound step's devices, for quitting: they close on threads of their own (CaptureWorker::all_idle()).
+    void stop_meters();
     /// Gives the window its keyboard messages (Tab, Enter, Esc); call from the message loop.
     /// @param msg The message.
     /// @return True if it took it.
@@ -227,19 +249,20 @@ private:
     int picked_ = -1;          ///< the card picked, or -1
     /// A source's level, measured on its capture's thread and drawn on ours.
     struct Meter {
-        FirstRunSource source;                    ///< what it meters
-        std::unique_ptr<audio::Capture> capture;  ///< running while the step shows (a microphone once picked)
-        std::atomic<float> peak{0};               ///< the loudest sample since the last draw
-        float shown = 0;                          ///< the bar, 0..1, falling slowly
-        HWND bar = nullptr;                       ///< the drawn side of its card
-        Page::RowId row = -1;                     ///< its card
+        FirstRunSource source;                          ///< what it meters
+        std::unique_ptr<audio::CaptureWorker> capture;  ///< records while the step shows (a microphone once picked)
+        std::atomic<float> peak{0};                     ///< the loudest sample since the last draw
+        bool failed = false;                            ///< its microphone can't be opened (as last shown)
+        float shown = 0;                                ///< the bar, 0..1, falling slowly
+        HWND bar = nullptr;                             ///< the drawn side of its card
+        Page::RowId row = -1;                           ///< its card
     };
     std::vector<std::unique_ptr<Meter>> meters_;              ///< the Sound step's, one per card
     std::vector<std::pair<FirstRunChoice, HWND>> dropdowns_;  ///< the Languages step's, with their controls
     std::vector<FirstRunModel> models_;                       ///< the Model step's cards
     std::string setup_pick_;         ///< the setup card picked ("other": Something else), kept across steps
     std::string model_pick_;         ///< the model card picked, kept while the step is rebuilt
-    std::string download_seen_;      ///< the download state the step shows
+    Download download_seen_;         ///< the download state the step shows
     Page::RowId download_row_ = -1;  ///< the download's row, or -1
     HWND download_bar_ = nullptr;    ///< its progress bar
     float download_done_ = 0;        ///< its fraction, 0..1

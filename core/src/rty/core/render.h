@@ -13,14 +13,20 @@ namespace rty::render {
 /// @addtogroup core_render
 /// @{
 
+/// Style::linger_ms below this: the time follows reading speed, -linger_ms words a minute (issue #278).
+constexpr int LINGER_READING = -100;
+constexpr int SENTENCES_FIT = 0;  ///< Style::sentences: as many as fit in the height draw() gets
+
 /// How the subtitle looks; the Settings page's [style].
 struct Style {
-    std::wstring font = L"Segoe UI";              ///< the font family
-    int font_size = 28;                           ///< points
-    int line_spacing = 100;                       ///< percent of the font's line height
-    int paragraph_spacing = 12;                   ///< extra pixels between paragraphs
-    int sentences = 2;                            ///< newest whole sentences kept on screen
-    int linger_ms = 3000;                         ///< with no new text, the oldest sentence goes after this; 0: never
+    std::wstring font = L"Segoe UI";  ///< the font family
+    int font_size = 28;               ///< points
+    int line_spacing = 100;           ///< percent of the font's line height
+    int paragraph_spacing = 12;       ///< extra pixels between paragraphs
+    int sentences = SENTENCES_FIT;    ///< newest whole sentences kept on screen, or SENTENCES_FIT
+    int linger_ms = -225;      ///< with no new text, the oldest sentence goes after this; 0: never; or LINGER_READING
+    int unsure_middle = 50;    ///< reading speed: certainty in % where the extra time for unsure words turns
+    int unsure_steepness = 8;  ///< reading speed: how suddenly it turns there; 0: a straight line
     color::Rgba text_color{255, 255, 255, 255};   ///< the text's color
     color::Rgba background_color{0, 0, 0, 200};   ///< the box's color, behind the text
     bool text_border = false;                     ///< an outline around the letters
@@ -44,8 +50,10 @@ inline const IntField INT_FIELDS[] = {
     {"font_size", &Style::font_size, 8, 144},
     {"line_spacing", &Style::line_spacing, 50, 300},
     {"paragraph_spacing", &Style::paragraph_spacing, 0, 200},
-    {"sentences", &Style::sentences, 1, 10},
-    {"linger_ms", &Style::linger_ms, 0, 60000},
+    {"sentences", &Style::sentences, SENTENCES_FIT, 10},
+    {"linger_ms", &Style::linger_ms, -300, 60000},  // -300 to -101: reading speed; -100 to -1 aren't used
+    {"unsure_middle", &Style::unsure_middle, 10, 90},
+    {"unsure_steepness", &Style::unsure_steepness, 0, 20},
     {"text_border_width", &Style::text_border_width, 1, 10},  // PADDING leaves room for 10
     {"background_border_width", &Style::background_border_width, 1, 10},
 };
@@ -95,12 +103,25 @@ struct Image {
     int box_right = 0;         ///< draw(): the box's right edge; the close button sits at its corner
 };
 
+/// The color of provisional words (issue #16): the text's color, mixed toward what is behind the letters (the outline,
+/// or else the box). Not see-through, so a bright game behind the subtitle can't wash them out. Mixed less, or not
+/// at all, where they would be hard to read over a bright or a dark picture (a see-through box). The less sure the
+/// words (issue #296), the further toward the faintest that still reads at 4.5:1, in 4 steps so it can't shimmer.
+/// @param style The subtitle's style.
+/// @param fade 0: sure, the usual shade; 1: not sure at all, the faintest.
+/// @return The color, with the text color's alpha.
+color::Rgba provisional_color(const Style& style, double fade = 0);
+
 /// Draws the subtitle box at this width; its height fits the text. GDI+ must be started.
 /// @param text The text; line breaks start paragraphs.
 /// @param width The box's width in pixels.
 /// @param style How it looks.
+/// @param settled How many of its characters can't change any more; the words after them get provisional_color().
+/// @param max_height The most pixels the box may take: the oldest lines go first; 0: no limit. One line always shows.
+/// @param fade provisional_color()'s.
 /// @return The box; an empty Image if the bitmap can't be made.
-Image draw(const std::wstring& text, int width, const Style& style);
+Image draw(const std::wstring& text, int width, const Style& style, size_t settled = std::wstring::npos,
+           int max_height = 0, double fade = 0);
 
 /// The subtitle box's corners, in pixels at 100 % (#54 SPEC: 6 px on the subtitle and in the preview).
 constexpr int BOX_RADIUS = 6;

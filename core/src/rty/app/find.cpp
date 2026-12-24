@@ -1,33 +1,42 @@
 #include "rty/app/find.h"
 #include <windows.h>
 #include <algorithm>
+#include "rty/app/page_ids.h"
 
 namespace rty::app::find {
 
 namespace {
 
-/// Everyday words and the setting they find (greta, SPEC section 1a): a row's name or a page's.
+/// Everyday words and the setting they find (greta, SPEC section 1a).
 struct Synonym {
     std::vector<std::wstring> words;  ///< what a user may type
-    std::wstring target;              ///< the row or page it finds
+    std::string target;               ///< the ID of the row or page it finds (find::Item::id)
 };
 
 /// The everyday words.
 /// @return The table.
 const std::vector<Synonym>& synonyms() {
     static const std::vector<Synonym> table = {
-        {{L"mic", L"microphone"}, L"Sound"},
-        {{L"translate", L"translation"}, L"Show subtitles in"},
-        {{L"hotkey", L"keyboard"}, L"Shortcuts"},
-        {{L"gpu", L"vram"}, L"Use the graphics card"},  // greta: the setting that is about the GPU
-        {{L"graphics card"}, L"Speech model"},
-        {{L"autostart", L"startup"}, L"Start with Windows"},
-        {{L"record", L"transcript"}, L"Save to a file"},
-        {{L"chatbox", L"osc"}, L"VRChat chatbox"},
-        {{L"font", L"color", L"size"}, L"Subtitles"},  // "colour" is spelt "color" first (search())
-        {{L"dark", L"light", L"dark mode", L"theme", L"colors"}, L"Theme"},  // greta: dark mode is looked for elsewhere
-        {{L"update", L"updates", L"version"}, L"About and help"},            // What's new is at its top
-        {{L"bigger", L"smaller", L"larger"}, L"Size"},
+        {{L"mic", L"microphone"}, "input.source"},
+        {{L"translate", L"translation"}, "whisper-engine.translate"},
+        {{L"hotkey", L"keyboard"}, page_id::SHORTCUTS},
+        {{L"gpu", L"vram"}, "whisper-engine.device"},  // greta: the setting that is about the GPU
+        {{L"graphics card"}, page_id::SPEECH_MODEL},
+        {{L"autostart", L"startup"}, "autostart"},
+        {{L"record", L"transcript"}, "save to a file"},      // an ID: not shown
+        {{L"chatbox", L"osc"}, "vrchat chatbox"},            // an ID: not shown
+        {{L"font", L"color", L"size"}, page_id::SUBTITLES},  // "colour" is spelt "color" first (search())
+        {{L"dark", L"light", L"dark mode", L"light mode", L"theme", L"colors"},  // not shown: words typed
+         "theme"},                                              // greta: dark mode is looked for elsewhere
+        {{L"update", L"updates", L"version"}, page_id::ABOUT},  // What's new is at its top
+        {{L"bigger", L"smaller", L"larger"}, "font_size"},
+        // The UI audit's suggestion 1: words people type that name none of the settings' own words.
+        {{L"position", L"place"}, "place"},
+        {{L"transparent", L"transparency", L"opacity", L"background"}, "see_through"},
+        {{L"headphones", L"headset", L"speakers", L"audio"}, "input.source"},
+        {{L"slow", L"lag", L"speed", L"faster", L"accuracy", L"quality"}, page_id::SPEECH_MODEL},
+        {{L"call", L"calls", L"meeting", L"discord", L"zoom", L"teams"}, "setup"},
+        {{L"pause"}, "shortcuts.listen"},
     };
     return table;
 }
@@ -90,12 +99,11 @@ std::wstring last_part(const std::wstring& title) {
 /// @return Its hit.
 Hit hit_for(const std::vector<Item>& items, size_t i) {
     const Item& it = items[i];
-    Hit h{i, it.label, it.page, L""};
+    Hit h{i, it.label, it.page};
     if (it.label.empty()) {  // a page: its name over where it is in the navigation
         h.name = last_part(it.page);
         h.place = h.name == it.page ? L"" : it.page.substr(0, it.page.size() - h.name.size() - 3);
-    } else if (!it.group.empty() &&
-               it.group != L"Simple") {  // shortcut: "Simple" by name (greta), a kit flag if more come
+    } else if (!it.group.empty()) {
         h.place += L" › " + it.group;
     }
     if (it.advanced) h.place += L" · advanced";
@@ -110,14 +118,7 @@ bool means(const std::wstring& word, const Item& it) {
     for (auto& s : synonyms())
         for (auto& w : s.words) {
             if (!same(w, word)) continue;  // typed in full: "co" isn't "color"
-            if (same(it.label, s.target)) return true;
-            for (size_t from = 0;;) {  // each page of "Plugins › VRChat chatbox"
-                size_t at = it.page.find(L" › ", from);
-                if (same(it.page.substr(from, at == std::wstring::npos ? std::wstring::npos : at - from), s.target))
-                    return true;
-                if (at == std::wstring::npos) break;
-                from = at + 3;
-            }
+            if (it.id == s.target || std::find(it.path.begin(), it.path.end(), s.target) != it.path.end()) return true;
         }
     return false;
 }
@@ -151,12 +152,11 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
         for (auto& w : s.words) {
             if (!starts(w.c_str(), (int)w.size(), whole)) continue;
             for (size_t i = 0; i < items.size(); ++i) {
-                const Item& it = items[i];
-                bool is = it.label.empty() ? same(last_part(it.page), s.target) : same(it.label, s.target);
-                if (!is || taken[i]) continue;
+                if (items[i].id != s.target || taken[i]) continue;
                 taken[i] = true;
                 Hit h = hit_for(items, i);
-                h.reason = L"\"" + whole + L"\" finds " + s.target;
+                // The word that found it, or the hit looks unrelated (#207); the name is right above it (Ada).
+                h.place = L"\"" + whole + L"\"" + (h.place.empty() ? L"" : L" · ") + h.place;
                 tiers[0].push_back(h);
             }
             break;
@@ -191,12 +191,12 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
                         [&](auto& w) { return word_starts(all, w) || (named && means(w, it)); }))
             tiers[3].push_back(hit_for(items, i));
     }
-    // One hit a setting: a page that matches stands for rows of its name (its toggle on Where subtitles go, its row
-    // on Plugins), and the same name in the same place comes once.
-    std::vector<std::wstring> pages;
+    // One hit a setting: a page that matches stands for rows that stand for it (its toggle on Where subtitles go, its
+    // row on Plugins), and the same name in the same place comes once.
+    std::vector<std::string> pages;
     for (auto& t : tiers)
         for (auto& h : t)
-            if (items[h.item].label.empty()) pages.push_back(h.name);
+            if (items[h.item].label.empty()) pages.push_back(items[h.item].id);
     std::vector<Hit> ranked;  // by kind; in each, the advanced settings after the others ("language": Languages)
     for (auto& t : tiers) {
         std::stable_sort(t.begin(), t.end(),
@@ -206,11 +206,30 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
     std::vector<Hit> out;
     for (auto& h : ranked) {
         bool page = items[h.item].label.empty(), dup = false;
-        for (auto& p : pages) dup |= !page && same(p, h.name);
+        for (auto& p : pages) dup |= !page && p == items[h.item].id;
         for (auto& o : out) dup |= same(o.name, h.name) && same(o.place, h.place);
         if (!dup && out.size() < most) out.push_back(h);
     }
     return out;
+}
+
+std::wstring shorten(const std::wstring& place, const std::function<bool(const std::wstring&)>& fits) {
+    const std::wstring sep = L" › ";
+    std::vector<std::wstring> parts;
+    for (size_t at = 0;;) {
+        size_t next = place.find(sep, at);
+        parts.push_back(place.substr(at, next == std::wstring::npos ? std::wstring::npos : next - at));
+        if (next == std::wstring::npos) break;
+        at = next + sep.size();
+    }
+    if (parts.size() < 3 || fits(place)) return place;
+    std::wstring cut;
+    for (size_t from = 2; from < parts.size(); ++from) {  // parts[1] up to parts[from - 1] become "…"
+        cut = parts[0] + sep + L"…";
+        for (size_t i = from; i < parts.size(); ++i) cut += sep + parts[i];
+        if (fits(cut)) break;
+    }
+    return cut;  // the end may still be cut by the drawing
 }
 
 }  // namespace rty::app::find

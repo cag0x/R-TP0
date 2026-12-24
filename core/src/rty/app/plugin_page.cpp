@@ -44,12 +44,14 @@ static bool is_slider(const Field& f) {
 PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette,
                        const std::string& plugin, const plugins::SettingsPage& page, PickColor pick_color,
                        const logging::Logger& parent_log, const std::function<void(Page&, bool advanced)>& extra,
-                       bool extra_advanced)
+                       bool extra_advanced, bool primary_on_home,
+                       const std::function<void(Page&, const std::string& key, Page::RowId row)>& after_field)
     : log_(plugin, parent_log),
       plugin_(plugin),
       page_(page),
       pick_color_(std::move(pick_color)),
-      view_(inst, parent, fonts, palette) {
+      view_(inst, parent, fonts, palette),
+      on_home_(primary_on_home) {
     rows_.reserve(page_.fields.size());  // the controls' callbacks keep pointers to rows
     for (auto& f : page_.fields) rows_.push_back({&f});
 
@@ -58,7 +60,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
     auto pass = [&](bool advanced) {
         std::vector<std::string> groups;
         for (auto& f : page_.fields)
-            if (!f.primary && f.advanced == advanced &&
+            if (!on_home(f) && f.advanced == advanced &&
                 std::find(groups.begin(), groups.end(), f.group) == groups.end())
                 groups.push_back(f.group);
         for (auto& g : groups) {
@@ -66,9 +68,10 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
             view_.group(widen(g.empty() && advanced ? "Advanced" : g), advanced);
             for (auto& row : rows_) {
                 const Field& f = *row.field;
-                if (f.primary || f.advanced != advanced || f.group != g) continue;  // primary: on Home
+                if (on_home(f) || f.advanced != advanced || f.group != g) continue;
                 auto parent = ids.find(f.depends_on);
-                ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
+                row.id = ids[f.key] = build(row, f.depends_on.empty() || parent == ids.end() ? -1 : parent->second);
+                if (after_field && !advanced) after_field(view_, f.key, row.id);
             }
         }
     };
@@ -80,7 +83,7 @@ PluginPage::PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Pa
         std::vector<std::wstring> names;
         if (extra_advanced) names.push_back(L"More models");  // shortcut: Speech model's is the only extra so far
         for (auto& f : page_.fields)
-            if (f.advanced && !f.primary) names.push_back(widen(f.label));
+            if (f.advanced && !on_home(f)) names.push_back(widen(f.label));
         view_.advanced_row(advanced_text(names));
         if (extra) extra(view_, true);
         pass(true);
@@ -100,6 +103,7 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
     const Field& f = *row.field;
     Row* r = &row;
     Page::RowId id = view_.row(widen(f.label), widen(f.description), parent);
+    view_.set_id(id, plugin_ + "." + f.key);
     auto pick = [this, r](int i) {
         if (!syncing_ && i >= 0 && i < (int)r->field->choices.size()) entered(*r, r->field->choices[i]);
     };
@@ -123,10 +127,15 @@ Page::RowId PluginPage::build(Row& row, Page::RowId parent) {
                     if (!syncing_) entered(*r, std::to_string(v));
                 });
         } else {
-            row.control = view_.add_edit(id, 90, f.min >= 0, L"", [this, r](const std::wstring& text) {
-                if (!syncing_) entered(*r, narrow(text));
+            // A number is taken when the box is left, not at every digit (typing 2000 isn't 2, 20 and 200 first), and
+            // text that isn't a valid number gives way to the value in use (#205).
+            row.control = view_.add_edit(id, 90, f.min >= 0, L"", nullptr);
+            view_.on_leave(row.control, [this, r] {
+                entered(*r, narrow(Page::text_of(r->control)));
+                show(*r);
             });
-            if (!f.unit.empty()) view_.add_text(id, widen(f.unit));
+            // A unit column of one width, empty or not, so all number boxes end at one edge ("dBFS" fits).
+            view_.add_text(id, widen(f.unit), 40);
         }
         break;
     case Field::Type::Text:
@@ -285,39 +294,53 @@ void PluginPage::browse(Row& row) {
     view_.arrange();
 }
 
+bool PluginPage::type(const std::string& key, const std::string& text, std::string& box) {
+    for (auto& row : rows_) {
+        if (row.field->key != key || !row.control) continue;
+        wchar_t cls[16] = L"";
+        GetClassNameW(row.control, cls, 16);
+        if (lstrcmpiW(cls, L"EDIT") != 0) return false;
+        SetFocus(row.control);
+        SetWindowTextW(row.control, widen(text).c_str());  // EN_CHANGE, as keys typed would
+        SetFocus(GetParent(row.control));                  // and the box is left
+        box = narrow(Page::text_of(row.control));
+        return true;
+    }
+    return false;
+}
+
 void PluginPage::show(Row& row) {
     if (!row.control) return;  // shown on Home, not here
     syncing_ = true;
     const Field& f = *row.field;
     if (!f.choices.empty() && (f.type == Field::Type::Choice || f.type == Field::Type::Int)) {
         auto at = std::find(f.choices.begin(), f.choices.end(), row.value);
-        SendMessageW(row.control, CB_SETCURSEL, at == f.choices.end() ? (WPARAM)-1 : (WPARAM)(at - f.choices.begin()),
-                     0);
+        view_.select(row.control, at == f.choices.end() ? -1 : (int)(at - f.choices.begin()));
         syncing_ = false;
         return;
     }
     switch (f.type) {
     case Field::Type::Int:
         if (is_slider(f)) {
-            SendMessageW(row.control, TBM_SETPOS, TRUE, std::atoi(row.value.c_str()));
-            view_.slider_moved(row.control);
+            view_.set_value(row.control, std::atoi(row.value.c_str()));
             break;
         }
         [[fallthrough]];
     case Field::Type::Text:
     case Field::Type::Choice:
+        view_.set_text(row.control, widen(row.value));
+        break;
     case Field::Type::Folder:
-        SetWindowTextW(row.control, widen(row.value).c_str());
+        view_.set_text(row.control, row.value.empty() ? L"No folder chosen" : widen(row.value));
         break;
     case Field::Type::File:
-        SetWindowTextW(row.control, row.value.empty() ? L"No file chosen" : widen(row.value).c_str());
+        view_.set_text(row.control, row.value.empty() ? L"No file chosen" : widen(row.value));
         break;
     case Field::Type::Bool:
-        SendMessageW(row.control, BM_SETCHECK, row.value == "true" ? BST_CHECKED : BST_UNCHECKED, 0);
-        InvalidateRect(row.control, nullptr, TRUE);
+        view_.set_on(row.control, row.value == "true");
         break;
     case Field::Type::Color:
-        InvalidateRect(row.control, nullptr, TRUE);
+        view_.redraw(row.control);
         break;
     case Field::Type::Hotkey:
         view_.set_keys(row.control, row.value);
@@ -335,10 +358,27 @@ void PluginPage::entered(Row& row, const std::string& value) {
 void PluginPage::apply(Row& row, const std::string& value, bool announce) {
     if (value == row.value) return;
     row.value = value;
-    if (row.field->type == Field::Type::Color) InvalidateRect(row.control, nullptr, TRUE);
+    if (row.field->type == Field::Type::Color) view_.redraw(row.control);
     if (announce) LOG_INFO(log_, "setting %s = %s", row.field->key.c_str(), value.c_str());
     page_.on_change(row.field->key, value);
     if (on_update) on_update(row.field->key);
+}
+
+bool PluginPage::set_active(const std::string& key, bool on, const std::string& why) {
+    for (auto& r : rows_) {
+        if (r.field->key != key || r.id < 0) continue;
+        view_.set_greyed(r.control, !on);
+        const std::string& base = r.field->description;
+        view_.set_description(r.id, widen(on || why.empty() ? base : base.empty() ? why : base + ". " + why));
+        return true;
+    }
+    return false;
+}
+
+bool PluginPage::show_field(const std::string& key, bool shown) {
+    for (auto& r : rows_)
+        if (r.field->key == key && r.id >= 0) return view_.show_row(r.id, shown), true;
+    return false;
 }
 
 bool PluginPage::set_choices(const std::string& key, std::vector<std::string> choices,
@@ -351,11 +391,10 @@ bool PluginPage::set_choices(const std::string& key, std::vector<std::string> ch
         page_.fields[i].choice_labels = std::move(labels);
         if (row.control) {
             syncing_ = true;
-            SendMessageW(row.control, CB_RESETCONTENT, 0, 0);
-            for (size_t c = 0; c < choices.size(); ++c)
-                SendMessageW(row.control, CB_ADDSTRING, 0, (LPARAM)choice_text(*row.field, c).c_str());
+            std::vector<std::wstring> texts;
+            for (size_t c = 0; c < choices.size(); ++c) texts.push_back(choice_text(*row.field, c));
+            view_.set_items(row.control, texts);
             syncing_ = false;
-            view_.fit_dropdown(row.control);
             show(row);
             view_.arrange();  // the drop-down fits its new items
         }
@@ -407,7 +446,7 @@ bool PluginPage::capture_keys(const std::string& key, std::string& button) {
 std::vector<const Field*> PluginPage::primary_fields() const {
     std::vector<const Field*> out;
     for (auto& f : page_.fields)
-        if (f.primary) out.push_back(&f);
+        if (on_home(f)) out.push_back(&f);
     return out;
 }
 

@@ -1,4 +1,7 @@
 <!-- Pull requests go into `dev`. The title starts with a scope, like the commits: `core::plugin: ...`. -->
+<!-- Give it one release label: enhancement, bug, documentation, tests or internal (left out of the release notes).
+     The release notes list it under that heading, with the title after its scopes, so write the title for users.
+     One that should run CI but not merge yet also gets `do not merge`. Can't set labels? Name it here. -->
 
 Closes #
 

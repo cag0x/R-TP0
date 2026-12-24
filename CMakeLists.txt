@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(r-tp0 VERSION 1.0.1 LANGUAGES C CXX RC)
+project(r-tp0 VERSION 1.1.0 LANGUAGES C CXX RC)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # build/compile_commands.json, for clangd (.clangd)
 
 include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
 include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
@@ -8,11 +9,12 @@ include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's 
 
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
-    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/app/find.cpp core/src/rty/app/pill.cpp core/src/rty/app/warnings.cpp core/src/rty/app/tray_status.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp)
+    core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/app/find.cpp core/src/rty/app/pill.cpp core/src/rty/app/warnings.cpp core/src/rty/app/tray_status.cpp core/src/rty/app/commands.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp
+    core/src/rty/graphs/plotter.cpp core/src/rty/graphs/store.cpp)
 target_link_libraries(rty_host PUBLIC rty_core)
 
 add_executable(r-tp0 WIN32
-    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/settings_window.cpp core/src/rty/app/report_window.cpp core/src/rty/app/report.cpp core/src/rty/app/about_page.cpp core/src/rty/app/plugins_page.cpp core/src/rty/app/first_run.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/shell.cpp core/src/rty/app/tray.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/controls.cpp core/src/rty/app/home_page.cpp core/src/rty/app/model_page.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/subtitles_page.cpp core/src/rty/app/outputs_page.cpp core/src/rty/app/find_box.cpp core/src/rty/app/pipeline.cpp
+    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/settings_window.cpp core/src/rty/app/report_window.cpp core/src/rty/app/report.cpp core/src/rty/app/about_page.cpp core/src/rty/app/plugins_page.cpp core/src/rty/app/first_run.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/shell.cpp core/src/rty/app/tray.cpp core/src/rty/app/overlay.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/controls.cpp core/src/rty/app/home_page.cpp core/src/rty/app/model_page.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/subtitles_page.cpp core/src/rty/app/outputs_page.cpp core/src/rty/app/find_box.cpp core/src/rty/app/pipeline.cpp core/src/rty/app/pipeline_commands.cpp core/src/rty/app/plugin_commands.cpp
     core/src/rty/outputs/on_screen.cpp core/src/rty/outputs/router.cpp
     core/src/rty/app/app.rc)
 target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp ole32 uuid)
@@ -20,7 +22,7 @@ target_link_options(r-tp0 PRIVATE -municode)
 target_include_directories(r-tp0 PRIVATE third_party/json/single_include)  # IPC result streams speak JSON
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
-add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/bench.rc)
+add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/prompt.cpp core/src/rty/bench/bench.rc)
 target_link_libraries(r-tp0-bench PRIVATE rty_host)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
@@ -30,10 +32,16 @@ option(RTY_WHISPER "Build the whisper engine plugin (whisper.cpp + Vulkan; slow 
 set(RTY_SHIPPED_PLUGINS vrchat-osc transcriber)
 if(RTY_WHISPER)
     add_subdirectory(plugins/whisper)
-    list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine)
+    add_subdirectory(plugins/silero)  # the voice model: built on whisper.cpp
+    list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine silero)
+endif()
+option(RTY_LLAMA "Build rty-llama.dll (llama.cpp + Vulkan), for r-tp0-bench --text-model; needs RTY_WHISPER" ON)
+if(RTY_LLAMA AND RTY_WHISPER)
+    add_subdirectory(plugins/llama)
 endif()
 add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
 add_subdirectory(plugins/transcriber)  # the transcript as files
+add_subdirectory(examples)  # the example plugins, for their tests only: never shipped
 
 target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")

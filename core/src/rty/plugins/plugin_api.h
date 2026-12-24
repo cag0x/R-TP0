@@ -85,7 +85,9 @@ struct Field {
     std::vector<std::string> choice_labels;
     std::string unit;             ///< Int: shown after the number ("ms", "MB", "%"), never in the label
     Style style = Style::Number;  ///< Int: number box or slider
-    /// The key of a Bool field above this one on the page: this field shows nested under it while it's on.
+    /// The key of a Bool field above this one on the page: this field shows nested under it while it's on. The Bool
+    /// must come first on the page: not on Home (primary), not advanced unless this one is, and in this field's group
+    /// or one that comes before it.
     std::string depends_on;
     /// Engine fields: shown on Home's Languages group instead of the engine's own page (whisper: language,
     /// translate).
@@ -94,9 +96,10 @@ struct Field {
     std::string filter;
 };
 
-/// A plugin's settings page: the app shows it as its own tab in the debug window, drawn and themed like the app's.
+/// A plugin's settings page: the app shows it as a page of its own in the settings window, drawn and themed like
+/// the app's.
 struct SettingsPage {
-    std::string title;          ///< the tab's name
+    std::string title;          ///< the page's name
     std::vector<Field> fields;  ///< the controls, top to bottom
     /// Called on the UI thread: once per field when the page is registered (with its value), then on every change.
     /// Must return quickly.

@@ -4,11 +4,11 @@
 #include "rty/app/first_run.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <utility>
 #include "rty/app/app_icon.h"
 #include "rty/app/model_page.h"
 #include "rty/app/setups.h"
+#include "rty/core/download.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -132,15 +132,18 @@ void FirstRun::listening_changed() {
 
 bool FirstRun::translate(MSG& msg) {
     if (!visible() || (msg.hwnd != wnd_ && !IsChild(wnd_, msg.hwnd))) return false;
-    if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {  // as ×: skip
+    const bool list_open = SendMessageW(msg.hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;  // Esc closes that first
+    if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && !list_open) {      // as ×: skip
         close(true);
         return true;
     }
+    // Held down, Enter goes one step on, not through all of them (nothing here takes repeated ones).
+    if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && (msg.lParam & (1 << 30))) return true;
     if (msg.message == WM_KEYDOWN && !keyboard_) {  // the focus ring from now on, as in Windows' own dialogs
         keyboard_ = true;
         for (HWND b : {skip_, back_, next_}) InvalidateRect(b, nullptr, FALSE);
     }
-    return IsDialogMessageW(wnd_, &msg) != FALSE;
+    return enter_presses(msg) || IsDialogMessageW(wnd_, &msg);
 }
 
 FirstRun::Step FirstRun::neighbour(bool ahead) const {
@@ -154,6 +157,7 @@ FirstRun::Step FirstRun::neighbour(bool ahead) const {
 
 void FirstRun::go(Step step) {
     step_ = step;
+    const bool keyboard_here = IsChild(wnd_, GetFocus()) != FALSE;
     KillTimer(wnd_, METER_TIMER);
     meters_.clear();  // their captures stop
     cards_.clear();
@@ -191,7 +195,7 @@ void FirstRun::go(Step step) {
         build_languages();
         break;
     case MODEL:
-        title_ = L"Download the speech model";
+        title_ = L"Pick the speech model";  // not "Download": the picked one may be there already, and its row says so
         text_ = L"The model is what understands speech. It's downloaded once and stays on your PC.";
         build_model();
         break;
@@ -208,6 +212,8 @@ void FirstRun::go(Step step) {
     name_next();
     ShowWindow(back_, step == WELCOME ? SW_HIDE : SW_SHOW);
     ShowWindow(skip_, last ? SW_HIDE : SW_SHOW);
+    // It was on the old step's page, or on a button this step doesn't have.
+    if (keyboard_here && !IsChild(wnd_, GetFocus())) SetFocus(next_);
     layout();
     InvalidateRect(wnd_, nullptr, TRUE);
 }
@@ -299,14 +305,15 @@ std::wstring FirstRun::about(const Meter& m) const {
         return L"Everything you hear: games, videos, calls" + (now.empty() ? L"" : L". Now: " + now);
     }
     if (!m.source.microphone) return L"Only what plays on this device";
-    return m.capture ? L"Listening… say something" : L"Your own voice, or people in the room. Pick it to test it";
+    return m.capture && !m.failed ? L"Listening… say something"
+                                  : L"Your own voice, or people in the room. Pick it to test it";
 }
 
 void FirstRun::meter(size_t i) {
     Meter& m = *meters_[i];
     if (m.capture) return;
-    m.capture = std::make_unique<audio::Capture>();
-    std::string why;
+    m.capture =
+        std::make_unique<audio::CaptureWorker>();  // opens on its own thread: a device that can't shows no level
     Meter* mp = &m;
     auto sink = [mp](const float* s, size_t n) {
         float peak = 0;
@@ -314,33 +321,29 @@ void FirstRun::meter(size_t i) {
         float old = mp->peak.load();
         while (peak > old && !mp->peak.compare_exchange_weak(old, peak)) {}
     };
-    if (!m.capture->start(m.source.device ? &*m.source.device : nullptr, why, sink))
-        m.capture.reset();  // a device that can't open shows an empty bar
+    m.capture->want(m.source.device ? &*m.source.device : nullptr, sink);
     if (m.source.microphone && m.row >= 0) page_->set_description(m.row, about(m));
 }
 
 namespace {
 
-/// A download's progress as the Model step shows it, from IPC `fetch`'s "downloading <name>: 42% of 181 MB, 3.1
-/// MB/s, ...": "42% of 181 MB, about 2 minutes left"; the time once the rate is measured.
-/// @param state The download's state.
-/// @return The text; "" if it isn't downloading.
-std::wstring progress_text(const std::string& state) {
-    size_t colon = state.find(": ");
-    int percent = 0;
-    unsigned long mb = 0;
-    double rate = 0;
-    if (state.rfind("downloading ", 0) != 0 || colon == std::string::npos) return L"";
-    int n = std::sscanf(state.c_str() + colon + 2, "%d%% of %lu MB, %lf MB/s", &percent, &mb, &rate);
-    if (n < 2) return widen(state.substr(colon + 2));
-    std::wstring out = std::to_wstring(percent) + L"% of " + size_text(uint64_t(mb) << 20);
-    if (n < 3 || rate <= 0) return out;
-    double seconds = mb * (100 - percent) / 100.0 / rate;
-    int minutes = int(seconds / 60 + 0.5);
-    return out + (minutes < 1    ? L", less than a minute left"
-                  : minutes == 1 ? L", about 1 minute left"
-                                 : L", about " + std::to_wstring(minutes) + L" minutes left");
+/// A download's progress as the Model step shows it: "42% of 181 MB, about 2 minutes left"; the time once the rate is
+/// measured.
+/// @param d The download.
+/// @return The text; "" if it isn't running.
+std::wstring progress_text(const Download& d) {
+    if (!d.running()) return L"";
+    if (!d.got && !d.total) return L"starting";
+    if (!d.total) return widen(download::describe(d.got, 0, d.bytes_per_second));
+    std::string left = download::time_left(d.got, d.total, d.bytes_per_second);
+    return std::to_wstring(d.got * 100 / d.total) + L"% of " + size_text(d.total) +
+           (left.empty() ? L"" : L", " + widen(left));
 }
+
+/// How much of a download is in, for its bar.
+/// @param d The download.
+/// @return 0..1; 0 if its size isn't known.
+float fraction(const Download& d) { return d.total ? std::min(1.0f, float(d.got) / float(d.total)) : 0; }
 
 /// Whether a model fits a graphics card: what it needs, and 1 GB left for the rest (a game).
 /// @param m The model.
@@ -403,16 +406,14 @@ void FirstRun::build_model() {
     }
     if (pick < models_.size()) model_pick_ = models_[pick].id;
     // While a download runs: what it is, its bar and Cancel.
-    download_seen_ = hooks_.download_state ? hooks_.download_state() : "idle";
-    if (download_seen_.rfind("downloading ", 0) == 0) {
+    download_seen_ = hooks_.download_state ? hooks_.download_state() : Download{};
+    if (download_seen_.running()) {
         page_->group(L"");
-        size_t colon = download_seen_.find(": ");
-        std::string name = download_seen_.substr(12, colon - 12);
-        std::wstring card = widen(name);
+        std::wstring card = widen(download_seen_.model);
         for (auto& m : models_)
-            if (m.id == name) card = m.card;
+            if (m.id == download_seen_.model) card = m.card;
         download_row_ = page_->row(L"Downloading " + card, progress_text(download_seen_));
-        download_done_ = colon == std::string::npos ? 0 : std::atoi(download_seen_.c_str() + colon + 2) / 100.0f;
+        download_done_ = fraction(download_seen_);
         download_bar_ =
             page_->add_drawn(download_row_, 160, L"Progress", [this](HDC dc, const RECT& r, const Palette& p) {
                 RECT track{r.left, (r.top + r.bottom) / 2 - px(2), r.right, (r.top + r.bottom) / 2 + px(2)};
@@ -443,8 +444,8 @@ void FirstRun::name_next() {
 }
 
 bool FirstRun::next_from_model() {
-    std::string state = hooks_.download_state ? hooks_.download_state() : "idle";
-    if (state.rfind("downloading ", 0) == 0) return true;  // it goes on while we go on; Try it waits for it
+    if (hooks_.download_state && hooks_.download_state().running())
+        return true;  // it goes on while we go on; Try it waits for it
     for (auto& m : models_) {
         if (m.id != model_pick_) continue;
         if (m.on_disk) {
@@ -459,26 +460,26 @@ bool FirstRun::next_from_model() {
 }
 
 void FirstRun::follow_download() {
-    std::string state = hooks_.download_state ? hooks_.download_state() : "idle";
-    bool running = state.rfind("downloading ", 0) == 0;
-    size_t colon = state.find(": ");
-    std::wstring detail = progress_text(state);
+    Download now = hooks_.download_state ? hooks_.download_state() : Download{};
+    bool running = now.running();
+    std::wstring detail = progress_text(now);
     if (step_ == TRY && start_) {  // Start waits for the model
         EnableWindow(start_, !running);
         std::wstring summary = hooks_.summary ? hooks_.summary() : L"";
         page_->set_description(ready_row_, running ? L"Waiting for the model: " + detail : summary);
     }
-    if (step_ != MODEL || state == download_seen_) return;
-    bool was = download_seen_.rfind("downloading ", 0) == 0;
-    download_seen_ = state;
-    if (running != was) {  // started or ended: the cards (✓ Downloaded) and the row change
+    if (step_ != MODEL) return;
+    bool was = download_seen_.running(), other = running && now.model != download_seen_.model;
+    download_seen_ = now;
+    // Started or ended, or another one started between two looks (#241): the cards (✓ Downloaded) and the row change.
+    if (running != was || other) {
         go(MODEL);
-        if (state.rfind("err ", 0) == 0) page_->info(Page::Info::Error, widen(state.substr(4)));
+        if (now.phase == Download::Phase::Failed) page_->info(Page::Info::Error, widen(now.error));
         return;
     }
     if (running && download_row_ >= 0) {
         page_->set_description(download_row_, detail);
-        download_done_ = std::clamp(std::atoi(state.c_str() + colon + 2) / 100.0f, 0.0f, 1.0f);
+        download_done_ = fraction(now);
         InvalidateRect(download_bar_, nullptr, FALSE);
     }
 }
@@ -558,6 +559,10 @@ void FirstRun::build_sound() {
     page_->arrange();
     ShowWindow(page_->hwnd(), SW_SHOW);
     SetTimer(wnd_, METER_TIMER, 50, nullptr);
+}
+
+void FirstRun::stop_meters() {
+    for (auto& m : meters_) m->capture.reset();
 }
 
 void FirstRun::close(bool skipped) {
@@ -738,7 +743,7 @@ std::string FirstRun::command(const std::string& arg) {
     if (!cards_.empty()) out += " | picked=" + std::to_string(picked_ + 1);
     if (step_ == SOUND) {
         int running = 0;
-        for (auto& m : meters_) running += m->capture && m->capture->running();
+        for (auto& m : meters_) running += m->capture && m->capture->state().recording;
         out += " | meters=" + std::to_string(running);
     }
     if (page_)
@@ -776,6 +781,13 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
             for (auto& m : meters_)
                 if (!m->source.device) page_->set_description(m->row, about(*m));
         if (wp == METER_TIMER)
+            for (auto& m : meters_) {  // a microphone that can't be opened doesn't ask to be talked into
+                bool failed = m->source.microphone && m->capture && !m->capture->state().why.empty();
+                if (failed == m->failed || m->row < 0) continue;
+                m->failed = failed;
+                page_->set_description(m->row, about(*m));
+            }
+        if (wp == METER_TIMER)
             for (auto& m : meters_) {
                 float peak = m->peak.exchange(0), db = peak > 0 ? 20 * std::log10(peak) : -100;
                 m->shown = std::max(std::clamp((db + 60) / 60, 0.0f, 1.0f), m->shown * 0.85f);
@@ -793,6 +805,8 @@ LRESULT FirstRun::handle(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         break;
+    case DM_GETDEFID:  // Enter elsewhere, such as on a card: without this it's IDOK, which is ID_SKIP
+        return MAKELRESULT(ID_NEXT, DC_HASDEFID);
     case WM_CLOSE:  // ×: skip
         close(true);
         return 0;

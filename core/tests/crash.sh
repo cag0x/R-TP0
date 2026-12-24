@@ -13,7 +13,7 @@ check() { grep -qE "$2" "$dir/run$sfx.log" && echo "pass: $1" || { echo "FAIL: $
 for kind in "" cpp; do
     rm -f "$dir/crash$sfx.dmp"
     "$exe" "${port[@]}" --settings-dir "$(wslpath -w "$(dirname "$exe")/tmp/crash-settings")" & pid=$!
-    for _ in $(seq 50); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
+    for ((end = SECONDS + 60; SECONDS < end;)); do [[ "$(send ping)" == "ok pong" ]] && break; sleep 0.1; done
     send crash $kind >/dev/null
     wait $pid; code=$?
     echo "crash ${kind:-av}: exit code $code"
@@ -31,7 +31,9 @@ for kind in "" cpp; do
     report="$("$(dirname "$0")/../../tools/readdump.py" "$dir/crash$sfx.dmp" "$(dirname "$exe")")"
     want="$([[ -z "$kind" ]] && echo 'access violation writing 0x10' || echo 'uncaught C++ exception')"
     grep -q "crash: $want" <<<"$report" && echo "pass: readdump finds: $want" || { echo "FAIL: readdump: $want"; fail=1; }
-    grep -q 'handle_command at core/src/rty/app/main.cpp' <<<"$report" && echo "pass: readdump names the crashing function" ||
+    # The command runs from the command dispatcher (#281): the crashing frame is in main.cpp, under Dispatcher::dispatch.
+    grep -q 'at core/src/rty/app/main.cpp' <<<"$report" && grep -q 'Dispatcher::dispatch' <<<"$report" &&
+        echo "pass: readdump names the crashing function and the dispatcher that ran it" ||
         { echo "FAIL: readdump trace"; echo "$report"; fail=1; }
     grep -q WARNING <<<"$report" && { echo "FAIL: readdump says the build differs"; fail=1; }
 done

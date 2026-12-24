@@ -50,9 +50,15 @@ public:
     /// @param extra Adds the app's own rows (Speech model's cards): called with false before the fields, with true
     /// before the advanced ones; nullptr for none.
     /// @param extra_advanced Whether @p extra adds advanced rows, so the page has the advanced toggle.
+    /// @param primary_on_home Home shows this plugin's primary Choice fields (it's the speech model's engine), so this
+    /// page leaves them out; every other field, primary or not, is shown here (#245).
+    /// @param after_field Adds the app's own rows after a field's row (Listening: the voice model's certainty under
+    /// Find speech by): called with the field's key and its row after each normal field; nullptr for none.
     PluginPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palette& palette, const std::string& plugin,
                const plugins::SettingsPage& page, PickColor pick_color, const logging::Logger& parent_log,
-               const std::function<void(Page&, bool advanced)>& extra = nullptr, bool extra_advanced = false);
+               const std::function<void(Page&, bool advanced)>& extra = nullptr, bool extra_advanced = false,
+               bool primary_on_home = false,
+               const std::function<void(Page&, const std::string& key, Page::RowId row)>& after_field = nullptr);
     PluginPage(const PluginPage&) = delete;
     PluginPage& operator=(const PluginPage&) = delete;
 
@@ -74,6 +80,9 @@ public:
     /// Follows a theme change.
     /// @param palette The new colors.
     void set_palette(const Palette& palette) { view_.set_palette(palette); }
+    /// The page kit's page, for the rows the app adds to it (after_field).
+    /// @return It.
+    Page& view() { return view_; }
 
     /// For IPC: reads a value.
     /// @param key The field's key.
@@ -90,6 +99,12 @@ public:
     /// @param why What's wrong, on failure.
     /// @return False if there is no such field or the value isn't valid.
     bool set(const std::string& key, const std::string& value, std::string& why);
+    /// Types into a field's box as a user would, then leaves the box (IPC `plugin-setting ... --type`, for tests).
+    /// @param key The field's key.
+    /// @param text What is typed.
+    /// @param box Gets what the box shows after it was left.
+    /// @return False if there's no such field on this page, or it isn't a box to type in.
+    bool type(const std::string& key, const std::string& text, std::string& box);
     /// A Choice field's list, changed while the page is up (devices come and go). The current value stays in the list
     /// even if it's not among choices, so a pick isn't lost while its device is away.
     /// @param key The field's key.
@@ -97,6 +112,17 @@ public:
     /// @param labels What the first choices show (the rest show themselves); replaces the old list's labels.
     /// @return False if there is no such Choice field.
     bool set_choices(const std::string& key, std::vector<std::string> choices, std::vector<std::string> labels = {});
+    /// Greys a field's row out while it does nothing, or makes it active again (Listening: rows only Loudness uses).
+    /// @param key The field's key.
+    /// @param on Active.
+    /// @param why Added to its description while greyed out: why it does nothing.
+    /// @return False if there is no such field.
+    bool set_active(const std::string& key, bool on, const std::string& why);
+    /// Shows or hides a field's row (Listening: the loudness detector's own group while the voice model decides).
+    /// @param key The field's key.
+    /// @param shown Shown.
+    /// @return False if there is no such field.
+    bool show_field(const std::string& key, bool shown);
     /// Whether the page has advanced fields, so "Show advanced settings".
     /// @return True if it has.
     bool has_advanced() const { return view_.has_advanced(); }
@@ -111,9 +137,15 @@ public:
     /// @param button Gets the button's text now ("Cancel").
     /// @return False if there is no such Hotkey field.
     bool capture_keys(const std::string& key, std::string& button);
-    /// The fields shown on Home instead of here (Field::primary: an engine's languages).
+    /// The fields shown on Home instead of here: the speech model engine's primary Choice fields (its languages).
     /// @return Them, in page order.
     std::vector<const plugins::Field*> primary_fields() const;
+    /// Whether Home shows a field instead of this page.
+    /// @param f One of the page's fields.
+    /// @return True for a primary Choice field of the speech model's engine.
+    bool on_home(const plugins::Field& f) const {
+        return on_home_ && f.primary && f.type == plugins::Field::Type::Choice;
+    }
     /// Called after a value or a Choice's list changed, whoever changed it (the page, IPC, a shortcut), with the
     /// field's key: Home follows the fields it shows.
     std::function<void(const std::string& key)> on_update;
@@ -129,6 +161,7 @@ private:
     struct Row {
         const plugins::Field* field;  ///< the field, in page_
         HWND control = nullptr;       ///< toggle, drop-down, slider, number box, edit, swatch, hotkey or path text
+        Page::RowId id = -1;          ///< its row in the page
         std::string value;            ///< the value the plugin has
     };
     /// Adds a field's row and controls to the page.
@@ -160,6 +193,7 @@ private:
     std::vector<std::pair<std::string, HWND>> link_chips_;  ///< link_hotkeys(): "<plugin>/<key>" and its chips
     std::vector<Row> rows_;  ///< a row per field, in page order; doesn't reallocate after the constructor
     bool syncing_ = false;   ///< true while show() writes controls: their change events are ours
+    bool on_home_ = false;   ///< Home shows the primary Choice fields: see on_home()
 };
 
 /// @}

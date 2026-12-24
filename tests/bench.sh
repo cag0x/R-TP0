@@ -28,10 +28,17 @@ for c in r["clips"]:
     assert c["emit_ms"] >= c["end_ms"], c  # text comes after its audio
 last = r["clips"][-1]
 assert last["speech_end_ms"] > 10000, last  # the talk running to the end of the file still closes its clip
-t = r["timeline"]  # the subtitle after each clip: finals only, so it only grows
-assert [s[0] for s in t] == [c["emit_ms"] for c in r["clips"]], t
-assert all(b[1].startswith(a[1] + " ") for a, b in zip(t, t[1:])) and t[-1][1] == r["text"], t
+t = r["timeline"]  # the subtitle each time it changed: after each clip, and the text while talking in between
+at = dict((s[0], s[1]) for s in t)
+finals = [at.get(c["emit_ms"]) for c in r["clips"]]  # after each clip it shows the finals so far: it only grows
+assert None not in finals and all(b.startswith(a + " ") for a, b in zip(finals, finals[1:])), (finals, t)
+assert t[-1][1] == r["text"] == finals[-1], t
+assert r["updates"] and len(t) > len(r["clips"]), t  # the text while talking (update_ms, #16) is in it too
 ' "$out" && check "JSON: clips, times, timeline, the last words kept" 0 || check "JSON: clips, times, timeline, the last words kept" 1 "$out"
+
+# A relative --plugin-dir (#214): Windows loads a plugin only from a full path, so the loader makes it one.
+out="$(cd "$build" && run --plugin-dir test-plugins --engine echo-engine --model none "$jfk")"; code=$?
+check "a relative --plugin-dir loads its plugins" "$code" "$out"
 
 rm -rf "$build/tmp/bench-trace" && mkdir -p "$build/tmp/bench-trace"
 run --plugin-dir "$echo_dir" --engine echo-engine --model none --trace "$(win "$build/tmp/bench-trace")" "$jfk" >/dev/null
@@ -59,7 +66,7 @@ out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --list "$(
 [[ $code == 1 && "$out" == *'"id":"jfk","audio_ms"'* && "$out" == *'"id":"missing","error"'* ]]
 check "--list: ids, a missing file is an error line" $? "$out"
 
-# Detector and denoiser plugins (issue #61): the test plugins level-detector and delay-denoiser.
+# Detector and denoiser plugins (issue #61): the example plugins level-detector and noise-gate.
 echo_run() { run --plugin-dir "$echo_dir" --engine echo-engine --model none "$@" "$jfk"; }
 python3 -I -c '
 import json, sys
@@ -70,7 +77,7 @@ assert level["clips"], "the level detector finds the speech, through the denoise
 speech = lambda r: sum(c["speech_ms"] for c in r["clips"])
 assert speech(both) >= max(speech(cfar), speech(level)), "speech where either says so"
 assert not quiet["clips"], "a level nothing reaches: no clips"
-' "$(echo_run)" "$(echo_run --detector cfar)" "$(echo_run --detector level-detector --denoiser delay-denoiser)" \
+' "$(echo_run)" "$(echo_run --detector cfar)" "$(echo_run --detector level-detector --denoiser noise-gate)" \
   "$(echo_run --detector cfar,level-detector)" "$(echo_run --detector level-detector --set level-detector.level=100)" \
   && check "--detector, --denoiser: plugins, combined, their settings" 0 \
   || check "--detector, --denoiser: plugins, combined, their settings" 1
@@ -78,6 +85,12 @@ out="$(echo_run --detector nope)"; code=$?
 [[ $code == 2 && "$out" == *"no detector plugin named nope"* ]]; check "unknown detector" $? "$out"
 out="$(echo_run --detector level-detector --parallel 2)"; code=$?
 [[ $code == 2 && "$out" == *"need --parallel 1"* ]]; check "plugins need --parallel 1" $? "$out"
+
+# Whisper's "Speech detector model" never worked and is gone (#186): the bench refuses it as an unknown setting.
+if [[ -f "$build/plugins/whisper-engine.dll" ]]; then
+    out="$(run --model none --set whisper-engine.vad_model=x "$jfk")"; code=$?
+    [[ $code == 2 && "$out" == *"no setting whisper-engine.vad_model"* ]]; check "no vad_model setting (#186)" $? "$out"
+fi
 
 # Whisper on the GPU, when the model is there.
 model="$root/models/ggml-small-q5_1.bin"
@@ -100,5 +113,61 @@ assert len(rows) == 2 and rows[0]["text"] == rows[1]["text"] == sys.argv[2], row
 ' "$out" "$text"; check "parallel: two at once give the same text" $? "$out"
 else
     echo "skip: whisper (no model or plugin)"
+fi
+
+# The second step (issue #107): a language model on every clip's text, or on a list of texts without sound.
+prompt="$build/tmp/bench-prompt.txt"
+printf '%s\n' '{before}Before:' '{each}{text} = {answer}' '{/each}' '{/before}The capital of {text} is' > "$prompt"
+out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --text-model x.gguf "$jfk")"; code=$?
+[[ $code == 2 && "$out" == *"--text-model and --text-prompt belong together"* ]]; check "a text model needs a prompt" $? "$out"
+out="$(run --text-model x.gguf --text-prompt "$(win "$prompt")" --text-list x --text-tokens 0)"; code=$?
+[[ $code == 2 && "$out" == *"--text-tokens is a number from 1"* ]]; check "no answer of 0 tokens" $? "$out"
+out="$(run --text-model x.gguf --text-prompt "$(win "$prompt")" --text-list x "$jfk")"; code=$?
+[[ $code == 2 && "$out" == *"--text-list takes no --model and no audio files"* ]]; check "a text list goes alone" $? "$out"
+text_model="$(ls "$root"/models/*.gguf 2>/dev/null | head -1)"
+if [[ -n "$text_model" && -f "$build/rty-llama.dll" ]]; then
+    printf 'a\tFrance\na\tItaly\nb\tItaly\n' > "$build/tmp/bench-texts.tsv"
+    out="$(run --text-model "$(win "$text_model")" --text-prompt "$(win "$prompt")" --text-context 2 --text-tokens 5 \
+        --text-list "$(win "$build/tmp/bench-texts.tsv")")"; code=$?
+    [[ $code == 0 ]] && python3 -I -c '
+import json, sys
+rows = [json.loads(l) for l in sys.argv[1].splitlines() if l.startswith("{")]
+a, b, alone = (r["answer"] for r in rows)
+assert "Paris" in a["text"] and "Rom" in b["text"] and "Rom" in alone["text"], rows
+assert [r["id"] for r in rows] == ["a", "a", "b"] and all(x["new_tokens"] <= 5 and x["ms"] > 0 for x in (a, b)), rows
+assert b["prompt_tokens"] > alone["prompt_tokens"], "the sentence before is in the prompt, but not for another id"
+assert all(r["gpu_bytes"] > 5e8 for r in rows), "the model is on the graphics card"
+' "$out"; check "--text-list: answers, with the sentences before" $? "$out"
+    out="$(run --plugin-dir "$echo_dir" --engine echo-engine --model none --text-model "$(win "$text_model")" \
+        --text-prompt "$(win "$prompt")" --text-tokens 5 "$jfk")"; code=$?
+    [[ $code == 0 ]] && python3 -I -c '
+import json, sys
+r = [json.loads(l) for l in sys.argv[1].splitlines() if l.startswith("{")][0]
+shown = 0
+for c in r["clips"]:
+    a = c["answer"]
+    assert abs(a["emit_ms"] - (max(shown, c["emit_ms"]) + a["ms"])) < 0.3, c  # after its text and the answer before
+    shown = a["emit_ms"]
+' "$out"; check "--text-model: an answer for every clip, and when it shows" $? "$out"
+    # An answer cut after any number of tokens is still whole characters, and a sentence that is
+    # too long only with the one before fails alone: the next one doesn't get that context again.
+    printf '%s\n' '{each}{text}{/each}Repeat: 😀🦊漢字𠮷 {text}' > "$build/tmp/bench-cut.txt"
+    python3 -I -c 'for n in (3700, 500, 500): print("a\t" + "word " * n)' > "$build/tmp/bench-long.tsv"
+    good=0
+    for n in 1 2 3 4 5 6 7 8; do
+        "$exe" --settings-dir "$settings" --text-model "$(win "$text_model")" \
+            --text-prompt "$(win "$build/tmp/bench-cut.txt")" --text-context 2 --text-tokens $n \
+            --text-list "$(win "$build/tmp/bench-long.tsv")" 2>/dev/null > "$build/tmp/bench-cut.jsonl"
+        [[ $? == 1 ]] && python3 -I -c '
+import json, sys
+a = [json.loads(l)["answer"] for l in open(sys.argv[1], encoding="utf-8")]  # strict: a broken character stops it
+assert "text" in a[0] and "error" in a[1] and "text" in a[2], a
+' "$build/tmp/bench-cut.jsonl" && good=$((good + 1))
+    done
+    [[ $good == 8 ]]; check "whole characters when cut, and one failed sentence fails alone" $? "$good of 8"
+    out="$(run --text-model "$(win "$prompt")" --text-prompt "$(win "$prompt")" --text-list "$(win "$prompt")")"; code=$?
+    [[ $code == 1 && "$out" == *"the text model didn't load"* ]]; check "a file that isn't a model" $? "$out"
+else
+    echo "skip: a text model (no models/*.gguf or rty-llama.dll)"
 fi
 exit $fail

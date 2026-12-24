@@ -22,7 +22,7 @@ static std::string read_txt(const std::string& dir) {
     return "";
 }
 
-static void test_setups() {
+RTY_APP_TEST(test_setups) {
     start_app("setups", false, L"plugins");
     std::string dir = tmp("setup-transcripts");
     std::error_code ec;
@@ -69,7 +69,7 @@ static void test_setups() {
 }
 
 // Home's "Use R-TP0 for" shows the setup the settings match at all times, whichever page changed them (greta, S-g).
-static void test_home_follows_the_setup() {
+RTY_APP_TEST(test_home_follows_the_setup) {
     start_app("home-setup", false, L"plugins");
     EXPECT("ok", "settings show");
     EXPECT("ok page=home", "settings-page home");
@@ -78,7 +78,7 @@ static void test_home_follows_the_setup() {
     EXPECT("ok post_ms=900", "plugin-setting listening post_ms 900");  // speech detection, with Home shown
     EXPECT("ok custom", "setup");
     EXPECT("ok My own settings", "home-setup");
-    EXPECT("ok post_ms=500", "plugin-setting listening post_ms 500");
+    EXPECT("ok post_ms=1000", "plugin-setting listening post_ms 1000");
     EXPECT("ok Games and videos", "home-setup");
     EXPECT("ok on-screen off", "output on-screen off");  // an output
     EXPECT("ok custom", "setup");
@@ -89,4 +89,26 @@ static void test_home_follows_the_setup() {
     EXPECT("ok Games and videos", "home-setup");
 }
 
-RTY_APP_TESTS(RUN_TEST(test_setups); RUN_TEST(test_home_follows_the_setup);)
+// Text while someone talks (issue #16) came with a pause of 1 s: a saved 0.5 s, a setup's own until then, moves once.
+RTY_APP_TEST(test_saved_clip_lengths_move_once) {
+    start_app("pause");
+    std::wstring ini = app_test::g_settings + L"\\settings.ini";
+    auto restart = [&](const std::string& settings) {  // with these settings, or its own if there are none
+        app_test::stop_app();
+        if (!settings.empty()) TEST_ASSERT_TRUE(app_test::write_file(ini, settings));
+        start_app("pause", true);
+    };
+    // As 1.0.1 saves them at its first start, untouched.
+    restart("[listening]\nmin_level_db=-50\nmax_ms=5000\nmin_speech_ms=300\nbacklog_ms=1000\npost_ms=500\n");
+    EXPECT("ok post_ms=1000", "plugin-setting listening post_ms");
+    EXPECT("ok max_ms=25000", "plugin-setting listening max_ms");
+    EXPECT("ok games", "setup");
+    EXPECT("ok post_ms=500", "plugin-setting listening post_ms 500");  // the user's own choice from now on
+    EXPECT("ok max_ms=5000", "plugin-setting listening max_ms 5000");
+    restart("");
+    EXPECT("ok post_ms=500", "plugin-setting listening post_ms");
+    EXPECT("ok max_ms=5000", "plugin-setting listening max_ms");
+    restart("[listening]\npost_ms=700\nmax_ms=8000\n");
+    EXPECT("ok post_ms=700", "plugin-setting listening post_ms");
+    EXPECT("ok max_ms=8000", "plugin-setting listening max_ms");
+}

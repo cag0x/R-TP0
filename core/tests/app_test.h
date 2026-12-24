@@ -4,10 +4,12 @@
 // destructor would). The app is single-instance per IPC port: these run one at a time, and fail if the user's own copy
 // is up; with RTY_IPC_PORT set they use that port instead (port()), so several test runs can go at once.
 #include <windows.h>
+#include <dbghelp.h>
 #include <cstdio>
 #include <filesystem>
 #include <regex>
 #include <string>
+#include <vector>
 #include "rty/app/ipc.h"
 #include "rty/core/utf8.h"
 #include "rty_test.h"
@@ -36,11 +38,6 @@ inline unsigned short port() {
 inline std::wstring suffix() { return port() == IPC_PORT ? L"" : L"-" + std::to_wstring(port()); }
 inline std::string tmp(const std::string& name) { return rty::narrow(build_dir()) + "\\tmp\\" + name; }
 
-inline std::string send(const std::string& line) {
-    std::string reply;
-    return ipc_send(line, reply) ? reply : "err no running instance";
-}
-
 inline std::string read_file(const std::wstring& path) {
     std::string out;
     if (FILE* f = _wfopen(path.c_str(), L"rb")) {
@@ -59,15 +56,62 @@ inline bool write_file(const std::wstring& path, const std::string& text) {
 inline std::string run_log() { return read_file(local_dir() + L"\\run" + suffix() + L".log"); }
 inline bool log_has(const std::string& pattern) { return std::regex_search(run_log(), std::regex(pattern)); }
 
+inline constexpr ULONGLONG START_MS = 60000;  // how long an app may take to answer: a busy PC once took 23 s
 inline PROCESS_INFORMATION g_proc{};
 inline std::wstring g_settings;  // the running app's settings folder
 
-// Runs the app, on port() unless args name a port; returns its exit code if it ends within ms, else STILL_ACTIVE (it's
-// then the running app).
+constexpr int REPLY_LIMIT_MS = 2 * 60 * 1000;  // no command of the app tests takes nearly that long
+constexpr int TEST_LIMIT_MS = 5 * 60 * 1000;   // nor does a whole test
+constexpr int QUIT_LIMIT_MS = 30 * 1000;       // quitting takes 2 s at most, more on a busy PC
+
+// Ends an app that hangs (issue #162), and keeps what tells why: its log and a dump of its threads, in
+// build\tmp\hang-<test>.log and .dmp. CI uploads both.
+inline void end_hung_app() {
+    if (!g_proc.hProcess) return;
+    std::wstring to = build_dir() + L"\\tmp\\hang-" + rty::widen(Unity.CurrentTestName);
+    CopyFileW((local_dir() + L"\\run" + suffix() + L".log").c_str(), (to + L".log").c_str(), FALSE);
+    HANDLE file = CreateFileW((to + L".dmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        MiniDumpWriteDump(g_proc.hProcess, g_proc.dwProcessId, file, MiniDumpNormal, nullptr, nullptr, nullptr);
+        CloseHandle(file);
+    }
+    TerminateProcess(g_proc.hProcess, 1);
+    WaitForSingleObject(g_proc.hProcess, 10000);
+    CloseHandle(g_proc.hProcess);
+    g_proc = {};
+}
+
+// Sends the app a command. An app that doesn't reply in time hangs: it's ended, so the test fails here, not in CI's
+// time limit hours later, and the reply names the command.
+inline std::string send(const std::string& line, int limit_ms = REPLY_LIMIT_MS) {
+    std::string reply;
+    if (!ipc_send(line, reply, limit_ms)) return "err no running instance";
+    if (reply.rfind("err no reply to ", 0) == 0) end_hung_app();
+    return reply;
+}
+
+// Sends a command again and again until its reply passes ok, for ms at most; returns the last reply.
+template <class Ok>
+std::string wait_reply(const std::string& command, Ok ok, int ms) {
+    ULONGLONG end = GetTickCount64() + ms;
+    std::string got;
+    while (!ok(got = send(command)) && GetTickCount64() < end) Sleep(20);
+    return got;
+}
+
+// wait_reply() until the reply contains text.
+inline std::string wait_reply_has(const std::string& command, const std::string& text, int ms) {
+    return wait_reply(command, [&](const std::string& got) { return got.find(text) != std::string::npos; }, ms);
+}
+
+// Runs the app, on port() unless args name a port, in English unless they name a language; returns its exit code if it
+// ends within ms, else STILL_ACTIVE (it's then the running app).
 inline DWORD launch(const std::wstring& args, DWORD ms) {
     bool own = port() != IPC_PORT && args.rfind(L"--ipc-port ", 0) != 0;
-    std::wstring line =
-        L"\"" + build_dir() + L"\\r-tp0.exe\" " + (own ? L"--ipc-port " + std::to_wstring(port()) + L" " : L"") + args;
+    bool english = args.find(L"--lang ") == std::wstring::npos && args.find(L"--send") == std::wstring::npos;
+    std::wstring line = L"\"" + build_dir() + L"\\r-tp0.exe\" " +
+                        (own ? L"--ipc-port " + std::to_wstring(port()) + L" " : L"") + args +
+                        (english ? L" --lang en" : L"");
     STARTUPINFOW si{sizeof si};
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return 9999;
@@ -102,7 +146,11 @@ inline void start_app(const std::string& name, bool keep = false, const std::wst
                                      0),
                               "the app didn't start");
     auto alive = [] { return g_proc.hProcess && WaitForSingleObject(g_proc.hProcess, 0) == WAIT_TIMEOUT; };
-    for (int i = 0; i < 100 && alive() && send("ping") != "ok pong"; ++i) Sleep(100);
+    std::string reply;
+    for (ULONGLONG t = GetTickCount64();
+         GetTickCount64() - t < START_MS && alive() && (reply = send("ping")) != "ok pong";)
+        Sleep(100);
+    if (reply.rfind("err no reply to ", 0) == 0) TEST_FAIL_MESSAGE(("starting: " + reply).c_str());
     // It ended at once (its port taken): nothing more is sent, so no other copy is driven or quit.
     if (!alive()) {
         CloseHandle(g_proc.hProcess);
@@ -122,16 +170,28 @@ inline DWORD wait_exit(DWORD ms) {
     return code;
 }
 
-// Quits the running app (tearDown): asks, then forces it after 10 s.
+// Quits the running app (tearDown). One that doesn't end hangs, and fails the test.
 inline void stop_app() {
     if (!g_proc.hProcess) return;
-    send("quit");
-    if (wait_exit(10000) == STILL_ACTIVE) {
-        TerminateProcess(g_proc.hProcess, 1);
-        CloseHandle(g_proc.hProcess);
-        g_proc = {};
-    }
+    std::string reply = send("quit");
+    if (reply.rfind("err no reply to ", 0) == 0) TEST_FAIL_MESSAGE(reply.c_str());
+    if (wait_exit(QUIT_LIMIT_MS) != STILL_ACTIVE) return;
+    end_hung_app();
+    TEST_FAIL_MESSAGE("the app didn't end after `quit`");
 }
+
+// What RTY_APP_TEST registered, in all of the program's files.
+struct Test {
+    void (*run)();
+    const char* name;
+    const char* file;
+    int line;
+};
+inline std::vector<Test>& tests() {
+    static std::vector<Test> all;
+    return all;
+}
+inline bool add_test(const Test& t) { return tests().push_back(t), true; }
 
 inline bool starts_with(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
 
@@ -154,13 +214,9 @@ inline bool starts_with(const std::string& s, const std::string& prefix) { retur
     } while (0)
 #define EXPECT_LOG(pattern) TEST_ASSERT_TRUE_MESSAGE(app_test::log_has(pattern), "run.log lacks: " pattern)
 
-// Like RTY_TESTS, but tearDown quits the app a test case started.
-#define RTY_APP_TESTS(...)                                \
-    void setUp(void) {}                                   \
-    void tearDown(void) { app_test::stop_app(); }         \
-    int main(int argc, char** argv) {                     \
-        if (UnityParseOptions(argc, argv) != 0) return 2; \
-        UNITY_BEGIN();                                    \
-        __VA_ARGS__                                       \
-        return UNITY_END();                               \
-    }
+// An app test, registered where it's written: RTY_APP_TEST(test_x) { ... }. app_main.cpp runs them, and tearDown quits
+// the app a test started. There is no list to add it to.
+#define RTY_APP_TEST(func)                                                                                   \
+    static void func();                                                                                      \
+    [[maybe_unused]] static const bool func##_added = app_test::add_test({func, #func, __FILE__, __LINE__}); \
+    static void func()

@@ -3,8 +3,10 @@
 /// @ingroup app
 #include "rty/app/home_page.h"
 #include <algorithm>
+#include "rty/app/page_ids.h"
 #include "rty/app/setups.h"
 #include "rty/app/warnings.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 
 namespace rty::app {
@@ -41,6 +43,7 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
     // The setups (#80) are read when they're there: they're loaded after the pages (refresh() fills the list).
     view_.group(L"What it's for");
     setup_ = view_.row(L"Use R-TP0 for", L"");
+    view_.set_id(setup_, "setup");  // Find's everyday words point at it
     setup_list_ = view_.add_dropdown(setup_, {}, -1, [this](int i) {
         if (i < 0 || i >= (int)setup_ids_.size() || setup_ids_[(size_t)i] == CUSTOM_SETUP) return;
         if (use_setup_) use_setup_(setup_ids_[(size_t)i]);
@@ -62,15 +65,15 @@ HomePage::HomePage(HINSTANCE inst, HWND parent, const Fonts& fonts, const Palett
     struct Link {
         const wchar_t* label;
         const wchar_t* description;
-        const char* page;
+        std::string page;
     };
-    for (const Link& l : {Link{L"Listening", L"When R-TP0 hears speech, and when a new line starts", "listening"},
-                          Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
-                               "speech model"},
-                          Link{L"Shortcuts", L"Keys that work everywhere, also inside games", "shortcuts"}}) {
+    for (const Link& l :
+         {Link{L"Listening", L"When R-TP0 hears speech, and when a new line starts", page_id::LISTENING},
+          Link{L"Speech model", L"The model that turns speech into text, and the graphics card it uses",
+               page_id::SPEECH_MODEL},
+          Link{L"Shortcuts", L"Keys that work everywhere, also inside games", page_id::SHORTCUTS}}) {
         Page::RowId r = view_.row(l.label, l.description);
-        std::string page = l.page;
-        view_.add_link(r, [this, page] { go_(page); });
+        view_.add_link(r, [this, page = l.page] { go_(page); });
     }
 
     input_.on_update = [this](const std::string&) { refresh(); };
@@ -85,6 +88,7 @@ HomePage::~HomePage() {
 
 void HomePage::add_choice(PluginPage& page, const Field& f) {
     Page::RowId r = view_.row(widen(f.label), widen(f.description));
+    view_.set_id(r, page.plugin() + "." + f.key);
     std::vector<std::wstring> items;
     for (size_t i = 0; i < f.choices.size(); ++i) items.push_back(choice_label(f, i));
     PluginPage* p = &page;
@@ -97,11 +101,7 @@ void HomePage::add_choice(PluginPage& page, const Field& f) {
     choices_.push_back({p, key, control});
 }
 
-std::wstring HomePage::setup_shown() const {
-    wchar_t text[256] = L"";
-    GetWindowTextW(setup_list_, text, 256);
-    return text;
-}
+std::wstring HomePage::setup_shown() const { return Page::text_of(setup_list_); }
 
 void HomePage::refresh() {
     // The current warning as the bar at the top (greta): the problem, what to do, the fix, a ✕ to close it.
@@ -115,7 +115,7 @@ void HomePage::refresh() {
                 if (act)
                     act();
                 else if (id.rfind("shortcut:", 0) == 0)
-                    go_("shortcuts");
+                    go_(page_id::SHORTCUTS);
                 else  // listen, download: listening again loads, downloads or opens the device again
                     input_.set("listen", "true", why);
             },
@@ -127,11 +127,13 @@ void HomePage::refresh() {
     input_.get("listen", on);
     bool listening = on == "true";
     view_.set_label(start_, listening ? L"Listening" : L"R-TP0 is off");
-    view_.set_description(start_, listening ? L"Subtitles appear at the bottom of your screen as people speak"
-                                            : L"Press Start, then play something with speech. Subtitles appear at "
-                                              L"the bottom of your screen");
-    SetWindowTextW(start_button_, listening ? L"Stop" : L"Start");
-    InvalidateRect(start_button_, nullptr, TRUE);
+    const std::wstring need = listening || !to_download ? L"" : to_download();
+    view_.set_description(start_, listening      ? L"Subtitles appear at the bottom of your screen as people speak"
+                                  : need.empty() ? L"Press Start, then play something with speech. Subtitles appear at "
+                                                   L"the bottom of your screen"
+                                                 : lang::text("home.start_no_model", {{"size", need}}));
+    view_.set_text(start_button_, listening ? L"Stop" : L"Start");
+    view_.redraw(start_button_);
 
     std::vector<Setup> all = setups();
     std::string current = current_setup();
@@ -141,16 +143,16 @@ void HomePage::refresh() {
             ids.push_back(s.id);  // "My own settings" only when it's so
     if (ids != setup_ids_) {
         setup_ids_ = ids;
-        SendMessageW(setup_list_, CB_RESETCONTENT, 0, 0);
+        std::vector<std::wstring> names;
         for (auto& id : ids)
             for (auto& s : all)
-                if (s.id == id) SendMessageW(setup_list_, CB_ADDSTRING, 0, (LPARAM)widen(s.name).c_str());
-        view_.fit_dropdown(setup_list_);
+                if (s.id == id) names.push_back(widen(s.name));
+        view_.set_items(setup_list_, names);
         view_.arrange();
     }
     for (size_t i = 0; i < ids.size(); ++i)
         if (ids[i] == current) {
-            SendMessageW(setup_list_, CB_SETCURSEL, i, 0);
+            view_.select(setup_list_, (int)i);
             for (auto& s : all)
                 if (s.id == current)  // greta: "My own settings" warns what picking another one changes
                     view_.set_description(setup_, current == CUSTOM_SETUP
@@ -162,18 +164,13 @@ void HomePage::refresh() {
     for (auto& c : choices_) {  // a Choice's list changes as devices come and go
         const Field* f = c.page->field(c.key);
         if (!f) continue;
-        if ((size_t)SendMessageW(c.control, CB_GETCOUNT, 0, 0) != f->choices.size()) {
-            SendMessageW(c.control, CB_RESETCONTENT, 0, 0);
-            for (size_t i = 0; i < f->choices.size(); ++i)
-                SendMessageW(c.control, CB_ADDSTRING, 0, (LPARAM)choice_label(*f, i).c_str());
-            view_.fit_dropdown(c.control);
-            view_.arrange();
-        }
+        std::vector<std::wstring> labels;
+        for (size_t i = 0; i < f->choices.size(); ++i) labels.push_back(choice_label(*f, i));
+        if (view_.set_items(c.control, labels)) view_.arrange();
         std::string value;
         c.page->get(c.key, value);
         auto at = std::find(f->choices.begin(), f->choices.end(), value);
-        SendMessageW(c.control, CB_SETCURSEL, at == f->choices.end() ? (WPARAM)-1 : (WPARAM)(at - f->choices.begin()),
-                     0);
+        view_.select(c.control, at == f->choices.end() ? -1 : (int)(at - f->choices.begin()));
     }
 }
 

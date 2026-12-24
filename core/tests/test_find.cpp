@@ -8,8 +8,9 @@ using namespace rty::app::find;
 using rty::narrow;
 
 static std::vector<Item> items() {
+    const std::vector<std::string> home = {"home"}, detection = {"home", "speech detection"}, subtitles = {"subtitles"};
     std::vector<Item> v;
-    v.push_back({L"Home", L"", L"", L"", {}, false, 0, -1});
+    v.push_back({L"Home", L"", L"", L"", {}, false, 0, -1, home, "home"});
     v.push_back({L"Home",
                  L"What to listen to",
                  L"Sound",
@@ -17,18 +18,49 @@ static std::vector<Item> items() {
                  {L"Sound on this PC", L"Microphone (AT2020USB-XP)"},
                  false,
                  0,
-                 1});
-    v.push_back({L"Home", L"What to listen to", L"Show subtitles in", L"", {L"English", L"Japanese"}, false, 0, 2});
-    v.push_back({L"Home › Speech detection", L"", L"", L"", {}, false, 1, -1});
-    v.push_back({L"Home › Speech detection", L"Detection", L"Voice filter", L"Keeps music out", {}, true, 1, 4});
-    v.push_back({L"Subtitles", L"", L"", L"", {}, false, 2, -1});
-    v.push_back({L"Subtitles", L"", L"Theme", L"Colors of this window and of the subtitles", {}, false, 2, 5});
-    v.push_back({L"Subtitles", L"Text", L"Size", L"How big the letters are", {}, false, 2, 3});
-    v.push_back({L"Plugins › VRChat chatbox", L"", L"", L"", {}, false, 3, -1});
-    v.push_back({L"Where subtitles go", L"", L"VRChat chatbox", L"", {}, false, 5, 0});  // its toggle: the page stands
-    v.push_back({L"Home › Speech detection", L"Simple", L"Ignore sound quieter than", L"", {}, false, 1, 5});
-    v.push_back({L"About and help", L"", L"", L"", {}, false, 6, -1});
-    v.push_back({L"Langue", L"Général", L"Réglage", L"", {}, false, 4, 0});
+                 1,
+                 home,
+                 "input.source"});
+    v.push_back({L"Home",
+                 L"What to listen to",
+                 L"Show subtitles in",
+                 L"",
+                 {L"English", L"Japanese"},
+                 false,
+                 0,
+                 2,
+                 home,
+                 "whisper-engine.translate"});
+    v.push_back({L"Home › Speech detection", L"", L"", L"", {}, false, 1, -1, detection, "speech detection"});
+    v.push_back(
+        {L"Home › Speech detection", L"Detection", L"Voice filter", L"Keeps music out", {}, true, 1, 4, detection, ""});
+    v.push_back({L"Subtitles", L"", L"", L"", {}, false, 2, -1, subtitles, "subtitles"});
+    v.push_back({L"Subtitles",
+                 L"",
+                 L"Theme",
+                 L"Colors of this window and of the subtitles",
+                 {},
+                 false,
+                 2,
+                 5,
+                 subtitles,
+                 "theme"});
+    v.push_back({L"Subtitles", L"Text", L"Size", L"How big the letters are", {}, false, 2, 3, subtitles, "font_size"});
+    v.push_back({L"Plugins › VRChat chatbox",
+                 L"",
+                 L"",
+                 L"",
+                 {},
+                 false,
+                 3,
+                 -1,
+                 {"plugins", "vrchat chatbox"},
+                 "vrchat chatbox"});
+    // Its toggle, under another name: the page stands for it by its ID.
+    v.push_back(
+        {L"Where subtitles go", L"", L"VRChat", L"", {}, false, 5, 0, {"where subtitles go"}, "vrchat chatbox"});
+    v.push_back({L"About and help", L"", L"", L"", {}, false, 6, -1, {"about and help"}, "about and help"});
+    v.push_back({L"Langue", L"Général", L"Réglage", L"", {}, false, 4, 0, {"language"}, ""});
     return v;
 }
 
@@ -52,8 +84,8 @@ static void test_search() {
     auto hits = search(v, L"mic");  // an everyday word first, then the choice it starts
     TEST_ASSERT_TRUE(hits.size() >= 2);
     TEST_ASSERT_EQUAL_STRING("Sound", narrow(hits[0].name).c_str());
-    TEST_ASSERT_EQUAL_STRING("Home › What to listen to", narrow(hits[0].place).c_str());
-    TEST_ASSERT_EQUAL_STRING("\"mic\" finds Sound", narrow(hits[0].reason).c_str());
+    // The word goes before the place, or "Sound" would look unrelated to "mic" (#207).
+    TEST_ASSERT_EQUAL_STRING("\"mic\" · Home › What to listen to", narrow(hits[0].place).c_str());
     TEST_ASSERT_EQUAL_STRING("Microphone (AT2020USB-XP)", narrow(hits[1].name).c_str());
     TEST_ASSERT_EQUAL_STRING("Home › Sound › a choice", narrow(hits[1].place).c_str());
 
@@ -73,14 +105,12 @@ static void test_search() {
     TEST_ASSERT_EQUAL_STRING("Japanese", narrow(hits[0].name).c_str());
     hits = search(v, L"size");  // both the Subtitles page (everyday word) and the Size row
     TEST_ASSERT_EQUAL_STRING("Subtitles", narrow(hits[0].name).c_str());
-    TEST_ASSERT_EQUAL_STRING("", narrow(hits[0].place).c_str());  // a top page: no place
+    TEST_ASSERT_EQUAL_STRING("\"size\"", narrow(hits[0].place).c_str());  // a top page: only the word
     TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[1].name).c_str());
     hits = search(v, L"huge size");  // every word must start a word
     TEST_ASSERT_EQUAL(0, (int)hits.size());
     hits = search(v, L"text big");
     TEST_ASSERT_EQUAL_STRING("Size", narrow(hits[0].name).c_str());
-    hits = search(v, L"ignore");  // a "Simple" group isn't a place
-    TEST_ASSERT_EQUAL_STRING("Home › Speech detection", narrow(hits[0].place).c_str());
     TEST_ASSERT_EQUAL(search(v, L"color").size(), search(v, L"colour").size());  // British spelling
     TEST_ASSERT_EQUAL_STRING("Theme", narrow(search(v, L"colours")[0].name).c_str());
     TEST_ASSERT_EQUAL_STRING("About and help", narrow(search(v, L"update")[0].name).c_str());
@@ -91,6 +121,38 @@ static void test_search() {
     TEST_ASSERT_EQUAL_STRING("Speech detection", narrow(hits[0].name).c_str());
     TEST_ASSERT_EQUAL_STRING("Voice filter", narrow(hits[1].name).c_str());
     TEST_ASSERT_EQUAL(2, (int)search(v, L"home", 2).size());  // at most this many (of 6)
+    hits = search(v, L"headphones");  // the UI audit's words: none is in the setting's own words
+    TEST_ASSERT_EQUAL_STRING("Sound", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("\"headphones\" · Home › What to listen to", narrow(hits[0].place).c_str());
+    TEST_ASSERT_EQUAL_STRING("Theme", narrow(search(v, L"light mode")[0].name).c_str());
 }
 
-RTY_TESTS(RUN_TEST(test_word_starts); RUN_TEST(test_search);)
+// Everyday words and double hits go by ID: in another language they find the same settings, under their names there.
+static void test_other_language() {
+    auto v = items();
+    for (auto& it : v) {
+        if (it.id == "input.source") it.label = L"Ses";
+        if (it.id == "font_size") it.label = L"Boyut";
+        if (it.path[0] == "subtitles") it.page = L"Altyazılar";
+    }
+    auto hits = search(v, L"mic");
+    TEST_ASSERT_EQUAL_STRING("Ses", narrow(hits[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Boyut", narrow(search(v, L"bigger")[0].name).c_str());
+    TEST_ASSERT_EQUAL_STRING("Altyazılar", narrow(search(v, L"font")[0].name).c_str());
+    TEST_ASSERT_EQUAL(1, (int)search(v, L"vrc").size());
+}
+
+// A place too wide is cut in the middle, so that the group it ends with stays (Ada).
+static void test_shorten() {
+    auto fits = [](size_t most) { return [most](const std::wstring& t) { return t.size() <= most; }; };
+    const std::wstring place = L"\"gpu\" · Listening › Speech model › Speed and graphics card";
+    TEST_ASSERT_EQUAL_STRING(narrow(place).c_str(), narrow(shorten(place, fits(100))).c_str());
+    TEST_ASSERT_EQUAL_STRING("\"gpu\" · Listening › … › Speed and graphics card",
+                             narrow(shorten(place, fits(50))).c_str());
+    // Too narrow for any cut: the shortest one, the drawing cuts its end.
+    TEST_ASSERT_EQUAL_STRING("\"gpu\" · Listening › … › Speed and graphics card",
+                             narrow(shorten(place, fits(10))).c_str());
+    TEST_ASSERT_EQUAL_STRING("Subtitles › Text", narrow(shorten(L"Subtitles › Text", fits(3))).c_str());  // no middle
+}
+
+RTY_TESTS(RUN_TEST(test_word_starts); RUN_TEST(test_search); RUN_TEST(test_other_language); RUN_TEST(test_shorten);)

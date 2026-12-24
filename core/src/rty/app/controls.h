@@ -74,6 +74,10 @@ public:
     /// @param icon A glyph of the icon font (Segoe Fluent Icons or MDL2 Assets) before the label; 0 for none.
     /// @return The row.
     RowId row(const std::wstring& label, const std::wstring& description, RowId parent = -1, wchar_t icon = 0);
+    /// Names a row for code that looks for it (Find a setting), whatever language its label is in.
+    /// @param row The row.
+    /// @param id Its ID: a setting's key, `<page>.<key>` for a plugin page's, or the plugin the row stands for.
+    void set_id(RowId row, const std::string& id) { rows_[row].id = id; }
 
     /// A toggle switch with "On"/"Off" beside it.
     /// @param row Its row.
@@ -111,6 +115,10 @@ public:
     HWND add_edit(RowId row, int width, bool number, const std::wstring& text,
                   std::function<void(const std::wstring&)> changed, int lines = 1,
                   const std::wstring& placeholder = L"");
+    /// Calls `left` when an edit loses the focus: where its text is taken whole, not at every key (#205).
+    /// @param edit An edit from add_edit().
+    /// @param left What to do.
+    void on_leave(HWND edit, std::function<void()> left);
     /// Text beside the controls: a unit after a number box, a path.
     /// @param row Its row.
     /// @param text The text.
@@ -170,6 +178,11 @@ public:
     /// @param row The row.
     /// @param shown False to hide it.
     void show_row(RowId row, bool shown);
+    /// Greys a control out while it does nothing, its row's label and unit too, or makes it active again. A number box
+    /// turns read-only rather than disabled: Windows draws a disabled one's text too faint on dark.
+    /// @param control The control.
+    /// @param greyed Greyed out.
+    void set_greyed(HWND control, bool greyed);
     /// A row's label, to make it a live region (announce()).
     /// @param row The row.
     /// @return Its label's window.
@@ -210,19 +223,45 @@ public:
     /// @return The button's text now ("Cancel"), for IPC.
     std::wstring capture_keys(HWND chips);
 
-    /// A control made elsewhere, placed and themed like the others (e.g. Windows' hotkey control).
-    /// @param row Its row.
-    /// @param control The control; the page becomes its parent.
-    /// @param width Its width at 100 %.
-    /// @param changed Called on its EN_CHANGE (a hotkey control sends one), or nullptr.
-    void add_control(RowId row, HWND control, int width, std::function<void()> changed = nullptr);
-
     /// Updates a slider's value text after the code moved it (TBM_SETPOS).
     /// @param slider The slider.
     void slider_moved(HWND slider);
     /// Refits a drop-down after its items changed.
     /// @param dropdown The drop-down.
     void fit_dropdown(HWND dropdown);
+
+    // The code changes a control with these, not with Windows messages: no callback runs, unless said so.
+    /// Switches a toggle, check box or radio button on or off, and redraws it.
+    /// @param control The control.
+    /// @param on Its new state.
+    void set_on(HWND control, bool on);
+    /// Gives a drop-down new items, and refits it, unless it has those already: an open list stays open.
+    /// @param dropdown The drop-down.
+    /// @param items The items.
+    /// @return It changed: call arrange(), since its width may have changed.
+    bool set_items(HWND dropdown, const std::vector<std::wstring>& items);
+    /// Selects a drop-down's item.
+    /// @param dropdown The drop-down.
+    /// @param at The item's place; -1 for none.
+    void select(HWND dropdown, int at);
+    /// Moves a slider and updates its value text.
+    /// @param slider The slider.
+    /// @param value Its new value.
+    void set_value(HWND slider, int value);
+    /// Sets a control's text: a button's, a text box's, a static's.
+    /// @param control The control.
+    /// @param text The text.
+    void set_text(HWND control, const std::wstring& text);
+    /// A window's text.
+    /// @param wnd The window.
+    /// @return Its text.
+    static std::wstring text_of(HWND wnd);
+    /// Draws a control again, after what it shows changed (a color swatch, a button's text).
+    /// @param control The control.
+    void redraw(HWND control);
+    /// Does what a click on a button or toggle does, as when the user clicks it: its callback runs. For IPC.
+    /// @param control The button or toggle (set a toggle's state first with set_on()).
+    void click(HWND control);
     /// How a row's drop-down is drawn, for IPC and tests: "box=32 item=36 visible=10 owner-drawn picked=<text>",
     /// the heights at 100 %.
     /// @param label The row's label, any case.
@@ -232,7 +271,8 @@ public:
     /// Adds the "Show advanced settings" row; the advanced groups go after it.
     /// @param description What the advanced settings are about.
     /// @param changed Called after the user flipped it.
-    void advanced_row(const std::wstring& description, std::function<void(bool)> changed = nullptr);
+    /// @return The row, to change its description.
+    RowId advanced_row(const std::wstring& description, std::function<void(bool)> changed = nullptr);
     /// Whether the page has advanced settings.
     /// @return True if advanced_row() was added.
     bool has_advanced() const { return advanced_toggle_ != nullptr; }
@@ -274,6 +314,7 @@ public:
     /// A row as Find a setting searches it (SPEC section 1a).
     struct Entry {
         int row = 0;                        ///< its place, for reveal()
+        std::string id;                     ///< what set_id() gave it, or ""
         std::wstring group;                 ///< its group's heading, or ""
         std::wstring label;                 ///< its name (cards: their heading)
         std::wstring description;           ///< its description, or ""
@@ -299,6 +340,9 @@ public:
     /// @param label A row's label or a group's heading, any case; "top" or "bottom" for the ends.
     /// @return False if no row shown has that label.
     bool scroll_to(const std::string& label);
+    /// Scrolls as little as it takes to show the row of a control that got the keyboard's focus (#244).
+    /// @param control One of the page's controls; nothing happens for any other window.
+    void keep_in_view(HWND control);
     /// The shown rows, for IPC and tests: "<group> › <label>: <kinds of its controls>", nested ones with "  "; first
     /// "intro: <text>" if the page has an intro.
     /// @return One line per shown row.
@@ -317,6 +361,14 @@ public:
     /// @param paint Paints it.
     /// @return The control (a static: InvalidateRect it to repaint).
     HWND block(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint);
+    /// A full-width drawn area as a row of the current group, in its card (a curve), as block() draws one.
+    /// @param height Its height at 100 %.
+    /// @param name Its name, for screen readers and describe(); change it with SetWindowTextW.
+    /// @param paint Paints it, the card's color too.
+    /// @param row Gets its row, to hide it with show_row(); nullptr if not needed.
+    /// @return The control (a static: InvalidateRect it to repaint).
+    HWND block_row(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint,
+                   RowId* row = nullptr);
     /// Cards side by side, one picked (the Subtitles page's styles): each a drawn sample above its name. A group of
     /// its own, with no card drawn around them. They're radio buttons, so arrow keys move between them and screen
     /// readers read them as a set. Equal widths, wrapping to more lines when the page is narrow.
@@ -338,10 +390,11 @@ public:
 private:
     /// A control on a row.
     struct Control {
-        HWND wnd = nullptr;  ///< the window
-        int width = 0;       ///< its width at the current scaling
-        std::string kind;  ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, control, fold
+        HWND wnd = nullptr;        ///< the window
+        int width = 0;             ///< its width at the current scaling
+        std::string kind;          ///< toggle, dropdown, slider, edit, number, text, path, button, accent, drawn, fold
         HWND value = nullptr;      ///< a slider's value text
+        bool greyed = false;       ///< set_greyed(): it does nothing now
         HWND button = nullptr;     ///< key chips: their Change… button, Cancel while capturing
         bool external = false;     ///< a link or button that opens outside the app
         bool open = false;         ///< an expander is open
@@ -350,23 +403,29 @@ private:
         std::function<void(bool)> toggled;                            ///< a toggle's callback
         std::function<void(int)> picked;                              ///< a drop-down's or a slider's callback
         std::function<void(const std::wstring&)> typed;               ///< an edit's callback
+        std::function<void()> leave;                                  ///< an edit's callback when it loses the focus
         std::function<void(const std::string&)> keyed;                ///< key chips' callback
+        std::string keys;                                             ///< key chips: the keys, "" for none
         bool capturing = false;                                       ///< key chips are taking keys
         std::function<void()> clicked;                                ///< a button's callback
         std::function<std::wstring(int)> text;                        ///< a slider's value text
         std::function<void(HDC, const RECT&, const Palette&)> paint;  ///< a drawn area
-        int shown_w = 0;      ///< its width as laid out: a drop-down or a path gives way to a long label
-        RECT box{};           ///< edits: the field drawn around them, in page coordinates without scrolling
-        int height = 0;       ///< a block's height at the current scaling
-        bool hidden = false;  ///< a card left out (show_card())
-        bool hot = false;     ///< a drop-down: the mouse is over it
-        int picked_at = -1;   ///< a drop-down: its pick when the list opened (the accent bar's item)
-        bool left = false;    ///< at the row's left (to_left())
+        int shown_w = 0;       ///< its width as laid out: a drop-down or a path gives way to a long label
+        RECT box{};            ///< edits: the field drawn around them, in page coordinates without scrolling
+        int height = 0;        ///< a block's height at the current scaling
+        bool hidden = false;   ///< a card left out (show_card())
+        bool hot = false;      ///< a drop-down: the mouse is over it
+        int picked_at = -1;    ///< a drop-down: its pick when the list opened (the accent bar's item)
+        bool dropped = false;  ///< a drop-down: its list is open, so a change is only the highlight's
+        bool escaped = false;  ///< a drop-down: Esc closes its list, the old pick stays
+        bool settled = false;  ///< a drop-down: picked as its list closed; a CBN_SELCHANGE may still follow
+        bool left = false;     ///< at the row's left (to_left())
     };
     /// A row.
     struct Row {
         int group = 0;                  ///< its group's place
         int parent = -1;                ///< the row it's nested under, or -1
+        std::string id;                 ///< what set_id() gave it, or ""
         HWND label = nullptr;           ///< its label
         HWND description = nullptr;     ///< its description, or nullptr
         HWND icon = nullptr;            ///< its icon before the label, or nullptr
@@ -402,6 +461,10 @@ private:
     /// @param self The page.
     /// @return The message's result.
     static LRESULT CALLBACK dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR self);
+    /// A drop-down's pick, not the highlight in its open list.
+    /// @param c The drop-down.
+    /// @return The item's place, or -1.
+    static int picked_item(const Control& c);
     /// Paints a drop-down's box: field, edges, the pick's text, the chevron, the focus ring.
     /// @param c The drop-down.
     /// @param dc Where.
@@ -415,6 +478,14 @@ private:
     void paint_keys(const Control& c, HDC dc);
     /// Has the whole page drawn again, its controls too: one commit (commit_all()) at the next WM_PAINT.
     void redraw_all();
+    /// The row a link control is on, if it is one, for its focus ring around the whole row.
+    /// @param control The control.
+    /// @return The row, or nullptr.
+    const Row* link_row(HWND control) const;
+    /// Where a row's focus ring goes: around the row, in the page's client coordinates.
+    /// @param r The row.
+    /// @return The rectangle.
+    RECT ring_rect(const Row& r) const;
     /// Draws the page and every control on it in memory and commits them together, so no half-drawn page shows.
     void commit_all();
     /// Paints the background, the info bar, the headings and the cards.
@@ -423,9 +494,7 @@ private:
     /// Whether a control is a text box: drawn as a field, the borderless edit centered in it.
     /// @param c The control.
     /// @return True for one.
-    static bool boxed(const Control& c) {
-        return c.kind == "edit" || c.kind == "number" || c.kind == "control" || c.kind == "area";
-    }
+    static bool boxed(const Control& c) { return c.kind == "edit" || c.kind == "number" || c.kind == "area"; }
     /// A multi-line text box's procedure: paints its placeholder while it's empty.
     /// @subclassproc
     static LRESULT CALLBACK area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);

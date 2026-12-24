@@ -1,6 +1,7 @@
 // Unit test for the live pipeline with an engine that is busy for as long as the test wants: stopping never waits for
 // it, a stopped run's results are told apart, and the engine gets one clip at a time. No sound and no audio device.
 #include "rty/app/pipeline.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <vector>
@@ -42,11 +43,13 @@ static int ms_since(Clock::time_point t) {
 }
 
 // Listens to a device that doesn't exist: the audio comes from hear_for_test() only.
-static void start(Pipeline& p, rty::models::Engine& engine) {
+static void start(Pipeline& p, rty::models::Engine& engine, int update_ms = 0) {
     rty::audio::Device none;
     none.name = "no such device";
     std::string why;
-    TEST_ASSERT_TRUE(p.start(&engine, &none, rty::audio::CfarConfig(), why));
+    rty::audio::CfarConfig config;
+    config.update_ms = update_ms;
+    TEST_ASSERT_TRUE(p.start(&engine, &none, config, why));
 }
 
 static void hear(Pipeline& p) {
@@ -142,6 +145,108 @@ static void test_start_again_while_busy() {
     TEST_ASSERT_EQUAL_MESSAGE(1, engine.most_inside, "one clip at a time");
 }
 
+// Says how much it heard, after a while.
+struct CountingEngine : rty::models::Engine {
+    std::atomic<int> runs{0};
+    int takes_ms = 0;
+    bool silent_end = false;  // finds nothing in a whole clip (over 2.5 s), as if it was no speech after all
+    bool load(const std::wstring&) override { return true; }
+    void process(const float*, size_t count, std::vector<rty::models::Result>& out) override {
+        Sleep(takes_ms);
+        rty::models::Result r;
+        r.text = std::to_string(count);
+        if (!silent_end || count < 40000) out.push_back(r);
+        ++runs;
+    }
+};
+
+// Every result posted for a talk heard in 50 ms blocks, each block once the engine is done with the one before. Without
+// pauses: every 500 ms the pipeline looks for the missing device and starts the detector over.
+static std::vector<rty::models::Result> hear_slowly(Pipeline& p) {
+    auto s = talk();
+    for (size_t i = 0; i < s.size(); i += 800) {
+        p.hear_for_test(s.data() + i, std::min<size_t>(800, s.size() - i));
+        for (auto t = Clock::now(); Clock::now() - t < std::chrono::milliseconds(2);) {}  // Sleep() can take 15 ms
+        TEST_ASSERT_TRUE(p.wait_idle(10000));
+    }
+    std::vector<rty::models::Result> out;
+    TEST_ASSERT_TRUE(becomes([&] {
+        MSG msg;
+        while (PeekMessageW(&msg, g_wnd, WM_RESULT, WM_RESULT, PM_REMOVE)) {
+            std::unique_ptr<rty::models::Result> r((rty::models::Result*)msg.lParam);
+            if (p.is_current(msg.wParam) && r->text.find("Waiting") != 0 && !(r->flags & rty::models::RESULT_RESTART))
+                out.push_back(*r);
+        }
+        return p.wait_idle(0) && !out.empty();
+    }));
+    return out;
+}
+
+// While someone talks, the clip so far is shown as provisional text, longer each time; one final text ends it.
+static void test_text_while_talking() {
+    CountingEngine engine;
+    Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
+    start(p, engine, 1);
+    std::unique_ptr<rty::models::Result> first;  // a new run starts a new stream (#226)
+    TEST_ASSERT_TRUE(becomes([&] {
+        MSG msg;
+        if (!first && PeekMessageW(&msg, g_wnd, WM_RESULT, WM_RESULT, PM_REMOVE))
+            first.reset((rty::models::Result*)msg.lParam);
+        return first != nullptr;
+    }));
+    TEST_ASSERT_EQUAL(rty::models::RESULT_CLEAR | rty::models::RESULT_RESTART, first->flags);
+    auto results = hear_slowly(p);
+    TEST_ASSERT_GREATER_THAN(3, (int)results.size());
+    long long heard = 0, start_ms = results[0].start_ms;
+    for (size_t i = 0; i < results.size(); ++i) {
+        bool last = i + 1 == results.size();
+        TEST_ASSERT_EQUAL(last ? rty::models::RESULT_FINAL : rty::models::RESULT_PARTIAL,
+                          results[i].flags & ~(uint32_t)rty::models::RESULT_UNSURE);
+        TEST_ASSERT_EQUAL(last ? 0 : 255, rty::models::unsure(results[i]));  // every update is new here
+        TEST_ASSERT_EQUAL(start_ms, results[i].start_ms);
+        TEST_ASSERT_GREATER_THAN(heard, std::stoll(results[i].text));
+        heard = std::stoll(results[i].text);
+    }
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(results.back().text.c_str(), p.take_heard().c_str(), "only the final text counts");
+}
+
+// A slow engine hears the growing clip less often: not again within twice its time.
+static void test_slow_engine_gets_fewer_updates() {
+    CountingEngine engine;
+    engine.takes_ms = 200;  // within 500 ms: then the pipeline looks for the missing device again
+    Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
+    start(p, engine, 1);
+    hear_slowly(p);
+    TEST_ASSERT_EQUAL(2, engine.runs);  // once while it grew, once whole
+}
+
+// A setting changed in mid-talk starts the detector over: what was said until then still becomes text.
+static void test_new_settings_keep_the_growing_clip() {
+    CountingEngine engine;
+    Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
+    start(p, engine);
+    auto s = talk();
+    p.hear_for_test(s.data(), s.size() / 2);
+    TEST_ASSERT_TRUE(p.wait_idle(10000));
+    TEST_ASSERT_EQUAL(0, engine.runs);
+    rty::audio::CfarConfig config;
+    config.update_ms = 0, config.post_ms = 900;
+    p.set_config(config);
+    p.hear_for_test(s.data(), 800);
+    TEST_ASSERT_TRUE(becomes([&] { return engine.runs == 1; }));
+}
+
+static void test_provisional_text_goes_when_nothing_was_said() {
+    CountingEngine engine;
+    engine.silent_end = true;
+    Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
+    start(p, engine, 1);
+    auto results = hear_slowly(p);
+    TEST_ASSERT_GREATER_THAN(1, (int)results.size());
+    TEST_ASSERT_EQUAL(rty::models::RESULT_PARTIAL, results.back().flags);
+    TEST_ASSERT_EQUAL_STRING("", results.back().text.c_str());
+}
+
 void setUp(void) { g_wnd = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr); }
 void tearDown(void) { DestroyWindow(g_wnd); }
 
@@ -152,5 +257,9 @@ int main(int argc, char** argv) {
     RUN_TEST(test_posted_result_is_dropped);
     RUN_TEST(test_result_times);
     RUN_TEST(test_start_again_while_busy);
+    RUN_TEST(test_text_while_talking);
+    RUN_TEST(test_slow_engine_gets_fewer_updates);
+    RUN_TEST(test_new_settings_keep_the_growing_clip);
+    RUN_TEST(test_provisional_text_goes_when_nothing_was_said);
     return UNITY_END();
 }

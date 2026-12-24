@@ -1,16 +1,17 @@
 # Every push to main or dev and every pull request: the format and lint hooks (.pre-commit-config.yaml) and pull
 # request checks; then in stages: a build on Debian with the same toolchain as ./bootstrap.sh (and its build tests),
-# the core's and each plugin's tests on Windows, then the cross-module tests. Tests that start the app or need a GPU
-# run on developers' machines only.
+# the core's and each plugin's tests on Windows, and the app tests (the core's and the cross-module ones) on the
+# runner's desktop. Tests that need a GPU or a real audio device run on developers' machines only.
 name: CI
 on:
   push:
     branches: [main, dev]
   pull_request:
 
-# A new push to a pull request cancels its older run; pushes to main and dev each run to the end.
+# A new push cancels the older run: a pull request's by its number, main's and dev's by the branch, so after several
+# merges only the newest runs (#262). release.yml has no group, so a release is never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # The build and dev-setup jobs compile through ccache, kept between runs with actions/cache: an unchanged file is not
@@ -105,7 +106,8 @@ jobs:
       - name: The plugins with tests, for the plugin-tests matrix
         id: plugins
         run: |
-          echo "list=$(cd build/plugins && python3 -c 'import glob, json; print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt"))))')" >> "$GITHUB_OUTPUT"
+          # Not the plugins whose tests all need a GPU: their list is empty (silero's voice model needs vulkan-1.dll).
+          echo "list=$(cd build/plugins && python3 -c 'import glob, json; print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt") if open(p).read().strip())))')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: core-tests
@@ -120,17 +122,13 @@ jobs:
             build/plugins/*/tests/ci-tests.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: cross-tests
-          path: |
-            build/cross-tests/*.exe
-            build/cross-tests/ci-tests.txt
-      - uses: actions/upload-artifact@v7
-        with:
           name: app-tests  # the app, its plugins and the app tests, in the build's layout (app_test.h finds them so)
           path: |
             build/r-tp0.exe
+            build/r-tp0-bench.exe
             build/plugins/*.dll
             build/test-plugins/*.dll
+            build/example-plugins/*.dll
             build/tests/*.exe
             build/tests/ci-app-tests.txt
             build/cross-tests/*.exe
@@ -217,40 +215,32 @@ jobs:
           name: app-tests
           path: build
       - shell: bash
+        timeout-minutes: 30  # below the job's limit: that one cancels the job, and nothing would be uploaded
         run: |
           fail=0
           for dir in build/tests build/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
           exit $fail
-      - name: The app's log and the tests' screenshots, when a test failed
+      # upload-artifact takes files under one folder only, and the log is on C: while the build is on D:
+      - name: The app's log beside the screenshots
+        if: failure()
+        shell: bash
+        run: cp ~/AppData/Local/R-TP0/run.log build/tmp/ || true
+      # No comments in the list: they'd be part of a path. hang-*: the log and the threads of an app that didn't answer
+      - name: The app's log and the tests' screenshots, when a test failed or the app hung
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: app-tests-output
           path: |
-            ~/AppData/Local/R-TP0/run.log
+            build/tmp/run.log
             build/tmp/*.png
-
-  # Stage 3: the cross-module tests (the core with plugins), once every module passed its own.
-  cross-tests:
-    needs: [core-tests, plugin-tests]
-    runs-on: windows-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: tools
-      - uses: actions/download-artifact@v8
-        with:
-          name: cross-tests
-          path: cross-tests
-      - shell: bash
-        run: tools/run_tests.sh cross-tests
+            build/tmp/hang-*
 
   # The one check the branch rules require for building and testing. A job skipped because another failed would count
   # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
   tests:
     if: always()
-    needs: [build, dev-setup, core-tests, plugin-tests, cross-tests, app-tests]
+    needs: [build, dev-setup, core-tests, plugin-tests, app-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

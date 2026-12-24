@@ -7,6 +7,7 @@
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
 #include <gdiplus.h>
 #include <cmath>
+#include <cwctype>
 #include <sstream>
 
 namespace rty::render {
@@ -41,6 +42,21 @@ std::vector<std::vector<std::wstring>> wrap(const std::wstring& text, int max_wi
 }
 
 namespace {
+
+constexpr int PROVISIONAL_PERCENT = 35;       ///< how far provisional words are mixed toward the box behind them
+constexpr int PROVISIONAL_OUTLINED = 25;      ///< the same with an outline: darker letters look muddy inside it (Ada)
+constexpr double PROVISIONAL_CONTRAST = 4.5;  ///< the least they keep to what is behind them (WCAG, AA)
+
+/// Whether a line runs right to left: its first letter with a direction is Hebrew or Arabic.
+/// @param line The line.
+/// @return True for Hebrew or Arabic.
+bool right_to_left(const std::wstring& line) {
+    for (wchar_t c : line) {
+        if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return true;
+        if (std::iswalpha(c)) return false;  // Latin, Cyrillic, CJK...: left to right
+    }
+    return false;
+}
 
 /// A color as GDI+ takes it.
 /// @param c The color.
@@ -82,7 +98,29 @@ HBITMAP make_dib(int width, int height, void** bits) {
 
 }  // namespace
 
-Image draw(const std::wstring& text, int width, const Style& style) {
+color::Rgba provisional_color(const Style& style, double fade) {
+    const color::Rgba text = style.text_color;
+    const color::Rgba back = style.text_border ? style.text_border_color : style.background_color;
+    auto mix = [](color::Rgba from, color::Rgba to, int part, int whole) {
+        auto channel = [&](int x, int y) { return (uint8_t)((x * (whole - part) + y * part) / whole); };
+        return color::Rgba{channel(from.r, to.r), channel(from.g, to.g), channel(from.b, to.b), from.a};
+    };
+    // What the eye sees behind the letters, over the brightest and the darkest picture: the box may be see-through.
+    const color::Rgba bright = mix({255, 255, 255, 255}, back, back.a, 255),
+                      dark = mix({0, 0, 0, 255}, back, back.a, 255);
+    auto reads = [&](int percent) {
+        color::Rgba c = mix(text, back, percent, 100);
+        return std::min(color::contrast(c, bright), color::contrast(c, dark)) >= PROVISIONAL_CONTRAST;
+    };
+    int usual = style.text_border ? PROVISIONAL_OUTLINED : PROVISIONAL_PERCENT;
+    while (usual > 0 && !reads(usual)) usual -= 5;  // hard to read as it is: less pale, or not at all
+    int faintest = usual;
+    while (usual > 0 && faintest < 95 && reads(faintest + 1)) ++faintest;
+    const int step = (int)std::lround(std::clamp(fade, 0.0, 1.0) * 3);  // 4 steps (Ada)
+    return mix(text, back, usual + (faintest - usual) * step / 3, 100);
+}
+
+Image draw(const std::wstring& text, int width, const Style& style, size_t settled, int max_height, double fade) {
     Gdiplus::Font font(style.font.c_str(), (Gdiplus::REAL)style.font_size, Gdiplus::FontStyleRegular,
                        Gdiplus::UnitPoint);
     Gdiplus::Font fallback(L"Segoe UI", (Gdiplus::REAL)style.font_size, Gdiplus::FontStyleRegular, Gdiplus::UnitPoint);
@@ -97,17 +135,30 @@ Image draw(const std::wstring& text, int width, const Style& style) {
     Gdiplus::Bitmap scratch(1, 1, PixelFormat32bppPARGB);
     scratch.SetResolution(dpi, dpi);
     Gdiplus::Graphics measure_g(&scratch);
-    auto measure = [&](const std::wstring& s) {
+    auto exact = [&](const std::wstring& s) {
         Gdiplus::RectF box;
         measure_g.MeasureString(s.c_str(), (INT)s.size(), &f, Gdiplus::PointF(0, 0), &format, &box);
-        return (int)std::ceil(box.Width);
+        return box.Width;
     };
+    auto measure = [&](const std::wstring& s) { return (int)std::ceil(exact(s)); };
     auto paragraphs = wrap(text, width - 2 * padding, measure);
     int text_height = (int)std::ceil(f.GetHeight(&measure_g));
     int line_step = text_height * style.line_spacing / 100;
     int lines = 0;
     for (auto& p : paragraphs) lines += (int)p.size();
-    int height = 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
+    auto height_now = [&] {
+        return 2 * padding + (lines - 1) * line_step + text_height + ((int)paragraphs.size() - 1) * paragraph_spacing;
+    };
+    auto is_letter = [](wchar_t c) { return c != L' ' && c != L'\n'; };
+    ptrdiff_t dropped = 0;  // letters of the lines dropped from the top, to fit max_height
+    while (max_height > 0 && lines > 1 && height_now() > max_height) {
+        auto& first = paragraphs.front();
+        dropped += std::count_if(first.front().begin(), first.front().end(), is_letter);
+        first.erase(first.begin());
+        --lines;
+        if (first.empty()) paragraphs.erase(paragraphs.begin());
+    }
+    const int height = height_now();
 
     // The box hugs the text (#54 S5): its longest line and the padding, centered; the width is the most a line takes.
     int longest = 0;
@@ -135,33 +186,68 @@ Image draw(const std::wstring& text, int width, const Style& style) {
             Gdiplus::SolidBrush fill(gdip(style.background_color));
             g.FillPath(&fill, &box);
         }
-        Gdiplus::SolidBrush brush(gdip(style.text_color));
-        // The outline is a stroke along the letters' path; the letters are filled over it, so it only shows outside.
-        Gdiplus::GraphicsPath outline;
-        Gdiplus::FontFamily family;
-        f.GetFamily(&family);
-        float em = f.GetSize() * dpi / 72;  // points to pixels at the surface's DPI
+        Gdiplus::SolidBrush brush(gdip(style.text_color)), provisional(gdip(provisional_color(style, fade)));
+        // Where the settled words end, counted without spaces: wrap() drops some of those.
+        auto settled_left =
+            std::count_if(text.begin(), text.begin() + (ptrdiff_t)std::min(settled, text.size()), is_letter) - dropped;
+        // Each line is drawn whole and only colored in two parts, or its words would move a little once they're
+        // settled.
+        struct Line {
+            const std::wstring* text;
+            Gdiplus::PointF at;
+            int pale;  // from here on its words are provisional; in a right-to-left line, up to here
+            bool rtl;  // Arabic or Hebrew: its first words are on the right (#284)
+        };
+        std::vector<Line> lines;
         float y = (float)padding;
         for (auto& para : paragraphs) {
             for (auto& line : para) {
                 float x = (width - measure(line)) / 2.0f;
-                if (style.text_border)
-                    outline.AddString(line.c_str(), (INT)line.size(), &family, f.GetStyle(), em, Gdiplus::PointF(x, y),
-                                      &format);
-                else
-                    g.DrawString(line.c_str(), (INT)line.size(), &f, Gdiplus::PointF(x, y), &format, &brush);
+                size_t cut = 0, end = 0;  // the first provisional word, and the end of the settled one before it
+                for (; cut < line.size() && (settled_left > 0 || !is_letter(line[cut])); ++cut)
+                    if (is_letter(line[cut])) --settled_left, end = cut + 1;
+                // In the middle of the space between them: the letters aren't exactly where they're measured.
+                const float settled_w = end ? (exact(line.substr(0, end)) + exact(line.substr(0, cut))) / 2 : 0;
+                // shortcut: the line's first letter with a direction decides; a word of the other direction inside
+                // it (an English name in Arabic) may be colored wrong; Uniscribe could place each run exactly
+                const bool rtl = right_to_left(line);
+                int from = rtl ? (int)(x + exact(line) - settled_w) : end ? (int)(x + settled_w) : 0;
+                lines.push_back({&line, {x, y}, cut < line.size() ? from : rtl ? 0 : width, rtl});
                 y += line_step;
             }
             y += paragraph_spacing;
         }
+        Gdiplus::FontFamily family;
+        f.GetFamily(&family);
+        float em = f.GetSize() * dpi / 72;  // points to pixels at the surface's DPI
+        auto add = [&](Gdiplus::GraphicsPath& path, const Line& line) {
+            path.AddString(line.text->c_str(), (INT)line.text->size(), &family, f.GetStyle(), em, line.at, &format);
+        };
+        // The outline is a stroke along the letters' path; the letters are filled over it, so it only shows outside.
         if (style.text_border) {
+            Gdiplus::GraphicsPath outline;
+            for (auto& line : lines) add(outline, line);
             // Half of it is inside the letters; its width is at size 28 and grows with the text (#54 S6).
             Gdiplus::Pen pen(gdip(style.text_border_color),
                              2.0f * (float)style.text_border_width * style.scale * (float)style.font_size / 28.0f);
             pen.SetLineJoin(Gdiplus::LineJoinRound);
             g.DrawPath(&pen, &outline);
-            g.FillPath(&brush, &outline);
         }
+        for (auto& line : lines) {  // one by one: with a small line spacing their letters overlap
+            Gdiplus::GraphicsPath letters;
+            if (style.text_border) add(letters, line);
+            for (bool sure : {true, false}) {
+                const bool left = sure != line.rtl;  // the settled part is on the left, unless right to left
+                g.SetClip(left ? Gdiplus::Rect(0, 0, line.pale, height)
+                               : Gdiplus::Rect(line.pale, 0, width - line.pale, height));
+                auto* color = sure ? &brush : &provisional;
+                if (style.text_border)
+                    g.FillPath(color, &letters);
+                else
+                    g.DrawString(line.text->c_str(), (INT)line.text->size(), &f, line.at, &format, color);
+            }
+        }
+        g.ResetClip();
         if (style.background_border) {
             float w = (float)scaled(style.background_border_width);
             Gdiplus::Pen pen(gdip(style.background_border_color), w);

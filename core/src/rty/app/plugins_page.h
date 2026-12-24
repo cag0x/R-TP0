@@ -31,8 +31,9 @@ public:
         std::vector<Theme> themes;                              ///< themes from plugins' folders
         std::wstring plugins_dir;                               ///< where the user puts plugins (Open plugins folder)
         std::function<bool(const std::string& plugin)> in_use;  ///< an engine or detector the app uses now
-        std::function<std::string(const std::string& plugin)> page_of;          ///< its own page's title, or ""
-        std::function<void(const std::string& page)> go;                        ///< shows a settings page, by its name
+        std::function<std::string(const std::string& plugin)> page_of;          ///< its own page's ID, or ""
+        std::function<std::wstring(const std::string& plugin)> title_of;        ///< its own page's title, or ""
+        std::function<void(const std::string& page)> go;                        ///< shows a settings page, by its ID
         std::function<void(const std::string& output, bool on)> switch_output;  ///< as Where subtitles go does
     };
 
@@ -62,7 +63,8 @@ public:
     /// @param on Shown.
     void set_advanced(bool on) { view_.set_advanced(on); }
 
-    /// Follows the outputs: each toggle and Details line from the router's rows.
+    /// Follows the outputs (each toggle and Details line from the router's rows) and which engine and detector are in
+    /// use.
     /// @param rows Router::rows().
     void refresh(const std::vector<outputs::Router::Row>& rows);
     /// Switches an output as its toggle does, for IPC.
@@ -70,7 +72,7 @@ public:
     /// @param on On or off.
     /// @return False if the page has no toggle for it.
     bool toggle(const std::string& output, bool on);
-    /// Where a row's › leads: a settings page's name, or the plugins folder for `folder`.
+    /// Where a row's › leads: a settings page's ID, or the plugins folder for `folder`.
     /// @param name A plugin's name, `theme:<theme name>` or `folder`.
     /// @return It, or "" if the row leads nowhere.
     std::string target(const std::string& name) const;
@@ -79,11 +81,11 @@ public:
     /// @param plugin The plugin's name (its file name when it didn't load).
     /// @param error The loader's reason.
     /// @return The sentence.
-    static std::wstring plain_error(const std::string& plugin, const std::string& error);
+    static std::wstring plain_error(const std::string& plugin, plugins::LoadError error);
     /// The same for a line of the list when several failed: no name, a short reason.
     /// @param error The loader's reason.
     /// @return The reason in plain words.
-    static std::wstring plain_reason(const std::string& error);
+    static std::wstring plain_reason(plugins::LoadError error);
 
 private:
     /// An output's row: its toggle and its Details row.
@@ -98,7 +100,11 @@ private:
     Setup setup_;                     ///< what it shows
     Page view_;                       ///< the page
     std::vector<OutputRow> outputs_;  ///< the outputs' rows
-    std::wstring info_;               ///< the info bar's title and text, for info_text()
+    /// The rows that say In use / Not in use (engines, the voice model): the plugin's name and that text.
+    std::vector<std::pair<std::string, HWND>> usage_;
+    /// Sets each usage_ text from Setup::in_use.
+    void show_usage();
+    std::wstring info_;  ///< the info bar's title and text, for info_text()
 };
 
 /// @}

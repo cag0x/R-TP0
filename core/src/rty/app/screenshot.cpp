@@ -14,17 +14,9 @@ static const CLSID PNG_ENCODER = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00,
 bool save_dib_png(HBITMAP dib, const std::wstring& path) {
     DIBSECTION ds;
     if (GetObjectW(dib, sizeof ds, &ds) != sizeof ds || ds.dsBm.bmBitsPixel != 32) return false;
-    ULONG_PTR token;
-    Gdiplus::GdiplusStartupInput input;
-    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) return false;
-    bool ok;
-    {
-        Gdiplus::Bitmap image(ds.dsBm.bmWidth, ds.dsBm.bmHeight, ds.dsBm.bmWidthBytes, PixelFormat32bppPARGB,
-                              (BYTE*)ds.dsBm.bmBits);
-        ok = image.Save(path.c_str(), &PNG_ENCODER, nullptr) == Gdiplus::Ok;
-    }
-    Gdiplus::GdiplusShutdown(token);
-    return ok;
+    Gdiplus::Bitmap image(ds.dsBm.bmWidth, ds.dsBm.bmHeight, ds.dsBm.bmWidthBytes, PixelFormat32bppPARGB,
+                          (BYTE*)ds.dsBm.bmBits);
+    return image.Save(path.c_str(), &PNG_ENCODER, nullptr) == Gdiplus::Ok;
 }
 
 bool save_screenshot(HWND hwnd, const std::wstring& path) {
@@ -41,16 +33,9 @@ bool save_screenshot(HWND hwnd, const std::wstring& path) {
     bool ok = PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT);
     SelectObject(mem, old);
 
-    ULONG_PTR token;
-    Gdiplus::GdiplusStartupInput input;
-    if (ok && Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok) {
-        {
-            Gdiplus::Bitmap image(bmp, nullptr);  // destroyed before GDI+ shuts down
-            ok = image.Save(path.c_str(), &PNG_ENCODER, nullptr) == Gdiplus::Ok;
-        }
-        Gdiplus::GdiplusShutdown(token);
-    } else {
-        ok = false;
+    if (ok) {
+        Gdiplus::Bitmap image(bmp, nullptr);
+        ok = image.Save(path.c_str(), &PNG_ENCODER, nullptr) == Gdiplus::Ok;
     }
     DeleteObject(bmp);
     DeleteDC(mem);

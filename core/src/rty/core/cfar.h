@@ -34,6 +34,7 @@ struct CfarConfig : ClipConfig {
     int os_rank_percent = 25;    ///< OS: the k-th smallest reference cell, k = this % of N; low = from the pauses
     int min_level_db = -50;      ///< dBFS a cell must also exceed
     bool band_filter = true;     ///< 300-3400 Hz before measuring power
+    bool by_voice = true;        ///< a voice detector plugin decides what is speech, if one is loaded (#173)
 
     /// The window ahead of the CUT: lead guard cells, then lead reference cells. Behind it: guard_cells, then the rest.
     /// @return How many cells of the window lie ahead of the CUT.
@@ -108,18 +109,65 @@ private:
     std::unique_ptr<Impl> impl_;  ///< the detector's state
 };
 
-/// The speech detector: audio in, clips of speech out (see CfarConfig). A Chain of one CfarDetector.
+/// Passes a detector's answers on and counts them, for the log's line every second.
+class Tally : public Detector {
+public:
+    /// @param of The detector, or nullptr (then it must never be fed).
+    explicit Tally(Detector* of) : of_(of) {}
+    void reset(int cell_ms) override {
+        if (of_) of_->reset(cell_ms);
+    }
+    void feed(const float* samples, size_t count, std::vector<float>& speech) override {
+        size_t at = speech.size();
+        of_->feed(samples, count, speech);
+        for (; at < speech.size(); ++at) {
+            ++cells;
+            yes += speech[at] >= 0.5f;
+            surest = std::max(surest, speech[at]);
+        }
+    }
+    /// Starts counting afresh.
+    void clear() { surest = 0, cells = yes = 0; }
+    float surest = 0;  ///< the surest answer since clear()
+    int cells = 0;     ///< cells answered since then
+    int yes = 0;       ///< of those, the ones called speech
+
+private:
+    Detector* of_;  ///< not owned
+};
+
+/// The speech detector: audio in, clips of speech out (see CfarConfig). A Chain of one detector: the CFAR (loudness),
+/// or a voice detector plugin (#173). Both hear the audio when there is a voice detector; the one that doesn't decide
+/// is only counted, for the log.
 class SpeechDetector {
 public:
     /// A detector that has heard nothing yet.
     /// @param config Its settings.
-    explicit SpeechDetector(const CfarConfig& config) : cfar_(config), chain_(config, {&cfar_}) {}
+    /// @param voice A voice detector, or nullptr; not owned, must outlive this.
+    /// @param voice_decides The voice detector decides what is speech; else the CFAR does.
+    explicit SpeechDetector(const CfarConfig& config, Detector* voice = nullptr, bool voice_decides = false)
+        : cfar_(config),
+          loud_(&cfar_),
+          voice_(voice),
+          counted_(!voice          ? nullptr
+                   : voice_decides ? &loud_
+                                   : &voice_),
+          chain_(config, {voice && voice_decides ? static_cast<Detector*>(&voice_) : &loud_}) {
+        if (counted_) counted_->reset(config.cell_ms);
+    }
 
     /// Feeds the next audio.
     /// @param samples 16 kHz mono samples.
     /// @param count How many.
     /// @param out Clips finished by this audio are appended here.
-    void feed(const float* samples, size_t count, std::vector<Clip>& out) { chain_.feed(samples, count, out); }
+    void feed(const float* samples, size_t count, std::vector<Clip>& out) {
+        samples = finite_samples(samples, count, finite_);
+        if (counted_) {
+            std::vector<float> unused;
+            counted_->feed(samples, count, unused);
+        }
+        chain_.feed(samples, count, out);
+    }
     /// What the detector is doing now.
     /// @return Its state after the last feed().
     CfarStats stats() const {
@@ -127,13 +175,29 @@ public:
         s.in_clip = chain_.in_clip();
         return s;
     }
+    /// The clip being made, as far as it got.
+    /// @return Chain::growing(), until the next feed().
+    const Clip* growing() const { return chain_.growing(); }
+    /// Short clips.
+    /// @param on See ClipMaker::shorten().
+    void shorten(bool on) { chain_.shorten(on); }
     /// Records every decided cell, for plotting.
     /// @param cells The cells are appended here, in order; nullptr stops.
     void set_trace(std::vector<CellTrace>* cells) { cfar_.set_trace(cells); }
+    /// The CFAR's answers, counted.
+    /// @return Them.
+    Tally& loud() { return loud_; }
+    /// The voice detector's answers, counted; none without one.
+    /// @return Them.
+    Tally& voice() { return voice_; }
 
 private:
-    CfarDetector cfar_;  ///< the decisions
-    Chain chain_;        ///< the clip rules, fed by cfar_
+    CfarDetector cfar_;          ///< loudness
+    Tally loud_;                 ///< cfar_, counted
+    Tally voice_;                ///< the voice detector, counted
+    Tally* counted_;             ///< the one that doesn't decide: it runs only to be counted
+    Chain chain_;                ///< the clip rules, fed by the one that decides
+    std::vector<float> finite_;  ///< the audio with NaN and Inf made silent, when it had any
 };
 
 /// @}

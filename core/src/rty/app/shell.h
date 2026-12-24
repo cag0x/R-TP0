@@ -63,6 +63,13 @@ void draw_and_commit(HDC screen, const RECT& area, const std::function<void(HDC)
 /// @param control The control; it has to know WM_PRINTCLIENT.
 void commit_control(HWND control);
 
+/// Gives a one-line text box a hint, shown in the muted text color while it's empty, also while focused. Windows has
+/// the hint too (EM_SETCUEBANNER), for screen readers, but its own grey can't be read on a dark field.
+/// @param edit The text box.
+/// @param hint The hint.
+/// @param palette The colors, read at each paint: it has to outlive the text box.
+void set_hint(HWND edit, const std::wstring& hint, const Palette& palette);
+
 /// Draws a window with its visible children in memory and commits it all in one step.
 /// @param wnd The window.
 /// @param paint Paints the window itself.
@@ -139,10 +146,16 @@ inline int nav_width() { return px(280); }
 /// @return The width in pixels.
 int text_width(HWND control, const std::wstring& text);
 
-/// The width of a check box that shows only its box: its label stays as the accessible name, clipped away. The box
-/// is drawn at Windows' own scaling, not px()'s (--dpi), so this one isn't px().
-/// @return The width in pixels.
-inline int check_width() { return MulDiv(16, (int)GetDpiForSystem(), 96); }
+/// Enter presses the button the keyboard is on, as Space does. IsDialogMessage() does so only for Windows' own look of
+/// button, reached with Tab; for ours it tells the window IDOK instead. Call it first.
+/// @param msg A message for one of the window's controls.
+/// @return True if it was Enter on a button: handled. Held down, it presses once.
+bool enter_presses(const MSG& msg);
+
+/// Whether a window shows keyboard focus cues (after keyboard use, as Windows' own controls).
+/// @param wnd The window.
+/// @return True if they show.
+inline bool focus_cues(HWND wnd) { return !(SendMessageW(wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
 
 /// Puts text on the clipboard (About's Copy details, Report a problem's Copy the report).
 /// @param owner The window that copies.

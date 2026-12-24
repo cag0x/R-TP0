@@ -4,8 +4,8 @@
 #include "rty/app/controls.h"
 #include <cwctype>
 #include <algorithm>
-#include <tuple>
 #include <memory>
+#include <tuple>
 #include <commctrl.h>
 #include <windowsx.h>
 #include <objidl.h>
@@ -62,20 +62,6 @@ static void rounded(const Gdiplus::RectF& r, float radius, Gdiplus::GraphicsPath
     path.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0, 90);
     path.AddArc(r.X, r.Y + r.Height - d, d, d, 90, 90);
     path.CloseFigure();
-}
-
-/// Whether a window shows keyboard focus cues (after keyboard use, as Windows' own controls).
-/// @param wnd The window.
-/// @return True if they show.
-static bool focus_cues(HWND wnd) { return !(SendMessageW(wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
-
-/// A window's text.
-/// @param h The window.
-/// @return Its text.
-static std::wstring text_of(HWND h) {
-    std::wstring s(GetWindowTextLengthW(h), L'\0');
-    GetWindowTextW(h, s.data(), (int)s.size() + 1);
-    return s;
 }
 
 /// How tall a text is when wrapped to a width.
@@ -137,8 +123,7 @@ void Page::set_palette(const Palette& palette) {
     SetWindowTheme(wnd_, explorer, nullptr);  // the scroll bar
     for (auto& r : rows_)
         for (auto& c : r.controls) {
-            SetWindowTheme(c.wnd, c.kind == "edit" || c.kind == "number" || c.kind == "control" ? cfd : explorer,
-                           nullptr);
+            SetWindowTheme(c.wnd, c.kind == "edit" || c.kind == "number" ? cfd : explorer, nullptr);
             COMBOBOXINFO info{sizeof info};  // drop-downs are drawn in the palette; their list's scroll bar isn't
             if (c.kind == "dropdown" && GetComboBoxInfo(c.wnd, &info)) SetWindowTheme(info.hwndList, explorer, nullptr);
         }
@@ -167,7 +152,8 @@ Page::RowId Page::row(const std::wstring& label, const std::wstring& description
         r.icon = make(L"STATIC", std::wstring(1, icon), SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
         SendMessageW(r.icon, WM_SETFONT, (WPARAM)fonts_.icons, FALSE);
     }
-    // A label's static comes right before its controls, so screen readers name them by it.
+    // A label's static comes right before its controls, so screen readers name them by it (add() moves the
+    // description after them).
     r.label = make(L"STATIC", label, SS_LEFT | SS_NOPREFIX);
     if (!description.empty()) {
         r.description = make(L"STATIC", description, SS_LEFT | SS_NOPREFIX);
@@ -187,6 +173,20 @@ void Page::show_row(RowId row, bool shown) {
     if (rows_[row].hidden == !shown) return;
     rows_[row].hidden = !shown;
     arrange();
+}
+
+void Page::set_greyed(HWND control, bool greyed) {
+    Control* c = find(control);
+    if (!c || c->greyed == greyed) return;
+    c->greyed = greyed;
+    if (c->kind == "edit" || c->kind == "number") {
+        SendMessageW(control, EM_SETREADONLY, greyed, 0);
+        LONG style = GetWindowLongW(control, GWL_STYLE);
+        SetWindowLongW(control, GWL_STYLE, greyed ? style & ~WS_TABSTOP : style | WS_TABSTOP);
+    } else {
+        EnableWindow(control, !greyed);
+    }
+    RedrawWindow(wnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);  // its label and unit too
 }
 
 void Page::to_left(HWND control) {
@@ -212,6 +212,9 @@ void Page::set_description(RowId row, const std::wstring& text) {
 
 HWND Page::add(RowId row, Control c) {
     HWND h = c.wnd;
+    // A text box or drop-down is named for screen readers by the static just before it: the label, not the
+    // description, which row() made between them.
+    if (HWND d = rows_[row].description) SetWindowPos(d, h, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     rows_[row].controls.push_back(std::move(c));
     return h;
 }
@@ -225,6 +228,23 @@ HWND Page::add_toggle(RowId row, bool on, std::function<void(bool)> changed) {
     c.kind = "toggle";
     c.toggled = std::move(changed);
     return add(row, std::move(c));
+}
+
+/// Where the mouse was last, on the screen, for the one list that can be open.
+static POINT g_list_mouse;
+
+/// A drop-down's list: Windows says the mouse moved when the list opens or scrolls under it, and the item there would
+/// take the highlight. Only a mouse that did move gets through.
+/// @wndproc
+static LRESULT CALLBACK only_a_moving_mouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, only_a_moving_mouse, 1);
+    if (msg == WM_MOUSEMOVE) {
+        POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ClientToScreen(hwnd, &at);
+        if (at.x == g_list_mouse.x && at.y == g_list_mouse.y) return 0;
+        g_list_mouse = at;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
 HWND Page::add_dropdown(RowId row, const std::vector<std::wstring>& items, int selected,
@@ -247,6 +267,7 @@ HWND Page::add_dropdown(RowId row, const std::vector<std::wstring>& items, int s
         DWORD round_small = 3;  // DWMWCP_ROUNDSMALL: Windows 11's small corners; Windows 10 stays square
         if (frame_is_mica())    // DWMWA_WINDOW_CORNER_PREFERENCE
             DwmSetWindowAttribute(info.hwndList, 33, &round_small, sizeof round_small);
+        SetWindowSubclass(info.hwndList, only_a_moving_mouse, 1, 0);
     }
     if (palette_.dark) SetWindowTheme(c.wnd, L"DarkMode_Explorer", nullptr);
     SetWindowSubclass(c.wnd, dropdown_proc, 0, (DWORD_PTR)this);
@@ -294,6 +315,13 @@ LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
         break;
     case WM_MOUSEWHEEL:  // a slider would move: the page scrolls instead
         return SendMessageW(((Page*)ref)->wnd_, msg, wp, lp);
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:  // a link's focus ring is around its whole row, which the page draws
+        if (const Row* r = ((Page*)ref)->link_row(hwnd)) {
+            RECT ring = ((Page*)ref)->ring_rect(*r);
+            InvalidateRect(((Page*)ref)->wnd_, &ring, TRUE);
+        }
+        break;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
@@ -302,6 +330,57 @@ LRESULT CALLBACK Page::control_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
         return 0;
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+std::wstring Page::text_of(HWND wnd) {
+    std::wstring s(GetWindowTextLengthW(wnd), L'\0');
+    GetWindowTextW(wnd, s.data(), (int)s.size() + 1);
+    return s;
+}
+
+void Page::set_on(HWND control, bool on) {
+    SendMessageW(control, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    InvalidateRect(control, nullptr, TRUE);
+}
+
+bool Page::set_items(HWND dropdown, const std::vector<std::wstring>& items) {
+    bool same = (size_t)SendMessageW(dropdown, CB_GETCOUNT, 0, 0) == items.size();
+    for (size_t i = 0; same && i < items.size(); ++i) {
+        std::wstring item(SendMessageW(dropdown, CB_GETLBTEXTLEN, i, 0), L'\0');
+        SendMessageW(dropdown, CB_GETLBTEXT, i, (LPARAM)item.data());
+        same = item == items[i];
+    }
+    if (same) return false;
+    SendMessageW(dropdown, CB_RESETCONTENT, 0, 0);
+    for (auto& item : items) SendMessageW(dropdown, CB_ADDSTRING, 0, (LPARAM)item.c_str());
+    fit_dropdown(dropdown);
+    return true;
+}
+
+void Page::select(HWND dropdown, int at) { SendMessageW(dropdown, CB_SETCURSEL, (WPARAM)at, 0); }
+
+void Page::set_value(HWND slider, int value) {
+    SendMessageW(slider, TBM_SETPOS, TRUE, value);
+    slider_moved(slider);
+}
+
+void Page::set_text(HWND control, const std::wstring& text) { SetWindowTextW(control, text.c_str()); }
+
+void Page::redraw(HWND control) { InvalidateRect(control, nullptr, TRUE); }
+
+void Page::click(HWND control) { SendMessageW(wnd_, WM_COMMAND, MAKEWPARAM(0, BN_CLICKED), (LPARAM)control); }
+
+const Page::Row* Page::link_row(HWND control) const {
+    for (auto& r : rows_)
+        for (auto& c : r.controls)
+            if (c.wnd == control && c.kind == "link") return &r;
+    return nullptr;
+}
+
+RECT Page::ring_rect(const Row& r) const {
+    RECT ring = r.rect;
+    OffsetRect(&ring, 0, -scroll_);
+    return ring;
 }
 
 void Page::slider_moved(HWND slider) {
@@ -317,7 +396,7 @@ HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
         SetWindowSubclass(c.wnd, area_proc, 1, (DWORD_PTR)this);
     } else {
         c.wnd = make(L"EDIT", text, WS_TABSTOP | ES_AUTOHSCROLL | (number ? ES_NUMBER : 0));
-        if (!placeholder.empty()) SendMessageW(c.wnd, EM_SETCUEBANNER, TRUE, (LPARAM)placeholder.c_str());
+        if (!placeholder.empty()) set_hint(c.wnd, placeholder, palette_);
     }
     SendMessageW(c.wnd, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);  // the field around it pads it
     c.width = px(width);
@@ -326,6 +405,10 @@ HWND Page::add_edit(RowId row, int width, bool number, const std::wstring& text,
     c.placeholder = placeholder;
     c.typed = std::move(changed);
     return add(row, std::move(c));
+}
+
+void Page::on_leave(HWND edit, std::function<void()> left) {
+    if (Control* c = find(edit)) c->leave = std::move(left);
 }
 
 LRESULT CALLBACK Page::area_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
@@ -458,14 +541,6 @@ HWND Page::add_pill(RowId row, const std::wstring& text, bool badge) {
     }
     arrange();
     return wnd;
-}
-
-/// What key chips show now, as keys: "" for "None".
-/// @param chips The chips.
-/// @return The keys.
-static std::string shown_keys(HWND chips) {
-    std::wstring text = text_of(chips);
-    return text == L"None" ? "" : narrow(text);
 }
 
 HWND Page::add_radio(RowId row, bool selected, std::function<void()> chosen) {
@@ -619,7 +694,7 @@ LRESULT Page::draw_button(NMCUSTOMDRAW& draw, const Control& c) {
             rounded(r, (float)px(4), path);
             Gdiplus::SolidBrush fill(gp(palette_.selected));
             if (hot) g.FillPath(&fill, &path);
-            if (ring) {
+            if (ring && c.kind != "link") {  // a link's ring is around its whole row: paint()
                 Gdiplus::Pen pen(gp(palette_.focus), (float)px(2));
                 g.DrawPath(&pen, &path);
             }
@@ -659,7 +734,7 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
     HWND button = add_button(row, L"Change", [this, chips] {
         Control* k = find(chips);
         if (k && k->capturing)
-            set_keys(chips, shown_keys(chips));  // Cancel
+            set_keys(chips, k->keys);  // Cancel
         else
             capture_keys(chips);
     });
@@ -670,6 +745,7 @@ HWND Page::add_keys(RowId row, const std::string& keys, std::function<void(const
 void Page::set_keys(HWND chips, const std::string& keys) {
     if (Control* c = find(chips)) {
         c->capturing = false;
+        c->keys = keys;
         if (c->button) SetWindowTextW(c->button, L"Change");
     }
     SetWindowTextW(chips, keys.empty() ? L"None" : widen(keys).c_str());
@@ -699,7 +775,7 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         UINT vk = (UINT)wp;
         if (vk == VK_CONTROL || vk == VK_MENU || vk == VK_SHIFT || vk == VK_LWIN || vk == VK_RWIN) return 0;
         if (vk == VK_ESCAPE) {
-            self->set_keys(hwnd, shown_keys(hwnd));
+            self->set_keys(hwnd, c->keys);
             return 0;
         }
         std::string keys;  // Backspace: none
@@ -729,7 +805,7 @@ LRESULT CALLBACK Page::keys_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_KILLFOCUS:
         // Elsewhere cancels; not Cancel itself, whose click does that (it would start a new capture instead).
-        if (c->capturing && (HWND)wp != c->button) self->set_keys(hwnd, shown_keys(hwnd));
+        if (c->capturing && (HWND)wp != c->button) self->set_keys(hwnd, c->keys);
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     case WM_ERASEBKGND:
@@ -797,25 +873,14 @@ void Page::paint_keys(const Control& c, HDC dc) {
         Gdiplus::Pen edge(gp(ring ? palette_.focus : palette_.border), (float)px(ring ? 2 : 1));
         g.DrawPath(&edge, &path);
         RECT tr = {x, y, x + widths[i], y + h};
-        SetTextColor(dc, keys == L"None" ? palette_.muted : palette_.text);
+        SetTextColor(dc, c.keys.empty() ? palette_.muted : palette_.text);
         DrawTextW(dc, parts[i].c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
         x += widths[i] + px(4);
     }
     SelectObject(dc, old);
 }
 
-void Page::add_control(RowId row, HWND control, int width, std::function<void()> changed) {
-    SetParent(control, wnd_);
-    SendMessageW(control, WM_SETFONT, (WPARAM)fonts_.text, FALSE);
-    Control c;
-    c.wnd = control;
-    c.width = px(width);
-    c.kind = "control";
-    c.clicked = std::move(changed);
-    add(row, std::move(c));
-}
-
-void Page::advanced_row(const std::wstring& description, std::function<void(bool)> changed) {
+Page::RowId Page::advanced_row(const std::wstring& description, std::function<void(bool)> changed) {
     group(L"");
     RowId r = row(L"Show advanced settings", description);
     on_advanced_ = std::move(changed);
@@ -823,6 +888,7 @@ void Page::advanced_row(const std::wstring& description, std::function<void(bool
         set_advanced(on);
         if (on_advanced_) on_advanced_(on);
     });
+    return r;
 }
 
 void Page::set_advanced(bool on) {
@@ -1195,6 +1261,7 @@ std::vector<Page::Entry> Page::entries() const {
         const Row& r = rows_[i];
         Entry e;
         e.row = (int)i;
+        e.id = r.id;
         e.advanced = groups_[r.group].advanced;
         if (!r.controls.empty() && r.controls[0].kind == "block") continue;
         bool link = false, only = true;  // a row that only opens another page: that page is found itself
@@ -1254,6 +1321,24 @@ COLORREF Page::info_fill() const {  // greta's F4: Windows 11's InfoBar colors
     if (info_ == Info::Error) return palette_.dark ? RGB(0x44, 0x27, 0x26) : RGB(0xfd, 0xe7, 0xe9);
     if (info_ == Info::Warning) return palette_.dark ? RGB(0x43, 0x35, 0x19) : RGB(0xff, 0xf4, 0xce);
     return palette_.dark ? RGB(0x1f, 0x2a, 0x33) : RGB(0xf0, 0xf6, 0xfc);
+}
+
+void Page::keep_in_view(HWND control) {
+    for (auto& r : rows_)
+        for (auto& c : r.controls) {
+            if (!r.shown || (c.wnd != control && c.button != control)) continue;
+            RECT rc;
+            GetClientRect(wnd_, &rc);
+            int top = r.rect.top - px(8), bottom = r.rect.bottom + px(8);
+            if (top < scroll_)
+                scroll_ = std::max(0, top);
+            else if (bottom > scroll_ + rc.bottom)
+                scroll_ = bottom - rc.bottom;
+            else
+                return;
+            arrange();  // clamps it
+            return;
+        }
 }
 
 bool Page::scroll_to(const std::string& label) {
@@ -1316,7 +1401,7 @@ std::vector<std::string> Page::describe() const {
         std::string line = r.parent >= 0 ? "  " : "";
         if (!groups_[r.group].heading.empty()) line += narrow(groups_[r.group].heading) + " › ";
         line += narrow(text_of(r.label)) + ":";
-        for (auto& c : r.controls) line += " " + c.kind;
+        for (auto& c : r.controls) line += " " + c.kind + (c.greyed ? "(greyed)" : "");
         out.push_back(line);
     }
     return out;
@@ -1358,6 +1443,7 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             OffsetRect(&box, 0, -scroll_);
             InvalidateRect(wnd_, &box, TRUE);
         }
+        if (code == EN_KILLFOCUS && c->leave) c->leave();
         if (c->kind == "toggle" && code == BN_CLICKED) {
             InvalidateRect(c->wnd, nullptr, TRUE);
             bool on = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -1367,6 +1453,9 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             // While open, ODS_SELECTED is the item under the mouse or arrow keys: the bar stays on the pick.
             if (code == CBN_DROPDOWN) {
                 c->picked_at = (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+                c->dropped = true;
+                c->escaped = false;
+                GetCursorPos(&g_list_mouse);
                 COMBOBOXINFO info{sizeof info};
                 RECT box;
                 if (GetComboBoxInfo(c->wnd, &info) && GetWindowRect(c->wnd, &box)) {
@@ -1378,13 +1467,21 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
             InvalidateRect(c->wnd, nullptr, FALSE);  // pressed or not
+            if (code == CBN_CLOSEUP && c->dropped) {
+                // Now it's picked: by Enter or a click, or where the keys left it on Tab or a click elsewhere, as in
+                // Windows' own drop-downs. Those keep it on Esc too.
+                c->dropped = false;
+                const int now = c->escaped ? c->picked_at : (int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0);
+                SendMessageW(c->wnd, CB_SETCURSEL, (WPARAM)now, 0);  // the next arrow key starts here, not at the mouse
+                c->settled = true;
+                if (now != c->picked_at && c->picked) c->picked(now);
+            }
         } else if (c->kind == "dropdown" && code == CBN_SELCHANGE) {
+            if (c->dropped || c->settled) return 0;  // only the highlight, or picked already
             InvalidateRect(c->wnd, nullptr, FALSE);
             if (c->picked) c->picked((int)SendMessageW(c->wnd, CB_GETCURSEL, 0, 0));
         } else if ((c->kind == "edit" || c->kind == "number" || c->kind == "area") && code == EN_CHANGE && c->typed) {
             c->typed(text_of(c->wnd));
-        } else if (c->kind == "control" && code == EN_CHANGE && c->clicked) {
-            c->clicked();
         } else if ((c->kind == "radio" || c->kind == "card") && code == BN_CLICKED) {
             bool was = SendMessageW(c->wnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
             set_radio(c->wnd);
@@ -1473,6 +1570,9 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& r : rows_) {
             muted |= h == r.description;
             bare |= (h == r.label || h == r.description) && groups_[r.group].bare;
+            // A row whose control is greyed out (it does nothing now): its label, value and unit too.
+            if (std::any_of(r.controls.begin(), r.controls.end(), [](const Control& c) { return c.greyed; }))
+                for (auto& c : r.controls) muted |= h == r.label || h == c.wnd || h == c.value;
         }
         if (h && (h == info_title_wnd_ || h == info_line_wnd_ || h == info_details_wnd_)) {  // on the bar's ground
             COLORREF fill = info_fill();
@@ -1485,8 +1585,10 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
             SetBkColor(dc, fill);
             return (LRESULT)info_brush_;
         }
-        if (Control* c = find(h); c && c->kind == "area") {  // a read-only text box: still a field
-            SetTextColor(dc, palette_.text);
+        if (Control* c = find(h);
+            c && (c->kind == "area" || ((c->kind == "edit" || c->kind == "number") && c->greyed))) {
+            // A read-only text box, or a greyed-out one: still a field, its text grey when greyed out.
+            SetTextColor(dc, c->kind == "area" ? palette_.text : palette_.muted);
             SetBkColor(dc, palette_.field);
             return (LRESULT)field_;
         }
@@ -1688,6 +1790,17 @@ void Page::paint(HDC dc) {
         DrawTextW(dc, footnote_.c_str(), -1, &f, DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, old);
     }
+    HWND focus = GetFocus();
+    if (const Row* r = link_row(focus); r && focus_cues(focus)) {  // around the whole row, as in Windows' Settings
+        RECT f = ring_rect(*r);
+        float w = (float)px(2);
+        Gdiplus::RectF o((float)f.left + w / 2, (float)f.top + w / 2, (float)(f.right - f.left) - w - 1,
+                         (float)(f.bottom - f.top) - w - 1);
+        Gdiplus::GraphicsPath path;
+        rounded(o, (float)px(palette_.radius), path);
+        Gdiplus::Pen pen(gp(palette_.focus), w);
+        g.DrawPath(&pen, &path);
+    }
     if (flash_ >= 0 && flash_ < (int)rows_.size() && rows_[flash_].shown) {  // reveal(): the row's outline, once
         const RECT& f = rows_[flash_].rect;
         float w = (float)px(2);
@@ -1733,6 +1846,23 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         break;
     case WM_ERASEBKGND:
         return 1;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+    case WM_CHAR:
+        if (c) {
+            c->settled = false;
+            c->escaped = c->dropped && msg == WM_KEYDOWN && wp == VK_ESCAPE;
+        }
+        break;
+    case CB_SETCURSEL:  // from our side, also while the list is open: that's the pick then
+        if (c) {
+            // A page sets its choices again when anything changes: the same one leaves the open list's highlight alone.
+            if (c->dropped && (int)wp == c->picked_at && DefSubclassProc(hwnd, CB_GETCURSEL, 0, 0) != CB_ERR)
+                return (LRESULT)wp;
+            c->settled = false;
+            if (c->dropped) c->picked_at = (int)wp;
+        }
+        break;
     case WM_MOUSEMOVE:  // a combo box doesn't say when the mouse is over it
         if (c && !c->hot) {
             c->hot = true;
@@ -1772,6 +1902,10 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         break;
     }
     return result;
+}
+
+int Page::picked_item(const Control& c) {
+    return c.dropped ? c.picked_at : (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0);
 }
 
 void Page::paint_dropdown(const Control& c, HDC dc) {
@@ -1819,7 +1953,7 @@ void Page::paint_dropdown(const Control& c, HDC dc) {
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, ink);
     HGDIOBJ old = SelectObject(dc, fonts_.text);
-    std::wstring text = item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0));
+    std::wstring text = item_text(c.wnd, picked_item(c));
     RECT tr = {px(11), 0, rc.right - px(34), rc.bottom};
     DrawTextW(dc, text.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, chevron_);
@@ -1837,6 +1971,7 @@ void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
     const Palette& p = palette_;
     Control* c = find(d.hwndItem);  // the combo box, not its list
     const bool picked = c && (int)d.itemID == c->picked_at, under = (d.itemState & ODS_SELECTED) != 0;
+    const bool ring = under && c && focus_cues(c->wnd);  // where Enter picks, after keyboard use
     {
         Gdiplus::Graphics g(d.hDC);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -1850,18 +1985,26 @@ void Page::draw_dropdown_item(const DRAWITEMSTRUCT& d) {
             Gdiplus::Pen edge(gp(p.text), 1.0f);
             if (picked)
                 g.FillPath(&fill, &path);
-            else if (under)
+            else if (under && !ring)
                 g.DrawPath(&edge, &path);
         } else if (picked || under) {  // the item under the mouse lighter than the pick, so only one looks picked
             Gdiplus::SolidBrush fill(gp(mix(p.text, p.surface, picked ? 10 : 5)));
             g.FillPath(&fill, &path);
         }
-        if (picked) {  // the accent bar, 3 x 16 px
+        if (picked) {  // the accent bar, 3 x 16 px; clear of the ring
             Gdiplus::GraphicsPath bar;
-            rounded(Gdiplus::RectF(r.X, (r.Y * 2 + r.Height) / 2 - px(8), (float)px(3), (float)px(16)), px(3) / 2.f,
-                    bar);
+            rounded(Gdiplus::RectF(r.X + (float)(ring ? px(4) : 0), (r.Y * 2 + r.Height) / 2 - px(8), (float)px(3),
+                                   (float)px(16)),
+                    px(3) / 2.f, bar);
             Gdiplus::SolidBrush brush(gp(p.high_contrast ? p.accent_text : p.accent));
             g.FillPath(&brush, &bar);
+        }
+        if (ring) {
+            const float w = (float)px(2);
+            Gdiplus::GraphicsPath edge;
+            rounded(Gdiplus::RectF(r.X + w / 2, r.Y + w / 2, r.Width - w, r.Height - w), (float)px(4) - w / 2, edge);
+            Gdiplus::Pen pen(gp(p.high_contrast && picked ? p.accent_text : p.text), w);
+            g.DrawPath(&pen, &edge);
         }
     }
     SetBkMode(d.hDC, TRANSPARENT);
@@ -1886,8 +2029,7 @@ std::string Page::dropdown_state(const std::string& label) {
             return "box=" + at100(wr.bottom - wr.top) +
                    " item=" + at100((int)SendMessageW(c.wnd, CB_GETITEMHEIGHT, 0, 0)) +
                    " visible=" + std::to_string(SendMessageW(c.wnd, CB_GETMINVISIBLE, 0, 0)) +
-                   (drawn ? " owner-drawn" : " native") +
-                   " picked=" + narrow(item_text(c.wnd, (int)SendMessageW(c.wnd, CB_GETCURSEL, 0, 0)));
+                   (drawn ? " owner-drawn" : " native") + " picked=" + narrow(item_text(c.wnd, picked_item(c)));
         }
     }
     return "";
@@ -1900,6 +2042,7 @@ LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {
     FillRect(dc, &rc, surface_);
     bool on = SendMessageW(draw.hdr.hwndFrom, BM_GETCHECK, 0, 0) == BST_CHECKED;
     bool hot = draw.uItemState & CDIS_HOT;
+    const bool enabled = IsWindowEnabled(draw.hdr.hwndFrom);
     // The switch: 40 x 20 at the right; "On"/"Off" before it.
     int sw = px(40), sh = px(20);
     Gdiplus::RectF track((float)(rc.right - sw - px(2)), (float)((rc.top + rc.bottom - sh) / 2), (float)sw, (float)sh);
@@ -1911,9 +2054,9 @@ LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {
     float kx = on ? track.X + track.Width - sh / 2.f - knob / 2 : track.X + sh / 2.f - knob / 2;
     float ky = track.Y + (sh - knob) / 2;
     if (on) {
-        Gdiplus::SolidBrush fill(gp(palette_.accent));
+        Gdiplus::SolidBrush fill(gp(enabled ? palette_.accent : palette_.muted));  // greyed out: no accent
         g.FillPath(&fill, &path);
-        Gdiplus::SolidBrush dot(gp(palette_.accent_text));
+        Gdiplus::SolidBrush dot(gp(enabled ? palette_.accent_text : palette_.field));
         g.FillEllipse(&dot, kx, ky, knob, knob);
     } else {
         Gdiplus::Pen edge(gp(palette_.muted), (float)px(1));
@@ -1930,7 +2073,7 @@ LRESULT Page::draw_toggle(NMCUSTOMDRAW& draw) {
     }
     RECT tr = {rc.left, rc.top, (LONG)track.X - px(12), rc.bottom};
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, palette_.text);
+    SetTextColor(dc, enabled ? palette_.text : palette_.muted);
     HGDIOBJ old = SelectObject(dc, fonts_.text);
     DrawTextW(dc, on ? L"On" : L"Off", -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
     SelectObject(dc, old);
@@ -1951,14 +2094,16 @@ LRESULT Page::draw_slider(NMCUSTOMDRAW& draw) {
         GetClientRect(slider, &client);
         FillRect(draw.hdc, &client, surface_);
         float y = cy - px(2), left = (float)draw.rc.left, right = (float)draw.rc.right;
-        Gdiplus::SolidBrush done(gp(palette_.accent)), rest(gp(palette_.muted));
+        Gdiplus::SolidBrush done(gp(IsWindowEnabled(slider) ? palette_.accent : palette_.muted)),
+            rest(gp(palette_.muted));
         g.FillRectangle(&rest, cx, y, right - cx, (float)px(4));
         g.FillRectangle(&done, left, y, cx - left, (float)px(4));
         return CDRF_SKIPDEFAULT;
     }
     if (draw.dwItemSpec == TBCD_THUMB) {  // a ring with an accent dot
         float d = (float)px(20), inner = (float)px((draw.uItemState & CDIS_HOT) ? 12 : 10);
-        Gdiplus::SolidBrush outer(gp(palette_.field)), dot(gp(palette_.accent));
+        Gdiplus::SolidBrush outer(gp(palette_.field)),
+            dot(gp(IsWindowEnabled(slider) ? palette_.accent : palette_.muted));
         Gdiplus::Pen edge(gp(palette_.border), 1);
         g.FillEllipse(&outer, cx - d / 2, cy - d / 2, d, d);
         g.DrawEllipse(&edge, cx - d / 2, cy - d / 2, d, d);
@@ -1994,7 +2139,13 @@ void Page::intro(const std::wstring& text) {
 HWND Page::block(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint) {
     group(L"");
     groups_.back().bare = true;
+    return block_row(height, name, std::move(paint));
+}
+
+HWND Page::block_row(int height, const std::wstring& name, std::function<void(HDC, const RECT&, const Palette&)> paint,
+                     RowId* row_id) {
     RowId r = row(L"", L"");
+    if (row_id) *row_id = r;
     Control c;
     c.wnd = make(L"STATIC", name, SS_OWNERDRAW);  // its window text names it for screen readers
     c.kind = "block";
@@ -2064,7 +2215,7 @@ LRESULT Page::draw_card(NMCUSTOMDRAW& draw, const Control& c) {
         g.FillPath(&fill, &path);
         Gdiplus::Pen pen(gp(picked ? palette_.accent : palette_.border), edge);
         g.DrawPath(&pen, &path);
-        if (draw.uItemState & CDIS_FOCUS && !(SendMessageW(c.wnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        if (draw.uItemState & CDIS_FOCUS && focus_cues(c.wnd)) {
             float out = (float)px(3);  // the focus ring, outside the card
             Gdiplus::RectF f(r.X - out, r.Y - out, r.Width + 2 * out, r.Height + 2 * out);
             Gdiplus::GraphicsPath ring;

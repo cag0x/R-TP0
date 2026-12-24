@@ -4,12 +4,14 @@
 #include "rty/app/settings_window.h"
 #include "rty/app/warnings.h"
 #include "rty/app/app_icon.h"
+#include "rty/app/debug_window.h"
+#include "rty/app/page_ids.h"
+#include "rty/core/lang.h"
 #include "rty/core/utf8.h"
 #include <commctrl.h>
 #include <uxtheme.h>
 #include <cstdio>
 #include <cstdlib>
-#include <set>
 
 namespace rty::app {
 
@@ -27,11 +29,11 @@ static bool system_prefers_dark() {
     return light == 0;
 }
 
-/// ASCII lower case.
-/// @param s The text.
+/// ASCII lower case, for IDs.
+/// @param s The ID, or a plugin page's title to make one of.
 /// @return It in lower case.
 static std::string lower(std::string s) {
-    for (auto& c : s) c = (char)tolower((unsigned char)c);
+    for (auto& c : s) c = (char)tolower((unsigned char)c);  // not shown
     return s;
 }
 
@@ -53,7 +55,6 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     wc.lpfnWndProc = page_proc;
     wc.lpszClassName = L"rty-settings-page";
     RegisterClassW(&wc);
-    ui_font_ = fonts_.text;
     s_instance = this;
 
     wnd_ = CreateWindowExW(0, L"rty-settings", L"R-TP0", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
@@ -76,13 +77,20 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
     EnableWindow(back_, FALSE);
     find_->items = [this] {
         std::vector<find::Item> out;
+        // A row that stands for a plugin goes by its page's ID, but not an engine's: Speech model is more than that.
+        std::map<std::string, std::string> plugin_ids;
+        for (auto& e : nav_entries_)
+            if (!e.plugin.empty() && e.id != page_id::SPEECH_MODEL) plugin_ids[e.plugin] = e.id;
         for (size_t i = 0; i < nav_entries_.size(); ++i) {
             const auto& e = nav_entries_[i];
-            out.push_back({e.title, L"", L"", L"", {}, false, (int)i, -1});
+            const std::vector<std::string> path = path_ids((int)i);
+            out.push_back({e.title, L"", L"", L"", {}, false, (int)i, -1, path, e.id});
             if (Page* page = Page::of(e.page))
                 for (auto& r : page->entries()) {
-                    if (r.label == L"Font") r.choices.clear();  // greta: product names, they'd flood every short word
-                    out.push_back({e.title, r.group, r.label, r.description, r.choices, r.advanced, (int)i, r.row});
+                    if (r.id == "font") r.choices.clear();  // greta: product names, they'd flood every short word
+                    auto plugin = plugin_ids.find(r.id);
+                    out.push_back({e.title, r.group, r.label, r.description, r.choices, r.advanced, (int)i, r.row, path,
+                                   plugin == plugin_ids.end() ? r.id : plugin->second});
                 }
         }
         return out;
@@ -93,7 +101,7 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
         show_page(item.page_index, true);
         Page* view = Page::of(page);
         if (view && item.row >= 0) view->reveal(item.row);
-        LOG_INFO(log_, "find: opened %s, row %d", narrow(nav_entries_[(size_t)item.page_index].name).c_str(), item.row);
+        LOG_INFO(log_, "find: opened %s, row %d", nav_entries_[(size_t)item.page_index].id.c_str(), item.row);
     };
     // Pages are the window's children, beside the navigation, so their notifications reach wnd_proc.
     auto page = [&] {
@@ -154,6 +162,7 @@ static PluginPage* input_page(std::vector<std::unique_ptr<PluginPage>>& pages) {
 void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::SettingsPage& page,
                                      const std::vector<ModelCard>& models) {
     std::function<void(Page&, bool)> extra;
+    std::function<void(Page&, const std::string&, Page::RowId)> after_field;
     if (!models.empty() && !models_) {  // the first engine's page is Speech model
         models_ = std::make_unique<ModelCards>(models, model_source, [this] { return input_page(plugin_pages_); });
         model_engine_ = plugin;
@@ -165,14 +174,39 @@ void SettingsWindow::add_plugin_page(const std::string& plugin, const plugins::S
             view.add_link(view.row(L"Speech model",
                                    L"The model that turns speech into text, and the graphics card "
                                    L"it uses"),
-                          [this] { select_page("speech model"); });
+                          [this] { select_page(page_id::SPEECH_MODEL); });
+        };
+        // The voice model's one setting sits under Find speech by, shown while it's picked (UI audit 💡2): the
+        // slider changes the plugin's own field, which its page under Plugins shows too.
+        after_field = [this](Page& view, const std::string& key, Page::RowId row) {
+            PluginPage* voice = nullptr;
+            for (auto& p : plugin_pages_)
+                if (p->plugin() == "silero") voice = p.get();                     // not shown
+            const plugins::Field* sure = voice ? voice->field("sure") : nullptr;  // not shown
+            if (key != "find" || !sure) return;                                   // not shown
+            std::string value;
+            voice->get(sure->key, value);
+            certainty_row_ = view.row(widen(sure->label), widen(sure->description), row);
+            view.set_id(certainty_row_, voice->plugin() + "." + sure->key);
+            certainty_ = view.add_slider(
+                certainty_row_, sure->min, sure->max, std::atoi(value.c_str()),
+                [unit = widen(sure->unit)](int v) { return std::to_wstring(v) + unit; },
+                [voice, key = sure->key](int v) {
+                    std::string why;
+                    voice->set(key, std::to_string(v), why);
+                });
+            voice->on_update = [this, voice, &view, key = sure->key](const std::string&) {
+                std::string v;
+                if (voice->get(key, v)) view.set_value(certainty_, std::atoi(v.c_str()));
+            };
         };
     }
     plugin_pages_.push_back(std::make_unique<PluginPage>(
         inst_, wnd_, fonts_, palette_, plugin, page,
         [this](const std::wstring& title, color::Rgba initial, std::function<void(color::Rgba)> live,
                std::function<std::string(bool)> done) { open_picker(title, initial, live, done); },
-        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more()));
+        log_, extra, extra && models_ && model_engine_ == plugin && models_->has_more(), plugin == model_engine_,
+        after_field));
     // Shortcuts lists every plugin's shortcuts too, whichever page comes first (greta, N6).
     PluginPage* shortcuts = nullptr;
     for (auto& p : plugin_pages_)
@@ -225,7 +259,7 @@ void SettingsWindow::set_outputs(outputs::Router* router, std::map<std::string, 
         outputs_page_ = std::make_unique<OutputsPage>(
             inst_, wnd_, fonts_, palette_, *router, std::move(labels),
             [this](const std::string& name) {
-                if (name == "on-screen") return (void)select_page("subtitles");
+                if (name == "on-screen") return (void)select_page(page_id::SUBTITLES);
                 for (size_t i = 0; i < nav_entries_.size(); ++i)
                     for (auto& p : plugin_pages_)
                         if (p->plugin() == name && nav_entries_[i].page == p->hwnd()) show_page((int)i, true);
@@ -280,8 +314,13 @@ void SettingsWindow::set_plugins(PluginsPage::Setup setup) {
     loader_ = setup.loader;  // the plugin pages go under Subtitles or Listening by kind (rebuild_nav)
     setup.page_of = [this](const std::string& plugin) {
         for (auto& p : plugin_pages_)
-            if (p->plugin() == plugin) return p->title();
+            if (p->plugin() == plugin) return lower(p->title());
         return std::string();
+    };
+    setup.title_of = [this](const std::string& plugin) {
+        for (auto& p : plugin_pages_)
+            if (p->plugin() == plugin) return widen(p->title());
+        return std::wstring();
     };
     setup.go = [this](const std::string& page) { select_page(page); };
     setup.switch_output = [this](const std::string& output, bool on) {
@@ -403,8 +442,12 @@ std::string SettingsWindow::plugin_setting(const std::string& arg) {
         if (p->plugin() != plugin) continue;
         std::string value, why;
         if (!p->get(key, value)) return "err no field " + key;
-        if (sp2 != std::string::npos && !p->set(key, arg.substr(sp2 + 1), why)) return "err " + key + " " + why;
+        std::string rest = sp2 == std::string::npos ? "" : arg.substr(sp2 + 1), box;
+        bool typed = rest.rfind("--type ", 0) == 0;  // typed into its box, which is then left (#205)
+        if (typed && !p->type(key, rest.substr(7), box)) return "err " + key + " has no box to type in";  // not shown
+        if (!typed && sp2 != std::string::npos && !p->set(key, rest, why)) return "err " + key + " " + why;
         p->get(key, value);
+        if (typed) return "ok " + key + "=" + value + " box=" + box;
         return "ok " + key + "=" + value;
     }
     return "err no settings page for plugin " + plugin;
@@ -633,24 +676,40 @@ void SettingsWindow::rebuild_nav() {
             [this](const std::string& id) {
                 if (on_setup) on_setup(id);
             });
+        home_->to_download = model_source.to_download;
+        home_->refresh();
         auto home = input->on_update;  // Home's; Speech model follows the same changes
         input->on_update = [this, home](const std::string& key) {
             if (home) home(key);
             if (models_) models_->refresh();
         };
         if (models_) models_->refresh();
+    }
+    if (PluginPage* listening = find("listening")) {
+        // While the voice model finds the speech, the rows only Loudness uses grey out and its own group hides.
+        auto loudness_rows = [this, listening] {
+            std::string by;
+            const bool loud = !listening->get("find", by) || by != "voice";  // not shown
+            const std::string why = narrow(lang::text("listening.only_loudness"));
+            for (const char* key : {"min_level_db", "band_filter"}) listening->set_active(key, loud, why);  // not shown
+            for (auto& f : listening->page().fields)
+                if (f.group == "Loudness") listening->show_field(f.key, loud);  // not shown
+            if (certainty_row_ >= 0) listening->view().show_row(certainty_row_, !loud);
+        };
+        loudness_rows();
         // A setup covers speech detection too: Home shows the setup the settings match at all times (greta, S-g).
-        if (PluginPage* listening = find("listening"))
-            listening->on_update = [this](const std::string&) {
-                if (home_) home_->refresh();
-            };
+        listening->on_update = [this, loudness_rows](const std::string& key) {
+            if (key == "find") loudness_rows();  // not shown
+            if (home_) home_->refresh();
+        };
     }
     PluginPage* engine = model_engine_.empty() ? nullptr : find(model_engine_);
     // A page with no parent is a navigation entry (icon); one under another is reached from it.
-    auto add = [&](const std::wstring& name, wchar_t icon, HWND page, int parent = -1, const std::string& plugin = "") {
+    auto add = [&](const std::string& id, const std::wstring& name, wchar_t icon, HWND page, int parent = -1,
+                   const std::string& plugin = "") {
         if (!page) return -1;
         std::wstring title = parent >= 0 ? nav_entries_[(size_t)parent].title + ARROW + name : name;
-        nav_entries_.push_back({name, title, parent >= 0 ? (wchar_t)0 : icon, page, parent, plugin});
+        nav_entries_.push_back({id, name, title, parent >= 0 ? (wchar_t)0 : icon, page, parent, plugin});
         return (int)nav_entries_.size() - 1;
     };
     // Plugin pages by the plugin's job: outputs under Subtitles, the rest (detectors, noise filters, more engines)
@@ -663,26 +722,26 @@ void SettingsWindow::rebuild_nav() {
         for (auto& p : plugin_pages_) {
             const std::string& n = p->plugin();
             if (n != "input" && n != "listening" && n != model_engine_ && n != "shortcuts" && output(n) == outputs)
-                add(widen(p->title()), 0, p->hwnd(), parent, n);
+                add(lower(p->title()), widen(p->title()), 0, p->hwnd(), parent, n);
         }
     };
     // nav v4's six entries (design/nav, approved in question 7).
-    add(L"Home", 0xE80F, home_ ? home_->hwnd() : nullptr);
-    int subtitles = add(L"Subtitles", 0xE8F2, subtitles_page_->hwnd());
-    if (outputs_page_) add(L"Where subtitles go", 0, outputs_page_->hwnd(), subtitles);
+    add(page_id::HOME, L"Home", 0xE80F, home_ ? home_->hwnd() : nullptr);
+    int subtitles = add(page_id::SUBTITLES, L"Subtitles", 0xE8F2, subtitles_page_->hwnd());
+    if (outputs_page_) add(page_id::OUTPUTS, L"Where subtitles go", 0, outputs_page_->hwnd(), subtitles);
     plugin_pages(true, subtitles);
     // shortcut: today's speech detection page stands as Listening until its steps view (B4).
-    int listening = add(L"Listening", 0xE720, plugin_page("listening"));
+    int listening = add(page_id::LISTENING, L"Listening", 0xE720, plugin_page("listening"));
     // shortcut: one engine's page is Speech model; a second engine needs the Engine choice back on it.
-    add(L"Speech model", 0,
+    add(page_id::SPEECH_MODEL, L"Speech model", 0,
         engine        ? engine->hwnd()
         : model_view_ ? model_view_->hwnd()
                       : nullptr,
         listening, model_engine_);
     plugin_pages(false, listening);
-    add(L"Shortcuts", 0xE765, plugin_page("shortcuts"));
-    add(L"Plugins", 0xEA86, plugins_ ? plugins_->hwnd() : nullptr);
-    add(L"About and help", 0xE946, about_ ? about_->hwnd() : nullptr);
+    add(page_id::SHORTCUTS, L"Shortcuts", 0xE765, plugin_page("shortcuts"));
+    add(page_id::PLUGINS, L"Plugins", 0xEA86, plugins_ ? plugins_->hwnd() : nullptr);
+    add(page_id::ABOUT, L"About and help", 0xE946, about_ ? about_->hwnd() : nullptr);
 
     SendMessageW(nav_, WM_SETREDRAW, FALSE, 0);
     SendMessageW(nav_, LB_RESETCONTENT, 0, 0);
@@ -696,15 +755,14 @@ void SettingsWindow::rebuild_nav() {
     }
     SendMessageW(nav_, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(nav_, nullptr, TRUE);
-    current_ = -1;  // the entries were made again: what Back remembers is by name
+    current_ = -1;  // the entries were made again: what Back remembers is by ID
     show_page(keep);
 }
 
 void SettingsWindow::show_page(int index, bool remember) {
     bool known = index >= 0 && index < (int)nav_entries_.size();
     if (known && index == current_ && IsWindowVisible(nav_entries_[(size_t)index].page)) return;  // nothing to repaint
-    if (remember && known && current_ >= 0 && current_ != index)
-        history_.push_back(lower(narrow(nav_entries_[(size_t)current_].name)));
+    if (remember && known && current_ >= 0 && current_ != index) history_.push_back(nav_entries_[(size_t)current_].id);
     // Nothing here paints by itself: layout() shows the page and commits it with the menu and the header.
     auto show = [this](HWND w, bool on) {
         if (!on && (GetFocus() == w || IsChild(w, GetFocus()))) SetFocus(wnd_);  // as ShowWindow does
@@ -730,6 +788,7 @@ void SettingsWindow::show_page(int index, bool remember) {
     if (home_) show(home_->hwnd(), false);
     if (model_view_) show(model_view_->hwnd(), false);
     from_.clear();
+    from_plugin_.clear();
     show(up_, false);
     up_hot_ = false;
     show(all_plugins_, false);
@@ -750,10 +809,12 @@ void SettingsWindow::show_page(int index, bool remember) {
         const plugins::Plugin* pl = loader_ && !e.plugin.empty() ? loader_->find(e.plugin) : nullptr;
         if (pl && pl->info) {
             std::string name = *pl->info->display_name ? pl->info->display_name : pl->name;
-            from_ = L"From the plugin " + widen(name) + L" " + widen(pl->info->version) + L" \u00b7 ";
+            from_plugin_ = name + " " + pl->info->version;
+            from_ = L"From the plugin " + widen(from_plugin_) + L" \u00b7 ";
             show(all_plugins_, true);
         }
     }
+    if (history_.empty() && GetFocus() == back_) SetFocus(nav_);  // disabled, it would keep the keyboard
     silently(back_, [&] { EnableWindow(back_, !history_.empty()); });
     layout();
 }
@@ -879,21 +940,33 @@ void SettingsWindow::set_visible(bool visible) {
 
 bool SettingsWindow::visible() const { return IsWindowVisible(wnd_); }
 
-bool SettingsWindow::focus_cues() const { return !(SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
+bool SettingsWindow::focus_cues() const { return rty::app::focus_cues(wnd_); }
 
 void SettingsWindow::press(UINT vk, bool ctrl) {
-    HWND focus = GetFocus();
-    MSG msg{focus && (focus == wnd_ || IsChild(wnd_, focus)) ? focus : nav_, WM_KEYDOWN, vk, 1};
+    HWND focus = GetFocus(), picker = picker_hwnd();
+    bool ours =
+        focus && (focus == wnd_ || IsChild(wnd_, focus) || (picker && (focus == picker || IsChild(picker, focus))));
+    MSG msg{ours ? focus : nav_, WM_KEYDOWN, vk, 1};
     pressing_ctrl_ = ctrl;
     if (!translate(msg)) DispatchMessageW(&msg);  // as the message loop does, but now: IPC replies come first
     pressing_ctrl_ = false;
 }
 
+std::vector<std::string> SettingsWindow::path_ids(int index) const {
+    std::vector<std::string> out;
+    for (; index >= 0; index = nav_entries_[(size_t)index].parent)
+        out.insert(out.begin(), nav_entries_[(size_t)index].id);
+    return out;
+}
+
 int SettingsWindow::page_index(const std::string& name) const {
     std::string want = lower(name);
-    if (want == "speech detection") want = "listening";  // its name before nav v4 (tests, IPC)
-    for (size_t i = 0; i < nav_entries_.size(); ++i)
-        if (lower(narrow(nav_entries_[i].name)) == want || lower(narrow(nav_entries_[i].title)) == want) return (int)i;
+    if (want == page_id::LISTENING_OLD) want = page_id::LISTENING;  // tests, IPC
+    for (size_t i = 0; i < nav_entries_.size(); ++i) {
+        std::string path;
+        for (auto& id : path_ids((int)i)) path += (path.empty() ? "" : narrow(ARROW)) + id;
+        if (nav_entries_[i].id == want || path == want) return (int)i;
+    }
     return -1;
 }
 
@@ -912,6 +985,7 @@ bool SettingsWindow::back() {
             return true;
         }
     }
+    if (GetFocus() == back_) SetFocus(nav_);
     EnableWindow(back_, FALSE);
     return false;
 }
@@ -923,19 +997,18 @@ bool SettingsWindow::up() {
 }
 
 std::string SettingsWindow::page() const {
-    return current_ >= 0 && current_ < (int)nav_entries_.size() ? lower(narrow(nav_entries_[current_].name)) : "";
+    return current_ >= 0 && current_ < (int)nav_entries_.size() ? nav_entries_[(size_t)current_].id : "";
 }
 
 std::string SettingsWindow::page_heading() const {
     if (current_ < 0 || current_ >= (int)nav_entries_.size()) return "path=- | back=off | from=-";
-    std::wstring from = from_.empty() ? L"-" : from_.substr(16, from_.size() - 16 - 3);  // "From the plugin " … " · "
     return "path=" + narrow(nav_entries_[current_].title) + " | back=" + (history_.empty() ? "off" : "on") +
-           " | from=" + narrow(from);
+           " | from=" + (from_plugin_.empty() ? "-" : from_plugin_);
 }
 
-std::vector<std::string> SettingsWindow::page_names() const {
+std::vector<std::string> SettingsWindow::page_ids() const {
     std::vector<std::string> out;
-    for (auto& e : nav_entries_) out.push_back(lower(narrow(e.name)));
+    for (auto& e : nav_entries_) out.push_back(e.id);
     return out;
 }
 
@@ -947,9 +1020,12 @@ void SettingsWindow::step_page(int step) {
 }
 
 bool SettingsWindow::translate(MSG& msg) {
+    // The color picker is a window of its own: Tab between its controls, Enter is OK, Esc is Cancel (#210).
+    if (HWND p = picker_hwnd(); p && IsWindowVisible(p) && (msg.hwnd == p || IsChild(p, msg.hwnd)))
+        return IsDialogMessageW(p, &msg);
     if (!IsWindowVisible(wnd_) || (msg.hwnd != wnd_ && !IsChild(wnd_, msg.hwnd))) return false;
     // Keyboard use shows the focus cues (arrows in the nav included).
-    if (msg.message == WM_KEYDOWN && (SendMessageW(wnd_, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+    if (msg.message == WM_KEYDOWN && !focus_cues()) {
         SendMessageW(wnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
         InvalidateRect(nav_, nullptr, FALSE);
     }
@@ -963,7 +1039,13 @@ bool SettingsWindow::translate(MSG& msg) {
         step_page(GetKeyState(VK_SHIFT) < 0 ? -1 : 1);
         return true;
     }
-    return IsDialogMessageW(wnd_, &msg);  // Tab and Shift+Tab between controls, arrows in the navigation
+    // Tab and Shift+Tab between controls, arrows in the navigation; the page follows the focus (#244)
+    if (enter_presses(msg)) return true;
+    if (!IsDialogMessageW(wnd_, &msg)) return false;
+    if (msg.message == WM_KEYDOWN)
+        if (HWND focus = GetFocus())
+            if (Page* page = Page::of(GetParent(focus))) page->keep_in_view(focus);
+    return true;
 }
 
 bool SettingsWindow::control_text(const std::string& key, std::string& out) const {
@@ -1050,7 +1132,7 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (HIWORD(wp) == BN_CLICKED && (HWND)lp == back_) back();
         if (HIWORD(wp) == BN_CLICKED && (HWND)lp == up_) up();
-        if (HIWORD(wp) == BN_CLICKED && (HWND)lp == all_plugins_) select_page("plugins");
+        if (HIWORD(wp) == BN_CLICKED && (HWND)lp == all_plugins_) select_page(page_id::PLUGINS);
         return 0;
     case WM_APPCOMMAND:  // the mouse's back button (its controls and pages pass it up)
         if (GET_APPCOMMAND_LPARAM(lp) == APPCOMMAND_BROWSER_BACKWARD) {
@@ -1088,6 +1170,134 @@ LRESULT SettingsWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     return DefWindowProcW(wnd_, msg, wp, lp);
+}
+
+void register_commands(commands::Dispatcher& commands, SettingsWindow& w, DebugWindow* debug) {
+    using commands::Stage;
+    using commands::USAGE;
+    using Arg = const std::string&;
+    auto add = [&commands](commands::Command c) {
+        static const logging::Logger log("settings");
+        std::string name = c.name;
+        if (!commands.add(std::move(c))) LOG_ERROR(log, "a command is registered twice: %s", name.c_str());
+    };
+    // What the settings window was made with: fonts and frame (Windows 11 or 10 paths).
+    add({"shell", "shell", Stage::Window, [&w](Arg) {
+             const auto& f = w.fonts();
+             return "ok text_font=" + narrow(f.text_face) + " | icon_font=" + narrow(f.icon_face) +
+                    " | frame=" + (frame_is_mica() ? "mica" : "flat");
+         }});
+    // No argument: toggle, like Ctrl+Alt+U; close: as the window's close button.
+    add({"settings", "settings [show|hide|close]", Stage::Window, [&w](Arg arg) {
+             if (arg != "" && arg != "show" && arg != "hide" && arg != "close") return USAGE;
+             if (arg == "close")
+                 SendMessageW(w.hwnd(), WM_CLOSE, 0, 0);
+             else
+                 w.set_visible(arg == "" ? !w.visible() : arg == "show");
+             return std::string("ok settings=") + (w.visible() ? "visible" : "hidden") +
+                    " cues=" + (w.focus_cues() ? "shown" : "hidden");
+         }});
+    // A key press in the settings window.
+    add({"settings-key", "settings-key <down|up|tab|esc|back|enter|ctrl+f|ctrl+e>", Stage::Window, [&w](Arg arg) {
+             UINT vk = arg == "down"     ? VK_DOWN
+                       : arg == "up"     ? VK_UP
+                       : arg == "tab"    ? VK_TAB
+                       : arg == "esc"    ? VK_ESCAPE
+                       : arg == "back"   ? VK_BACK
+                       : arg == "enter"  ? VK_RETURN
+                       : arg == "ctrl+f" ? 'F'
+                       : arg == "ctrl+e" ? 'E'
+                                         : 0;
+             if (!vk) return USAGE;
+             w.press(vk, arg.rfind("ctrl+", 0) == 0);
+             return std::string("ok");
+         }});
+    // The control the keyboard is in: its text, the name screen readers say, and whether it's in view (#244).
+    add({"settings-focus", "settings-focus", Stage::Window, [](Arg) {
+             wchar_t text[256] = L"";
+             HWND focus = GetFocus();
+             GetWindowTextW(focus, text, 256);
+             RECT c{}, p{};
+             GetWindowRect(focus, &c);
+             GetClientRect(GetParent(focus), &p);
+             MapWindowPoints(GetParent(focus), nullptr, (POINT*)&p, 2);
+             bool in_view = c.top >= p.top && c.bottom <= p.bottom;
+             return "ok focus=" + narrow(text) + " | in_view=" + (in_view ? "1" : "0");
+         }});
+    // The debug window; no argument: toggle.
+    add({"debug", "debug [show|hide]", Stage::Window, [debug](Arg arg) {
+             if (!debug) return std::string("err no debug window: start R-TP0 with --debug");
+             if (arg != "" && arg != "show" && arg != "hide") return USAGE;
+             debug->set_visible(arg == "" ? !debug->visible() : arg == "show");
+             return std::string("ok debug=") + (debug->visible() ? "visible" : "hidden");
+         }});
+    add({"debug-log-has", "debug-log-has <text>", Stage::Window, [debug](Arg arg) {
+             if (!debug) return std::string("err no debug window: start R-TP0 with --debug");
+             return debug->log_contains(arg) ? std::string("ok") : "err not in the Log page: " + arg;
+         }});
+    // No argument: the page shown; next/prev: Ctrl+Tab; back: ←; up: the path's link.
+    add({"settings-page", "settings-page [<name>|next|prev|back|up|path|list]", Stage::Window, [&w](Arg arg) {
+             if (arg == "list") {
+                 std::string out = "ok";
+                 for (auto& n : w.page_ids()) out += (out == "ok" ? " " : " | ") + n;
+                 return out;
+             }
+             if (arg == "path") return "ok " + w.page_heading();
+             if (arg == "back") {
+                 if (!w.back()) return std::string("err no page to go back to");
+             } else if (arg == "up") {
+                 if (!w.up()) return std::string("err this page has no parent");
+             } else if (arg == "next" || arg == "prev")
+                 w.step_page(arg == "next" ? 1 : -1);
+             else if (!arg.empty() && !w.select_page(arg))
+                 return "err unknown page: " + arg;
+             return "ok page=" + w.page();
+         }});
+    // `settings-control <key>` reads a Subtitles page control, `... <key> <value>` types into it.
+    add({"settings-control", "settings-control <key> [<value>]", Stage::Window, [&w](Arg arg) {
+             size_t sp2 = arg.find(' ');
+             std::string key = arg.substr(0, sp2), text;
+             if (sp2 != std::string::npos && !w.set_control_text(key, arg.substr(sp2 + 1)))
+                 return "err can't set control " + key + " to " + arg.substr(sp2 + 1);
+             if (!w.control_text(key, text)) return "err unknown control: " + key;
+             return "ok " + key + "=" + text;
+         }});
+    // No argument: report; `theme <system|light|dark|a theme file's name>` picks one.
+    add({"theme", "theme [<id>]", Stage::Window, [&w](Arg arg) {
+             if (!arg.empty() && !w.set_theme(arg)) return "err no theme " + arg + " (see `themes`)";
+             return "ok theme=" + w.theme_id() + " name=" + w.theme_preset().name +
+                    " dark=" + (w.dark() ? "true" : "false");
+         }});
+    // Every theme offered: `id=Name`, the picked one as `*id=Name*`.
+    add({"themes", "themes", Stage::Window, [&w](Arg) {
+             std::string out = "ok";
+             auto item = [&](const std::string& id, const std::string& label) {
+                 std::string it = id + "=" + label;
+                 out += (out == "ok" ? " " : " | ") + (id == w.theme_id() ? "*" + it + "*" : it);
+             };
+             item("system", "Follow Windows");  // not shown: an IPC reply
+             for (auto& t : w.themes()) item(t.id, t.name);
+             return out;
+         }});
+    add({"picker",
+         "picker open <color key>|mode [hsv|hsl|rgb]|type <field|a|hex> <text>|"  // not shown
+         "click <x> <y>|state|ok|cancel",                                         // not shown
+         Stage::Window, [&w](Arg arg) { return w.picker_command(arg); }});
+    add({"scroll", "scroll <row|top|bottom>", Stage::Window, [&w](Arg arg) { return w.scroll(arg); }});
+    add({"dropdown", "dropdown <row>", Stage::Window, [&w](Arg arg) { return w.dropdown(arg); }});
+    // As shown, not recomputed.
+    add({"home-setup", "home-setup", Stage::Window, [&w](Arg) { return w.home_setup(); }});
+    add({"output", "output <name> on|off", Stage::Plugins, [&w](Arg arg) { return w.output_command(arg); }});
+    add({"plugin-setting", "plugin-setting <plugin> <key> [<value>|--type <text>]", Stage::Window,
+         [&w](Arg arg) { return w.plugin_setting(arg); }});
+    add({"plugin-field", "plugin-field <plugin> <key>", Stage::Window, [&w](Arg arg) { return w.plugin_field(arg); }});
+    add({"advanced", "advanced <plugin> [on|off|bottom]", Stage::Window, [&w](Arg arg) { return w.advanced(arg); }});
+    add({"page", "page <plugin|home|speech model|subtitles|outputs>", Stage::Window,  // not shown
+         [&w](Arg arg) { return w.page_rows(arg); }});
+    // The folder/file dialogs' thread, never shown.
+    add({"dialog-check", "dialog-check", Stage::Window, [](Arg) { return dialog_check(); }});
+    add({"find", "find [<text>|clear]", Stage::Window, [&w](Arg arg) { return w.find(arg); }});
+    add({"keys", "keys <plugin> <key>", Stage::Window, [&w](Arg arg) { return w.capture_keys(arg); }});
 }
 
 }  // namespace rty::app

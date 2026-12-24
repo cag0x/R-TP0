@@ -15,9 +15,12 @@ namespace rty::app {
 bool Pipeline::start(models::Engine* engine, const audio::Device* device, const audio::CfarConfig& config,
                      std::string& why) {
     stop();
-    std::lock_guard<std::mutex> capture_lock(capture_mutex_);
+    why.clear();
+    // Opened on the worker's thread (#178): Windows' audio service may take long. run() says how it goes.
+    auto wish = capture_.want(device, sink());
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        wish_ = wish;
         default_output_ = !device;
         if (device) device_ = *device;
         engine_ = engine;
@@ -25,15 +28,9 @@ bool Pipeline::start(models::Engine* engine, const audio::Device* device, const 
         clips_ = results_ = 0;
         waits_.clear();
         waits_next_ = 0;
-    }
-    waiting_ = !capture_.start(device, why, sink());  // missing now: the thread waits for it
-    if (waiting_)
-        LOG_WARN(log_, "can't open %s (%s): waiting for it", device ? device->name.c_str() : "the default output",
-                 why.c_str());
-    else
-        LOG_INFO(log_, "listening to %s", capture_.device_name().c_str());
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
+        pace_ = {};  // another engine or model, perhaps
+        last_update_ = {};
+        waiting_ = false;
         ++run_;
         running_ = true;
     }
@@ -47,21 +44,26 @@ void Pipeline::stop() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         running_ = false;
-        ++run_;  // a clip in the engine now belongs to no run: its result is dropped
+        late_run_ = run_++;  // a clip in the engine now belongs to no run: its text is late
     }
-    {
-        std::lock_guard<std::mutex> lock(capture_mutex_);
-        capture_.stop();  // waits for on_audio(), so not with mutex_ held
-    }
+    capture_.want_none();  // on_audio() isn't called any more; not with mutex_ held, which on_audio() takes
     std::lock_guard<std::mutex> lock(mutex_);
+    // What was said before the stop is still transcribed, for the records, not the screen (#175)
+    if (const audio::Clip* cut = detector_ ? detector_->growing() : nullptr) queue_.push_back(*cut);
+    // shortcut: stopped again before they're done, the earlier run's clips go out under this one's glue and engine;
+    // harmless with the same engine, and a model switch waits for them (wait_idle). Keep a list per run if it matters.
+    for (auto& clip : queue_) late_.push_back(std::move(clip));
+    late_engine_ = engine_;
     detector_.reset();  // the next start() hears new audio
     queue_.clear();
-    LOG_INFO(log_, "stopped%s", busy_ ? "; the engine finishes its clip, which isn't shown" : "");
+    growing_.reset();
+    LOG_INFO(log_, "stopped%s", busy_ || !late_.empty() ? "; what was said before is still written down" : "");
+    if (!late_.empty()) wake_.notify_one();
 }
 
 bool Pipeline::wait_idle(int ms) {
     std::unique_lock<std::mutex> lock(mutex_);
-    auto idle = [this] { return !busy_; };
+    auto idle = [this] { return quit_ || (!busy_ && late_.empty()); };  // quitting: late clips stay untold
     if (ms >= 0) return idle_.wait_for(lock, std::chrono::milliseconds(ms), idle);
     idle_.wait(lock, idle);
     return true;
@@ -74,17 +76,21 @@ Pipeline::~Pipeline() {
         quit_ = true;
     }
     wake_.notify_all();
+    idle_.notify_all();
     if (thread_.joinable()) thread_.join();
 }
 
-void Pipeline::lose_device_for_test() {
-    std::lock_guard<std::mutex> lock(capture_mutex_);
-    capture_.lose_for_test();
-}
+void Pipeline::lose_device_for_test() { capture_.lose_for_test(); }
 
 void Pipeline::set_config(const audio::CfarConfig& config) {
     std::lock_guard<std::mutex> lock(mutex_);
     config_ = config;
+    config_changed_ = true;
+}
+
+void Pipeline::set_voice(audio::Detector* voice) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    voice_ = voice;
     config_changed_ = true;
 }
 
@@ -128,6 +134,15 @@ std::string Pipeline::take_heard() {
 }
 
 void Pipeline::post(std::unique_ptr<models::Result> result, unsigned long long run) {
+    if (keep_) {  // quitting: the window is gone
+        std::lock_guard<std::mutex> lock(kept_mutex_);
+        if (result->flags & models::RESULT_FINAL) kept_.push_back(*result);
+        return;
+    }
+    const bool partial = result->flags & models::RESULT_PARTIAL;
+    // An empty partial takes back provisional text: only ours, so another source's (IPC `result`) stays
+    if (partial && result->text.empty() && !provisional_.exchange(false)) return;
+    provisional_ = partial && !result->text.empty();
     if (PostMessageW(notify_, message_, (WPARAM)run, (LPARAM)result.get())) result.release();
 }
 
@@ -142,19 +157,81 @@ audio::Capture::Sink Pipeline::sink() {
 void Pipeline::on_audio(const float* samples, size_t count) {
     auto arrived = std::chrono::steady_clock::now();
     std::vector<audio::Clip> clips;
+    bool wake = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (!running_) return;  // a device opened before start() got this far
         if (!detector_ || config_changed_) {
-            detector_ = std::make_unique<audio::SpeechDetector>(config_);
+            if (const audio::Clip* cut = detector_ ? detector_->growing() : nullptr) {  // what was said isn't lost
+                queue_.push_back(*cut);
+                growing_.reset();
+                wake = true;
+            }
+            const bool by_voice = voice_ && config_.by_voice;
+            detector_ = std::make_unique<audio::SpeechDetector>(config_, voice_, by_voice);
             config_changed_ = false;
-            LOG_DEBUG(log_, "detector (re)started, delay %d ms", config_.delay_ms());
+            heard_s_ = tally_s_ = 0;
+            LOG_DEBUG(log_, "detector (re)started, delay %d ms, speech found by %s", config_.delay_ms(),
+                      by_voice ? "the voice model" : "loudness");
         }
+        detector_->shorten(!pace_.live(config_.update_ms));
         detector_->feed(samples, count, clips);
         stats_ = detector_->stats();
+        // One line a second on what was heard, so a log shows why speech was or wasn't found (#173).
+        loudest_db_ = std::max(loudest_db_, stats_.cut_db);
+        heard_s_ += (double)count / audio::SAMPLE_RATE;
+        tally_s_ += (double)count / audio::SAMPLE_RATE;
+        if (tally_s_ >= 1) {
+            audio::Tally &loud = detector_->loud(), &voice = detector_->voice();
+            LOG_DEBUG(log_, "at %.0f s: level %.0f dB, threshold %.0f dB, loud %d/%d, voice %d/%d (surest %.0f%%)%s",
+                      heard_s_, loudest_db_, stats_.threshold_db, loud.yes, loud.cells, voice.yes, voice.cells,
+                      voice.surest * 100, stats_.in_clip ? ", in a clip" : "");
+            loud.clear(), voice.clear();
+            tally_s_ = 0, loudest_db_ = -120;
+        }
         for (auto& c : clips) queue_.push_back(std::move(c));
+        if (!clips.empty()) growing_.reset();  // its end is here: the final text comes next
+        const audio::Clip* growing = detector_->growing();
+        if (growing && pace_.live(config_.update_ms) && !busy_ && queue_.empty() &&
+            arrived - last_update_ >= std::chrono::duration<double, std::milli>(pace_.gap_ms(config_.update_ms))) {
+            growing_ = std::make_unique<audio::Clip>(*growing);
+            last_update_ = arrived;
+            wake = true;
+        }
+        wake |= !clips.empty();
     }
     note_wait(arrived);
-    if (!clips.empty()) wake_.notify_one();
+    if (wake) wake_.notify_one();
+}
+
+std::vector<models::Result> Pipeline::transcribe(models::Engine& engine, const audio::Clip& clip,
+                                                 unsigned long long run) {
+    auto start = std::chrono::steady_clock::now();
+    std::vector<models::Result> results;
+    engine.process(clip.samples.data(), clip.samples.size(), results);
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (run_ != run) return results;  // it says nothing about the engine of the run going on now
+    double took_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    LOG_DEBUG(log_, "the engine took %.0f ms for %.1f s", took_ms, clip.samples.size() / (double)audio::SAMPLE_RATE);
+    const bool live = pace_.live(config_.update_ms);
+    pace_.ran(took_ms);
+    if (live && !pace_.live(config_.update_ms))
+        LOG_INFO(log_, "text while talking stops, the engine is slow: %.0f ms for its last run", took_ms);
+    if (!live && pace_.live(config_.update_ms))
+        LOG_INFO(log_, "text while talking goes on, the engine is fast again: %.0f ms", took_ms);
+    return results;
+}
+
+void Pipeline::update(const audio::Clip& clip, text::Gluer& glue, models::Engine& engine, unsigned long long run) {
+    auto results = transcribe(engine, clip, run);
+    auto r = std::make_unique<models::Result>(results.empty() ? models::Result() : results[0]);
+    r->text = glue.preview(models::join_text(results), clip.overlapped);
+    LOG_TRACE(log_, "clip so far, %.1f s: \"%s\"", clip.samples.size() / (double)audio::SAMPLE_RATE, r->text.c_str());
+    r->flags = models::RESULT_PARTIAL;
+    models::set_unsure(*r, glue.unsure(r->text));
+    r->start_ms = clip.start_ms;
+    r->end_ms = clip.start_ms + (long long)clip.samples.size() * 1000 / audio::SAMPLE_RATE;
+    if (run_ == run) post(std::move(r), run);
 }
 
 void Pipeline::run() {
@@ -165,69 +242,94 @@ void Pipeline::run() {
     std::string name;
     models::Engine* engine = nullptr;
     text::Gluer glue;
-    DWORD last_try = 0;
-    std::string last_why;  // the last reason a retry failed, logged once
+    unsigned long long wish = 0;  // capture_'s wish for the run
+    bool recording = false;       // as far as this thread knows
+    int losses = 0;               // capture_'s losses it has told
+    std::string last_why;         // the last reason opening failed, logged once
     for (;;) {
         std::deque<audio::Clip> clips;
-        bool fresh = false;
+        std::unique_ptr<audio::Clip> growing;
+        bool late = false;  // clips of a stopped run
         {
             // The detector runs on the capture's thread (on_audio); clips wake this one, or a timeout to check the
             // device: every 500 ms, or 50 ms while it's missing.
             std::unique_lock<std::mutex> lock(mutex_);
-            auto wake = [&] { return quit_ || (running_ && (run_ != run || !queue_.empty())); };
+            auto wake = [&] {
+                return quit_ || !late_.empty() || (running_ && (run_ != run || !queue_.empty() || growing_));
+            };
             if (running_)
                 wake_.wait_for(lock, std::chrono::milliseconds(waiting_ ? 50 : 500), wake);
             else
                 wake_.wait(lock, wake);
             if (quit_) return;
-            if (!running_) continue;
-            if (run_ != run) {
-                fresh = true;
+            late = !late_.empty();
+            if (late) {  // a stopped run's last clips, before the next run's (#175)
+                if (late_run_ != run) run = late_run_, engine = late_engine_, glue = text::Gluer();
+                clips.swap(late_);
+            } else if (!running_) {
+                continue;
+            } else if (run_ != run) {
                 run = run_;
                 default_output = default_output_;
                 device = device_;
                 name = default_output ? "the default output" : device.name;
                 engine = engine_;
                 glue = text::Gluer();
-                last_try = GetTickCount();
+                wish = wish_;
+                // After the stopped run's late text: a new stream, its times from 0 (a transcript places it anew)
+                post(
+                    std::make_unique<models::Result>(models::Result{"", models::RESULT_CLEAR | models::RESULT_RESTART}),
+                    run);
+                recording = false;
+                losses = 0;
                 last_why.clear();
             }
-            clips.swap(queue_);
-            busy_ = !clips.empty();
+            if (!late) {
+                clips.swap(queue_);
+                growing = std::move(growing_);
+            }
+            busy_ = !clips.empty() || growing;
         }
-        {
-            // The device went away (unplugged, disabled): wait for it, trying every 500 ms, then carry on.
-            std::lock_guard<std::mutex> capture_lock(capture_mutex_);
-            if (run_ == run) {  // else the capture is another run's by now
-                if (fresh && waiting_) post_waiting(name, run);
-                if (!waiting_ && capture_.lost()) {
-                    LOG_WARN(log_, "%s is gone: waiting for it", name.c_str());
-                    post_waiting(name, run);
-                    waiting_ = true;
-                }
-                if (waiting_ && GetTickCount() - last_try >= 500) {
-                    std::string why;
-                    last_try = GetTickCount();
+        // How opening the device goes: capture_ opens it, and again when it fails or is lost.
+        auto st = capture_.state();
+        if (!late && run_ == run && st.wish == wish) {  // else the capture is another run's by now
+            bool fails = !st.why.empty() || st.opening_ms > 1000 || st.losses != losses;
+            if (st.losses != losses) {
+                LOG_WARN(log_, "%s is gone: waiting for it", name.c_str());
+                losses = st.losses;
+                recording = false;
+            } else if (!st.recording && !st.why.empty() && st.why != last_why) {  // once per reason
+                LOG_WARN(log_, last_why.empty() ? "can't open %s (%s): waiting for it" : "%s still can't be opened: %s",
+                         name.c_str(), st.why.c_str());
+                last_why = st.why;
+            } else if (!st.recording && st.opening_ms > 1000 && !waiting_) {
+                LOG_WARN(log_, "opening %s takes long: waiting for it", name.c_str());
+            }
+            if (fails && !waiting_ && !(st.recording && recording)) {
+                waiting_ = true;  // before the message: waiting() says how to draw it
+                post_waiting(name, run);
+            }
+            if (st.recording && !recording) {
+                recording = true;
+                last_why.clear();
+                if (waiting_) {
+                    LOG_INFO(log_, "%s is back: listening again", name.c_str());
                     {
                         std::lock_guard<std::mutex> lock(mutex_);
                         detector_.reset();  // a gap in the audio: the detector starts over
                     }
-                    if (capture_.start(default_output ? nullptr : &device, why, sink())) {
-                        LOG_INFO(log_, "%s is back: listening again", name.c_str());
-                        post(std::make_unique<models::Result>(models::Result{"", models::RESULT_CLEAR}), run);
-                        waiting_ = false;
-                        glue = text::Gluer();
-                        last_why.clear();
-                    } else if (why != last_why) {  // once per reason, not every 500 ms
-                        LOG_WARN(log_, "%s still can't be opened: %s", name.c_str(), why.c_str());
-                        last_why = why;
-                    }
+                    post(std::make_unique<models::Result>(
+                             models::Result{"", models::RESULT_CLEAR | models::RESULT_RESTART}),
+                         run);  // a gap in the audio: the times start over
+                    waiting_ = false;
+                    glue = text::Gluer();
+                } else {
+                    LOG_INFO(log_, "listening to %s", st.name.c_str());
                 }
             }
         }
-        for (auto& clip : clips) {
-            if (run_ != run) break;  // stopped
-            ++clips_;
+        for (auto& clip : clips) {      // stopped meanwhile: its text is late, for the records (#175)
+            if (run_ == run) ++clips_;  // the next run's count starts at 0
             if (log_.enabled(logging::Level::Trace)) {
                 std::error_code ec;
                 std::filesystem::create_directory(clip_dir_, ec);
@@ -240,20 +342,26 @@ void Pipeline::run() {
                 else
                     LOG_WARN(log_, "can't save clip %lld: %s", clips_.load(), why.c_str());
             }
-            std::vector<models::Result> results;
-            engine->process(clip.samples.data(), clip.samples.size(), results);
-            if (run_ != run) break;  // stopped meanwhile: nobody waits for this text
+            auto start = std::chrono::steady_clock::now();
+            std::vector<models::Result> results = transcribe(*engine, clip, run);
+            auto took = std::chrono::steady_clock::now() - start;
             std::string text = models::join_text(results);
             std::string glued = glue.add(text, clip.overlapped);
             for (auto& r : results)
                 LOG_TRACE(log_, "  result %d..%d ms: \"%s\"", (int)r.start_ms, (int)r.end_ms, r.text.c_str());
-            LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms%s%s", clips_.load(), clip.start_ms / 1000.0,
-                     clip.samples.size() / (double)audio::SAMPLE_RATE, clip.speech_ms,
-                     clip.overlapped ? ", overlapped" : "", clip.talk_continues ? ", continues" : "");
+            LOG_INFO(log_, "clip %lld at %.1f s, %.1f s long, speech %d ms, engine %d ms%s%s%s", clips_.load(),
+                     clip.start_ms / 1000.0, clip.samples.size() / (double)audio::SAMPLE_RATE, clip.speech_ms,
+                     (int)std::chrono::duration_cast<std::chrono::milliseconds>(took).count(),
+                     clip.overlapped ? ", overlapped" : "", clip.talk_continues ? ", continues" : "",
+                     glued.empty() ? ", wordless" : "");
             // What was heard only at trace: run.log must not keep a record of the user's calls (privacy).
             LOG_TRACE(log_, "clip %lld text: \"%s\"%s", clips_.load(), text.c_str(),
                       glued != text ? (" -> \"" + glued + "\"").c_str() : "");
-            if (glued.empty()) continue;
+            if (glued.empty()) {  // nothing after all: provisional text goes
+                if (run_ == run)
+                    post(std::make_unique<models::Result>(models::Result{"", models::RESULT_PARTIAL}), run);
+                continue;
+            }
             auto r = std::make_unique<models::Result>(results.empty() ? models::Result() : results[0]);
             r->text = glued;
             r->flags = models::RESULT_FINAL;
@@ -261,12 +369,16 @@ void Pipeline::run() {
             r->end_ms = clip.start_ms + (long long)clip.samples.size() * 1000 / audio::SAMPLE_RATE;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                if (run_ != run) break;
-                ++results_;
-                heard_ += (heard_.empty() ? "" : " ") + glued;
+                if (run_ != run) {
+                    r->flags |= models::RESULT_LATE;
+                } else {
+                    ++results_;
+                    heard_ += (heard_.empty() ? "" : " ") + glued;
+                }
             }
             post(std::move(r), run);
         }
+        if (growing && run_ == run) update(*growing, glue, *engine, run);
         {
             std::lock_guard<std::mutex> lock(mutex_);
             busy_ = false;

@@ -6,25 +6,37 @@
 /// r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
 ///             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
 ///             [--detector cfar|none|<names>] [--denoiser <name>] [--denoise detector|all] [--list <file>]
+///             [--text-model <file> --text-prompt <file> [--text-context <n>] [--text-tokens <n>]]
 ///             [<audio file>...]
+/// r-tp0-bench --text-model <file> --text-prompt <file> [--text-context <n>] [--text-tokens <n>] --text-list <file>
 /// ```
 ///
 /// Each line has the clips and the timeline: [ms, the whole subtitle text] each time it changed, for the jank
-/// metrics (tools/baseline/jank.py).
+/// metrics (tools/baseline/jank.py); and the updates: [ms, the clip's start_ms, its text so far, models::unsure()].
 ///
 /// `--trace` writes `<dir>\<id>.trace.json` per file: the detector's every cell ([power dB, threshold dB, alarm]), the
 /// clips, and the debug marks of the detector and the engine ([track, ms, value or null, text]), for tools/viewer.
 ///
 /// --parallel runs n files at once (for whisper, also set whisper-engine.parallel_runs); each file's timings then
-/// include the contention, and the wall time goes to stderr.
+/// include the contention (so fewer updates of growing clips; the final texts stay), and the wall time goes to stderr.
 /// `<page>` is a plugin's name or "listening". `--list` reads one file per line, or `<id>\t<file>`, or
 /// `<id>\t<file>\t<engine file>`: the detector hears the first file and the engine the second, cut at the same times
 /// (the same length; e.g. denoised audio for the detector only, issue #51). `--detector none` skips the detector: the
-/// whole file goes to the engine as one clip (for an engine that finds the speech itself, whisper's vad_model).
+/// whole file goes to the engine as one clip.
 /// `--detector` also takes detector plugins and `cfar`, comma-separated (`cfar,level-detector`): a cell is speech
 /// when any says so. `--denoiser` puts a denoiser plugin in front of the detectors; with `--denoise all` the engine
 /// hears its cleaned audio too. Detector and denoiser plugins need `--parallel 1`; `--set <plugin>.<key>=<value>`
 /// sets their settings as for the engine.
+///
+/// `--text-model` is a second step: a language model (.gguf, run by rty-llama.dll) gets every clip's text in a prompt
+/// (`--text-prompt`, see rty/bench/prompt.h), e.g. to translate it. `--text-context` (0 unless given) is how many clips
+/// before it go in too, with their answers; `--text-tokens` (300) where an answer is cut. Each clip then has an
+/// `answer`: its text, its time (`ms`), when it would show (`emit_ms`, after the answer before it), and its tokens
+/// (`prompt_tokens`, of which `reused_tokens` were known from the last prompt, and `new_tokens`; `cut` if it was cut).
+/// Each line has the graphics memory the process uses with both models (`gpu_bytes`). Needs `--parallel 1`.
+/// `--text-list` runs that step alone, without sound or a speech model: one `<id>\t<text>` a line, and a line of JSON
+/// for each. Lines with the same id in a row are one talk: only they are each other's context. They all come at 0 ms,
+/// so their `emit_ms` is the time the talk's answers took so far.
 /// Exit code: 0 when every file ran, 1 if any failed, 2 for a usage error.
 /// @ingroup bench
 #include <windows.h>
@@ -36,14 +48,20 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+#include "rty/bench/prompt.h"
+#include "rty/bench/text_model.h"
 #include "rty/core/audio_file.h"
+#include "rty/core/gpu.h"
 #include "rty/core/logging.h"
 #include "rty/core/utf8.h"
 #include "rty/pipeline/listening.h"
@@ -98,13 +116,105 @@ static bool apply_page(const rty::plugins::SettingsPage& page, std::map<std::str
 /// @param why What's wrong.
 /// @return 2, the usage error's exit code.
 static int usage(const char* why) {
-    std::fprintf(stderr,
-                 "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
-                 "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
-                 "[--parallel <n>] [--trace <dir>] [--detector cfar|none|<names>] [--denoiser <name>] "
-                 "[--denoise detector|all] [--list <file>] [<audio file>...]\n",
-                 why);
+    std::fprintf(
+        stderr,
+        "r-tp0-bench: %s\nusage: r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> "
+        "[--set <page>.<key>=<value>]... [--log <file>] [--log-level <level>] [--settings-dir <dir>] "
+        "[--parallel <n>] [--trace <dir>] [--detector cfar|none|<names>] [--denoiser <name>] "
+        "[--denoise detector|all] [--list <file>] [--text-model <file> --text-prompt <file> [--text-context <n>] "
+        "[--text-tokens <n>] [--text-list <file>]] [<audio file>...]\n",
+        why);
     return 2;
+}
+
+/// The graphics memory this process uses.
+/// @return It in bytes, 0 if unknown.
+static unsigned long long gpu_bytes() {
+    auto gpu = rty::gpu_info();
+    return gpu ? gpu->used_bytes : 0;
+}
+
+/// The second step: a language model with its prompt and the sentences before.
+class TextStep {
+public:
+    std::wstring model;     ///< the model file
+    std::wstring prompt;    ///< the prompt file
+    int context = 0;        ///< how many sentences before go in too
+    int most_tokens = 300;  ///< where an answer is cut
+
+    /// Loads rty-llama.dll, the prompt and the model.
+    /// @param exe_dir Where the DLL is.
+    /// @param why Gets what's wrong, on failure.
+    /// @return False if one of them can't be loaded.
+    bool load(const std::wstring& exe_dir, std::string& why) {
+        std::ifstream file(std::filesystem::path(prompt), std::ios::binary);
+        if (!file) return why = "can't read the prompt " + narrow(prompt), false;
+        if (!prompt_.parse({std::istreambuf_iterator<char>(file), {}}, why)) return false;
+        HMODULE dll = LoadLibraryW((exe_dir + L"\\rty-llama.dll").c_str());
+        if (!dll) return why = "can't load rty-llama.dll (built with RTY_LLAMA)", false;
+        auto create = (rty::bench::TextModelCreate)(void*)GetProcAddress(dll, rty::bench::TEXT_MODEL_CREATE);
+        auto destroy = (rty::bench::TextModelDestroy)(void*)GetProcAddress(dll, rty::bench::TEXT_MODEL_DESTROY);
+        if (!create || !destroy) return why = "rty-llama.dll is from another build", false;
+        model_ = {create(g_log), destroy};
+        if (!model_->load(model)) return why = "the text model didn't load (see the log)", false;
+        return true;
+    }
+    /// Forgets the sentences before: another talk begins.
+    void restart() { before_.clear(), free_ms_ = 0; }
+    /// Answers a sentence.
+    /// @param text The sentence.
+    /// @param now_ms When it was there, on the talk's clock.
+    /// @return Its `answer` as JSON; `{"error":..}` if it failed.
+    std::string answer(const std::string& text, double now_ms) {
+        rty::bench::Answer a;
+        std::string why;
+        if (!model_->answer(prompt_.fill(before_, text), most_tokens, a, why)) {
+            ++failed;
+            before_.clear();  // they may be what was too long: the next sentence starts without them
+            return "{\"error\":" + json(why) + "}";
+        }
+        before_.push_back({text, a.text});
+        while ((int)before_.size() > context) before_.pop_front();
+        free_ms_ = std::max(free_ms_, now_ms) + a.ms;  // it waits for the answer before it
+        char nums[256];
+        std::snprintf(nums, sizeof nums,
+                      ",\"ms\":%.1f,\"emit_ms\":%.1f,\"prompt_tokens\":%d,\"reused_tokens\":%d,\"new_tokens\":%d,"
+                      "\"cut\":%s}",
+                      a.ms, free_ms_, a.prompt_tokens, a.reused_tokens, a.new_tokens, a.cut ? "true" : "false");
+        return "{\"text\":" + json(a.text) + nums;
+    }
+    int failed = 0;  ///< how many answers failed
+
+private:
+    rty::bench::Prompt prompt_;            ///< the prompt with its gaps
+    std::deque<rty::bench::Turn> before_;  ///< the sentences before, at most `context`
+    double free_ms_ = 0;                   ///< when the last answer was there
+    /// The model, freed by the DLL that made it.
+    std::unique_ptr<rty::bench::TextModel, rty::bench::TextModelDestroy> model_{nullptr, nullptr};
+};
+
+/// `--text-list`: the second step alone.
+/// @param step The step, loaded.
+/// @param path The list.
+/// @return The exit code.
+static int run_texts(TextStep& step, const std::wstring& path) {
+    std::ifstream list{std::filesystem::path(path)};
+    if (!list) return usage(("can't read " + narrow(path)).c_str());
+    std::string last;
+    bool first = true;
+    for (std::string line; std::getline(list, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        std::string id = line.substr(0, tab), text = line.substr(tab + 1);
+        if (first || id != last) step.restart();
+        first = false, last = id;
+        std::string answer = step.answer(text, 0);
+        std::printf("{\"id\":%s,\"text\":%s,\"answer\":%s,\"gpu_bytes\":%llu}\n", json(id).c_str(), json(text).c_str(),
+                    answer.c_str(), gpu_bytes());
+        std::fflush(stdout);
+    }
+    return step.failed ? 1 : 0;
 }
 
 /// The entry point; see the file comment for the arguments.
@@ -125,6 +235,8 @@ int wmain(int argc, wchar_t** argv) {
     bool detector = true, denoise_clips = false;
     std::vector<std::string> detector_names;  // "cfar" or plugins; empty: the CFAR
     std::string denoiser_name;
+    TextStep text_step;
+    std::wstring text_list;
     struct File {
         std::string id;
         std::wstring path, engine_path;  ///< engine_path: what the engine hears instead, if not empty
@@ -189,17 +301,40 @@ int wmain(int argc, wchar_t** argv) {
                     files.push_back({line.substr(0, tab), widen(line.substr(tab + 1, tab2 - tab - 1)),
                                      widen(line.substr(tab2 + 1))});
             }
+        } else if (a == L"--text-model") {
+            text_step.model = argv[++i];
+        } else if (a == L"--text-prompt") {
+            text_step.prompt = argv[++i];
+        } else if (a == L"--text-list") {
+            text_list = argv[++i];
+        } else if (a == L"--text-context" || a == L"--text-tokens") {
+            int n = _wtoi(argv[++i]), least = a == L"--text-tokens" ? 1 : 0;
+            if (n < least || (n == 0 && std::wstring(argv[i]) != L"0"))
+                return usage((narrow(a) + " is a number from " + std::to_string(least)).c_str());
+            (least ? text_step.most_tokens : text_step.context) = n;
         } else if (a.rfind(L"--", 0) == 0) {
             return usage(("unknown option " + narrow(a)).c_str());
         } else {
             files.push_back({narrow(a), a, {}});
         }
     }
-    if (model.empty()) return usage("--model is needed");
+    if (text_step.model.empty() != text_step.prompt.empty() || (!text_list.empty() && text_step.model.empty()))
+        return usage("--text-model and --text-prompt belong together, and --text-list needs both");
+    if (!text_list.empty() && (!model.empty() || !files.empty()))
+        return usage("--text-list takes no --model and no audio files");
+    if (!text_step.model.empty() && parallel > 1) return usage("--text-model needs --parallel 1");
+    if (model.empty() && text_list.empty()) return usage("--model is needed");
     rty::logging::Level lvl;
     if (!rty::logging::level_from_name(level, lvl)) return usage(("unknown log level " + level).c_str());
     rty::logging::set_level(lvl);
     if (!log_path.empty() && !rty::logging::open_file(log_path)) return usage("can't write the log file");
+
+    std::string text_why;
+    if (!text_list.empty()) {
+        if (text_step.load(exe_dir, text_why)) return run_texts(text_step, text_list);
+        std::fprintf(stderr, "r-tp0-bench: %s\n", text_why.c_str());
+        return 1;
+    }
 
     rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
     plugins.load_dir(plugin_dir);
@@ -263,6 +398,10 @@ int wmain(int argc, wchar_t** argv) {
             });
         for (auto& t : warm) t.join();
     }
+    if (!text_step.model.empty() && !text_step.load(exe_dir, text_why)) {
+        std::fprintf(stderr, "r-tp0-bench: %s\n", text_why.c_str());
+        return 1;
+    }
     std::atomic<int> failed{0};
     std::atomic<size_t> next{0};
     std::mutex print;
@@ -287,6 +426,7 @@ int wmain(int argc, wchar_t** argv) {
                                                         engine_path.empty() ? nullptr : &engine_samples, detectors,
                                                         denoiser.object.get(), denoise_clips);
             std::string clips;
+            if (!text_step.model.empty()) text_step.restart();  // one thread then; without it, several come here
             for (auto& c : run.clips) {
                 char nums[256];
                 std::snprintf(
@@ -296,13 +436,23 @@ int wmain(int argc, wchar_t** argv) {
                     c.start_ms, c.end_ms, c.speech_end_ms, c.speech_ms, c.overlapped ? "true" : "false",
                     c.continues ? "true" : "false", c.compute_ms, c.emit_ms);
                 clips += (clips.empty() ? "" : ",") + std::string(nums) + "\"text\":" + json(c.text) +
-                         ",\"partial\":" + json(c.partial) + ",\"glued\":" + json(c.glued) + "}";
+                         ",\"partial\":" + json(c.partial) + ",\"glued\":" + json(c.glued);
+                if (!text_step.model.empty() && !c.glued.empty())
+                    clips += ",\"answer\":" + text_step.answer(c.glued, c.emit_ms);
+                clips += "}";
             }
             std::string timeline;
             for (auto& s : run.timeline) {
                 char ms[32];
                 std::snprintf(ms, sizeof ms, "[%.1f,", s.ms);
                 timeline += (timeline.empty() ? "" : ",") + std::string(ms) + json(s.text) + "]";
+            }
+            std::string updates;
+            for (auto& u : run.updates) {
+                char nums[64];
+                std::snprintf(nums, sizeof nums, "[%.1f,%lld,", u.ms, u.start_ms);
+                updates += (updates.empty() ? "" : ",") + std::string(nums) + json(u.text) + "," +
+                           std::to_string(u.unsure) + "]";
             }
             if (!trace_dir.empty()) {
                 std::string name;  // the id as a file name
@@ -332,9 +482,11 @@ int wmain(int argc, wchar_t** argv) {
             }
             std::lock_guard<std::mutex> lock(print);
             std::printf(
-                "{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s],\"timeline\":[%s]}\n",
+                "{\"id\":%s,\"audio_ms\":%.0f,\"compute_ms\":%.1f,\"text\":%s,\"clips\":[%s],\"timeline\":[%s],"
+                "\"updates\":[%s]%s}\n",
                 json(id).c_str(), run.audio_ms, run.compute_ms, json(run.text()).c_str(), clips.c_str(),
-                timeline.c_str());
+                timeline.c_str(), updates.c_str(),
+                text_step.model.empty() ? "" : (",\"gpu_bytes\":" + std::to_string(gpu_bytes())).c_str());
             std::fflush(stdout);
         }
     };
@@ -352,5 +504,5 @@ int wmain(int argc, wchar_t** argv) {
     if (parallel > 1)
         std::fprintf(stderr, "r-tp0-bench: %zu files in %.1f s with %d at once\n", files.size(),
                      std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), parallel);
-    return failed ? 1 : 0;
+    return failed || text_step.failed ? 1 : 0;
 }

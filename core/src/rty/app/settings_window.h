@@ -12,6 +12,7 @@
 #include "rty/app/plugin_page.h"
 #include "rty/app/plugins_page.h"
 #include "rty/app/color_picker.h"
+#include "rty/app/commands.h"
 #include "rty/app/shell.h"
 #include "rty/app/outputs_page.h"
 #include "rty/app/find_box.h"
@@ -21,6 +22,8 @@
 #include "rty/outputs/router.h"
 
 namespace rty::app {
+
+class DebugWindow;
 
 /// @addtogroup app
 /// @{
@@ -62,7 +65,7 @@ public:
     /// @param ctrl As if Ctrl were held (Ctrl+F).
     void press(UINT vk, bool ctrl = false);
     /// Opens a page, as a click on its navigation row or a link to it does: Back returns to the page shown before.
-    /// @param name A page's name, any case: "home", "subtitles", "where subtitles go", a plugin page's title, its path
+    /// @param name A page's ID, any case: "home", "subtitles", "where subtitles go", a plugin page's title, its path
     ///        ("subtitles › echo output"), or an old name that still works ("speech detection": Listening).
     /// @param remember False for the page the window opens on: Back has nothing to go back to.
     /// @return False if there is no such page.
@@ -74,14 +77,14 @@ public:
     /// @return False on a page in the navigation (it has no parent).
     bool up();
     /// The page shown.
-    /// @return Its name, lower case.
+    /// @return Its ID.
     std::string page() const;
     /// What's above the page, for IPC: its path, whether Back works, and the plugin it's from.
     /// @return `path=<path> | back=on|off | from=<plugin and version>` (from=- for the app's own pages).
     std::string page_heading() const;
-    /// Every page's name: each navigation entry, then the pages under it.
-    /// @return The names, lower case.
-    std::vector<std::string> page_names() const;
+    /// Every page's ID: each navigation entry, then the pages under it.
+    /// @return The IDs.
+    std::vector<std::string> page_ids() const;
     /// Switches to the next or previous navigation entry (Ctrl+Tab, Ctrl+Shift+Tab).
     /// @param step 1 or -1.
     void step_page(int step);
@@ -298,7 +301,11 @@ private:
     /// @param index The page, in nav_entries_.
     /// @param remember Back returns to the page shown now.
     void show_page(int index, bool remember = false);
-    /// A page by name, path or old name.
+    /// The IDs of a page's path, from its navigation entry to itself.
+    /// @param index The page, in nav_entries_.
+    /// @return The IDs.
+    std::vector<std::string> path_ids(int index) const;
+    /// A page by ID, path of IDs or old ID.
     /// @param name Any case.
     /// @return Its place in nav_entries_, or -1.
     int page_index(const std::string& name) const;
@@ -322,6 +329,7 @@ private:
 
     /// A page: a navigation entry, or one under another.
     struct NavEntry {
+        std::string id;      ///< its ID (page_ids.h)
         std::wstring name;   ///< its name
         std::wstring title;  ///< its path, shown over it ("Subtitles › VRChat chatbox")
         wchar_t icon;        ///< its icon in the navigation; 0 for a page under another
@@ -343,18 +351,18 @@ private:
     std::vector<NavEntry> nav_entries_;              ///< every page, each navigation entry before those under it
     std::vector<int> nav_rows_;                      ///< the navigation's rows: their pages in nav_entries_
     int current_ = -1;                               ///< the page shown, in nav_entries_
-    std::vector<std::string> history_;               ///< the pages Back returns to, by name, the last one last
+    std::vector<std::string> history_;               ///< the pages Back returns to, by ID, the last one last
     HWND back_ = nullptr;                            ///< ← Back, left of the title
     HWND up_ = nullptr;                              ///< the path's link to the parent page
     bool up_hot_ = false;                            ///< the mouse is over up_
     bool committing_ = false;                        ///< commit_all() is drawing
     HWND all_plugins_ = nullptr;                     ///< "See all plugins", on a plugin's page
     std::wstring from_;                              ///< "From the plugin Echo 1.0 · " on a plugin's page, else ""
+    std::string from_plugin_;                        ///< "Echo 1.0" of it
     const plugins::Loader* loader_ = nullptr;        ///< from set_plugins(): each plugin's kind, name and version
     std::unique_ptr<OutputsPage> outputs_page_;      ///< "Where subtitles go", once there's a router
     outputs::Router* outputs_ = nullptr;             ///< the router the Outputs page shows, or nullptr
     std::unique_ptr<SubtitlesPage> subtitles_page_;  ///< the Subtitles page
-    HFONT ui_font_ = nullptr;                        ///< the controls' font (fonts_.text)
     std::string theme_id_ = "system";                ///< "system" or a theme's id
     std::vector<presets::Preset> themes_ = presets::builtin_themes();  ///< the themes offered
     presets::Preset theme_preset_;                                     ///< the theme in use, every token
@@ -368,15 +376,23 @@ private:
     std::unique_ptr<ColorPicker> picker_;                              ///< the open color picker, or nullptr
     std::function<std::string(bool)> picker_done_;  ///< logs the picked color when the picker closes; IPC reply
     int picker_id_ = 0;                             ///< tells a closed picker's late message apart from the open one's
-    bool syncing_ = false;                ///< true while sync_settings writes controls: their change events are ours
-    std::unique_ptr<ModelCards> models_;  ///< Speech model's cards, on model_engine_'s page or model_view_
-    std::string model_engine_;            ///< the engine whose page is Speech model
-    std::unique_ptr<Page> model_view_;    ///< Speech model for an engine without a page
-    std::unique_ptr<HomePage> home_;      ///< Home, once the "input" page is there; made again as plugin pages come
+    std::unique_ptr<ModelCards> models_;            ///< Speech model's cards, on model_engine_'s page or model_view_
+    std::string model_engine_;                      ///< the engine whose page is Speech model
+    Page::RowId certainty_row_ = -1;                ///< Listening's row for the voice model's certainty, or -1
+    HWND certainty_ = nullptr;                      ///< its slider
+    std::unique_ptr<Page> model_view_;              ///< Speech model for an engine without a page
+    std::unique_ptr<HomePage> home_;  ///< Home, once the "input" page is there; made again as plugin pages come
     std::vector<std::unique_ptr<PluginPage>> plugin_pages_;  ///< in the order they were added
     std::unique_ptr<AboutPage> about_;                       ///< the About and help page, from set_about()
     std::unique_ptr<PluginsPage> plugins_;                   ///< the Plugins page, from set_plugins()
 };
+
+/// Registers the settings window's commands (#281): `settings`, its pages, controls, themes and the debug window's
+/// (docs/pages/ipc.md).
+/// @param commands The dispatcher.
+/// @param window The settings window; it outlives the dispatcher's use.
+/// @param debug The debug window, or null without `--debug`.
+void register_commands(commands::Dispatcher& commands, SettingsWindow& window, DebugWindow* debug);
 
 /// @}
 

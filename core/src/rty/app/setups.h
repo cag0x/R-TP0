@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "rty/app/commands.h"
 #include "rty/core/logging.h"
 #include "rty/core/presets.h"
 
@@ -65,5 +66,9 @@ std::vector<std::string> resume_setup();
 /// The built-in setups as presets (the INI form a user's file has too).
 /// @return Them, in the order to show them.
 const std::vector<presets::Preset>& builtin_setups();
+
+/// Registers `setups` and `setup` (#281).
+/// @param dispatcher Where.
+void register_setup_commands(commands::Dispatcher& dispatcher);
 
 }  // namespace rty::app

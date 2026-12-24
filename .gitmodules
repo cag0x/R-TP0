@@ -22,3 +22,6 @@
 [submodule "third_party/curl"]
 	path = third_party/curl
 	url = https://github.com/curl/curl
+[submodule "plugins/llama/llama.cpp"]
+	path = plugins/llama/llama.cpp
+	url = https://github.com/ggml-org/llama.cpp

@@ -1,5 +1,6 @@
 // Unit test for rty::render: wrap (each character is 10 px wide), the buttons on the subtitle.
 #include "rty/core/render.h"
+#include "rty/core/presets.h"
 #include "rty_test.h"
 #include <algorithm>
 #include <objidl.h>  // gdiplus.h needs IStream, which WIN32_LEAN_AND_MEAN leaves out
@@ -331,9 +332,130 @@ static void test_borders() {
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFF, corner);  // the frame
 }
 
-RTY_TESTS(RUN_TEST(test_preview); RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_icons_whole);
-          RUN_TEST(test_swatch); RUN_TEST(test_borders); RUN_TEST(test_buttons); RUN_TEST(test_move_bar);
-          RUN_TEST(test_scales); RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width);
-          RUN_TEST(test_exact_fit_stays); RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs);
-          RUN_TEST(test_spaces_collapse); RUN_TEST(test_empty_text_one_empty_line);
-          RUN_TEST(test_empty_paragraph_kept);)
+// Words that may still change (issue #16): paler, where they'll be once settled, and easy to read in every style.
+static void test_provisional_words() {
+    start_gdiplus();
+    for (auto& p : rty::presets::builtin_styles()) {
+        rty::render::Style style;
+        for (auto& f : rty::render::COLOR_FIELDS) {
+            std::string value;
+            if (p.ini.get("subtitle", f.key, value)) TEST_ASSERT_TRUE(rty::color::parse(value, style.*f.field));
+        }
+        std::string border;
+        style.text_border = p.ini.get("subtitle", "text_border", border) && border == "true";
+        auto pale = rty::render::provisional_color(style);
+        const int white = style.text_border ? 192 : 166;  // 25 % darker with an outline, else 35 %
+        TEST_ASSERT_INT_WITHIN(1, white, pale.r);
+        TEST_ASSERT_INT_WITHIN(1, style.text_color.b ? white : 0, pale.b);
+        // Less sure, paler (issue #296), in 4 steps: a small change of certainty keeps the shade
+        auto off = [&](rty::color::Rgba c) {
+            return std::abs(c.r - style.text_color.r) + std::abs(c.g - style.text_color.g);
+        };
+        auto paler = [&](double fade) { return rty::render::provisional_color(style, fade); };
+        TEST_ASSERT_EQUAL(off(pale), off(paler(0.1)));
+        // never less pale; the same where the usual shade is already the faintest that reads (a see-through box)
+        TEST_ASSERT_TRUE_MESSAGE(off(paler(0.4)) >= off(pale) && off(paler(1)) >= off(paler(0.4)), p.id.c_str());
+
+        auto count = [&](size_t settled, rty::color::Rgba c, int* left) {  // pixels of one color, and the first's x
+            rty::render::Image image = rty::render::draw(L"Hello there\nIIII", 400, style, settled);
+            DIBSECTION dib;
+            GetObject(image.bitmap, sizeof dib, &dib);
+            auto* px = (const UINT32*)dib.dsBm.bmBits;
+            const UINT32 want = 0xFF000000u | (UINT32)c.r << 16 | (UINT32)c.g << 8 | c.b;
+            int n = 0;
+            *left = image.width;
+            for (int i = 0; i < image.width * image.height; ++i)
+                if (px[i] == want) ++n, *left = std::min(*left, i % image.width);
+            DeleteObject(image.bitmap);
+            return n;
+        };
+        int x, all_x;
+        const int edges = count(std::wstring::npos, pale, &x);  // the letters' soft edges pass through that color too
+        const int all = count(std::wstring::npos, style.text_color, &all_x);
+        const int rest = count(5, pale, &x), some = count(5, style.text_color, &x);
+        TEST_ASSERT_EQUAL(all_x, x);  // the settled words didn't move
+        TEST_ASSERT_GREATER_THAN(20, some);
+        TEST_ASSERT_GREATER_THAN(edges, rest);
+        TEST_ASSERT_LESS_THAN(all, some);
+        TEST_ASSERT_EQUAL(0, count(0, style.text_color, &x));
+        const int spacing = style.line_spacing;
+        style.line_spacing = 50;  // the lines overlap: each keeps its color down to the last pixel
+        TEST_ASSERT_EQUAL(0, count(0, style.text_color, &x));
+        style.line_spacing = spacing;
+        // Words don't move when they settle: every pixel of a letter is one in both.
+        const std::wstring line = L"We could take the old road, but I am not sure it is";
+        auto letters = [&](size_t settled) {
+            rty::render::Image image = rty::render::draw(line, 1400, style, settled);
+            DIBSECTION dib;
+            GetObject(image.bitmap, sizeof dib, &dib);
+            auto* px = (const UINT32*)dib.dsBm.bmBits;
+            const UINT32 behind = px[4 * image.width + image.width / 2];  // above the letters
+            std::vector<bool> on;
+            for (int i = 0; i < image.width * image.height; ++i) on.push_back(px[i] != behind);
+            DeleteObject(image.bitmap);
+            return on;
+        };
+        const auto whole = letters(std::wstring::npos);
+        for (size_t cut = 0; cut < line.size(); cut = line.find(L' ', cut + 1))
+            TEST_ASSERT_TRUE_MESSAGE(letters(cut) == whole, p.id.c_str());
+    }
+    auto grey = [](int box_alpha) {  // white words on a black box, over whatever picture is behind it
+        rty::render::Style style;
+        style.background_color.a = (uint8_t)box_alpha;
+        return (int)rty::render::provisional_color(style).r;
+    };
+    TEST_ASSERT_INT_WITHIN(1, 166, grey(255));
+    TEST_ASSERT_INT_WITHIN(1, 230, grey(153));  // 40 % see-through: 10 %, or a bright game would drown them
+    TEST_ASSERT_EQUAL(255, grey(127));          // half see-through: no paler, it's hard enough to read
+    TEST_ASSERT_EQUAL(255, grey(0));
+    auto faded = [](double fade) {  // white on an opaque black box: the faintest still reads at 4.5:1
+        rty::render::Style style;
+        style.background_color.a = 255;
+        return rty::render::provisional_color(style, fade);
+    };
+    const rty::color::Rgba black{0, 0, 0, 255};
+    TEST_ASSERT_TRUE(rty::color::contrast(faded(1), black) >= 4.5);
+    TEST_ASSERT_TRUE(
+        rty::color::contrast({(uint8_t)(faded(1).r - 3), (uint8_t)(faded(1).g - 3), (uint8_t)(faded(1).b - 3), 255},
+                             black) < 4.5);
+    TEST_ASSERT_TRUE(faded(1).r < faded(0.5).r && faded(0.5).r < faded(0).r);
+}
+
+// In Arabic and Hebrew the first words are on the right, so the settled ones are drawn there, the provisional ones on
+// the left (#284).
+static void test_right_to_left_provisional() {
+    start_gdiplus();
+    rty::render::Style style;
+    style.background_color.a = 255;
+    const rty::color::Rgba pale = rty::render::provisional_color(style);
+    auto middle = [&](const std::wstring& text, size_t settled, rty::color::Rgba c) {  // the mean x of one color
+        rty::render::Image image = rty::render::draw(text, 900, style, settled);
+        DIBSECTION dib;
+        GetObject(image.bitmap, sizeof dib, &dib);
+        auto* px = (const UINT32*)dib.dsBm.bmBits;
+        const UINT32 want = 0xFF000000u | (UINT32)c.r << 16 | (UINT32)c.g << 8 | c.b;
+        long long sum = 0, n = 0;
+        for (int i = 0; i < image.width * image.height; ++i)
+            if (px[i] == want) sum += i % image.width, ++n;
+        DeleteObject(image.bitmap);
+        TEST_ASSERT_GREATER_THAN(20, n);
+        return (double)sum / (double)n;
+    };
+    const std::wstring
+        arabic = L"\u0645\u0631\u062D\u0628\u0627 \u0628\u0643\u0645 \u0641\u064A \u0627\u0644\u0628\u064A\u062A",
+        hebrew =
+            L"\u05E9\u05DC\u05D5\u05DD \u05DC\u05DB\u05D5\u05DC\u05DD \u05DE\u05D4 "
+            L"\u05E9\u05DC\u05D5\u05DE\u05DB\u05DD",
+        english = L"Welcome to the house";
+    for (auto* text : {&arabic, &hebrew})  // two words settled: on the right
+        TEST_ASSERT_TRUE(middle(*text, text->find(L' ', text->find(L' ') + 1), style.text_color) >
+                         middle(*text, text->find(L' ', text->find(L' ') + 1), pale));
+    TEST_ASSERT_TRUE(middle(english, 10, style.text_color) < middle(english, 10, pale));  // on the left
+}
+
+RTY_TESTS(RUN_TEST(test_provisional_words); RUN_TEST(test_right_to_left_provisional); RUN_TEST(test_preview);
+          RUN_TEST(test_pill_wraps); RUN_TEST(test_pill_lines); RUN_TEST(test_icons_whole); RUN_TEST(test_swatch);
+          RUN_TEST(test_borders); RUN_TEST(test_buttons); RUN_TEST(test_move_bar); RUN_TEST(test_scales);
+          RUN_TEST(test_fits_on_one_line); RUN_TEST(test_wraps_at_the_width); RUN_TEST(test_exact_fit_stays);
+          RUN_TEST(test_long_word_own_line); RUN_TEST(test_newline_splits_paragraphs); RUN_TEST(test_spaces_collapse);
+          RUN_TEST(test_empty_text_one_empty_line); RUN_TEST(test_empty_paragraph_kept);)
