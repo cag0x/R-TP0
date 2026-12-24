@@ -99,13 +99,19 @@ jobs:
           fail=0
           for dir in tests/tests tests/cross-tests; do tools/run_tests.sh "$dir" ci-app-tests.txt || fail=1; done
           exit $fail
+      # upload-artifact takes files under one folder only, and the log is on C: while the build is on D:
+      - name: The app's log beside the screenshots
+        if: failure()
+        shell: bash
+        run: cp ~/AppData/Local/R-TP0/run.log tests/tmp/ || true
+      # No comments in the list: they'd be part of a path. hang-*: the log and the threads of an app that didn't answer
       - name: The app's log and the tests' screenshots, when a test failed or the app hung
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: app-tests-output
           path: |
-            ~/AppData/Local/R-TP0/run.log
+            tests/tmp/run.log
             tests/tmp/*.png
             tests/tmp/hang-*
 

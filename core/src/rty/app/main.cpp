@@ -1785,7 +1785,7 @@ static bool tray_pick(HWND hwnd, const std::string& id) {
     else if (id == "report" && g_report)
         g_report->show(nullptr);
     else if (id == "quit")
-        SetTimer(hwnd, QUIT_TIMER, 0, nullptr);  // same path as `quit`; not while the menu's call is on the stack
+        SetTimer(hwnd, QUIT_TIMER, 200, nullptr);  // as `quit`: its IPC reply goes first; not on the menu's stack
     else
         return false;
     return true;
