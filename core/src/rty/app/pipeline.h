@@ -160,6 +160,7 @@ private:
     size_t waits_next_ = 0;                              ///< where the next one goes in waits_
     std::atomic<long long> clips_{0};                    ///< clips detected since start()
     std::atomic<long long> results_{0};                  ///< results posted since start()
+    std::atomic<bool> provisional_{false};               ///< the last result posted was non-empty provisional text
 };
 
 /// @}
