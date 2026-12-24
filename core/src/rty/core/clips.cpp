@@ -21,6 +21,7 @@ struct ClipMaker::Impl {
     int tail_in_backlog = 0;                 ///< cells at the front of the backlog that end the previous clip
     std::deque<std::vector<float>> history;  ///< the last min_clip_ms of cells, to lengthen short clips
     long long sent_end_ms = 0;               ///< where the last clip sent ends
+    bool after_cut = false;                  ///< the clip being made carries on a talk cut at max_ms
 
     /// Rules that have had no cells yet.
     /// @param config The rules.
@@ -31,7 +32,8 @@ struct ClipMaker::Impl {
     /// @return Its last overlap_ms, as cells, for the next clip; empty if it wasn't sent.
     std::deque<std::vector<float>> finish(std::vector<Clip>& out) {
         std::deque<std::vector<float>> tail;
-        if (clip.speech_ms >= c.min_speech_ms) {
+        // A talk's last words after a cut are sent however few (issue #220); min_speech_ms over max_ms would drop all.
+        if (clip.speech_ms >= std::min(c.min_speech_ms, c.max_ms) || (after_cut && clip.speech_ms > 0)) {
             // Too short: the cells before it, from history (which ends with the clip's own cells), go in front.
             int have = (int)(clip.samples.size() / cell_samples);
             int add = std::min(c.min_clip_ms / c.cell_ms - have, (int)history.size() - have);
@@ -91,11 +93,13 @@ struct ClipMaker::Impl {
         }
         if (quiet_cells * c.cell_ms >= c.post_ms) {
             active = false;
-            backlog = finish(out);  // the end of this clip starts the next, if it comes before the backlog moves on
+            backlog = finish(out);
+            after_cut = false;  // the end of this clip starts the next, if it comes before the backlog moves on
             tail_in_backlog = (int)backlog.size();
         } else if (clip_cells * c.cell_ms >= c.max_ms) {
             clip.talk_continues = true;
             auto tail = finish(out);  // still active: the talk goes on in a new clip, starting with this one's end
+            after_cut = true;
             clip.start_ms = (decided + 1 - (long long)tail.size()) * c.cell_ms;
             clip.overlapped = !tail.empty();
             for (auto& t : tail) clip.samples.insert(clip.samples.end(), t.begin(), t.end());
