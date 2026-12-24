@@ -29,7 +29,7 @@ struct Item {
 struct Hit {
     size_t item = 0;      ///< its place in the items searched
     std::wstring name;    ///< "Sound", or a choice: "Microphone (AT2020USB-XP)"
-    std::wstring place;   ///< "Home › What to listen to", "Home › Sound › a choice", "… · advanced"
+    std::wstring place;   ///< "Home › What to listen to", "Home › Sound › a choice", "… · advanced"; the reason first
     std::wstring reason;  ///< for a hit found by an everyday word: "\"mic\" finds Sound"; else ""
 };
 

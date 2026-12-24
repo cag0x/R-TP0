@@ -76,9 +76,11 @@ RTY_APP_TEST(test_find_a_setting) {
     EXPECT("ok focus=elsewhere", "find focus");
     EXPECT("ok", "settings-key ctrl+f");
     EXPECT("ok focus=box", "find focus");
-    EXPECT("ok 0 ", "find m");                                          // one letter: no list
-    EXPECT_HAS(" Subtitles | Size (Subtitles › Text) |", "find size");  // an everyday word first, then a name
-    EXPECT("ok 1 Shortcuts | 1 setting · ↑↓ choose · Enter opens · Esc clears", "find hotkey");  // not Home's link too
+    EXPECT("ok 0 ", "find m");  // one letter: no list
+    // An everyday word first, saying why it was found (#207), then a name.
+    EXPECT_HAS(" Subtitles (\"size\" finds Subtitles) | Size (Subtitles › Text) |", "find size");
+    EXPECT("ok 1 Shortcuts (\"hotkey\" finds Shortcuts) | 1 setting · ↑↓ choose · Enter opens · Esc clears",
+           "find hotkey");  // not Home's link too
     EXPECT("ok 0 No settings match \"qwzx\". Try a shorter word, like \"sound\" or \"size\".", "find qwzx");
     EXPECT_HAS("Line spacing (Subtitles › Spacing · advanced) |", "find line spa");
     EXPECT("ok advanced=off", "advanced subtitles");
@@ -90,12 +92,30 @@ RTY_APP_TEST(test_find_a_setting) {
     EXPECT("ok", "settings-key enter");
     EXPECT("ok page=subtitles", "settings-page");
     EXPECT("ok", "settings-key ctrl+e");
-    EXPECT_HAS(" Sound (Home › What to listen to) |", "find mic");
+    EXPECT_HAS(" Sound (\"mic\" finds Sound · Home › What to listen to) |", "find mic");
     EXPECT("ok", "settings-key esc");  // Esc clears the box...
     EXPECT("ok focus=box", "find focus");
     EXPECT("ok 0 ", "find");
     EXPECT("ok", "settings-key esc");  // ...a second Esc goes back to the page
     EXPECT("ok focus=elsewhere", "find focus");
+
+    // Up right after typing picks the last hit, as Down picks the first (#206): here the advanced one, which turns the
+    // advanced settings on; the old Up picked the first, which doesn't.
+    EXPECT("ok", "settings-key ctrl+f");
+    EXPECT_HAS("ok 2 Size (Subtitles › Text) | Outline thickness (Subtitles › Spacing · advanced) |", "find text size");
+    EXPECT("ok advanced=off", "advanced subtitles off");  // on since `find open 1` above
+    EXPECT("ok", "settings-key up");
+    EXPECT("ok", "settings-key enter");
+    EXPECT("ok page=subtitles", "settings-page");
+    EXPECT("ok advanced=on", "advanced subtitles");
+
+    // Words that name none of a setting's own words (the UI audit's suggestion 1).
+    EXPECT_HAS("ok 1 See-through (\"transparent\" finds See-through · Subtitles › Box behind the text) |",
+               "find transparent");
+    EXPECT_HAS(" Move or resize the subtitles (\"position\" finds Move or resize the subtitles · Subtitles ›",
+               "find position");
+    EXPECT_HAS(" Use R-TP0 for (\"discord\" finds Use R-TP0 for · Home › What it's for) |", "find discord");
+    EXPECT_HAS(" Theme (\"light mode\" finds Theme · Subtitles) |", "find light mode");
 }
 
 // Back disables itself on the first page: the keyboard goes to the menu, not nowhere.

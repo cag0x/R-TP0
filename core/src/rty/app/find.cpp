@@ -26,9 +26,17 @@ const std::vector<Synonym>& synonyms() {
         {{L"record", L"transcript"}, "save to a file"},      // an ID: not shown
         {{L"chatbox", L"osc"}, "vrchat chatbox"},            // an ID: not shown
         {{L"font", L"color", L"size"}, page_id::SUBTITLES},  // "colour" is spelt "color" first (search())
-        {{L"dark", L"light", L"dark mode", L"theme", L"colors"}, "theme"},  // greta: dark mode is looked for elsewhere
-        {{L"update", L"updates", L"version"}, page_id::ABOUT},              // What's new is at its top
+        {{L"dark", L"light", L"dark mode", L"light mode", L"theme", L"colors"},  // not shown: words typed
+         "theme"},                                              // greta: dark mode is looked for elsewhere
+        {{L"update", L"updates", L"version"}, page_id::ABOUT},  // What's new is at its top
         {{L"bigger", L"smaller", L"larger"}, "font_size"},
+        // The UI audit's suggestion 1: words people type that name none of the settings' own words.
+        {{L"position", L"place"}, "place"},
+        {{L"transparent", L"transparency", L"opacity", L"background"}, "see_through"},
+        {{L"headphones", L"headset", L"speakers", L"audio"}, "input.source"},
+        {{L"slow", L"lag", L"speed", L"faster", L"accuracy", L"quality"}, page_id::SPEECH_MODEL},
+        {{L"call", L"calls", L"meeting", L"discord", L"zoom", L"teams"}, "setup"},
+        {{L"pause"}, "shortcuts.listen"},
     };
     return table;
 }
@@ -148,6 +156,8 @@ std::vector<Hit> search(const std::vector<Item>& items, const std::wstring& type
                 taken[i] = true;
                 Hit h = hit_for(items, i);
                 h.reason = L"\"" + whole + L"\" finds " + h.name;
+                // Shown, or the hit looks unrelated (#207); first, so that a long place is cut, not the reason.
+                h.place = h.reason + (h.place.empty() ? L"" : L" · ") + h.place;
                 tiers[0].push_back(h);
             }
             break;
