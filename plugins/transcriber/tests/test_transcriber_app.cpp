@@ -241,8 +241,9 @@ RTY_APP_TEST(test_template_keeps_the_text_file) {
     }
 }
 
-// A player keeps the .srt open, so it can't be replaced (#242): that's said once, the other files go on without a word
-// in the log, and no half-written file is left in the folder.
+// A player keeps the .srt open, so it can't be replaced (#242): that's said once, the other files go on, no
+// half-written file is left in the folder, and once freed the .srt catches up without new text (#282). The test's own
+// reads may block a write of the .txt too: that's tried again as well.
 RTY_APP_TEST(test_a_locked_file_is_reported_once) {
     start_app("transcriber-locked", false, L"plugins");
     std::string dir = tmp("transcripts-locked");
@@ -265,12 +266,16 @@ RTY_APP_TEST(test_a_locked_file_is_reported_once) {
     for (const char* text : {"Two.", "Three.", "Four."}) EXPECT("ok", std::string("result final ") + text);
     std::string txt;
     for (int i = 0; i < 100 && (txt = read_file(dir, ".txt")) != "One.\nTwo.\nThree.\nFour.\n"; ++i) Sleep(50);
-    CloseHandle(srt);
     ASSERT_STR("One.\nTwo.\nThree.\nFour.\n", txt);
+    Sleep(2500);  // a retry or more while the .srt is still held (#282)
+    CloseHandle(srt);
+    // Freed, the .srt catches up with no new text: a failed file is tried again (#282).
+    std::string srt_text;
+    for (int i = 0; i < 100 && (srt_text = read_file(dir, ".srt")).find("Four.") == std::string::npos; ++i) Sleep(50);
+    TEST_ASSERT_TRUE_MESSAGE(srt_text.find("Four.") != std::string::npos, srt_text.c_str());
     std::string log = app_test::run_log();
     std::regex cant(R"(can't write .*\.srt)");
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)std::distance(std::sregex_iterator(log.begin(), log.end(), cant), {}),
-                              "the .srt's trouble is said once");
-    TEST_ASSERT_FALSE_MESSAGE(std::regex_search(log, std::regex(R"(writing .*\.txt again)")), "the .txt never failed");
+                              "the .srt's trouble is said once, however often it is tried");
     TEST_ASSERT_TRUE_MESSAGE(file(".tmp").empty(), "no .tmp left in the folder");
 }

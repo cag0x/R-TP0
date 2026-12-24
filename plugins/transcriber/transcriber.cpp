@@ -22,6 +22,8 @@ namespace {
 
 /// How long after a stop its last clip's text is still taken: a clip lasts up to 25 s, then the engine works on it.
 constexpr int64_t LATE_MS = 60000;
+/// How long after a failed write the recording's files are written again, when nothing else changes first (#282).
+constexpr auto RETRY = std::chrono::seconds(2);
 
 using rty::narrow;
 using rty::widen;
@@ -298,8 +300,17 @@ private:
     /// shortcut: every file is rewritten per cue (O(cues)); fine for hours of talk, append if it ever isn't.
     void write_loop() {
         std::unique_lock<std::mutex> lock(mutex_);
+        // A file of it failed: written again after RETRY, unless it changes first, and once more at the stop (#282).
+        // shortcut: one recording at a time; if both fail, the one written last is retried. Keep a list if that
+        // matters.
+        Recording* retry = nullptr;
+        bool tried_at_stop = false;
         while (true) {
-            wake_.wait(lock, [this] { return before_.dirty || now_.dirty || stopping_; });
+            auto ready = [this] { return before_.dirty || now_.dirty || stopping_; };
+            if (!retry)
+                wake_.wait(lock, ready);
+            else if (!wake_.wait_for(lock, RETRY, ready))
+                retry->dirty = true;
             if (before_.dirty || now_.dirty) {
                 const bool last = before_.dirty;  // a write after a stop
                 Recording& recording = last ? before_ : now_;
@@ -311,13 +322,14 @@ private:
                 std::string tmpl = template_;
                 lock.unlock();
                 auto lines = rty::transcriber::split_sentences(cues);  // for the files with a time on every line
-                if (srt) write(base + ".srt", rty::transcriber::srt(lines));
-                if (vtt) write(base + ".vtt", rty::transcriber::vtt(lines));
-                if (txt) write(base + ".txt", rty::transcriber::text(cues));
-                if (jsonl) write(base + ".jsonl", rty::transcriber::jsonl(lines));
-                if (ass) write(base + ".ass", rty::transcriber::ass(lines));
-                if (rst) write(base + ".rst", rty::transcriber::rst(cues, title));
-                if (docx) write(base + ".docx", rty::transcriber::docx(cues, title));
+                bool ok = true;
+                if (srt) ok = write(base + ".srt", rty::transcriber::srt(lines)) && ok;
+                if (vtt) ok = write(base + ".vtt", rty::transcriber::vtt(lines)) && ok;
+                if (txt) ok = write(base + ".txt", rty::transcriber::text(cues)) && ok;
+                if (jsonl) ok = write(base + ".jsonl", rty::transcriber::jsonl(lines)) && ok;
+                if (ass) ok = write(base + ".ass", rty::transcriber::ass(lines)) && ok;
+                if (rst) ok = write(base + ".rst", rty::transcriber::rst(cues, title)) && ok;
+                if (docx) ok = write(base + ".docx", rty::transcriber::docx(cues, title)) && ok;
                 if (!tmpl.empty()) write_template(tmpl, base, lines, title);
                 // tests wait for this line: the files are written
                 if (last && !recording.late)
@@ -325,15 +337,24 @@ private:
                 if (last && recording.late)
                     LOG_INFO(log_, "late text added: %zu cues in %s", cues.size(), base.c_str());
                 lock.lock();
+                if (!ok)
+                    retry = &recording;
+                else if (retry == &recording)
+                    retry = nullptr;
             }
-            if (stopping_ && !before_.dirty && !now_.dirty) return;
+            if (stopping_ && !before_.dirty && !now_.dirty) {
+                if (!retry || tried_at_stop) return;
+                tried_at_stop = true;
+                retry->dirty = true;  // so the last lines aren't lost
+            }
         }
     }
 
     /// Writes one file whole. Logs only when writing that file starts or stops working.
     /// @param path UTF-8.
     /// @param body The file's bytes.
-    void write(const std::string& path, const std::string& body) {
+    /// @return False if it couldn't be written.
+    bool write(const std::string& path, const std::string& body) {
         std::filesystem::path file(widen(path)), tmp(widen(path + ".tmp"));
         std::error_code ec;
         std::filesystem::create_directories(file.parent_path(), ec);
@@ -354,6 +375,7 @@ private:
             failing_.erase(path);
         else
             failing_.insert(path);
+        return ok;
     }
 
     /// Renders the template, read afresh so edits apply at once, into base + its extension. Logs a problem once,
