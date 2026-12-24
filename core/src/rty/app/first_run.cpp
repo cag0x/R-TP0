@@ -469,9 +469,10 @@ void FirstRun::follow_download() {
         page_->set_description(ready_row_, running ? L"Waiting for the model: " + detail : summary);
     }
     if (step_ != MODEL) return;
-    bool was = download_seen_.running();
+    bool was = download_seen_.running(), other = running && now.model != download_seen_.model;
     download_seen_ = now;
-    if (running != was) {  // started or ended: the cards (✓ Downloaded) and the row change
+    // Started or ended, or another one started between two looks (#241): the cards (✓ Downloaded) and the row change.
+    if (running != was || other) {
         go(MODEL);
         if (now.phase == Download::Phase::Failed) page_->info(Page::Info::Error, widen(now.error));
         return;

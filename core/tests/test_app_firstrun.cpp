@@ -219,6 +219,25 @@ RTY_APP_TEST(test_model_download) {
     EXPECT_HAS("| start=on", "firstrun next");
 }
 
+// #241: a download cancelled and another started between two looks of the Model step: the row names the new model.
+RTY_APP_TEST(test_download_changes_between_looks) {
+    test_http::Server server(16 << 20, 256 << 10);
+    start_app("firstrun-change", false, L"test-plugins",
+              L"--debug --catalog-url http://127.0.0.1:" + std::to_wstring(server.port) + L" --models-dir \"" +
+                  models_dir("firstrun-change", {}) + L"\"");
+    EXPECT("ok visible=1 step=1/6", "firstrun show");
+    EXPECT("ok visible=1 step=2/6", "firstrun next");
+    EXPECT("ok visible=1 step=3/6", "firstrun next");
+    EXPECT("ok visible=1 step=5/6", "firstrun next");
+    EXPECT_HAS("| buttons=Skip setup,Back,Next | ", "firstrun next");  // starts echo-tiny
+    app_test::wait_reply_has("fetch", "% of 16 MB", 5000);
+    EXPECT_HAS("Downloading Test model:", "firstrun");
+    EXPECT("ok cancelled", "fetch cancel");  // both within one look (every 500 ms)
+    EXPECT("ok downloading echo-other", "fetch start echo-other");
+    std::string got = app_test::wait_reply_has("firstrun", "Downloading Other test model:", 3000);
+    TEST_ASSERT_TRUE_MESSAGE(got.find("Downloading Other test model:") != std::string::npos, got.c_str());
+}
+
 // Every step in the light theme, for the PR's screenshots and to see the theme reach every step; then the Model step
 // as Windows 10 draws it (--compat win10: Segoe UI, Segoe MDL2 Assets, a flat frame).
 RTY_APP_TEST(test_light_and_windows_10) {
