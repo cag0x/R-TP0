@@ -8,9 +8,10 @@ on:
     branches: [main, dev]
   pull_request:
 
-# A new push to a pull request cancels its older run; pushes to main and dev each run to the end.
+# A new push cancels the older run: a pull request's by its number, main's and dev's by the branch, so after several
+# merges only the newest runs (#262). release.yml has no group, so a release is never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # The build and dev-setup jobs compile through ccache, kept between runs with actions/cache: an unchanged file is not

@@ -97,7 +97,7 @@ the runners have none), one at a time: `ci-app-tests.txt` lists them as `<progra
 the core's, since they find `r-tp0.exe` in their folder's parent. `crash.sh` (it reads the dump with the Linux
 toolchain), the `gpu` and the `device` tests run on developers' machines. So locally, run only the tests your change
 touches (`ctest -R <name>`); CI runs the rest. The Debian jobs compile through ccache, cached between runs, and a newer push
-to a pull request cancels its older run.
+cancels the older run: to a pull request, its run; to dev or main, that branch's (a release run is never cancelled).
 
 ## The developer setup
 
