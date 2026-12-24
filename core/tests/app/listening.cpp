@@ -141,6 +141,36 @@ RTY_APP_TEST(test_slow_device_opening) {
 
 // The engine is in the middle of a long clip: the app still answers at once, the clip's text never shows, and
 // listening again, loading a model and quitting don't hang on it.
+// A new run starts a new stream (#226): scripts and outputs get clear+restart, after the stopped run's late text.
+RTY_APP_TEST(test_restart_after_late_text) {
+    std::string wav = tmp("app-restart.wav"), why, line;
+    SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", "1500");
+    start_app("restart");
+    SetEnvironmentVariableA("RTY_ECHO_DELAY_MS", nullptr);
+    TEST_ASSERT_TRUE_MESSAGE(rty::audio::write_wav(rty::widen(wav), talk(), why), why.c_str());
+    uintptr_t listener = ipc_open("results listen");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    auto next_restart = [&](bool* late) {  // reads until clear+restart; late: whether late text came first
+        for (ULONGLONG end = GetTickCount64() + 8000; GetTickCount64() < end;) {
+            if (!ipc_read(listener, line, 1000)) continue;
+            if (late && line.find(R"("late")") != std::string::npos) *late = true;
+            if (line.find(R"("flags":["clear","restart"])") != std::string::npos) return true;
+        }
+        return false;
+    };
+    EXPECT("ok running=1", "live start echo-engine");
+    TEST_ASSERT_TRUE_MESSAGE(next_restart(nullptr), "a new run starts a new stream");
+    EXPECT("ok running=1", "live feed " + wav);
+    for (int i = 0; i < 50 && send("live state").find("clips=1") == std::string::npos; ++i) Sleep(100);
+    EXPECT_HAS("clips=1", "live state");
+    EXPECT("ok running=0", "live stop");
+    EXPECT("ok running=1", "live start echo-engine");
+    bool late = false;
+    TEST_ASSERT_TRUE_MESSAGE(next_restart(&late), "the next run starts a new stream too");
+    TEST_ASSERT_TRUE_MESSAGE(late, "the stopped run's late text comes before it");
+    ipc_close(listener);
+}
+
 RTY_APP_TEST(test_stop_while_transcribing) {
     auto quick = [](const std::string& command) {
         ULONGLONG t = GetTickCount64();

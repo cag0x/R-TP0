@@ -174,7 +174,8 @@ static std::vector<rty::models::Result> hear_slowly(Pipeline& p) {
         MSG msg;
         while (PeekMessageW(&msg, g_wnd, WM_RESULT, WM_RESULT, PM_REMOVE)) {
             std::unique_ptr<rty::models::Result> r((rty::models::Result*)msg.lParam);
-            if (p.is_current(msg.wParam) && r->text.find("Waiting") != 0) out.push_back(*r);
+            if (p.is_current(msg.wParam) && r->text.find("Waiting") != 0 && !(r->flags & rty::models::RESULT_RESTART))
+                out.push_back(*r);
         }
         return p.wait_idle(0) && !out.empty();
     }));
@@ -186,6 +187,14 @@ static void test_text_while_talking() {
     CountingEngine engine;
     Pipeline p(g_wnd, WM_RESULT, rty::logging::Logger("test"), L".");
     start(p, engine, 1);
+    std::unique_ptr<rty::models::Result> first;  // a new run starts a new stream (#226)
+    TEST_ASSERT_TRUE(becomes([&] {
+        MSG msg;
+        if (!first && PeekMessageW(&msg, g_wnd, WM_RESULT, WM_RESULT, PM_REMOVE))
+            first.reset((rty::models::Result*)msg.lParam);
+        return first != nullptr;
+    }));
+    TEST_ASSERT_EQUAL(rty::models::RESULT_CLEAR | rty::models::RESULT_RESTART, first->flags);
     auto results = hear_slowly(p);
     TEST_ASSERT_GREATER_THAN(3, (int)results.size());
     long long heard = 0, start_ms = results[0].start_ms;

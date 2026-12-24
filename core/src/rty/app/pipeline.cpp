@@ -271,6 +271,10 @@ void Pipeline::run() {
                 engine = engine_;
                 glue = text::Gluer();
                 wish = wish_;
+                // After the stopped run's late text: a new stream, its times from 0 (a transcript places it anew)
+                post(
+                    std::make_unique<models::Result>(models::Result{"", models::RESULT_CLEAR | models::RESULT_RESTART}),
+                    run);
                 recording = false;
                 losses = 0;
                 last_why.clear();
@@ -309,7 +313,9 @@ void Pipeline::run() {
                         std::lock_guard<std::mutex> lock(mutex_);
                         detector_.reset();  // a gap in the audio: the detector starts over
                     }
-                    post(std::make_unique<models::Result>(models::Result{"", models::RESULT_CLEAR}), run);
+                    post(std::make_unique<models::Result>(
+                             models::Result{"", models::RESULT_CLEAR | models::RESULT_RESTART}),
+                         run);  // a gap in the audio: the times start over
                     waiting_ = false;
                     glue = text::Gluer();
                 } else {

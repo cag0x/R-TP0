@@ -32,7 +32,7 @@ rebuilt for each such release.
 
 | ABI | R-TP0 | What changed |
 |---|---|---|
-| 8 | 1.1.0 | Within ABI 8: the result flag RESULT_LATE (#175). An older output that shows text live shows late text too. |
+| 8 | 1.1.0 | Within ABI 8: the result flags RESULT_LATE (#175) and RESULT_RESTART (#226). An older output that shows text live shows late text too, and one that keeps times ignores the restart, as before. |
 | 8 | 1.0.1 | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
 | 7 | 0.1.0 | the first release: Host::set_field() |
 
@@ -150,7 +150,9 @@ rty::outputs::Output gets each rty::models::Result while the user has it on (the
   the engine's own; bits 12-15 are reserved. So test one flag with `&`, never compare `flags` as a whole.
   RESULT_LATE comes with RESULT_FINAL after listening stopped: the text of words said before the stop (#175). Outputs
   that keep a record (files, a log) add it; outputs that show text live (a subtitle, a chat box) skip it, since nothing
-  new should appear after Stop.
+  new should appear after Stop. RESULT_RESTART comes with RESULT_CLEAR when the stream starts over (listening
+  started again, or its device came back), after any late text of the run before: from then on `start_ms` and
+  `end_ms` count from 0 again. An output that keeps times places the next result by the clock.
 - stop(): when turned off, and when the app exits.
 
 All on the UI thread. `language`, `confidence`, `start_ms` and `end_ms` are filled in when the engine knows them.
