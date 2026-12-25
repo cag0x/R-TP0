@@ -89,7 +89,11 @@ jobs:
         shell: bash
         run: |
           fail=0
-          for dir in tests/tests tests/plugins/*/tests; do tools/run_tests.sh "$dir" || fail=1; done
+          # Not the plugins whose tests all need a GPU: their list is empty (silero's), as ci.yml's plugin-tests matrix
+          for dir in tests/tests tests/plugins/*/tests; do
+            [ "$dir" = tests/tests ] || grep -q . "$dir/ci-tests.txt" 2>/dev/null || continue
+            tools/run_tests.sh "$dir" || fail=1
+          done
           exit $fail
       - name: The app tests, the core's and the cross-module ones (as in CI)
         if: ${{ !cancelled() }}  # also after failed headless tests: in CI they are jobs of their own, and both report
