@@ -1,0 +1,27 @@
+var classrty_1_1graphs_1_1Stores =
+[
+    [ "Stores", "classrty_1_1graphs_1_1Stores.html#a268df86bddf06515b5ada37f109c36da", null ],
+    [ "Stores", "classrty_1_1graphs_1_1Stores.html#a02ac002cb5e6f6cbee8e2cd204c695c5", null ],
+    [ "add", "classrty_1_1graphs_1_1Stores.html#aeea04be6c9131fa47b1b11e624c8192b", null ],
+    [ "allowed", "classrty_1_1graphs_1_1Stores.html#ab24d0055a631216e9b084829f3328f5e", null ],
+    [ "append", "classrty_1_1graphs_1_1Stores.html#aeba79c427ef38e92d5d366427753299b", null ],
+    [ "drain", "classrty_1_1graphs_1_1Stores.html#a95fa382174e89ca0634234f84231a7bb", null ],
+    [ "fits", "classrty_1_1graphs_1_1Stores.html#a169993baf2ab802e0a94c1765c252834", null ],
+    [ "keep", "classrty_1_1graphs_1_1Stores.html#a8941681535a0302930d529f30e0897e8", null ],
+    [ "limit", "classrty_1_1graphs_1_1Stores.html#a230811531a95e7bc349b35274db8fc05", null ],
+    [ "new_page", "classrty_1_1graphs_1_1Stores.html#aff5b49cec003a7c64a16fca792663a46", null ],
+    [ "operator=", "classrty_1_1graphs_1_1Stores.html#a274510b0f7a6b1b747c6421f7ba646e5", null ],
+    [ "shrink", "classrty_1_1graphs_1_1Stores.html#a634709c6eb15082b7fc7513cfe1b9e2a", null ],
+    [ "take_oldest", "classrty_1_1graphs_1_1Stores.html#a870a8ae16a7dde200660d07b636aa66f", null ],
+    [ "used", "classrty_1_1graphs_1_1Stores.html#ae02eda284b2237c3b4d3940009c3299b", null ],
+    [ "cut_", "classrty_1_1graphs_1_1Stores.html#ad74571a1ba6d713c49ef784dcf19911b", null ],
+    [ "DEFAULT_LIMIT", "classrty_1_1graphs_1_1Stores.html#ad3559aa6bfe56f3cfed6d75ffffb09b1", null ],
+    [ "free_bytes_", "classrty_1_1graphs_1_1Stores.html#a8004e2630b1e6292e6a21bfcb9e1f973", null ],
+    [ "keep_", "classrty_1_1graphs_1_1Stores.html#a7275c26ca663e0001c881005a73fa32b", null ],
+    [ "MIN_LIMIT", "classrty_1_1graphs_1_1Stores.html#a62b3b4322fd8592f8f08c0a8d9cd1953", null ],
+    [ "mutex_", "classrty_1_1graphs_1_1Stores.html#a682f2b2d02a44b0bd15e838459806155", null ],
+    [ "newest_", "classrty_1_1graphs_1_1Stores.html#ade39bf0218cc4d6aab299419ef5a2cdd", null ],
+    [ "stores_", "classrty_1_1graphs_1_1Stores.html#a6906757161b8e66161606ba200a00065", null ],
+    [ "used_", "classrty_1_1graphs_1_1Stores.html#a62d435494c6d2d94b2ec2368f0f5f3b5", null ],
+    [ "wanted_", "classrty_1_1graphs_1_1Stores.html#aeb202b83e61414b568ed7e08dfead0ef", null ]
+];

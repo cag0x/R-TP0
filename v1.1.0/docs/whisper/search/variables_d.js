@@ -1,0 +1,21 @@
+var searchData=
+[
+  ['p_0',['p',['../structwhisper__token__data.html#ac92009576b5fe22d5ee58d78b56b319c',1,'whisper_token_data']]],
+  ['padding_1',['padding',['../structggml__tensor.html#aa3cb8212ca646f123ac47794008ed99e',1,'ggml_tensor']]],
+  ['patience_2',['patience',['../structwhisper__full__params.html#aa63db008e9a9c13fd0929877e68fe842',1,'whisper_full_params']]],
+  ['paused_3',['paused',['../structggml__threadpool__params.html#af3021e70f610eeddefcb240a4cb77c1e',1,'ggml_threadpool_params']]],
+  ['plog_4',['plog',['../structwhisper__token__data.html#a25325e7d89bcb615d33ce45db6ba6f9b',1,'whisper_token_data']]],
+  ['poll_5',['poll',['../structggml__threadpool__params.html#a78c1e204ffa3e23c43a9e2ef94f02b96',1,'ggml_threadpool_params']]],
+  ['print_5fprogress_6',['print_progress',['../structwhisper__full__params.html#ae54cb8a55a462abca09645b5a3ca70a0',1,'whisper_full_params']]],
+  ['print_5frealtime_7',['print_realtime',['../structwhisper__full__params.html#a023c585b4cf437ccf2242ed494d5bfe1',1,'whisper_full_params']]],
+  ['print_5fspecial_8',['print_special',['../structwhisper__full__params.html#aaedfa204cb409384de6dcf4850c9736e',1,'whisper_full_params']]],
+  ['print_5ftimestamps_9',['print_timestamps',['../structwhisper__full__params.html#a7208f97388af71ab07f382fbdd646ac8',1,'whisper_full_params']]],
+  ['prio_10',['prio',['../structggml__threadpool__params.html#ab7bd8c43d93b32292831581623ec5100',1,'ggml_threadpool_params']]],
+  ['progress_5fcallback_11',['progress_callback',['../structwhisper__full__params.html#aebddf1d1215cfab993395ceff81d37dd',1,'whisper_full_params']]],
+  ['progress_5fcallback_5fuser_5fdata_12',['progress_callback_user_data',['../structwhisper__full__params.html#ad7d0513af6d0f92b0d0117744e748cbb',1,'whisper_full_params']]],
+  ['prompt_5fms_13',['prompt_ms',['../structwhisper__timings.html#ae9c977ec61cd8348f7a34371d505d85b',1,'whisper_timings']]],
+  ['prompt_5fn_5ftokens_14',['prompt_n_tokens',['../structwhisper__full__params.html#aefc4048d13ff7ba96f928cf06a8668c4',1,'whisper_full_params']]],
+  ['prompt_5ftokens_15',['prompt_tokens',['../structwhisper__full__params.html#aabc59578578e6880339ce18ed5076bda',1,'whisper_full_params']]],
+  ['pt_16',['pt',['../structwhisper__token__data.html#af4ac85faa3005aa840ec0ab2d2fb13b2',1,'whisper_token_data']]],
+  ['ptsum_17',['ptsum',['../structwhisper__token__data.html#ac0094df8bd89553bb3f261a539a5c016',1,'whisper_token_data']]]
+];

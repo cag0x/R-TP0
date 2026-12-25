@@ -1,0 +1,21 @@
+var searchData=
+[
+  ['page_5fids_2eh_0',['page_ids.h',['../page__ids_8h.html',1,'']]],
+  ['pill_2eh_1',['pill.h',['../pill_8h.html',1,'']]],
+  ['pipeline_2ecpp_2',['pipeline.cpp',['../pipeline_8cpp.html',1,'']]],
+  ['pipeline_2eh_3',['pipeline.h',['../pipeline_8h.html',1,'']]],
+  ['pipeline_5fcommands_2eh_4',['pipeline_commands.h',['../pipeline__commands_8h.html',1,'']]],
+  ['place_2ecpp_5',['place.cpp',['../place_8cpp.html',1,'']]],
+  ['place_2eh_6',['place.h',['../place_8h.html',1,'']]],
+  ['plotter_2eh_7',['plotter.h',['../plotter_8h.html',1,'']]],
+  ['plugin_2ecpp_8',['plugin.cpp',['../plugin_8cpp.html',1,'']]],
+  ['plugin_5fapi_2eh_9',['plugin_api.h',['../plugin__api_8h.html',1,'']]],
+  ['plugin_5fcommands_2eh_10',['plugin_commands.h',['../plugin__commands_8h.html',1,'']]],
+  ['plugin_5fpage_2ecpp_11',['plugin_page.cpp',['../plugin__page_8cpp.html',1,'']]],
+  ['plugin_5fpage_2eh_12',['plugin_page.h',['../plugin__page_8h.html',1,'']]],
+  ['plugins_5fpage_2eh_13',['plugins_page.h',['../plugins__page_8h.html',1,'']]],
+  ['presets_2ecpp_14',['presets.cpp',['../presets_8cpp.html',1,'']]],
+  ['presets_2eh_15',['presets.h',['../presets_8h.html',1,'']]],
+  ['prompt_2ecpp_16',['prompt.cpp',['../prompt_8cpp.html',1,'']]],
+  ['prompt_2eh_17',['prompt.h',['../prompt_8h.html',1,'']]]
+];

@@ -1,0 +1,23 @@
+var searchData=
+[
+  ['ui_5f_0',['ui_',['../classrty_1_1app_1_1ResultStreams.html#a538e4f26c74798e89ead6a2c25fb2b1f',1,'rty::app::ResultStreams']]],
+  ['ui_5ffont_5f_1',['ui_font_',['../classrty_1_1app_1_1ColorPicker.html#af178b4f79f960235fff46a1541c13871',1,'rty::app::ColorPicker']]],
+  ['unfinished_5fkept_2',['UNFINISHED_KEPT',['../app_2main_8cpp.html#a47acfa3275bb497a5318416b1f8ce5aa',1,'main.cpp']]],
+  ['unit_3',['unit',['../structrty_1_1graphs_1_1Plot.html#af6096220dd3d1f49b39c7258d02c996d',1,'rty::graphs::Plot::unit'],['../structrty_1_1plugins_1_1Field.html#abc997cafd27853d80e6b5022e04e24d9',1,'rty::plugins::Field::unit']]],
+  ['unsure_4',['unsure',['../structrty_1_1pipeline_1_1Update.html#a0b0fa178d5038811f262fd3cba2d7590',1,'rty::pipeline::Update']]],
+  ['unsure_5fmiddle_5',['unsure_middle',['../structrty_1_1render_1_1Style.html#a34394fffe67466f6fe47279ae6bc0c2f',1,'rty::render::Style']]],
+  ['unsure_5fsteepness_6',['unsure_steepness',['../structrty_1_1render_1_1Style.html#ac00873d3d5800d4d47f74d4ce294cc55',1,'rty::render::Style']]],
+  ['up_5f_7',['up_',['../classrty_1_1app_1_1SettingsWindow.html#a4797a19fbd19e320da6a831fa3ae39e8',1,'rty::app::SettingsWindow']]],
+  ['up_5fhot_5f_8',['up_hot_',['../classrty_1_1app_1_1SettingsWindow.html#a73df1e6f21ad1977c45fdbc4b06271fe',1,'rty::app::SettingsWindow']]],
+  ['update_9',['update',['../structrty_1_1app_1_1TrayStatus.html#a761cbec60b8e92bd7db21adc032130e8',1,'rty::app::TrayStatus']]],
+  ['update_5fms_10',['update_ms',['../structrty_1_1audio_1_1ClipConfig.html#a26d7b9ec53ca95ce1a76b4912ab97293',1,'rty::audio::ClipConfig']]],
+  ['updates_11',['updates',['../structrty_1_1pipeline_1_1OfflineRun.html#ac968ca47034b2edc426c84ee0575c1b6',1,'rty::pipeline::OfflineRun']]],
+  ['url_12',['url',['../structrty_1_1models_1_1ModelInfo.html#a70b4c48c3b4273adefe4d7c3cc9292f1',1,'rty::models::ModelInfo::url'],['../structrty_1_1app_1_1CatalogModel.html#a13993d44e869840f9da6f4d0798c83e1',1,'rty::app::CatalogModel::url']]],
+  ['usage_13',['usage',['../structrty_1_1app_1_1commands_1_1Command.html#af0bb6b47b609d664fcdc6cc5f41fb647',1,'rty::app::commands::Command::usage'],['../group__app.html#gac1ce32188a1405848241e1e49e0d9d84',1,'rty::app::commands::USAGE']]],
+  ['usage_5f_14',['usage_',['../classrty_1_1app_1_1PluginsPage.html#a85b110e3ee5316dede8b515b41aa2bae',1,'rty::app::PluginsPage']]],
+  ['use_5fgpu_15',['use_gpu',['whisper/structwhisper__context__params.html#a3e6f4e3fed8a11e4f95cd2a364fed44c',1,'whisper_context_params::use_gpu'],['whisper/structwhisper__vad__context__params.html#a61310cf1a60d8ea0bc0569549bfa651f',1,'whisper_vad_context_params::use_gpu']]],
+  ['use_5fsetup_5f_16',['use_setup_',['../classrty_1_1app_1_1HomePage.html#a6ae0c3b0509f3f49bb2886cf9eaa6cc8',1,'rty::app::HomePage']]],
+  ['used_5f_17',['used_',['../classrty_1_1graphs_1_1Stores.html#a62d435494c6d2d94b2ec2368f0f5f3b5',1,'rty::graphs::Stores::used_'],['../classanonymous__namespace_02transcriber_8cpp_03_1_1Transcriber.html#af440c3a5cc64a6d40eeaa933a2d96b43',1,'anonymous_namespace{transcriber.cpp}::Transcriber::used_']]],
+  ['used_5fbytes_18',['used_bytes',['../structrty_1_1Gpu.html#aac765b03e051cfe4acdaf62785b98cea',1,'rty::Gpu']]],
+  ['uses_5fallocator_5fv_19',['uses_allocator_v',['https://en.cppreference.com/w/cpp/memory/uses_allocator.html',1,'std::uses_allocator_v'],['https://en.cppreference.com/w/cpp/experimental/type_trait_variable_templates.html',1,'std::experimental::uses_allocator_v']]]
+];

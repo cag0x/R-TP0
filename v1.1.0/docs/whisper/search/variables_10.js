@@ -1,0 +1,19 @@
+var searchData=
+[
+  ['t0_0',['t0',['../structwhisper__token__data.html#a96b97efbb1bc8d16f0dfc5cf4399df5e',1,'whisper_token_data']]],
+  ['t1_1',['t1',['../structwhisper__token__data.html#a51e94ca46e55100d4cac6c0e1ec23034',1,'whisper_token_data']]],
+  ['t_5fdtw_2',['t_dtw',['../structwhisper__token__data.html#ad4a00daebac2bd3d4954fdc2373f1a8e',1,'whisper_token_data']]],
+  ['tdrz_5fenable_3',['tdrz_enable',['../structwhisper__full__params.html#a097450e4343076683d901c28c99bead2',1,'whisper_full_params']]],
+  ['temperature_4',['temperature',['../structwhisper__full__params.html#a025648360f98066b4e02bdc1d1080e9f',1,'whisper_full_params']]],
+  ['temperature_5finc_5',['temperature_inc',['../structwhisper__full__params.html#ac79413ee721b23c4eaa992bac01aaed6',1,'whisper_full_params']]],
+  ['thold_5fpt_6',['thold_pt',['../structwhisper__full__params.html#aae9abb6b8b117b17baf7a46e5dc72c31',1,'whisper_full_params']]],
+  ['thold_5fptsum_7',['thold_ptsum',['../structwhisper__full__params.html#acbc3a06618acd6f0801c7e914e27225a',1,'whisper_full_params']]],
+  ['threshold_8',['threshold',['../structwhisper__vad__params.html#abc7e9a3a32bd4e2f26f76b94a4c79c64',1,'whisper_vad_params']]],
+  ['tid_9',['tid',['../structwhisper__token__data.html#a7845b91f05e94e23ebaaf76adf8a0ef5',1,'whisper_token_data']]],
+  ['to_5ffloat_10',['to_float',['../structggml__type__traits.html#a8cd861de513f793c29431522eca84d89',1,'ggml_type_traits']]],
+  ['token_5ftimestamps_11',['token_timestamps',['../structwhisper__full__params.html#a6f45caec7e61071ac078aefb8f371e39',1,'whisper_full_params']]],
+  ['translate_12',['translate',['../structwhisper__full__params.html#acc0fc6a52c5e73174d81b06150a2a950',1,'whisper_full_params']]],
+  ['type_13',['type',['../structwhisper__grammar__element.html#add535d071a7217288e8964fceb48881d',1,'whisper_grammar_element::type'],['../structggml__tensor.html#a7930534d2c0d76949dfce3a87f01cfe9',1,'ggml_tensor::type'],['../structggml__backend__dev__props.html#a0c70acfa68fd4300661eee991dbe838f',1,'ggml_backend_dev_props::type']]],
+  ['type_5fname_14',['type_name',['../structggml__type__traits.html#a73ed08d42379365d89014399d8c9bf35',1,'ggml_type_traits']]],
+  ['type_5fsize_15',['type_size',['../structggml__type__traits.html#adf73d4321ed45edb68569038b60e1318',1,'ggml_type_traits']]]
+];
