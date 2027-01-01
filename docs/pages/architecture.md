@@ -78,7 +78,9 @@ capture --> detector --> engine --> glue --> UI thread --> router --> on-screen 
 5. **The router** (rty::outputs::Router), on the UI thread, hands each result to every output that is on: the
    on-screen subtitle (rty::outputs::OnScreenOutput, which decides which sentences show and when they fade) and the
    output plugins (the VRChat chatbox mirrors the subtitle with the same rules, rty::plugins::Host::subtitle()).
-   A script connected over IPC as a proxy gets each result first and may change or drop it; scripts listening get
+   When translation is on (#87, rty::pipeline::Translation), each result goes to it first: it translates settled
+   sentences on its own thread and hands everything back in order, the words as said in `Result::original`. Then a
+   script connected over IPC as a proxy gets each result and may change or drop it; scripts listening get
    what the outputs get (@ref ipc_results "Results over IPC").
 
 The **offline runner** (`pipeline/offline.h`) is the same path over a recorded file, on a simulated clock: each
@@ -94,6 +96,7 @@ the app's `detect` IPC command use it, so benchmarks measure what users get.
 | pipeline | the engine and the glue on the queued clips while Listening is on; results are posted to the UI thread. Stopping never waits for the engine: what was said before the stop (the clip in the engine, the queued ones, the one being made) is still finished here and posted as late text, for the records and not the screen (#175); at quit the outputs get it if it comes within 5 s; and the next run's clips or a model load wait for it |
 | IPC listener | accepts connections, each on its own thread that hands its lines to the UI thread (SendMessage), waiting for the reply; a `results` connection's thread sends it results instead. On the UI thread the command dispatcher (`commands.h`) runs each line: every module registers its own commands with it (@ref ipc "IPC") |
 | model load, download | loading a model and fetching one, so the windows stay responsive |
+| translation | the translator, when translation is on: loads its model, translates each settled sentence and posts every result back to the UI thread in order (#87) |
 | device list, device open | Windows' audio service can take seconds or hang, so listing the devices (rty::audio::DeviceWatch) and opening and closing one (rty::audio::CaptureWorker) run on threads of their own that nobody waits for, quitting included |
 
 Since outputs and IPC both run on the UI thread, they need no locks; whatever the pipeline thread shares with the

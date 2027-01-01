@@ -23,6 +23,7 @@ std::string result_json(const models::Result& r, uint64_t id) {
                         {"language", r.language}, {"confidence", r.confidence},
                         {"start_ms", r.start_ms}, {"end_ms", r.end_ms}};
     if (id) j["id"] = id;
+    if (!r.original.empty()) j["original"] = r.original;  // a translation's words as said (#87)
     for (auto& f : FLAGS)
         if (r.flags & f.first) j["flags"].push_back(f.second);
     if (r.flags & models::RESULT_PARTIAL) j["unsure"] = models::unsure(r);
@@ -38,6 +39,7 @@ bool parse_reply(const std::string& line, const models::Result& base, uint64_t& 
         out = base;
         out.text = j.value("text", base.text);
         out.language = j.value("language", base.language);
+        out.original = j.value("original", base.original);
         out.confidence = j.value("confidence", base.confidence);
         out.start_ms = j.value("start_ms", base.start_ms);
         out.end_ms = j.value("end_ms", base.end_ms);

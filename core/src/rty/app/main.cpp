@@ -24,6 +24,7 @@
 #include "rty/app/plugin_commands.h"
 #include "rty/pipeline/listening.h"
 #include "rty/pipeline/offline.h"
+#include "rty/pipeline/translation.h"
 #include "rty/core/hotkey.h"
 #include "rty/core/lang.h"
 #include "rty/core/presets.h"
@@ -153,6 +154,7 @@ static std::vector<rty::plugins::Instance<rty::audio::Denoiser>> g_denoisers;
 /// The plugins' translators; not in the live chain yet (#87).
 static std::vector<rty::plugins::Instance<rty::models::Translator>> g_translators;
 static rty::outputs::Router* g_router = nullptr;             ///< sends results to every output that's on
+static rty::pipeline::Translation* g_translation = nullptr;  ///< translates settled sentences when turned on (#87)
 static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, when it runs
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
 static const UINT_PTR LINGER_TIMER = 40;                     ///< drives the subtitle's linger time-out
@@ -219,6 +221,7 @@ static std::atomic<bool> g_load_busy{false};      ///< g_load is still at it
 /// lParam: a std::string*, "<plugin> <key> <value>" from a plugin's Host::set_field(), on any thread
 static const UINT WM_PLUGIN_FIELD = WM_APP + 15;
 static const UINT WM_RESULT_DELIVER = WM_APP + 16;  ///< lParam: a models::Result* the IPC proxy handed back
+static const UINT WM_TRANSLATED = WM_APP + 19;      ///< lParam: a models::Result* the translation stage handed back
 /// Scripts connected for results (IPC `results`). Never deleted: its connection threads are detached.
 static rty::app::ResultStreams* g_streams = nullptr;
 
@@ -2091,7 +2094,8 @@ static void register_commands(HWND hwnd) {
     // Plugins, models and the pipeline (#281 step 4).
     add({"shortcut", "shortcut <name>", Stage::Plugins, run_shortcut});  // as if its keys were pressed
     rty::app::register_setup_commands(g_commands);
-    rty::app::register_plugin_commands(g_commands, g_plugins, g_engines, g_translators, g_model_dirs, g_router);
+    rty::app::register_plugin_commands(g_commands, g_plugins, g_engines, g_translators, g_model_dirs, g_router,
+                                       g_translation);
     rty::app::register_pipeline_commands(
         g_commands,
         {g_pipeline, g_router, g_engines, g_sources, g_models, g_catalog, g_fetching, g_loaded_model,
@@ -2151,6 +2155,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RESULT_DELIVER: {
         std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
         if (g_router) g_router->deliver(*r);
+        return 0;
+    }
+    case WM_TRANSLATED: {
+        std::unique_ptr<rty::models::Result> r((rty::models::Result*)lp);
+        if (g_router) g_router->pass_on(*r);
         return 0;
     }
     case WM_PLUGIN_FIELD: {
@@ -2676,6 +2685,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         settings.set("outputs", name, on ? "true" : "false");
     };
     g_router = &router;
+    // Translation (#87), off until turned on; it hands results back from its own thread, through the window.
+    auto translation = std::make_unique<rty::pipeline::Translation>(g_log, [hwnd](rty::models::Result r) {
+        auto* copy = new rty::models::Result(std::move(r));
+        if (!PostMessageW(hwnd, WM_TRANSLATED, 0, (LPARAM)copy)) delete copy;  // quitting
+    });
+    g_translation = translation.get();
+    router.translate = [](const rty::models::Result& r) { return g_translation->take(r); };
     router.proxy = [](const rty::models::Result& r) { return g_streams->proxy(r); };
     router.observe = [](const rty::models::Result& r) { g_streams->observe(r); };
     std::map<std::string, rty::app::OutputLabel> output_labels;  // plain names (Info, #78), not file names
@@ -2960,6 +2976,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (g_load.joinable()) g_load.join();
     g_pipeline = nullptr;
     g_router = nullptr;
+    // shortcut: a translation in progress finishes before the stage stops; fine for local models (<1 s), an online
+    // translator will need a time-out of its own.
+    g_translation = nullptr;
+    translation.reset();  // before the translators it uses
     debug.clear_plugin_pages();
     g_outputs.clear();
     g_detectors.clear();
