@@ -31,7 +31,8 @@ rty_notice("MinGW-w64 runtime (CRT, winpthreads), as packaged by Debian" ${RTY_M
 file(WRITE ${notices} "${text}")
 
 install(TARGETS r-tp0 r-tp0-bench RUNTIME DESTINATION .)
-install(TARGETS ${RTY_SHIPPED_PLUGINS} RUNTIME DESTINATION plugins)  # the root CMakeLists.txt lists them
+get_property(RTY_SHIPPED_PLUGINS GLOBAL PROPERTY RTY_SHIPPED_PLUGINS)  # rty_add_plugin(... SHIPPED)
+install(TARGETS ${RTY_SHIPPED_PLUGINS} RUNTIME DESTINATION plugins)
 # Python scripts for results over IPC (docs/pages/ipc.md): the client and its examples.
 install(FILES ${CMAKE_SOURCE_DIR}/tools/results/r_tp0_results.py ${CMAKE_SOURCE_DIR}/tools/results/uppercase_proxy.py
               ${CMAKE_SOURCE_DIR}/tools/results/word_transcript.py DESTINATION scripts)

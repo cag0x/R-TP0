@@ -1,15 +1,18 @@
 # rty_add_plugin(<name> KIND engine|output|detector|denoiser|translator VERSION <v> LICENSE <l>
-#                [DISPLAY_NAME <plain name>] [DESCRIPTION <one plain sentence>] [ICON <Segoe Fluent Icons glyph, hex>] SOURCES <files...>)
+#                [DISPLAY_NAME <plain name>] [DESCRIPTION <one plain sentence>] [ICON <Segoe Fluent Icons glyph, hex>]
+#                [SHIPPED] SOURCES <files...>)
 # Builds <name>.dll into RTY_PLUGIN_OUTPUT_DIR (default: <build>/plugins) and generates its rty_plugin_info()
 # export, stamped with the magic, ABI version and compiler, so plugin authors can't get them wrong.
 # The plugin's sources define rty_plugin_create/destroy (and, for engines and translators,
 # rty_plugin_models/model_count).
+# SHIPPED puts it in the zip and the installer (global property RTY_SHIPPED_PLUGINS, read by cmake/Package.cmake).
 include_guard(GLOBAL)
 include(${CMAKE_CURRENT_LIST_DIR}/RtyCore.cmake)
 
 function(rty_add_plugin name)
     # TEST_BREAK magic|abi|compiler: deliberately wrong stamps, for the loader's rejection tests only.
-    cmake_parse_arguments(PARSE_ARGV 1 P "" "KIND;VERSION;LICENSE;DISPLAY_NAME;DESCRIPTION;ICON;TEST_BREAK" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 P "SHIPPED" "KIND;VERSION;LICENSE;DISPLAY_NAME;DESCRIPTION;ICON;TEST_BREAK"
+                          "SOURCES")
     if(NOT P_KIND MATCHES "^(engine|output|detector|denoiser|translator)$" OR NOT P_VERSION OR NOT P_LICENSE OR NOT P_SOURCES)
         message(FATAL_ERROR
             "rty_add_plugin(${name}): needs KIND engine|output|detector|denoiser|translator, VERSION, LICENSE and SOURCES")
@@ -60,4 +63,14 @@ function(rty_add_plugin name)
         set(RTY_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/plugins)
     endif()
     set_target_properties(${name} PROPERTIES PREFIX "" RUNTIME_OUTPUT_DIRECTORY ${RTY_PLUGIN_OUTPUT_DIR})
+    if(P_SHIPPED)
+        set_property(GLOBAL APPEND PROPERTY RTY_SHIPPED_PLUGINS ${name})
+    endif()
 endfunction()
+
+# A plugin's own tests (its tests/ folder), in the main build only: `make plugin <path>` has no test helpers.
+macro(rty_plugin_tests)
+    if(COMMAND rty_unit_test)
+        add_subdirectory(tests)
+    endif()
+endmacro()
