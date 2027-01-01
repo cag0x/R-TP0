@@ -10,7 +10,7 @@ extern "C" __declspec(dllexport) const rty::plugins::Info* rty_plugin_info() {
         "@RTY_NAME@",
         "@RTY_VERSION@",
         "@RTY_LICENSE@",
-#if @RTY_IS_ENGINE@
+#if @RTY_HAS_MODELS@
         rty_plugin_models,
         rty_plugin_model_count,
 #else

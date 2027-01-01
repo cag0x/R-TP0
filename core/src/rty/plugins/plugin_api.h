@@ -10,6 +10,7 @@
 #include <vector>
 #include "rty/core/logging.h"
 #include "rty/core/speech.h"
+#include "rty/models/translator.h"
 #include "rty/core/utf8.h"  // rty::widen and rty::narrow (UTF-8 <-> UTF-16), header-only: for plugins too
 #include "rty/models/engine.h"
 #include "rty/outputs/output.h"
@@ -22,20 +23,22 @@ namespace rty::plugins {
 /// @addtogroup plugin_api
 /// @{
 
-/// Bump whenever anything in this file, engine.h, output.h, speech.h or logging.h's Logger/Backend changes shape.
-constexpr uint32_t ABI_VERSION = 8;
+/// Bump whenever anything in this file, engine.h, output.h, speech.h, translator.h or logging.h's Logger/Backend
+/// changes shape.
+constexpr uint32_t ABI_VERSION = 9;
 
 /// What a plugin makes: the object its create() returns.
 enum class Kind : uint32_t {
-    Engine = 1,    ///< a models::Engine: audio in, text out
-    Output = 2,    ///< an outputs::Output: results in, shown or sent somewhere
-    Detector = 3,  ///< an audio::Detector: audio in, where the speech is out
-    Denoiser = 4,  ///< an audio::Denoiser: audio in, cleaner audio out
+    Engine = 1,      ///< a models::Engine: audio in, text out
+    Output = 2,      ///< an outputs::Output: results in, shown or sent somewhere
+    Detector = 3,    ///< an audio::Detector: audio in, where the speech is out
+    Denoiser = 4,    ///< an audio::Denoiser: audio in, cleaner audio out
+    Translator = 5,  ///< a models::Translator: a sentence in, the same in another language out
 };
 
 /// A kind's name, as logs and IPC show it.
 /// @param kind The kind.
-/// @return "engine", "output", "detector" or "denoiser"; "unknown" for anything else.
+/// @return "engine", "output", "detector", "denoiser" or "translator"; "unknown" for anything else.
 inline const char* kind_name(Kind kind) {
     switch (kind) {
     case Kind::Engine:
@@ -46,6 +49,8 @@ inline const char* kind_name(Kind kind) {
         return "detector";
     case Kind::Denoiser:
         return "denoiser";
+    case Kind::Translator:
+        return "translator";
     }
     return "unknown";
 }
@@ -177,9 +182,9 @@ struct Info {
     const char* name;                 ///< the plugin's name, e.g. "whisper-engine"
     const char* version;              ///< the plugin's version, e.g. "1.9.6"
     const char* license;              ///< its license, an SPDX id, e.g. "MIT"
-    const models::ModelInfo* models;  ///< engine plugins: the model catalog
+    const models::ModelInfo* models;  ///< engine and translator plugins: the model catalog
     size_t model_count;               ///< the catalog's length
-    void* (*create)(Host& host);      ///< a new Engine*, Output*, Detector* or Denoiser*, by kind
+    void* (*create)(Host& host);      ///< a new Engine*, Output*, Detector*, Denoiser* or Translator*, by kind
     void (*destroy)(void* object);    ///< destroys what create() made
     const char* display_name;         ///< its name in plain words, e.g. "VRChat chatbox"; "": name
     const char* description;          ///< what it does, one plain sentence; "": none
@@ -200,12 +205,13 @@ constexpr const char* INFO_EXPORT = "rty_plugin_info";
 
 /// Makes the plugin's object; every plugin defines it, and rty_add_plugin() wires it into the plugin's Info.
 /// @param host What the app offers the plugin, valid until rty_plugin_destroy().
-/// @return A new models::Engine*, outputs::Output*, audio::Detector* or audio::Denoiser*, by the plugin's kind.
+/// @return A new models::Engine*, outputs::Output*, audio::Detector*, audio::Denoiser* or models::Translator*, by the
+/// plugin's kind.
 void* rty_plugin_create(rty::plugins::Host& host);
 /// Destroys what rty_plugin_create() made; every plugin defines it.
 /// @param object The object.
 void rty_plugin_destroy(void* object);
-/// An engine plugin's model catalog; engine plugins define it, with rty_plugin_model_count.
+/// An engine or translator plugin's model catalog; those plugins define it, with rty_plugin_model_count.
 extern const rty::models::ModelInfo rty_plugin_models[];
 /// The length of rty_plugin_models.
 extern const size_t rty_plugin_model_count;

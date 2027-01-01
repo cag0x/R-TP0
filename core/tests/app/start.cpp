@@ -22,14 +22,16 @@ RTY_APP_TEST(test_starts_with_plugins) {
     using rty::plugins::ABI_VERSION;  // bad-abi is built for the next one
     std::string bad_abi = "bad-abi.dll REJECTED built for plugin ABI " + std::to_string(ABI_VERSION + 1) +
                           ", this app needs " + std::to_string(ABI_VERSION);
-    for (std::string want : {"echo-engine engine 1.0", "echo-output output 1.0", "level-detector detector 1.0",
-                             "noise-gate denoiser 1.0", "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)",
-                             bad_abi.c_str(), "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
-                             "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
-                             "not-a-dll.dll REJECTED can't load it"})
+    for (std::string want :
+         {"echo-engine engine 1.0", "echo-output output 1.0", "level-detector detector 1.0", "noise-gate denoiser 1.0",
+          "echo-translator translator 1.0", "bad-magic.dll REJECTED not an R-TP0 plugin (wrong magic)", bad_abi.c_str(),
+          "bad-compiler.dll REJECTED built with compiler \"some other compiler\"",
+          "no-export.dll REJECTED not an R-TP0 plugin (no rty_plugin_info export)",
+          "not-a-dll.dll REJECTED can't load it"})
         TEST_ASSERT_TRUE_MESSAGE(plugins.find(want) != std::string::npos, want.c_str());
     EXPECT("ok results=1 flags=2 language=en text=echo 16000 samples", "plugin-test echo-engine");
-    EXPECT("err no loaded engine plugin named bad-magic", "plugin-test bad-magic");
+    EXPECT("ok text=[de] Hello (1 before) why=", "plugin-test echo-translator");
+    EXPECT_HAS("err no loaded engine or translator plugin named bad-magic", "plugin-test bad-magic");
     EXPECT_LOG(R"(rejected .*bad-magic\.dll: not an R-TP0 plugin)");
     EXPECT_LOG(R"(\[echo-engine\]\[Plugins\]\[App\] echo_engine\.cpp:\d+  created)");
     // A second copy finds the first, has it show its settings window and exits 3; the first keeps the log.

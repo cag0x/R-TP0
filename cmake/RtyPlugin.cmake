@@ -1,16 +1,18 @@
-# rty_add_plugin(<name> KIND engine|output|detector|denoiser VERSION <v> LICENSE <l> [DISPLAY_NAME <plain name>]
-#                [DESCRIPTION <one plain sentence>] [ICON <Segoe Fluent Icons glyph, hex>] SOURCES <files...>)
+# rty_add_plugin(<name> KIND engine|output|detector|denoiser|translator VERSION <v> LICENSE <l>
+#                [DISPLAY_NAME <plain name>] [DESCRIPTION <one plain sentence>] [ICON <Segoe Fluent Icons glyph, hex>] SOURCES <files...>)
 # Builds <name>.dll into RTY_PLUGIN_OUTPUT_DIR (default: <build>/plugins) and generates its rty_plugin_info()
 # export, stamped with the magic, ABI version and compiler, so plugin authors can't get them wrong.
-# The plugin's sources define rty_plugin_create/destroy (and, for engines, rty_plugin_models/model_count).
+# The plugin's sources define rty_plugin_create/destroy (and, for engines and translators,
+# rty_plugin_models/model_count).
 include_guard(GLOBAL)
 include(${CMAKE_CURRENT_LIST_DIR}/RtyCore.cmake)
 
 function(rty_add_plugin name)
     # TEST_BREAK magic|abi|compiler: deliberately wrong stamps, for the loader's rejection tests only.
     cmake_parse_arguments(PARSE_ARGV 1 P "" "KIND;VERSION;LICENSE;DISPLAY_NAME;DESCRIPTION;ICON;TEST_BREAK" "SOURCES")
-    if(NOT P_KIND MATCHES "^(engine|output|detector|denoiser)$" OR NOT P_VERSION OR NOT P_LICENSE OR NOT P_SOURCES)
-        message(FATAL_ERROR "rty_add_plugin(${name}): needs KIND engine|output|detector|denoiser, VERSION, LICENSE and SOURCES")
+    if(NOT P_KIND MATCHES "^(engine|output|detector|denoiser|translator)$" OR NOT P_VERSION OR NOT P_LICENSE OR NOT P_SOURCES)
+        message(FATAL_ERROR
+            "rty_add_plugin(${name}): needs KIND engine|output|detector|denoiser|translator, VERSION, LICENSE and SOURCES")
     endif()
     # As the loader's rty::plugins::valid_name(): it would reject the DLL.
     string(LENGTH "${name}" length)
@@ -35,10 +37,10 @@ function(rty_add_plugin name)
     string(TOUPPER ${first} first)
     string(SUBSTRING ${P_KIND} 1 -1 rest)
     set(RTY_KIND ${first}${rest})  # engine -> Engine, as in rty::plugins::Kind
-    if(P_KIND STREQUAL "engine")
-        set(RTY_IS_ENGINE 1)
+    if(P_KIND MATCHES "^(engine|translator)$")
+        set(RTY_HAS_MODELS 1)
     else()
-        set(RTY_IS_ENGINE 0)
+        set(RTY_HAS_MODELS 0)
     endif()
     set(RTY_MAGIC "RTY_PLUGIN_MAGIC")
     set(RTY_ABI "rty::plugins::ABI_VERSION")

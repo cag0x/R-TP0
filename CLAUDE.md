@@ -42,7 +42,7 @@ Names: the code says `rty` (`rty::`, `RTY_`), users see R-TP0. Includes start at
 ## Plugins
 
 A plugin is a DLL that includes only `core/src/rty/plugins/plugin_api.h`; it talks to the app through it and nothing
-else. Kinds: output, engine, detector, denoiser. When `plugin_api.h`, `engine.h`, `output.h`, `speech.h` or the
+else. Kinds: output, engine, detector, denoiser, translator. When `plugin_api.h`, `engine.h`, `output.h`, `speech.h`, `translator.h` or the
 logger change shape, raise `ABI_VERSION` in `plugin_api.h` and add a row to `docs/pages/plugin_reference.md#abi_versions`. Settings pages are
 built by the app from the plugin's fields, not drawn by the plugin. Start from an example: `docs/pages/writing_a_plugin.md`
 says which one shows what; `make plugin examples/<name>` (or `make plugin whisper`) builds one on its own, `make hello-world-check` checks the

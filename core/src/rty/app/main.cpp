@@ -150,6 +150,8 @@ static rty::audio::Detector* voice_detector() {
 }
 /// The plugins' denoisers; not in the live chain yet (choosing them is #66).
 static std::vector<rty::plugins::Instance<rty::audio::Denoiser>> g_denoisers;
+/// The plugins' translators; not in the live chain yet (#87).
+static std::vector<rty::plugins::Instance<rty::models::Translator>> g_translators;
 static rty::outputs::Router* g_router = nullptr;             ///< sends results to every output that's on
 static rty::app::Pipeline* g_pipeline = nullptr;             ///< listening, when it runs
 static rty::outputs::OnScreenOutput* g_on_screen = nullptr;  ///< the subtitle, as an output
@@ -2089,7 +2091,7 @@ static void register_commands(HWND hwnd) {
     // Plugins, models and the pipeline (#281 step 4).
     add({"shortcut", "shortcut <name>", Stage::Plugins, run_shortcut});  // as if its keys were pressed
     rty::app::register_setup_commands(g_commands);
-    rty::app::register_plugin_commands(g_commands, g_plugins, g_engines, g_model_dirs, g_router);
+    rty::app::register_plugin_commands(g_commands, g_plugins, g_engines, g_translators, g_model_dirs, g_router);
     rty::app::register_pipeline_commands(
         g_commands,
         {g_pipeline, g_router, g_engines, g_sources, g_models, g_catalog, g_fetching, g_loaded_model,
@@ -2580,7 +2582,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         rty::plugins::PluginHost* host = p.info->kind == Kind::Engine     ? add(g_engines)
                                          : p.info->kind == Kind::Output   ? add(g_outputs)
                                          : p.info->kind == Kind::Detector ? add(g_detectors)
-                                                                          : add(g_denoisers);
+                                         : p.info->kind == Kind::Denoiser ? add(g_denoisers)
+                                                                          : add(g_translators);
         if (!host)
             LOG_ERROR(g_log, "plugin %s made no instance", p.name.c_str());
         else {
@@ -2961,6 +2964,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_outputs.clear();
     g_detectors.clear();
     g_denoisers.clear();
+    g_translators.clear();
     g_engines.clear();
     g_plugins = nullptr;
     LOG_INFO(g_log, "exiting");
