@@ -7,6 +7,13 @@ include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
 enable_testing()
 include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's tests
 
+# The app's version for the programs and their tests: RTY_VERSION, and rty_version.h for the .rc files' VERSIONINFO.
+configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
+add_library(rty_version INTERFACE)
+target_compile_definitions(rty_version INTERFACE RTY_VERSION="${PROJECT_VERSION}")
+target_include_directories(rty_version INTERFACE ${CMAKE_BINARY_DIR}/generated)
+add_library(rty::version ALIAS rty_version)
+
 # What the app and r-tp0-bench share: plugin loading, settings fields, the Listening page, the offline pipeline.
 add_library(rty_host STATIC
     core/src/rty/plugins/loader.cpp core/src/rty/plugins/fields.cpp core/src/rty/plugins/catalog.cpp core/src/rty/app/setups.cpp core/src/rty/app/find.cpp core/src/rty/app/pill.cpp core/src/rty/app/warnings.cpp core/src/rty/app/tray_status.cpp core/src/rty/app/commands.cpp core/src/rty/pipeline/listening.cpp core/src/rty/pipeline/offline.cpp
@@ -19,11 +26,11 @@ add_executable(r-tp0 WIN32
     core/src/rty/app/app.rc)
 target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp ole32 uuid)
 target_link_options(r-tp0 PRIVATE -municode)
-target_include_directories(r-tp0 PRIVATE third_party/json/single_include)  # IPC result streams speak JSON
+target_link_libraries(r-tp0 PRIVATE rty::version rty::json)  # IPC result streams speak JSON
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
 add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/prompt.cpp core/src/rty/bench/bench.rc)
-target_link_libraries(r-tp0-bench PRIVATE rty_host)
+target_link_libraries(r-tp0-bench PRIVATE rty_host rty::version)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
 # Shipped plugins, built into build/plugins next to the app. The whisper engine needs a Vulkan GPU driver on Windows.
@@ -43,12 +50,6 @@ add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
 add_subdirectory(plugins/transcriber)  # the transcript as files
 add_subdirectory(examples)  # the example plugins, for their tests only: never shipped
 
-target_compile_definitions(r-tp0 PRIVATE RTY_VERSION="${PROJECT_VERSION}")
-target_compile_definitions(r-tp0-bench PRIVATE RTY_VERSION="${PROJECT_VERSION}")
-# The version as numbers and text for the .rc files' VERSIONINFO (core/src/rty/app/version.rc).
-configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
-target_include_directories(r-tp0 PRIVATE ${CMAKE_BINARY_DIR}/generated)
-target_include_directories(r-tp0-bench PRIVATE ${CMAKE_BINARY_DIR}/generated)
 include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
 set_source_files_properties(core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
 # app.rc also embeds app.manifest (DPI awareness): a change to it must rebuild the resource.
