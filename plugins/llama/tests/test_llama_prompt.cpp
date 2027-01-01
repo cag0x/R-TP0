@@ -9,7 +9,7 @@ static void test_family() {
     TEST_ASSERT_TRUE(family_of("EuroLLM-9B-Instruct-Q4_K_M.gguf") == Family::ChatML);
     TEST_ASSERT_TRUE(family_of("Qwen3-8B-Q4_K_M.gguf") == Family::ChatML);
     TEST_ASSERT_TRUE(family_of("gemma-3-4b.gguf") == Family::Other);
-    TEST_ASSERT_TRUE(family_of("Hy-MT3-1.8B-Q4_K_M.gguf") == Family::Other);
+    TEST_ASSERT_TRUE(family_of("Hy-MT3-1.8B-Q4_K_M.gguf") == Family::HyMT);
 }
 
 static void test_language_names() {
@@ -35,6 +35,11 @@ static void test_user_message_as_measured() {
 static void test_wrap() {
     ASSERT_STR("<|turn>user\nhi<turn|>\n<|turn>model\n", wrap(Family::Gemma4, "hi"));
     ASSERT_STR("<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant", wrap(Family::ChatML, "hi"));
+    ASSERT_STR("<｜hy_User｜>hi<｜hy_Assistant｜>", wrap(Family::HyMT, "hi"));
+    ASSERT_STR(
+        "Translate the following text into English. Note that you should only output the translated result "
+        "without any additional explanation:\n\nMerhaba.",
+        user_message({"Merhaba.", "tr", "en", {}}, Family::HyMT));
 }
 
 static void test_clean() {

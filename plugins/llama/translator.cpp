@@ -30,7 +30,7 @@ public:
     }
 
     Translation translate(const rty::models::TranslationRequest& request) override {
-        std::string user = rty::llama::user_message(request);
+        std::string user = rty::llama::user_message(request, family_);
         std::string prompt =
             family_ == rty::llama::Family::Other ? runner_.chat(user) : rty::llama::wrap(family_, user);
         if (prompt.empty()) prompt = rty::llama::wrap(rty::llama::Family::ChatML, user);  // no template it knows

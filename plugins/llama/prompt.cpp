@@ -13,6 +13,7 @@ Family family_of(const std::string& file_name) {
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     if (name.find("gemma-4") != std::string::npos) return Family::Gemma4;
     if (name.find("eurollm") != std::string::npos || name.find("qwen") != std::string::npos) return Family::ChatML;
+    if (name.find("hy-mt") != std::string::npos) return Family::HyMT;
     return Family::Other;
 }
 
@@ -26,7 +27,7 @@ std::string language_name(const std::string& code) {
     return it == names.end() ? code : it->second;
 }
 
-std::string user_message(const models::TranslationRequest& request) {
+std::string user_message(const models::TranslationRequest& request, Family family) {
     std::string out;
     if (!request.before.empty()) {
         out += "Earlier sentences and their translations, only for context:\n";
@@ -34,12 +35,19 @@ std::string user_message(const models::TranslationRequest& request) {
         out += "\n";
     }
     std::string language = language_name(request.target);
+    if (family == Family::HyMT)  // the model card's "Default Translation"
+        return out + "Translate the following text into " + language +
+               ". Note that you should only output the translated result without any additional explanation:\n\n" +
+               request.text;
     return out + "Translate the following text into " + language + ". Answer with the " + language +
            " translation only.\n\n" + request.text;
 }
 
 std::string wrap(Family family, const std::string& user) {
     if (family == Family::Gemma4) return "<|turn>user\n" + user + "<turn|>\n<|turn>model\n";
+    // the file's template; the tokenizer puts its begin-of-sentence token in front
+    if (family == Family::HyMT)
+        return "<\xEF\xBD\x9Chy_User\xEF\xBD\x9C>" + user + "<\xEF\xBD\x9Chy_Assistant\xEF\xBD\x9C>";
     return "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant";
 }
 
