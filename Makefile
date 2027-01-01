@@ -6,9 +6,12 @@
 # has a `##` line; tools/check_plugin_mk.py checks that on every commit and in CI.
 #
 # Variables: BUILD=<dir> another build folder inside the repository (tests/dev_setup.sh uses one);
+#            PRESET=<name> how BUILD is configured the first time, from CMakePresets.json: default (everything) or
+#            quick (no whisper.cpp or llama.cpp: `make build PRESET=quick BUILD=build-quick`);
 #            PLUGIN_OUT=<dir> where `make plugin <path>` puts an out-of-tree plugin's DLL (default $(BUILD)/plugins);
 #            DOCS_PORT=<port> where `make docs-host` serves the documentation (default 8000).
 BUILD ?= build
+PRESET ?= default
 PLUGIN_OUT ?= $(BUILD)/plugins
 DOCS_PORT ?= 8000
 .PHONY: help build plugin clean clean-plugin clean-all distclean format format-all docs docs-check docs-build docs-host \
@@ -23,7 +26,7 @@ build: $(BUILD)/build.ninja
 	cmake --build $(BUILD)
 
 $(BUILD)/build.ninja:
-	cmake -B $(BUILD) -G Ninja --toolchain $(CURDIR)/cmake/mingw-w64.cmake
+	cmake --preset $(PRESET) -B $(BUILD)
 
 ## setup: a new clone or worktree, ready to build: submodules, venv, then configures BUILD (./bootstrap.sh --install gets the packages)
 setup:

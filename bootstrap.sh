@@ -67,5 +67,5 @@ if [[ -n "${WSL_DISTRO_NAME:-}" && ! -f ~/.asoundrc ]]; then
     echo "  ctl.!default { type pulse }"
 fi
 
-cmake -B build -G Ninja --toolchain cmake/mingw-w64.cmake
+cmake --preset default  # CMakePresets.json
 echo "configured. build with: make build"

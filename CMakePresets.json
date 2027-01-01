@@ -1,0 +1,20 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {"major": 3, "minor": 21, "patch": 0},
+    "configurePresets": [
+        {
+            "name": "default",
+            "displayName": "Everything: the app, the bench, the tests and all plugins (whisper.cpp and llama.cpp too)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build",
+            "toolchainFile": "${sourceDir}/cmake/mingw-w64.cmake"
+        },
+        {
+            "name": "quick",
+            "inherits": "default",
+            "displayName": "Without whisper.cpp and llama.cpp: for work on the windows and pages, no slow ggml build",
+            "binaryDir": "${sourceDir}/build-quick",
+            "cacheVariables": {"RTY_WHISPER": "OFF", "RTY_LLAMA": "OFF"}
+        }
+    ]
+}
