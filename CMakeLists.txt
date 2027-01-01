@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
 project(r-tp0 VERSION 1.1.0 LANGUAGES C CXX RC)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # build/compile_commands.json, for clangd (.clangd)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # build/compile_commands.json, for clangd (.clangd)
 
-include(cmake/RtyCore.cmake)    # shared settings and the rty_core library
-include(cmake/RtyPlugin.cmake)  # rty_add_plugin()
+include(cmake/RtyCore.cmake) # shared settings and the rty_core library
+include(cmake/RtyPlugin.cmake) # rty_add_plugin()
 enable_testing()
-include(cmake/RtyTest.cmake)    # Unity and rty_unit_test(), for every module's tests
+include(cmake/RtyTest.cmake) # Unity and rty_unit_test(), for every module's tests
 
 # The app's version for the programs and their tests: RTY_VERSION, and rty_version.h for the .rc files' VERSIONINFO.
 configure_file(cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/rty_version.h)
@@ -22,32 +22,28 @@ add_subdirectory(core/src/rty/graphs)
 add_subdirectory(core/src/rty/app)
 add_subdirectory(core/src/rty/bench)
 
-add_executable(r-tp0 WIN32
-    core/src/rty/app/main.cpp
-    core/src/rty/app/app.rc
-)
+add_executable(r-tp0 WIN32 core/src/rty/app/main.cpp core/src/rty/app/app.rc)
 target_link_libraries(r-tp0 PRIVATE rty_app)
 target_link_options(r-tp0 PRIVATE -municode)
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
-add_executable(r-tp0-bench
-    core/src/rty/bench/main.cpp
-    core/src/rty/bench/bench.rc
-)
+add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/bench.rc)
 target_link_libraries(r-tp0-bench PRIVATE rty_bench rty::version)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
-add_subdirectory(plugins)  # the shipped plugins and rty-llama, into build/plugins
-add_subdirectory(examples)  # the example plugins, for their tests only: never shipped
+add_subdirectory(plugins) # the shipped plugins and rty-llama, into build/plugins
+add_subdirectory(examples) # the example plugins, for their tests only: never shipped
 
-include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
+include(cmake/Icon.cmake) # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
 set_source_files_properties(core/src/rty/bench/bench.rc PROPERTIES OBJECT_DEPENDS ${RTY_ICON})
 # app.rc also embeds app.manifest (DPI awareness): a change to it must rebuild the resource.
-set_source_files_properties(core/src/rty/app/app.rc PROPERTIES OBJECT_DEPENDS
-                            "${RTY_ICON};${RTY_TRAY_ICONS};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest")
+set_source_files_properties(
+    core/src/rty/app/app.rc
+    PROPERTIES OBJECT_DEPENDS "${RTY_ICON};${RTY_TRAY_ICONS};${CMAKE_SOURCE_DIR}/core/src/rty/app/app.manifest"
+)
 
 # The core's own tests (core/tests), built into build/tests where the app tests expect them, then the cross-module
 # tests (tests/: core with plugins, the whole repo), built into build/cross-tests.
 add_subdirectory(core/tests tests)
 add_subdirectory(tests cross-tests)
-include(cmake/Package.cmake)  # the release zip: cmake --build build --target package
+include(cmake/Package.cmake) # the release zip: cmake --build build --target package

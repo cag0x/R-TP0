@@ -10,9 +10,12 @@ endif()
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/CMakeLists.txt)
     message(FATAL_ERROR "llama.cpp isn't checked out. Run:\n  git submodule update --init plugins/llama/llama.cpp")
 endif()
-file(GLOB_RECURSE ggml_files RELATIVE ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml
-     ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/include/*.h
-     ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/src/*)
+file(
+    GLOB_RECURSE ggml_files
+    RELATIVE ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml
+    ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/include/*.h
+    ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/src/*
+)
 foreach(file IN LISTS ggml_files)
     file(SHA256 ${CMAKE_SOURCE_DIR}/plugins/whisper/whisper.cpp/ggml/${file} theirs)
     set(ours "")
@@ -24,7 +27,16 @@ foreach(file IN LISTS ggml_files)
     endif()
 endforeach()
 
-foreach(part COMMON TESTS TOOLS EXAMPLES SERVER APP UI)
+foreach(
+    part
+    COMMON
+    TESTS
+    TOOLS
+    EXAMPLES
+    SERVER
+    APP
+    UI
+)
     set(LLAMA_BUILD_${part} OFF CACHE BOOL "" FORCE)
 endforeach()
 set(LLAMA_ALL_WARNINGS OFF CACHE BOOL "" FORCE)

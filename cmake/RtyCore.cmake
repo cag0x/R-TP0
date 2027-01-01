@@ -18,11 +18,26 @@ add_link_options(-static)
 # libcurl (third_party/curl, curl license): the model downloads (download.cpp). Static, HTTP(S) only, TLS through
 # Windows' Schannel, so there is no DLL or certificate bundle to ship. Its options are set in a function, so they stay
 # out of the rest of the build.
-enable_language(C)  # here, not in the function below: curl's project() would enable it in the function's scope only
+enable_language(C) # here, not in the function below: curl's project() would enable it in the function's scope only
 function(rty_add_curl)
-    foreach(off BUILD_SHARED_LIBS BUILD_CURL_EXE BUILD_TESTING BUILD_EXAMPLES BUILD_LIBCURL_DOCS BUILD_MISC_DOCS
-                ENABLE_CURL_MANUAL CURL_USE_LIBPSL CURL_USE_LIBSSH2 CURL_ZLIB CURL_BROTLI CURL_ZSTD USE_NGHTTP2
-                USE_LIBIDN2 ENABLE_UNIX_SOCKETS)
+    foreach(
+        off
+        BUILD_SHARED_LIBS
+        BUILD_CURL_EXE
+        BUILD_TESTING
+        BUILD_EXAMPLES
+        BUILD_LIBCURL_DOCS
+        BUILD_MISC_DOCS
+        ENABLE_CURL_MANUAL
+        CURL_USE_LIBPSL
+        CURL_USE_LIBSSH2
+        CURL_ZLIB
+        CURL_BROTLI
+        CURL_ZSTD
+        USE_NGHTTP2
+        USE_LIBIDN2
+        ENABLE_UNIX_SOCKETS
+    )
         set(${off} OFF)
     endforeach()
     foreach(on BUILD_STATIC_LIBS CURL_DISABLE_INSTALL HTTP_ONLY CURL_USE_SCHANNEL)
@@ -49,7 +64,7 @@ target_include_directories(rty_json INTERFACE ${RTY_ROOT}/third_party/json/singl
 add_library(rty::json ALIAS rty_json)
 add_library(rty_inja INTERFACE)
 target_include_directories(rty_inja INTERFACE ${RTY_ROOT}/third_party/inja/single_include)
-target_link_libraries(rty_inja INTERFACE rty::json)  # inja is built on nlohmann/json
+target_link_libraries(rty_inja INTERFACE rty::json) # inja is built on nlohmann/json
 add_library(rty::inja ALIAS rty_inja)
 
 # Logging, texts, colors, subtitle rendering, audio file decoding (miniaudio).
@@ -59,7 +74,9 @@ add_library(rty_warnings INTERFACE)
 target_compile_options(rty_warnings INTERFACE -Wall -Wextra -Wno-missing-field-initializers)
 add_library(rty::warnings ALIAS rty_warnings)
 
-add_library(rty_core STATIC
+add_library(
+    rty_core
+    STATIC
     ${RTY_ROOT}/core/src/rty/core/logging.cpp
     ${RTY_ROOT}/core/src/rty/core/lang.cpp
     ${CMAKE_BINARY_DIR}/generated/lang_files.cpp
@@ -85,9 +102,18 @@ add_library(rty_core STATIC
     ${RTY_ROOT}/third_party/inih/ini.c
     ${RTY_ROOT}/core/src/rty/core/miniaudio_impl.c
 )
-target_include_directories(rty_core PUBLIC ${RTY_ROOT}/core/src PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih)
+target_include_directories(
+    rty_core
+    PUBLIC ${RTY_ROOT}/core/src
+    PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih
+)
 # inih: no inline comments (values may hold ; or #), no continuation lines, lines up to 64 KiB.
-target_compile_definitions(rty_core PRIVATE INI_ALLOW_INLINE_COMMENTS=0 INI_ALLOW_MULTILINE=0 INI_USE_STACK=0
-                           INI_ALLOW_REALLOC=1 INI_MAX_LINE=65536)
-target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 bcrypt winhttp dxgi $<BUILD_INTERFACE:rty::warnings>
-                      PRIVATE CURL::libcurl rty::json)
+target_compile_definitions(
+    rty_core
+    PRIVATE INI_ALLOW_INLINE_COMMENTS=0 INI_ALLOW_MULTILINE=0 INI_USE_STACK=0 INI_ALLOW_REALLOC=1 INI_MAX_LINE=65536
+)
+target_link_libraries(
+    rty_core
+    PUBLIC gdi32 gdiplus shell32 bcrypt winhttp dxgi $<BUILD_INTERFACE:rty::warnings>
+    PRIVATE CURL::libcurl rty::json
+)

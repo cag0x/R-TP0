@@ -14,7 +14,8 @@ rty_add_plugin(whisper-engine KIND engine VERSION 1.9.6 LICENSE MIT
     DESCRIPTION "Turns speech into text, in 99 languages."
     ICON E720
     SHIPPED
-    SOURCES whisper_engine.cpp)
+    SOURCES whisper_engine.cpp
+)
 target_link_libraries(whisper-engine PRIVATE whisper)
 
 rty_plugin_tests()

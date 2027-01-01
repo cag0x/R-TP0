@@ -3,7 +3,7 @@
 include_guard(GLOBAL)
 # Unity (third_party/unity, MIT): the unit tests' framework. Command-line args let ctest run one test with -n.
 add_library(unity STATIC ${CMAKE_SOURCE_DIR}/third_party/unity/src/unity.c)
-target_include_directories(unity PUBLIC ${CMAKE_SOURCE_DIR}/third_party/unity/src ${CMAKE_SOURCE_DIR}/core/tests)  # rty_test.h, app_test.h
+target_include_directories(unity PUBLIC ${CMAKE_SOURCE_DIR}/third_party/unity/src ${CMAKE_SOURCE_DIR}/core/tests) # rty_test.h, app_test.h
 target_compile_definitions(unity PUBLIC UNITY_USE_COMMAND_LINE_ARGS UNITY_INCLUDE_DOUBLE)
 
 # rty_unit_test(<name> [libraries...] [LABELS <labels...>] [DEVICE <functions...>]): builds test_<name>.cpp, or every
@@ -25,11 +25,11 @@ function(rty_unit_test name)
     endif()
     add_executable(test_${name} ${src})
     target_link_libraries(test_${name} PRIVATE unity rty_core ${T_UNPARSED_ARGUMENTS})
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${src})  # new tests register on the next build
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${src}) # new tests register on the next build
     set(runs "")
     foreach(file IN LISTS src)
         file(READ ${file} source)
-        string(REGEX MATCHALL "(RUN_TEST|RTY_APP_TEST)\\([A-Za-z0-9_]+\\)" found "${source}")  # several to a line too
+        string(REGEX MATCHALL "(RUN_TEST|RTY_APP_TEST)\\([A-Za-z0-9_]+\\)" found "${source}") # several to a line too
         list(APPEND runs ${found})
     endforeach()
     set(names "")
@@ -38,7 +38,7 @@ function(rty_unit_test name)
         list(APPEND names ${run})
     endforeach()
     get_directory_property(listed RTY_CI_LIST)
-    if(NOT listed)  # first test of this folder: start its list afresh
+    if(NOT listed) # first test of this folder: start its list afresh
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/ci-tests.txt "")
         set_directory_properties(PROPERTIES RTY_CI_LIST ON)
     endif()
@@ -50,7 +50,7 @@ function(rty_unit_test name)
     set(app_dir ${CMAKE_CURRENT_BINARY_DIR})
     if("app" IN_LIST T_LABELS)
         target_sources(test_${name} PRIVATE ${CMAKE_SOURCE_DIR}/core/tests/app_main.cpp)
-        target_link_libraries(test_${name} PRIVATE dbghelp)  # app_test.h dumps an app that hangs
+        target_link_libraries(test_${name} PRIVATE dbghelp) # app_test.h dumps an app that hangs
         cmake_path(GET app_dir PARENT_PATH up)
         if(NOT up STREQUAL CMAKE_BINARY_DIR)
             set(app_dir ${CMAKE_BINARY_DIR}/tests)
@@ -58,7 +58,7 @@ function(rty_unit_test name)
         endif()
         string(MAKE_C_IDENTIFIER "RTY_CI_APP_${app_dir}" started)
         get_property(done GLOBAL PROPERTY ${started})
-        if(NOT done)  # first app test listed there: start the list afresh
+        if(NOT done) # first app test listed there: start the list afresh
             file(WRITE ${app_dir}/ci-app-tests.txt "")
             set_property(GLOBAL PROPERTY ${started} ON)
         endif()
@@ -74,14 +74,14 @@ function(rty_unit_test name)
             endif()
         endforeach()
         set(labels ${T_LABELS})
-        if(a IN_LIST T_DEVICE)  # needs a real audio device: CI's runners have none
+        if(a IN_LIST T_DEVICE) # needs a real audio device: CI's runners have none
             list(APPEND labels device)
         endif()
         add_test(NAME ${name}.${a} COMMAND test_${name} -n ${a})
         set_tests_properties(${name}.${a} PROPERTIES LABELS "${labels}")
         if("app" IN_LIST labels)
             set_tests_properties(${name}.${a} PROPERTIES RUN_SERIAL ON)
-            if(NOT "gpu" IN_LIST labels AND NOT "device" IN_LIST labels)  # CI's app-tests job runs these, one by one
+            if(NOT "gpu" IN_LIST labels AND NOT "device" IN_LIST labels) # CI's app-tests job runs these, one by one
                 file(APPEND ${app_dir}/ci-app-tests.txt "test_${name}.exe -n ${a}\n")
             endif()
         endif()

@@ -1,0 +1,3 @@
+# gersemi, the CMake formatter the git hooks run (.pre-commit-config.yaml): as the C++ code, 4 spaces and 120 columns.
+line_length: 120
+indent: 4

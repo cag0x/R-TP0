@@ -18,7 +18,7 @@ rty_unit_test(cfar)
 rty_unit_test(clips)
 rty_unit_test(glue)
 rty_unit_test(graph_store rty_graphs)
-target_compile_options(test_graph_store PRIVATE -Wno-mismatched-new-delete)  # its counting operator new is malloc
+target_compile_options(test_graph_store PRIVATE -Wno-mismatched-new-delete) # its counting operator new is malloc
 rty_unit_test(settings)
 rty_unit_test(lang)
 rty_unit_test(presets)
@@ -52,4 +52,4 @@ rty_unit_test(app_firstrun rty_app ws2_32 LABELS app)
 # Scripts that drive the real app over IPC. They run from WSL: the .exe is launched on the Windows desktop.
 # crash.sh stays a script: it checks the crash report with the Linux toolchain (addr2line, tools/readdump.py).
 add_test(NAME crash COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/crash.sh $<TARGET_FILE:r-tp0>)
-set_tests_properties(crash PROPERTIES RUN_SERIAL TRUE LABELS app)  # starts the single-instance app
+set_tests_properties(crash PROPERTIES RUN_SERIAL TRUE LABELS app) # starts the single-instance app

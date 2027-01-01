@@ -5,9 +5,11 @@ add_subdirectory(echo_output)
 add_subdirectory(echo_translator)
 # The detector and the denoiser are the example plugins (examples/, built before this folder), copied here.
 foreach(example level-detector noise-gate)
-    add_custom_command(OUTPUT ${RTY_PLUGIN_OUTPUT_DIR}/${example}.dll
+    add_custom_command(
+        OUTPUT ${RTY_PLUGIN_OUTPUT_DIR}/${example}.dll
         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${example}> ${RTY_PLUGIN_OUTPUT_DIR}/${example}.dll
-        DEPENDS ${example})
+        DEPENDS ${example}
+    )
     list(APPEND copies ${RTY_PLUGIN_OUTPUT_DIR}/${example}.dll)
 endforeach()
 add_custom_target(test-plugin-copies ALL DEPENDS ${copies})

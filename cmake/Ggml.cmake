@@ -13,13 +13,20 @@ if(NOT EXISTS ${vulkan_lib})
     find_program(RTY_DLLTOOL x86_64-w64-mingw32-dlltool REQUIRED)
     if(EXISTS ${RTY_VULKAN_DLL})
         find_program(RTY_GENDEF gendef REQUIRED)
-        execute_process(COMMAND ${RTY_GENDEF} - ${RTY_VULKAN_DLL} OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def
-                        RESULT_VARIABLE failed ERROR_QUIET)
+        execute_process(
+            COMMAND ${RTY_GENDEF} - ${RTY_VULKAN_DLL}
+            OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def
+            RESULT_VARIABLE failed
+            ERROR_QUIET
+        )
     else()
-        set(RTY_LINUX_VULKAN /usr/lib/x86_64-linux-gnu/libvulkan.so.1)  # not find_library: that searches MinGW's root
+        set(RTY_LINUX_VULKAN /usr/lib/x86_64-linux-gnu/libvulkan.so.1) # not find_library: that searches MinGW's root
         if(NOT EXISTS ${RTY_LINUX_VULKAN})
-            message(FATAL_ERROR "No ${RTY_VULKAN_DLL} and no Debian libvulkan: install a GPU driver with Vulkan on "
-                                "Windows, or run ./bootstrap.sh --install")
+            message(
+                FATAL_ERROR
+                "No ${RTY_VULKAN_DLL} and no Debian libvulkan: install a GPU driver with Vulkan on "
+                "Windows, or run ./bootstrap.sh --install"
+            )
         endif()
         message(STATUS "Vulkan import library from ${RTY_LINUX_VULKAN}'s exports (no ${RTY_VULKAN_DLL})")
         execute_process(COMMAND nm -D --defined-only ${RTY_LINUX_VULKAN} OUTPUT_VARIABLE symbols RESULT_VARIABLE failed)
@@ -29,8 +36,10 @@ if(NOT EXISTS ${vulkan_lib})
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def "LIBRARY vulkan-1.dll\nEXPORTS\n${exports}\n")
     endif()
     if(NOT failed)
-        execute_process(COMMAND ${RTY_DLLTOOL} -d ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def -l ${vulkan_lib}
-                        RESULT_VARIABLE failed)
+        execute_process(
+            COMMAND ${RTY_DLLTOOL} -d ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def -l ${vulkan_lib}
+            RESULT_VARIABLE failed
+        )
     endif()
     if(failed)
         message(FATAL_ERROR "Couldn't make the Vulkan import library from ${RTY_VULKAN_DLL}")
@@ -47,11 +56,13 @@ foreach(dir vulkan vk_video spirv)
     file(CREATE_LINK /usr/include/${dir} ${vk_include}/${dir} SYMBOLIC)
 endforeach()
 # ggml asks for SPIRV-Headers' CMake package, whose target would add /usr/include again: give it one on the staging dir.
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/spirv/SPIRV-HeadersConfig.cmake
-     "if(NOT TARGET SPIRV-Headers::SPIRV-Headers)\n"
-     "  add_library(SPIRV-Headers::SPIRV-Headers INTERFACE IMPORTED)\n"
-     "  set_target_properties(SPIRV-Headers::SPIRV-Headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${vk_include})\n"
-     "endif()\n")
+file(
+    WRITE ${CMAKE_CURRENT_BINARY_DIR}/spirv/SPIRV-HeadersConfig.cmake
+    "if(NOT TARGET SPIRV-Headers::SPIRV-Headers)\n"
+    "  add_library(SPIRV-Headers::SPIRV-Headers INTERFACE IMPORTED)\n"
+    "  set_target_properties(SPIRV-Headers::SPIRV-Headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${vk_include})\n"
+    "endif()\n"
+)
 set(Vulkan_LIBRARY ${vulkan_lib} CACHE FILEPATH "" FORCE)
 set(Vulkan_INCLUDE_DIR ${vk_include} CACHE PATH "" FORCE)
 set(Vulkan_GLSLC_EXECUTABLE /usr/bin/glslc CACHE FILEPATH "" FORCE)
@@ -61,8 +72,15 @@ set(GGML_VULKAN ON CACHE BOOL "" FORCE)
 # Runs on other people's CPUs, not just the build machine's: x86-64-v3 (AVX2, FMA, F16C; CPUs from ~2013 on).
 # whisper_engine.cpp refuses to load a model on a CPU without them rather than crash.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-foreach(feature AVX AVX2 FMA F16C BMI2)
+foreach(
+    feature
+    AVX
+    AVX2
+    FMA
+    F16C
+    BMI2
+)
     set(GGML_${feature} ON CACHE BOOL "" FORCE)
 endforeach()
-set(GGML_OPENMP OFF CACHE BOOL "" FORCE)  # ggml's own thread pool: OpenMP would need libgomp-1.dll shipped
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE) # ggml's own thread pool: OpenMP would need libgomp-1.dll shipped
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)

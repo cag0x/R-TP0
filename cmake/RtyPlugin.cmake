@@ -11,16 +11,31 @@ include(${CMAKE_CURRENT_LIST_DIR}/RtyCore.cmake)
 
 function(rty_add_plugin name)
     # TEST_BREAK magic|abi|compiler: deliberately wrong stamps, for the loader's rejection tests only.
-    cmake_parse_arguments(PARSE_ARGV 1 P "SHIPPED" "KIND;VERSION;LICENSE;DISPLAY_NAME;DESCRIPTION;ICON;TEST_BREAK"
-                          "SOURCES")
-    if(NOT P_KIND MATCHES "^(engine|output|detector|denoiser|translator)$" OR NOT P_VERSION OR NOT P_LICENSE OR NOT P_SOURCES)
-        message(FATAL_ERROR
-            "rty_add_plugin(${name}): needs KIND engine|output|detector|denoiser|translator, VERSION, LICENSE and SOURCES")
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        P
+        "SHIPPED"
+        "KIND;VERSION;LICENSE;DISPLAY_NAME;DESCRIPTION;ICON;TEST_BREAK"
+        "SOURCES"
+    )
+    if(
+        NOT P_KIND MATCHES "^(engine|output|detector|denoiser|translator)$"
+        OR NOT P_VERSION
+        OR NOT P_LICENSE
+        OR NOT P_SOURCES
+    )
+        message(
+            FATAL_ERROR
+            "rty_add_plugin(${name}): needs KIND engine|output|detector|denoiser|translator, VERSION, LICENSE and SOURCES"
+        )
     endif()
     # As the loader's rty::plugins::valid_name(): it would reject the DLL.
     string(LENGTH "${name}" length)
     if(NOT name MATCHES "^[a-z][a-z0-9-]*$" OR length GREATER 40 OR name MATCHES "^(input|listening|shortcuts)$")
-        message(FATAL_ERROR "rty_add_plugin(${name}): the name must be 1 to 40 lowercase letters, digits and -, starting with a letter, and not input, listening or shortcuts")
+        message(
+            FATAL_ERROR
+            "rty_add_plugin(${name}): the name must be 1 to 40 lowercase letters, digits and -, starting with a letter, and not input, listening or shortcuts"
+        )
     endif()
     foreach(text P_DISPLAY_NAME P_DESCRIPTION)
         if("${${text}}" MATCHES "[\"\\]")
@@ -39,7 +54,7 @@ function(rty_add_plugin name)
     string(SUBSTRING ${P_KIND} 0 1 first)
     string(TOUPPER ${first} first)
     string(SUBSTRING ${P_KIND} 1 -1 rest)
-    set(RTY_KIND ${first}${rest})  # engine -> Engine, as in rty::plugins::Kind
+    set(RTY_KIND ${first}${rest}) # engine -> Engine, as in rty::plugins::Kind
     if(P_KIND MATCHES "^(engine|translator)$")
         set(RTY_HAS_MODELS 1)
     else()

@@ -1,6 +1,8 @@
 # rty_app: all of r-tp0.exe but main.cpp, as a library, so that the tests link what they test instead of compiling
 # app sources again. Its parts without a window (setups, find, pill, warnings, tray_status, commands) need no desktop.
-add_library(rty_app STATIC
+add_library(
+    rty_app
+    STATIC
     setups.cpp
     find.cpp
     pill.cpp
@@ -32,9 +34,24 @@ add_library(rty_app STATIC
     pipeline.cpp
     pipeline_commands.cpp
     plugin_commands.cpp
-    ../outputs/on_screen.cpp  # the on-screen subtitle and the router: the app's own outputs (plugins are DLLs)
+    ../outputs/on_screen.cpp # the on-screen subtitle and the router: the app's own outputs (plugins are DLLs)
     ../outputs/router.cpp
 )
-target_link_libraries(rty_app PUBLIC rty_pipeline rty_graphs rty::version
-    rty::json  # IPC result streams speak JSON
-    user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp ole32 uuid)
+target_link_libraries(
+    rty_app
+    PUBLIC
+        rty_pipeline
+        rty_graphs
+        rty::version
+        rty::json # IPC result streams speak JSON
+        user32
+        shell32
+        ws2_32
+        comctl32
+        dwmapi
+        uxtheme
+        advapi32
+        dbghelp
+        ole32
+        uuid
+)

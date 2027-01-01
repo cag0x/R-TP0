@@ -114,11 +114,11 @@ distclean:
 	rm -rf "$(abspath $(BUILD))"
 	@echo "deleted $(BUILD). Set up again with ./bootstrap.sh (the git hooks need its venv)."
 
-FIX_HOOKS = clang-format-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer
+FIX_HOOKS = clang-format-fix gersemi-fix ruff-check-fix ruff-format-fix trailing-whitespace end-of-file-fixer
 PRE_COMMIT = build/venv/bin/pre-commit
 NEED_PRE_COMMIT = @test -x $(PRE_COMMIT) || { echo "make $@: no $(PRE_COMMIT) (get it with ./bootstrap.sh)" >&2; exit 1; }
 
-## format: fixes what the git hooks report (clang-format, ruff, whitespace, final newlines) in the branch's files only: changed since origin/dev, uncommitted or untracked
+## format: fixes what the git hooks report (clang-format, gersemi, ruff, whitespace, final newlines) in the branch's files only: changed since origin/dev, uncommitted or untracked
 format:
 	$(NEED_PRE_COMMIT)
 	@base=$$(git merge-base origin/dev HEAD) || { echo "make format: no origin/dev to compare with (git fetch origin)" >&2; exit 1; }; \

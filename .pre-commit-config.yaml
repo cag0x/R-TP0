@@ -48,6 +48,23 @@ repos:
       - id: ruff-format
         alias: ruff-format-fix
         stages: [manual]
+  # gersemi (MPL-2.0; a development tool, never shipped): CMake files, as .gersemirc says.
+  - repo: local
+    hooks:
+      - id: gersemi
+        name: gersemi (CMake formatting)
+        entry: gersemi --check --diff
+        language: python
+        additional_dependencies: [gersemi==0.30.3]
+        types: [cmake]
+      - id: gersemi
+        alias: gersemi-fix
+        name: gersemi (CMake formatting, fix)
+        entry: gersemi --in-place
+        language: python
+        additional_dependencies: [gersemi==0.30.3]
+        types: [cmake]
+        stages: [manual]
   - repo: local
     hooks:
       - id: trailing-whitespace-check
