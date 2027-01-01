@@ -19,7 +19,7 @@ Details: `docs/pages/architecture.md` (modules, threads, where data lives), `doc
 | `core/src/rty/graphs` | rty_graphs: graphs over time (#22), no window yet: Store keeps what is plotted, draw() makes lines from it |
 | `core/src/rty/app` | rty_app and `r-tp0.exe` (its `main.cpp`): the windows, the settings pages, IPC, the crash handler. Win32 only; its parts without a window (the command dispatcher, setups, find, the pill's rules, warnings, the tray's status) are tested without a desktop |
 | `core/src/rty/bench` | `r-tp0-bench.exe`: the pipeline without windows, audio files in, JSON out |
-| `plugins/<name>` | shipped plugins: `whisper` (engine), `vrchat-osc`, `transcriber` (outputs); `llama` is llama.cpp for the bench only |
+| `plugins/<name>` | shipped plugins: `whisper` (engine), `vrchat-osc`, `transcriber` (outputs); `llama` is llama.cpp: the translator plugin (not shipped yet) and the bench's second step |
 | `examples/<name>` | example plugins to start from; never shipped |
 | `core/tests`, `plugins/<name>/tests`, `tests/` | tests, next to the code; `tests/` only for several modules together |
 | `tools/` | the hooks' checks, benchmarks, the trace viewer, crash dump readers |

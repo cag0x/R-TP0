@@ -1,5 +1,5 @@
-# rty-llama.dll: llama.cpp (submodule, pinned) for r-tp0-bench's second step (--text-model), built next to the bench.
-# Not a plugin of the app yet, and not shipped (issue #107).
+# rty-llama.dll: llama.cpp (submodule, pinned) for r-tp0-bench's second step (--text-model), built next to the bench,
+# and llama-translator.dll, the translator plugin (#87). Neither is shipped yet.
 #
 # llama.cpp and whisper.cpp each bring ggml. Both are pinned to versions with the same ggml, so that it and its Vulkan
 # shaders, the slow part of the build, are compiled once (by plugins/whisper) and linked into both DLLs. Each DLL still
@@ -30,6 +30,17 @@ endforeach()
 set(LLAMA_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
 add_subdirectory(llama.cpp EXCLUDE_FROM_ALL)
 
-add_library(rty-llama SHARED llama_text.cpp)
+add_library(rty-llama SHARED llama_text.cpp runner.cpp)
 target_link_libraries(rty-llama PRIVATE rty_core llama)
 set_target_properties(rty-llama PROPERTIES PREFIX "" RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# The translator plugin (#87): the same runner, as a plugin of kind translator. Not shipped yet (the installer is
+# part 3c); built into build/plugins, so the app finds it.
+rty_add_plugin(llama-translator KIND translator VERSION 1.0.0 LICENSE MIT DISPLAY_NAME "Translation"
+    DESCRIPTION "Translates what is said into another language, on this PC." ICON E8C1
+    SOURCES translator.cpp prompt.cpp runner.cpp)
+target_link_libraries(llama-translator PRIVATE llama)
+
+if(COMMAND rty_unit_test)
+    add_subdirectory(tests)
+endif()

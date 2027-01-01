@@ -37,13 +37,14 @@ Each module is a static library made by its folder's `CMakeLists.txt` (`rty_core
   setups, finding a setting, the message pill's rules, the warnings and the tray icon's status) have tests that run
   without a desktop.
 - **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out. It can also give each
-  clip's text to a language model (`rty-llama.dll`, `plugins/llama`), which the app can't yet. whisper.cpp and llama.cpp
+  clip's text to a language model (`rty-llama.dll`, `plugins/llama`). whisper.cpp and llama.cpp
   are built with one ggml, whisper.cpp's, each DLL with its own copy: update the two submodules together, to versions
   with the same ggml (CMake refuses others).
 - **Plugins** (`plugins/`), shipped: the whisper engine (`whisper`), whisper.cpp on the GPU through Vulkan; the
   voice model (`silero`, a detector); the VRChat chatbox output (`vrchat-osc`, OSC over UDP) and the transcriber output
   (`transcriber`, the transcript as files). Outputs are plugins too; the on-screen subtitle is the one built in.
-  `plugins/llama` is for the bench only and never shipped. The example plugins (`examples/`) are built for their tests,
+  `plugins/llama` builds the bench's `rty-llama.dll` and the translator plugin `llama-translator` (#87), a language
+  model on the GPU through Vulkan, with the same runner; neither is shipped yet. The example plugins (`examples/`) are built for their tests,
   never shipped either.
 
 ## From sound to subtitle

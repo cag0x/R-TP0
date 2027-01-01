@@ -233,6 +233,10 @@ on untranslated.
 
 The translated result keeps what was said in `Result::original`, so an output can keep both.
 
+`plugins/llama` is the first translator, `llama-translator`: a language model run by llama.cpp on the graphics card.
+Its catalog holds the two models chosen in #160, Gemma 4 E2B and EuroLLM-9B, with the prompt measured there and the
+sentences before as context; other models are prompted with their own chat template.
+
 ## Themes {#themes}
 
 A theme is a plain INI file, not code: a plugin ships it in a `themes` folder inside a folder named after its DLL,
