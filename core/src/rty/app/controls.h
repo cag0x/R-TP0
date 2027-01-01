@@ -595,6 +595,7 @@ private:
     RECT info_title_rect_{};           ///< where its title is
     RECT info_line_rect_{};            ///< where its text is
     int scroll_ = 0;                   ///< pixels scrolled down
+    bool moving_ = false;              ///< arrange() is moving the controls
     bool redraw_all_ = true;           ///< the next WM_PAINT commits the whole page, not only what's invalid
     int flash_ = -1;                   ///< the row reveal() outlines for a moment, or -1
     int height_ = 0;                   ///< the content's height

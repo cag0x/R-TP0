@@ -1,6 +1,8 @@
 // What the windows paint: no stale pixels, no flicker, nothing painted for nothing.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <functional>
 #include <thread>
 #include <vector>
@@ -276,4 +278,74 @@ RTY_APP_TEST(test_link_row_focus_ring) {
     focus = send("settings-focus");
     TEST_ASSERT_FALSE_MESSAGE(on_link(), focus.c_str());
     TEST_ASSERT_TRUE_MESSAGE(row_line() != focused, "the row looks the same with and without the focus");
+}
+
+// Saves pixels as a BMP, to look at what a test saw.
+static void save_bmp(const std::string& path, const std::vector<COLORREF>& px, int w, int h) {
+    BITMAPINFOHEADER bi = {sizeof bi, w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    BITMAPFILEHEADER fh = {0x4d42, (DWORD)(sizeof fh + sizeof bi + px.size() * 4), 0, 0,
+                           (DWORD)(sizeof fh + sizeof bi)};
+    if (FILE* f = fopen(path.c_str(), "wb")) {
+        fwrite(&fh, sizeof fh, 1, f);
+        fwrite(&bi, sizeof bi, 1, f);
+        fwrite(px.data(), 4, px.size(), f);
+        fclose(f);
+    }
+}
+
+// A fast mouse wheel on Home (#362): every picture shown while it scrolls is the page as drawn at rest at some
+// position, never a mix of two.
+RTY_APP_TEST(test_fast_scroll_draws_whole_pages) {
+    start_app("fast-scroll");
+    EXPECT("ok settings=visible", "settings show");
+    HWND wnd = app_window(L"rty-settings");
+    TEST_ASSERT_NOT_NULL(wnd);
+    SetWindowPos(wnd, nullptr, 0, 0, 1000, 480, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    EXPECT("ok page=home", "settings-page home");
+    HWND page = nullptr;
+    while ((page = FindWindowExW(wnd, page, L"rty-page", nullptr)) && !IsWindowVisible(page)) {}
+    TEST_ASSERT_NOT_NULL(page);
+    auto wheel = [&](int notches) { PostMessageW(page, WM_MOUSEWHEEL, MAKEWPARAM(0, -notches * WHEEL_DELTA), 0); };
+    int w = 0, h = 0;
+    std::vector<std::vector<COLORREF>> rest;  // the page at rest, a notch further down each
+    EXPECT("ok", "scroll top");
+    for (int i = 0; i < 40; ++i) {
+        finish_painting(wnd);
+        auto px = window_pixels(page, w, h);
+        if (!rest.empty() && px == rest.back()) break;  // the end
+        rest.push_back(std::move(px));
+        wheel(1);
+    }
+    TEST_ASSERT_TRUE_MESSAGE(rest.size() > 3, "Home doesn't scroll at this size");
+    std::string bad;
+    for (const int gap_us : {0, 2000, 8000}) {  // all at once, a touchpad, a fast wheel
+        EXPECT("ok", "scroll top");
+        finish_painting(wnd);
+        std::atomic<bool> done{false};
+        std::thread user([&] {
+            for (int dir : {1, -1})
+                for (size_t i = 0; i + 1 < rest.size(); ++i) {
+                    wheel(dir);
+                    for (auto t = std::chrono::steady_clock::now();
+                         std::chrono::steady_clock::now() - t < std::chrono::microseconds(gap_us);) {}
+                }
+            finish_painting(wnd);
+            done = true;
+        });
+        int frames = 0, wrong = 0;
+        std::vector<COLORREF> last;
+        while (!done) {
+            auto px = window_pixels(page, w, h);
+            if (px == last) continue;
+            ++frames;
+            if (std::find(rest.begin(), rest.end(), px) == rest.end() && !wrong++)
+                save_bmp(tmp("fast-scroll-" + std::to_string(gap_us) + ".bmp"), px, w, h);
+            last = std::move(px);
+        }
+        user.join();
+        if (wrong)
+            bad += "\n" + std::to_string(gap_us) + " us apart: " + std::to_string(wrong) + " of " +
+                   std::to_string(frames) + " pictures mixed";
+    }
+    TEST_ASSERT_TRUE_MESSAGE(bad.empty(), bad.c_str());
 }
