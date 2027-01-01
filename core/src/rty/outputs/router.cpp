@@ -39,6 +39,10 @@ bool Router::set_enabled(const std::string& name, bool on) {
 }
 
 void Router::send(const models::Result& result) {
+    if (!translate || !translate(result)) pass_on(result);
+}
+
+void Router::pass_on(const models::Result& result) {
     if (!proxy || !proxy(result)) deliver(result);
 }
 

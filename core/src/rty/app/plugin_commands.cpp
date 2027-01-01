@@ -16,7 +16,8 @@ std::vector<std::string> plugin_lines(const plugins::Loader& plugins) {
 void register_plugin_commands(commands::Dispatcher& dispatcher, plugins::Loader* const& loader,
                               std::vector<plugins::Instance<models::Engine>>& engines,
                               std::vector<plugins::Instance<models::Translator>>& translators,
-                              const std::vector<std::wstring>& model_dirs, outputs::Router* const& router) {
+                              const std::vector<std::wstring>& model_dirs, outputs::Router* const& router,
+                              pipeline::Translation* const& translation) {
     using commands::Stage;
     using Arg = const std::string&;
     // every plugin found: loaded ones with kind and version, rejected ones with the reason
@@ -55,6 +56,26 @@ void register_plugin_commands(commands::Dispatcher& dispatcher, plugins::Loader*
                         }
                         return "err no loaded engine or translator plugin named " + arg +
                                " (outputs: use output and result)";  // not shown
+                    }});
+    // the translation stage (#87): how it's doing, or on with a translator and a language, or off
+    dispatcher.add({"translation", "translation [off | <translator plugin> <language> [model file]]",  // not shown
+                    Stage::Plugins, [&translators, &translation](Arg arg) {
+                        if (arg == "off") {
+                            translation->use(nullptr, "", L"");
+                        } else if (!arg.empty()) {
+                            size_t sp = arg.find(' '), sp2 = arg.find(' ', sp == std::string::npos ? sp : sp + 1);
+                            auto* t = instance(translators, arg.substr(0, sp));
+                            if (!t || sp == std::string::npos) return std::string(commands::USAGE);
+                            std::string target = arg.substr(sp + 1, sp2 == std::string::npos ? sp2 : sp2 - sp - 1);
+                            std::wstring model = sp2 == std::string::npos ? L"" : widen(arg.substr(sp2 + 1));
+                            translation->use(t, target, model);
+                        }
+                        auto s = translation->status();
+                        char ms[32];
+                        snprintf(ms, sizeof ms, "%.0f", s.last_ms);
+                        return std::string("ok state=") + pipeline::Translation::state_name(s.state) +  // not shown
+                               " target=" + s.target + " translated=" + std::to_string(s.translated) +
+                               " failed=" + std::to_string(s.failed) + " last_ms=" + ms + " why=" + s.why;
                     }});
     // every engine's catalog and the graphics card, as one JSON line (docs/pages/ipc.md)
     dispatcher.add({"models", "models", Stage::Plugins, [&loader, &model_dirs](Arg) {

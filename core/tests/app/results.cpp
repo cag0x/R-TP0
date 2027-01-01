@@ -122,3 +122,32 @@ RTY_APP_TEST(test_outputs_get_results) {
     EXPECT("ok", "theme dark");
     EXPECT("ok", "screenshot settings " + tmp("app-outputs-dark.png"));
 }
+
+// #87: the translation stage between the glue and the outputs, with the echo translator.
+RTY_APP_TEST(test_translation_stage) {
+    start_app("results-translation");
+    EXPECT("ok state=off target= translated=0 failed=0 last_ms=0 why=", "translation");
+    EXPECT_HAS("err usage: translation", "translation no-such-plugin de");
+    std::string line;
+    uintptr_t listener = ipc_open("results listen");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    EXPECT_HAS("ok state=", "translation echo-translator de");
+    EXPECT("ok", "result partial hel");  // provisional words go on as they are
+    EXPECT("ok", "result final hello");
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"hel")") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(line.find("original") == std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"[de] hello")") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("original":"hello")") != std::string::npos, line.c_str());
+    TEST_ASSERT_FALSE(subtitle_has("text=[de] hello").empty());
+    EXPECT("ok", "result final again");  // the one before is its context
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"x("text":"[de] again (1 before)")x") != std::string::npos, line.c_str());
+    EXPECT_HAS("ok state=ready target=de translated=2 failed=0", "translation");
+    EXPECT("ok state=off target= translated=0 failed=0 last_ms=0 why=", "translation off");
+    EXPECT("ok", "result final plain");  // off: straight on
+    TEST_ASSERT_TRUE(ipc_read(listener, line, 2000));
+    TEST_ASSERT_TRUE_MESSAGE(line.find(R"("text":"plain")") != std::string::npos, line.c_str());
+    ipc_close(listener);
+}

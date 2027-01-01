@@ -217,9 +217,11 @@ Both run on the audio's thread as it arrives: keep each call well under the bloc
 ## Translators
 
 rty::models::Translator (`KIND translator`, `rty/models/translator.h`): a sentence in, the same sentence in another
-language out (#87). The app loads them and `plugin-test` drives one over IPC, but nothing translates live yet: that
-comes with the translation stage. A translator gets each settled sentence once, on a thread of its own, never the
-audio or the UI thread, so a call may take long.
+language out (#87). The app loads them, and its translation stage (`rty/pipeline/translation.h`) sits between the
+glue and the outputs. It is off until turned on; for now only IPC does that (`translation <plugin> <language>`), a
+setting for users comes later. A translator gets each settled sentence once, on the stage's own thread, never the
+audio or the UI thread, so a call may take long. Provisional words and sentences already in the wanted language go
+on untranslated.
 
 - load(): the model the user picked from the plugin's catalog (`rty_plugin_models`, as for engines), or "" if the
   plugin has none. An online service checks its sign-in or API key here.

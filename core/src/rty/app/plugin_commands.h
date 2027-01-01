@@ -1,12 +1,13 @@
 #pragma once
 /// @file
-/// The plugins' commands (#281): `plugins`, `plugin-info`, `plugin-test`, `models` and `outputs`, and two helpers the
-/// app's other code shares with them.
+/// The plugins' commands (#281): `plugins`, `plugin-info`, `plugin-test`, `models`, `outputs` and `translation`, and
+/// two helpers the app's other code shares with them.
 #include <string>
 #include <vector>
 #include "rty/app/commands.h"
 #include "rty/models/engine.h"
 #include "rty/outputs/router.h"
+#include "rty/pipeline/translation.h"
 #include "rty/plugins/loader.h"
 
 namespace rty::app {
@@ -39,10 +40,12 @@ std::vector<std::string> plugin_lines(const plugins::Loader& plugins);
 /// @param translators One instance of each translator plugin.
 /// @param model_dirs Where models are looked for, in order.
 /// @param router The outputs.
+/// @param translation The translation stage.
 void register_plugin_commands(commands::Dispatcher& dispatcher, plugins::Loader* const& loader,
                               std::vector<plugins::Instance<models::Engine>>& engines,
                               std::vector<plugins::Instance<models::Translator>>& translators,
-                              const std::vector<std::wstring>& model_dirs, outputs::Router* const& router);
+                              const std::vector<std::wstring>& model_dirs, outputs::Router* const& router,
+                              pipeline::Translation* const& translation);
 
 /// @}
 

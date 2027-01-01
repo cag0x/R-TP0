@@ -38,14 +38,21 @@ public:
     /// @param on Start it (true) or stop it.
     /// @return False if it's unknown or couldn't start (then it stays off).
     bool set_enabled(const std::string& name, bool on);
-    /// Sends a result on: to the proxy if one takes it, else straight to deliver().
+    /// Sends a result on: to translate if it takes it, else pass_on().
     /// @param result The result.
     void send(const models::Result& result);
+    /// Sends a result on past translation: to the proxy if one takes it, else straight to deliver(). For what
+    /// translate hands back.
+    /// @param result The result.
+    void pass_on(const models::Result& result);
     /// Gives a result to every running output, and to observe. For what a proxy hands back; send() for the rest.
     /// @param result The result.
     void deliver(const models::Result& result);
-    /// Offered every result first (a script hooked in over IPC); returns true if it took the result, which it then
-    /// hands back, changed or not, through deliver() or drops. Empty or false: deliver() at once.
+    /// Offered every result first (the translation stage, #87); returns true if it took the result, which it then
+    /// hands back, translated or not, through pass_on(). Empty or false: pass_on() at once.
+    std::function<bool(const models::Result& result)> translate;
+    /// Offered every result after translation (a script hooked in over IPC); returns true if it took the result, which
+    /// it then hands back, changed or not, through deliver() or drops. Empty or false: deliver() at once.
     std::function<bool(const models::Result& result)> proxy;
     /// Sees every result deliver() gives the outputs (scripts listening over IPC). Must return quickly.
     std::function<void(const models::Result& result)> observe;
