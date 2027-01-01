@@ -64,8 +64,8 @@ librsvg, a build tool only), and so are the installer's welcome and header image
 Pillow). Without `makensis` there is no `installer` target. The app, `r-tp0-bench` and the installer carry their
 version from `CMakeLists.txt` (Properties › Details); the plugins don't.
 
-The shipped plugins are the targets in `RTY_SHIPPED_PLUGINS`, set in the root `CMakeLists.txt` where the plugins are
-added: the zip, the installer and the symbols take them from there. A new shipped plugin goes on that list. The
-whisper engine and the voice model (`silero`, built on whisper.cpp) are on it only when they are built
-(`RTY_WHISPER`, on by default). `rty-llama.dll`, which
+The shipped plugins are those whose `rty_add_plugin()` says `SHIPPED` (`cmake/RtyPlugin.cmake`): the zip, the
+installer and the symbols take them from there. A new shipped plugin says `SHIPPED` and is added in
+`plugins/CMakeLists.txt`. The whisper engine and the voice model (`silero`, built on whisper.cpp) are shipped only
+when they are built (`RTY_WHISPER`, on by default). `rty-llama.dll`, which
 `r-tp0-bench --text-model` loads, isn't shipped: build it to use that option.

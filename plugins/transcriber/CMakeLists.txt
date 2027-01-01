@@ -10,10 +10,8 @@ rty_add_plugin(transcriber KIND output VERSION 1.0.0 LICENSE MIT
     DISPLAY_NAME "Save to a file"
     DESCRIPTION "Writes everything said to a file, with times."
     ICON E8A5
+    SHIPPED
     SOURCES transcriber.cpp transcript.cpp)
 target_link_libraries(transcriber PRIVATE transcriber_miniz rty::inja shell32 ole32 uuid)
 
-# Its own tests, in the main build only (`make plugin <path>` builds a plugin without the test helpers).
-if(COMMAND rty_unit_test)
-    add_subdirectory(tests)
-endif()
+rty_plugin_tests()

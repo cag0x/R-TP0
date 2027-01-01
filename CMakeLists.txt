@@ -37,21 +37,7 @@ add_executable(r-tp0-bench
 target_link_libraries(r-tp0-bench PRIVATE rty_bench rty::version)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
-# Shipped plugins, built into build/plugins next to the app. The whisper engine needs a Vulkan GPU driver on Windows.
-# RTY_SHIPPED_PLUGINS: their targets, which the zip and the installer hold (cmake/Package.cmake): add a new one here.
-option(RTY_WHISPER "Build the whisper engine plugin (whisper.cpp + Vulkan; slow first build)" ON)
-set(RTY_SHIPPED_PLUGINS vrchat-osc transcriber)
-if(RTY_WHISPER)
-    add_subdirectory(plugins/whisper)
-    add_subdirectory(plugins/silero)  # the voice model: built on whisper.cpp
-    list(PREPEND RTY_SHIPPED_PLUGINS whisper-engine silero)
-endif()
-option(RTY_LLAMA "Build rty-llama.dll (llama.cpp + Vulkan), for r-tp0-bench --text-model; needs RTY_WHISPER" ON)
-if(RTY_LLAMA AND RTY_WHISPER)
-    add_subdirectory(plugins/llama)
-endif()
-add_subdirectory(plugins/vrchat-osc)  # the VRChat chatbox output
-add_subdirectory(plugins/transcriber)  # the transcript as files
+add_subdirectory(plugins)  # the shipped plugins and rty-llama, into build/plugins
 add_subdirectory(examples)  # the example plugins, for their tests only: never shipped
 
 include(cmake/Icon.cmake)  # the app icon, made from assets/logo/ into build/generated (the .rc files hold it)
