@@ -14,33 +14,27 @@ target_compile_definitions(rty_version INTERFACE RTY_VERSION="${PROJECT_VERSION}
 target_include_directories(rty_version INTERFACE ${CMAKE_BINARY_DIR}/generated)
 add_library(rty::version ALIAS rty_version)
 
-# The modules without a window, each in its folder's CMakeLists.txt: core <- plugins <- pipeline, core <- graphs.
+# The modules, each in its folder's CMakeLists.txt: core <- plugins <- pipeline <- bench, core <- graphs, and the app
+# on pipeline and graphs. Only rty_app makes windows.
 add_subdirectory(core/src/rty/plugins)
 add_subdirectory(core/src/rty/pipeline)
 add_subdirectory(core/src/rty/graphs)
-# The app's parts without a window, so that their tests need no desktop; with the modules above, what the app, the
-# bench and the tests link. shortcut: #318 step 3 moves these files into an rty_app library and retires rty_host.
-add_library(rty_host STATIC
-    core/src/rty/app/setups.cpp
-    core/src/rty/app/find.cpp
-    core/src/rty/app/pill.cpp
-    core/src/rty/app/warnings.cpp
-    core/src/rty/app/tray_status.cpp
-    core/src/rty/app/commands.cpp
-)
-target_link_libraries(rty_host PUBLIC rty_pipeline rty_graphs)
+add_subdirectory(core/src/rty/app)
+add_subdirectory(core/src/rty/bench)
 
 add_executable(r-tp0 WIN32
-    core/src/rty/app/main.cpp core/src/rty/app/ipc.cpp core/src/rty/app/ipc_results.cpp core/src/rty/app/settings_window.cpp core/src/rty/app/report_window.cpp core/src/rty/app/report.cpp core/src/rty/app/about_page.cpp core/src/rty/app/plugins_page.cpp core/src/rty/app/first_run.cpp core/src/rty/app/debug_window.cpp core/src/rty/app/shell.cpp core/src/rty/app/tray.cpp core/src/rty/app/overlay.cpp core/src/rty/app/color_picker.cpp core/src/rty/app/screenshot.cpp core/src/rty/app/crash.cpp core/src/rty/app/controls.cpp core/src/rty/app/home_page.cpp core/src/rty/app/model_page.cpp core/src/rty/app/plugin_page.cpp core/src/rty/app/subtitles_page.cpp core/src/rty/app/outputs_page.cpp core/src/rty/app/find_box.cpp core/src/rty/app/pipeline.cpp core/src/rty/app/pipeline_commands.cpp core/src/rty/app/plugin_commands.cpp
-    core/src/rty/outputs/on_screen.cpp core/src/rty/outputs/router.cpp
-    core/src/rty/app/app.rc)
-target_link_libraries(r-tp0 PRIVATE rty_host user32 shell32 ws2_32 comctl32 dwmapi uxtheme advapi32 dbghelp ole32 uuid)
+    core/src/rty/app/main.cpp
+    core/src/rty/app/app.rc
+)
+target_link_libraries(r-tp0 PRIVATE rty_app)
 target_link_options(r-tp0 PRIVATE -municode)
-target_link_libraries(r-tp0 PRIVATE rty::version rty::json)  # IPC result streams speak JSON
 
 # The pipeline without the GUI, for benchmarks: a console program (see core/src/rty/bench/main.cpp).
-add_executable(r-tp0-bench core/src/rty/bench/main.cpp core/src/rty/bench/prompt.cpp core/src/rty/bench/bench.rc)
-target_link_libraries(r-tp0-bench PRIVATE rty_host rty::version)
+add_executable(r-tp0-bench
+    core/src/rty/bench/main.cpp
+    core/src/rty/bench/bench.rc
+)
+target_link_libraries(r-tp0-bench PRIVATE rty_bench rty::version)
 target_link_options(r-tp0-bench PRIVATE -municode)
 
 # Shipped plugins, built into build/plugins next to the app. The whisper engine needs a Vulkan GPU driver on Windows.

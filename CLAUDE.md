@@ -15,9 +15,9 @@ Details: `docs/pages/architecture.md` (modules, threads, where data lives), `doc
 | Where | What |
 |---|---|
 | `core/src/rty/core` | rty_core: logging, settings.ini, audio, the CFAR detector, rendering, downloads. No GUI, no plugins |
-| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin loader and settings fields, the listening pipeline, the offline runner; also the graphs and the app's parts without a window |
-| `core/src/rty/graphs` | in rty_host: graphs over time (#22), no window yet: Store keeps what is plotted, draw() makes lines from it |
-| `core/src/rty/app` | `r-tp0.exe`: the windows, the settings pages, IPC, the crash handler. Win32 only, but its parts without a window (the command dispatcher, setups, find, the pill's rules, warnings, the tray's status) build into rty_host |
+| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_plugins: the plugin loader and settings fields; rty_pipeline: the listening pipeline, the offline runner |
+| `core/src/rty/graphs` | rty_graphs: graphs over time (#22), no window yet: Store keeps what is plotted, draw() makes lines from it |
+| `core/src/rty/app` | rty_app and `r-tp0.exe` (its `main.cpp`): the windows, the settings pages, IPC, the crash handler. Win32 only; its parts without a window (the command dispatcher, setups, find, the pill's rules, warnings, the tray's status) are tested without a desktop |
 | `core/src/rty/bench` | `r-tp0-bench.exe`: the pipeline without windows, audio files in, JSON out |
 | `plugins/<name>` | shipped plugins: `whisper` (engine), `vrchat-osc`, `transcriber` (outputs); `llama` is llama.cpp for the bench only |
 | `examples/<name>` | example plugins to start from; never shipped |
@@ -93,8 +93,8 @@ without it the `signals` test doesn't run. clangd works from the root `.clangd` 
   model downloads one: give `--models-dir` a folder with a model in it, or serve the catalog locally with
   `--catalog-url` (the download tests do).
 - **Windows paths.** The `.exe` files are Windows programs: give them Windows paths (`"$(wslpath -w build/tmp/x)"`).
-  Only `core/src/rty/app` makes windows; keep window code out of rty_core and rty_host, so their tests run without a
-  desktop.
+  Only `core/src/rty/app` makes windows; keep window code out of rty_core, rty_plugins, rty_pipeline and rty_graphs,
+  so their tests run without a desktop.
 - **settings.ini** (`core/src/rty/core/settings.h`) is UTF-8 `[section]` and `key=value` lines read with inih.
   Values with spaces at either end, quotes or line breaks are written quoted with escapes; comments in a
   hand-edited file are lost when the app saves it. Keys can't hold `=`, `:` or a line break, or start with `[`, `;`
