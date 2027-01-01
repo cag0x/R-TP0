@@ -23,6 +23,31 @@ env:
   CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
 jobs:
+  # Which jobs a pull request needs, from its changed files (tools/ci_changes.py, #358): docs alone build and test
+  # nothing, plugins alone skip the app tests. A push to main or dev runs everything, and so does release.yml.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+      app: ${{ steps.changes.outputs.app }}
+      plugins: ${{ steps.changes.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the base and the head, for the diff
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only "$BASE...$HEAD" | tee /dev/stderr | python3 -I tools/ci_changes.py | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'build=true\napp=true\nplugins="all"\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -43,6 +68,11 @@ jobs:
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r tools/requirements-dev.txt
           SKIP=no-commit-to-branch /tmp/venv/bin/pre-commit run --all-files --show-diff-on-failure
+      - name: The doc checks the build's tests also run, for pull requests that change only docs (no build then)
+        run: |
+          python3 -I tools/check_claude_md.py .
+          python3 -I tools/check_ipc_docs.py .
+          python3 -I tools/ci_changes.py --self-test
 
   source:
     if: github.event_name == 'pull_request'
@@ -79,6 +109,8 @@ jobs:
 
   # Stage 1: build everything, run the build tests, and hand each test group its programs as an artifact.
   build:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     container: debian:trixie
@@ -105,9 +137,12 @@ jobs:
       - run: ccache --show-stats
       - name: The plugins with tests, for the plugin-tests matrix
         id: plugins
+        env:
+          CHANGED: ${{ needs.changes.outputs.plugins }}
         run: |
           # Not the plugins whose tests all need a GPU: their list is empty (silero's voice model needs vulkan-1.dll).
-          echo "list=$(cd build/plugins && python3 -c 'import glob, json; print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt") if open(p).read().strip())))')" >> "$GITHUB_OUTPUT"
+          # Of those, a pull request tests only the plugins it changed, or all when it changed more (CHANGED: "all").
+          echo "list=$(cd build/plugins && python3 -c 'import glob, json, os; c = json.loads(os.environ["CHANGED"]); print(json.dumps(sorted(p.split("/")[0] for p in glob.glob("*/tests/ci-tests.txt") if open(p).read().strip() and (c == "all" or p.split("/")[0] in c))))')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: core-tests
@@ -142,6 +177,8 @@ jobs:
 
   dev-setup:
     # A fresh checkout through ./bootstrap.sh, then every make target (tests/dev_setup.sh), next to the build job.
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     container: debian:trixie
@@ -183,6 +220,7 @@ jobs:
 
   plugin-tests:
     needs: build
+    if: needs.build.outputs.plugins != '[]'  # an empty matrix is an error
     strategy:
       fail-fast: false
       matrix:
@@ -203,7 +241,8 @@ jobs:
 
   # The app driven over IPC (-L app without gpu or device; ci-app-tests.txt), one test at a time: it's single-instance.
   app-tests:
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.app == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -240,7 +279,7 @@ jobs:
   # as passed on its own; here the failure that caused the skip is in the list too, so nothing slips through.
   tests:
     if: always()
-    needs: [build, dev-setup, core-tests, plugin-tests, app-tests]
+    needs: [changes, build, dev-setup, core-tests, plugin-tests, app-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

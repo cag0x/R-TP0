@@ -109,6 +109,13 @@ toolchain), the `gpu` and the `device` tests run on developers' machines. So loc
 touches (`ctest -R <name>`); CI runs the rest. The Debian jobs compile through ccache, cached between runs, and a newer push
 cancels the older run: to a pull request, its run; to dev or main, that branch's (a release run is never cancelled).
 
+A pull request runs only the jobs its changed files need (`tools/ci_changes.py`, the `changes` job): one that changes
+only docs (`docs/`, Markdown files, the README's pictures, the PR and issue templates) builds and tests nothing beyond
+the hooks and the doc checks (`check_claude_md.py`, `check_ipc_docs.py`); one that changes only plugins builds, runs
+the core's tests and those plugins' tests, and skips the app tests. Any other file runs everything. A skipped job
+counts as passed in `tests`, the check the branch rules require. Pushes to `dev` and `main`, and releases, run
+everything.
+
 ## The developer setup
 
 `tests/dev_setup.sh [build-dir]` checks every make target and what each clean removes and keeps, with a full build

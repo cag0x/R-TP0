@@ -44,6 +44,9 @@ set_tests_properties(claude_md PROPERTIES LABELS "unit;build")
 # Every IPC command the app registers has a row in docs/pages/ipc.md (tools/check_ipc_docs.py, #281), likewise.
 add_test(NAME ipc_docs COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/check_ipc_docs.py ${CMAKE_SOURCE_DIR})
 set_tests_properties(ipc_docs PROPERTIES LABELS "unit;build")
+# Which CI jobs a pull request's changed files need (tools/ci_changes.py, #358), likewise.
+add_test(NAME ci_changes COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/ci_changes.py --self-test)
+set_tests_properties(ci_changes PROPERTIES LABELS "unit;build")
 # The app icon holds every size the design asks for (cmake/Icon.cmake, tools/make_ico.py).
 add_test(NAME icon COMMAND python3 -I ${CMAKE_SOURCE_DIR}/tools/make_ico.py --check ${RTY_ICON} ${RTY_ICON_SIZES})
 set_tests_properties(icon PROPERTIES LABELS "unit;build")
