@@ -104,9 +104,9 @@ the hook, fails on anything undocumented. `make docs` checks, builds and serves 
 | `core/src/rty/core` | rty_core: logging, settings, the texts by ID, audio, the CFAR detector, clips and gluing their texts, rendering, themes, hotkeys, downloads |
 | `core/lang` | the texts the user sees, `en.ini` (@ref texts "Texts") |
 | `core/src/rty/models`, `core/src/rty/outputs` | the engine and output interfaces; the on-screen subtitle and the router that sends results to the outputs |
-| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_host: the plugin API and loader, settings fields, the Listening settings and the offline runner; rty_host also holds the app's parts that need no window (the commands, Find a setting, setups...), so their tests need no app |
-| `core/src/rty/graphs` | graphs over time, without a window: their data and their drawing (in rty_host) |
-| `core/src/rty/app` | the app: windows, pages, IPC, crash dumps |
+| `core/src/rty/plugins`, `core/src/rty/pipeline` | rty_plugins: the plugin API and loader, settings fields; rty_pipeline: the Listening settings and the offline runner |
+| `core/src/rty/graphs` | rty_graphs: graphs over time, without a window: their data and their drawing |
+| `core/src/rty/app` | rty_app and `r-tp0.exe`: windows, pages, IPC, crash dumps; the parts that need no window (the commands, Find a setting, setups...) are tested without the app |
 | `core/src/rty/bench` | `r-tp0-bench` |
 | `plugins/<name>` | a plugin, with its own tests (`plugins/whisper`: the Whisper engine, `plugins/silero`: the voice model that finds speech, `plugins/vrchat-osc`: the VRChat chatbox, `plugins/transcriber`: the transcript as files). `plugins/llama` isn't one yet: llama.cpp for `r-tp0-bench` |
 | `examples/<name>` | the example plugins of @ref writing_a_plugin "Writing a plugin"; never shipped |

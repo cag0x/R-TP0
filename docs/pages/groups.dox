@@ -27,8 +27,8 @@
 /// rty/plugins/plugin_api.h; the detector and denoiser interfaces are under @ref core_audio.
 
 /// @defgroup host Plugin host and pipeline
-/// rty_host: loading plugins, their settings fields, the listening pipeline (detector -> engine -> outputs), the
-/// offline runner, and the output router.
+/// rty_plugins and rty_pipeline: loading plugins, their settings fields, the listening pipeline (detector -> engine ->
+/// outputs), the offline runner, and the output router.
 
 /// @defgroup graphs Graphs
 /// @ingroup host

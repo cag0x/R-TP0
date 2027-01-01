@@ -5,31 +5,37 @@ How R-TP0 is put together: the modules, the path from sound to subtitle, the thr
 ## Modules
 
 ```
-r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
-        \                                   /
-         rty_host (core/src/rty/plugins, core/src/rty/pipeline, core/src/rty/graphs, parts of core/src/rty/app)
-                         |
-         rty_core (core/src/rty/core)              <- plugin DLLs (plugins/<name>) build on it too
+r-tp0.exe: rty_app (core/src/rty/app)         r-tp0-bench.exe: rty_bench (core/src/rty/bench)
+        |                 \                          /
+  rty_graphs               rty_pipeline (core/src/rty/pipeline)
+  (core/src/rty/graphs)          |
+        |                  rty_plugins (core/src/rty/plugins)
+         \                       /
+          rty_core (core/src/rty/core)             <- plugin DLLs (plugins/<name>) build on it too
 ```
+
+Each module is a static library made by its folder's `CMakeLists.txt` (`rty_core` by `cmake/RtyCore.cmake`, which
+`make plugin` also uses); the programs are their `main.cpp` on top, and tests link the module they test.
 
 - **rty_core** (`core/src/rty/core`) is what everything builds on, with no GUI and no knowledge of plugins: logging,
   settings.ini, audio capture and files, the audio device list (rty::audio::DeviceWatch) and opening devices
   (rty::audio::CaptureWorker), the CFAR speech detector and the clip rules, traces, gluing overlapping texts, rendering
   the subtitle, colors, hotkeys, the graphics card's name and memory, and model downloads; also rty::outputs::SubtitleText, the subtitle's text
   rules, so output plugins can show what the subtitle shows.
-- **rty_host** (`core/src/rty/plugins`, `core/src/rty/pipeline`) loads plugins and keeps their settings, and runs
-  audio through the detector and an engine: the Listening settings and the offline runner. The graphs
-  (`core/src/rty/graphs`) are here too, without a window: rty::graphs::Store keeps what is plotted, from the audio thread
-  and under one memory limit for all, and rty::graphs::draw() turns it into a list of lines, areas and texts. Nothing
-  shows it yet. So are the app's parts that need no window, so that their tests run without a desktop: the command
-  dispatcher (`app/commands.h`), the ready-made setups, finding a setting, the message pill's rules, the warnings and
-  the tray icon's status.
+- **rty_plugins** (`core/src/rty/plugins`) loads plugins and keeps their settings; **rty_pipeline**
+  (`core/src/rty/pipeline`) runs audio through the detector and an engine: the Listening settings and the offline
+  runner.
+- **rty_graphs** (`core/src/rty/graphs`) has the graphs, without a window: rty::graphs::Store keeps what is plotted,
+  from the audio thread and under one memory limit for all, and rty::graphs::draw() turns it into a list of lines,
+  areas and texts. Nothing shows it yet.
 - **The plugin API** is `plugins/plugin_api.h`, the only header a plugin includes. It brings in `models/engine.h`,
   `outputs/output.h`, `core/speech.h` (detectors and denoisers), `models/translator.h`, `core/logging.h` and
   `core/utf8.h`; see the
   @ref plugin_reference "plugin reference".
-- **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC
-  and the crash handler.
+- **The app** (`core/src/rty/app`, rty_app) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC
+  and the crash handler. Its parts that need no window (the command dispatcher `app/commands.h`, the ready-made
+  setups, finding a setting, the message pill's rules, the warnings and the tray icon's status) have tests that run
+  without a desktop.
 - **The bench** (`core/src/rty/bench`) is the same pipeline with no windows: audio files in, JSON out. It can also give each
   clip's text to a language model (`rty-llama.dll`, `plugins/llama`), which the app can't yet. whisper.cpp and llama.cpp
   are built with one ggml, whisper.cpp's, each DLL with its own copy: update the two submodules together, to versions

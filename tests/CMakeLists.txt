@@ -1,17 +1,14 @@
 # Cross-module tests: the core with a plugin, several plugins, or the whole repository. A module's own tests live with
 # it (core/tests, plugins/<name>). rty_unit_test() and Unity come from core/tests/CMakeLists.txt.
 if(RTY_WHISPER)  # needs models\ggml-small-q5_1.bin (its cases are ignored without it) and a Vulkan GPU
-    rty_unit_test(whisper ws2_32 LABELS app gpu)
-    target_sources(test_whisper PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
+    rty_unit_test(whisper rty_app ws2_32 LABELS app gpu)
 endif()
 if(TARGET rty-llama)  # whisper.cpp and llama.cpp in one process; needs models of both (ignored without) and the GPU
-    rty_unit_test(text_model rty_host LABELS gpu)
+    rty_unit_test(text_model rty_bench LABELS gpu)
 endif()
-rty_unit_test(vrchat_osc ws2_32 LABELS app)  # the chatbox plugin in the app, packets caught on a local port
-target_sources(test_vrchat_osc PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp
-                                       ${CMAKE_SOURCE_DIR}/plugins/vrchat-osc/chatbox.cpp)
-rty_unit_test(examples ws2_32 LABELS app)  # the example plugins (examples/) in the app
-target_sources(test_examples PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
+rty_unit_test(vrchat_osc rty_app ws2_32 LABELS app)  # the chatbox plugin in the app, packets caught on a local port
+target_sources(test_vrchat_osc PRIVATE ${CMAKE_SOURCE_DIR}/plugins/vrchat-osc/chatbox.cpp)
+rty_unit_test(examples rty_app ws2_32 LABELS app)  # the example plugins (examples/) in the app
 add_test(NAME bench COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bench.sh $<TARGET_FILE:r-tp0-bench>)
 set_tests_properties(bench PROPERTIES LABELS gpu)
 # The example plugin built on its own with `make plugin <path>`, as an outside plugin author would (examples/hello-world/plugin.mk).
