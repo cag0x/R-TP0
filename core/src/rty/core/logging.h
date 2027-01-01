@@ -92,7 +92,7 @@ public:
     /// @param line The line in it.
     /// @param fmt A printf format, then its arguments.
     void write(Level level, const char* file, int line, const char* fmt, ...) const
-        __attribute__((format(printf, 5, 6)));
+        __attribute__((format(gnu_printf, 5, 6)));  // not printf: on MinGW that means msvcrt's rules, without %zu
 
 private:
     std::string tags_;        ///< its tags, then its parents'

@@ -88,7 +88,7 @@ std::string g_log_line;                       ///< the line being joined
 /// @param level The piece's level.
 /// @param text The piece.
 /// @param user Unused.
-void whisper_log(ggml_log_level level, const char* text, void* user) {
+void whisper_log(ggml_log_level level, const char* text, [[maybe_unused]] void* user) {
     std::lock_guard<std::mutex> lock(g_log_mutex);
     if (!g_log) return;
     g_log_line += text;
@@ -155,7 +155,7 @@ class WhisperEngine : public rty::models::Engine {
 public:
     /// Registers the settings page; the first engine also becomes whisper.cpp's log target.
     /// @param host The app's side.
-    explicit WhisperEngine(rty::plugins::Host& host) : host_(host), log_(host.log()) {
+    explicit WhisperEngine(rty::plugins::Host& host) : log_(host.log()), host_(host) {
         {
             std::lock_guard<std::mutex> lock(g_log_mutex);
             if (!g_log) g_log = &log_;

@@ -129,7 +129,7 @@ RTY_APP_TEST(test_tray) {
         GdiFlush();
         double sum = 0;
         for (int i = 0; i < w * h; ++i) sum += GetGValue(((const COLORREF*)bits)[i]);
-        const double mean = w * h ? sum / (double)(w * h) : 0;
+        const double mean = w * h > 0 ? sum / (double)(w * h) : 0;
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);

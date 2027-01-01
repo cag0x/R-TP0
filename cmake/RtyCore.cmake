@@ -53,6 +53,12 @@ target_link_libraries(rty_inja INTERFACE rty::json)  # inja is built on nlohmann
 add_library(rty::inja ALIAS rty_inja)
 
 # Logging, texts, colors, subtitle rendering, audio file decoding (miniaudio).
+# Our warnings, on every target that builds on rty_core (modules, programs, plugins, tests), not on third-party code.
+# Fields left out of a braced initializer are value-initialized on purpose, so that warning is off.
+add_library(rty_warnings INTERFACE)
+target_compile_options(rty_warnings INTERFACE -Wall -Wextra -Wno-missing-field-initializers)
+add_library(rty::warnings ALIAS rty_warnings)
+
 add_library(rty_core STATIC
     ${RTY_ROOT}/core/src/rty/core/logging.cpp
     ${RTY_ROOT}/core/src/rty/core/lang.cpp
@@ -83,4 +89,5 @@ target_include_directories(rty_core PUBLIC ${RTY_ROOT}/core/src PRIVATE ${RTY_RO
 # inih: no inline comments (values may hold ; or #), no continuation lines, lines up to 64 KiB.
 target_compile_definitions(rty_core PRIVATE INI_ALLOW_INLINE_COMMENTS=0 INI_ALLOW_MULTILINE=0 INI_USE_STACK=0
                            INI_ALLOW_REALLOC=1 INI_MAX_LINE=65536)
-target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 bcrypt winhttp dxgi PRIVATE CURL::libcurl rty::json)
+target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 bcrypt winhttp dxgi $<BUILD_INTERFACE:rty::warnings>
+                      PRIVATE CURL::libcurl rty::json)

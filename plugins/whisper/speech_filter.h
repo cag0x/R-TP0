@@ -35,9 +35,9 @@ inline bool is_word_char(uint32_t c) {
 /// @return True if the text is a tag or has no word in it.
 inline bool is_sound_tag(const std::string& text) {
     bool tag = text.size() >= 2 &&
-               ((text.front() == '[' || text.front() == '(') && (text.back() == ']' || text.back() == ')') &&
-                    text.find_first_of("])") == text.size() - 1 ||
-                text.front() == '*' && text.back() == '*' && text.find('*', 1) == text.size() - 1);
+               (((text.front() == '[' || text.front() == '(') && (text.back() == ']' || text.back() == ')') &&
+                 text.find_first_of("])") == text.size() - 1) ||
+                (text.front() == '*' && text.back() == '*' && text.find('*', 1) == text.size() - 1));
     if (tag) return true;
     for (size_t i = 0; i < text.size();) {  // UTF-8; a broken sequence counts as a letter
         const auto b = (unsigned char)text[i];
