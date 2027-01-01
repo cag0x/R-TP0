@@ -2074,7 +2074,8 @@ static void register_commands(HWND hwnd) {
          }});
     add({"crash", "crash [cpp]", Stage::Window, [](Arg arg) {
              if (arg == "cpp") throw std::runtime_error("deliberate crash for testing");
-             *(volatile int*)16 = 1;
+             volatile int* volatile bad = reinterpret_cast<int*>(16);  // through a variable: GCC sees no bounds
+             *bad = 1;
              return std::string("ok");
          }});
     add({"quit", "quit", Stage::Window, [hwnd](Arg) {
@@ -2320,7 +2321,8 @@ static int send_mode(int argc, wchar_t** argv, int first) {
 /// @param cmd Unused; the arguments are read with CommandLineToArgvW.
 /// @param show Unused.
 /// @return The exit code.
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
+int WINAPI wWinMain(HINSTANCE inst, [[maybe_unused]] HINSTANCE prev, [[maybe_unused]] PWSTR cmd,
+                    [[maybe_unused]] int show) {
     int argc;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     // `--ipc-port <n>`: another IPC port, so several copies can run at once (tests); `--ipc-port <n> --send ...` too.

@@ -132,7 +132,7 @@ void Tray::open_menu() {
     if (pick && pick <= ids.size() && on_pick) on_pick(ids[pick - 1]);
 }
 
-bool Tray::handle(UINT msg, WPARAM wp, LPARAM lp) {
+bool Tray::handle(UINT msg, [[maybe_unused]] WPARAM wp, LPARAM lp) {
     if (msg == taskbar_created_) {
         add();
         return true;

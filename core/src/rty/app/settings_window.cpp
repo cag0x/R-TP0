@@ -103,11 +103,6 @@ SettingsWindow::SettingsWindow(HINSTANCE inst, render::Style& style, std::functi
         if (view && item.row >= 0) view->reveal(item.row);
         LOG_INFO(log_, "find: opened %s, row %d", nav_entries_[(size_t)item.page_index].id.c_str(), item.row);
     };
-    // Pages are the window's children, beside the navigation, so their notifications reach wnd_proc.
-    auto page = [&] {
-        return CreateWindowExW(WS_EX_CONTROLPARENT, L"rty-settings-page", L"", WS_CHILD, 0, 0, 0, 0, wnd_, nullptr,
-                               inst, nullptr);
-    };
     apply_theme();
     subtitles_page_ = std::make_unique<SubtitlesPage>(
         inst, *this, fonts_, palette_, style_, [this] { on_style_changed_(); },
@@ -546,7 +541,6 @@ void SettingsWindow::apply_theme() {
     style_frame(wnd_, palette_);
     // Windows' own dark variants of the control styles; nullptr puts back the default.
     const wchar_t* explorer = dark_ ? L"DarkMode_Explorer" : nullptr;
-    const wchar_t* cfd = dark_ ? L"DarkMode_CFD" : nullptr;
     SetWindowTheme(nav_, explorer, nullptr);
     if (find_) find_->set_palette(palette_);
     if (outputs_page_) outputs_page_->set_palette(palette_);

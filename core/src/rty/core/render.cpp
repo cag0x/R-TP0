@@ -574,20 +574,6 @@ Image draw_pill(const std::wstring& text, wchar_t icon, float progress, int max_
     return image;
 }
 
-/// A new 32-bit top-down DIB section.
-/// @param width Its width.
-/// @param height Its height.
-/// @param pixels Gets its pixels (BGRA).
-/// @return It, or nullptr.
-static HBITMAP dib(int width, int height, uint32_t*& pixels) {
-    BITMAPINFO bi{};
-    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    pixels = (uint32_t*)bits;
-    return bmp;
-}
-
 Image preview(const Style& style, int width, int height, float scale, const std::wstring& text) {
     Image out;
     void* bits = nullptr;
