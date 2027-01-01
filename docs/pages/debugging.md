@@ -62,6 +62,13 @@ and lines with the same id in a row are one talk (all at 0 ms, so `emit_ms` adds
 assumes that the engine and the language model don't slow each other down; live they share the graphics card. The prompt file goes to the model as it is, with the model's own chat
 markers; rty::bench::Prompt describes its gaps.
 
+`--translator <plugin> --target <language>` runs that step through a translator plugin instead, as the app does (#87):
+the plugin loads `--text-model` with its own prompt, so there is no `--text-prompt`, and the answers' token counts are 0.
+
+```sh
+build/r-tp0-bench.exe --model ... --translator llama-translator --target en --text-model gemma-4-E2B-it-Q4_K_M.gguf --text-context 3 speech.wav
+```
+
 ## What the detector did: the trace viewer
 
 ```sh

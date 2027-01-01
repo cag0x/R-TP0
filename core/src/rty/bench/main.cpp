@@ -6,9 +6,11 @@
 /// r-tp0-bench [--plugin-dir <dir>] [--engine <name>] --model <file> [--set <page>.<key>=<value>]...
 ///             [--log <file>] [--log-level <level>] [--settings-dir <dir>] [--parallel <n>] [--trace <dir>]
 ///             [--detector cfar|none|<names>] [--denoiser <name>] [--denoise detector|all] [--list <file>]
-///             [--text-model <file> --text-prompt <file> [--text-context <n>] [--text-tokens <n>]]
+///             [--text-model <file> (--text-prompt <file> | --translator <plugin> --target <language>)
+///              [--text-context <n>] [--text-tokens <n>]]
 ///             [<audio file>...]
-/// r-tp0-bench --text-model <file> --text-prompt <file> [--text-context <n>] [--text-tokens <n>] --text-list <file>
+/// r-tp0-bench --text-model <file> (--text-prompt <file> | --translator <plugin> --target <language>)
+///             [--text-context <n>] [--text-tokens <n>] --text-list <file>
 /// ```
 ///
 /// Each line has the clips and the timeline: [ms, the whole subtitle text] each time it changed, for the jank
@@ -34,6 +36,9 @@
 /// `answer`: its text, its time (`ms`), when it would show (`emit_ms`, after the answer before it), and its tokens
 /// (`prompt_tokens`, of which `reused_tokens` were known from the last prompt, and `new_tokens`; `cut` if it was cut).
 /// Each line has the graphics memory the process uses with both models (`gpu_bytes`). Needs `--parallel 1`.
+/// `--translator` runs that step through a translator plugin instead (#87), as the app would: the plugin loads
+/// `--text-model` and translates each clip into `--target`, with `--text-context` sentences before it; no prompt file
+/// (the plugin has its own), `--text-tokens` doesn't apply, and the answer's token counts are 0.
 /// `--text-list` runs that step alone, without sound or a speech model: one `<id>\t<text>` a line, and a line of JSON
 /// for each. Lines with the same id in a row are one talk: only they are each other's context. They all come at 0 ms,
 /// so their `emit_ms` is the time the talk's answers took so far.
@@ -142,6 +147,21 @@ public:
     int context = 0;        ///< how many sentences before go in too
     int most_tokens = 300;  ///< where an answer is cut
 
+    std::string translator;  ///< a translator plugin's name, instead of the prompt and rty-llama.dll
+    std::string target;      ///< the language it translates into
+
+    /// Makes the translator plugin's instance and has it load the model.
+    /// @param plugins The loaded plugins.
+    /// @param why Gets what's wrong, on failure.
+    /// @return False if there is no such translator or the model didn't load.
+    bool load(const rty::plugins::Loader& plugins, std::string& why) {
+        const rty::plugins::Plugin* p = plugins.find(translator);
+        if (!p) return why = "no translator plugin named " + translator, false;
+        translator_ = plugins.create<rty::models::Translator>(*p);
+        if (!translator_.object) return why = translator + " isn't a translator plugin", false;
+        if (!translator_.object->load(model)) return why = "the translator didn't load the model (see the log)", false;
+        return true;
+    }
     /// Loads rty-llama.dll, the prompt and the model.
     /// @param exe_dir Where the DLL is.
     /// @param why Gets what's wrong, on failure.
@@ -159,6 +179,8 @@ public:
         if (!model_->load(model)) return why = "the text model didn't load (see the log)", false;
         return true;
     }
+    /// Frees the translator plugin's instance: before the Loader unloads its DLL.
+    void unload() { translator_ = {}; }
     /// Forgets the sentences before: another talk begins.
     void restart() { before_.clear(), free_ms_ = 0; }
     /// Answers a sentence.
@@ -168,7 +190,16 @@ public:
     std::string answer(const std::string& text, double now_ms) {
         rty::bench::Answer a;
         std::string why;
-        if (!model_->answer(prompt_.fill(before_, text), most_tokens, a, why)) {
+        if (translator_.object) {
+            rty::models::TranslationRequest request{text, "", target, {}};
+            for (auto& b : before_) request.before.push_back({b.text, b.answer});
+            auto start = std::chrono::steady_clock::now();
+            rty::models::Translation t = translator_.object->translate(request);
+            a.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            a.text = t.text;
+            if (t.status != rty::models::TranslationStatus::Ok) why = t.why.empty() ? "no translation" : t.why;
+        }
+        if (translator_.object ? !why.empty() : !model_->answer(prompt_.fill(before_, text), most_tokens, a, why)) {
             ++failed;
             before_.clear();  // they may be what was too long: the next sentence starts without them
             return "{\"error\":" + json(why) + "}";
@@ -191,6 +222,7 @@ private:
     double free_ms_ = 0;                   ///< when the last answer was there
     /// The model, freed by the DLL that made it.
     std::unique_ptr<rty::bench::TextModel, rty::bench::TextModelDestroy> model_{nullptr, nullptr};
+    rty::plugins::Instance<rty::models::Translator> translator_;  ///< with --translator
 };
 
 /// `--text-list`: the second step alone.
@@ -305,6 +337,10 @@ int wmain(int argc, wchar_t** argv) {
             text_step.model = argv[++i];
         } else if (a == L"--text-prompt") {
             text_step.prompt = argv[++i];
+        } else if (a == L"--translator") {
+            text_step.translator = narrow(argv[++i]);
+        } else if (a == L"--target") {
+            text_step.target = narrow(argv[++i]);
         } else if (a == L"--text-list") {
             text_list = argv[++i];
         } else if (a == L"--text-context" || a == L"--text-tokens") {
@@ -318,7 +354,11 @@ int wmain(int argc, wchar_t** argv) {
             files.push_back({narrow(a), a, {}});
         }
     }
-    if (text_step.model.empty() != text_step.prompt.empty() || (!text_list.empty() && text_step.model.empty()))
+    bool translating = !text_step.translator.empty();
+    if (translating && (text_step.target.empty() || text_step.model.empty() || !text_step.prompt.empty()))
+        return usage("--translator needs --target and --text-model, and no --text-prompt");
+    if (!translating &&
+        (text_step.model.empty() != text_step.prompt.empty() || (!text_list.empty() && text_step.model.empty())))
         return usage("--text-model and --text-prompt belong together, and --text-list needs both");
     if (!text_list.empty() && (!model.empty() || !files.empty()))
         return usage("--text-list takes no --model and no audio files");
@@ -330,14 +370,19 @@ int wmain(int argc, wchar_t** argv) {
     if (!log_path.empty() && !rty::logging::open_file(log_path)) return usage("can't write the log file");
 
     std::string text_why;
+    rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
+    plugins.load_dir(plugin_dir);
+    // text_step was made before the loader, so it would outlive the plugin DLL its translator comes from
+    struct Unload {
+        TextStep& step;
+        ~Unload() { step.unload(); }
+    } unload_translator{text_step};
     if (!text_list.empty()) {
-        if (text_step.load(exe_dir, text_why)) return run_texts(text_step, text_list);
+        if (translating ? text_step.load(plugins, text_why) : text_step.load(exe_dir, text_why))
+            return run_texts(text_step, text_list);
         std::fprintf(stderr, "r-tp0-bench: %s\n", text_why.c_str());
         return 1;
     }
-
-    rty::plugins::Loader plugins(g_log, settings_dir + L"\\plugins");
-    plugins.load_dir(plugin_dir);
     rty::plugins::Instance<rty::models::Engine> engine;
     for (auto& p : plugins.plugins()) {
         if (!p.info || p.info->kind != rty::plugins::Kind::Engine) continue;
@@ -398,7 +443,8 @@ int wmain(int argc, wchar_t** argv) {
             });
         for (auto& t : warm) t.join();
     }
-    if (!text_step.model.empty() && !text_step.load(exe_dir, text_why)) {
+    if (!text_step.model.empty() &&
+        !(translating ? text_step.load(plugins, text_why) : text_step.load(exe_dir, text_why))) {
         std::fprintf(stderr, "r-tp0-bench: %s\n", text_why.c_str());
         return 1;
     }
