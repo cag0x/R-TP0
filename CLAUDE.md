@@ -54,6 +54,7 @@ example is a loadable plugin DLL. Reference: `docs/pages/plugin_reference.md`.
 ./bootstrap.sh --install      # the packages the build needs (--dev: also clangd, clang, clang-tidy...)
 make setup                    # a new clone or worktree: submodules, build/venv, configures build/
 make build                    # build/r-tp0.exe, build/r-tp0-bench.exe, build/plugins/, tests; make help lists all
+make build PRESET=quick BUILD=build-quick   # the same without whisper.cpp and llama.cpp (CMakePresets.json)
 ctest --test-dir build -L unit             # headless tests
 ctest --test-dir build -R '^cfar\.test_alpha_ca$'   # one case: test_cfar.cpp's test_alpha_ca()
 ctest --test-dir build -L app              # start the real app and drive it over IPC

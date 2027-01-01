@@ -41,7 +41,7 @@ jobs:
           submodules: recursive
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: ./bootstrap.sh --install
-      - run: cmake --build build
+      - run: make build
       - run: cmake --build build --target package
       - run: cmake --build build --target installer
       - name: Symbols (the unstripped binaries)

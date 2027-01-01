@@ -37,8 +37,9 @@ To contribute, fork the repository on GitHub, clone your fork instead, and work 
 make build
 ```
 
-The first build compiles whisper.cpp and llama.cpp too and takes a while (`cmake -B build -DRTY_LLAMA=OFF` leaves
-llama.cpp out); later ones are quick. The result is
+The first build compiles whisper.cpp and llama.cpp too and takes a while; later ones are quick. For work on the
+windows and pages, `make build PRESET=quick BUILD=build-quick` leaves both out (`CMakePresets.json`; `cmake -B build
+-DRTY_LLAMA=OFF` leaves only llama.cpp out). The result is
 `build/r-tp0.exe` (the app), `build/r-tp0-bench.exe` (the pipeline without the GUI) and the plugins in
 `build/plugins/`. `make help` lists every target: one plugin on its own (`make plugin whisper`), the cleans, the
 formatter and the docs.
