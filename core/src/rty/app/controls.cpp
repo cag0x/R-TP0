@@ -1234,7 +1234,9 @@ void Page::arrange() {
                   area_h(*area) - px(14), show);
         }
     }
+    moving_ = true;  // a drop-down paints as it moves, before the page under it: the page's picture has it (#362)
     EndDeferWindowPos(defer);
+    moving_ = false;
     redraw_all();
     if (height_ != height_was && height_changed) height_changed(height_);  // last: it may resize the page
 }
@@ -1687,6 +1689,8 @@ LRESULT Page::handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (pos != scroll_) {
             scroll_ = pos;
             arrange();  // clamps it
+            // At once, in one picture: left to WM_PAINT, a moved drop-down could paint before the page under it (#362).
+            if (IsWindowVisible(wnd_)) commit_all();
         }
         return 0;
     }
@@ -1833,7 +1837,7 @@ LRESULT CALLBACK Page::dropdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         if (c) {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(hwnd, &ps);
-            draw_and_commit(dc, ps.rcPaint, [&](HDC mem) { self->paint_dropdown(*c, mem); });
+            if (!self->moving_) draw_and_commit(dc, ps.rcPaint, [&](HDC mem) { self->paint_dropdown(*c, mem); });
             EndPaint(hwnd, &ps);
             return 0;
         }
