@@ -2,7 +2,7 @@
 """Checks the texts the user sees (docs/pages/texts.md):
 
 - No new text is written into the code: it gets an entry in core/lang/en.ini. The files that still have old ones are
-  listed with their number in tools/hard_coded_texts.txt; a number may only go down. A string that only looks like a
+  listed with their number in LEFT below; a number may only go down. A string that only looks like a
   text (a class name, an IPC command) gets the comment `// not shown` on its line. Code that changes the case of a
   text counts too: "indir" must become "İndir" in Turkish, so an entry is written as it is shown.
 - Every ID used in the code has an entry in en.ini, and every entry is used. IDs are written whole, never put together.
@@ -13,7 +13,6 @@ shortcut: plugins are not checked, as they can't have entries of their own yet; 
 
 Usage: check_texts.py            checks; prints what is wrong
        check_texts.py --list     every text still in the code, to see what is counted
-       check_texts.py --update   lowers the numbers in hard_coded_texts.txt after texts moved out of the code
 """
 
 import re
@@ -22,7 +21,54 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LANG = ROOT / "core/lang"
-LEFT = ROOT / "tools/hard_coded_texts.txt"
+# How many texts each file still has in the code instead of in core/lang/en.ini (--list shows them). The numbers may
+# only go down: after a file's texts have moved, lower its number to what the note says, and delete a row at 0.
+LEFT = {
+    "core/src/rty/app/about_page.cpp": 26,
+    "core/src/rty/app/color_picker.cpp": 4,
+    "core/src/rty/app/controls.cpp": 18,
+    "core/src/rty/app/crash.cpp": 4,
+    "core/src/rty/app/debug_window.cpp": 4,
+    "core/src/rty/app/find.cpp": 1,
+    "core/src/rty/app/find_box.cpp": 6,
+    "core/src/rty/app/first_run.cpp": 59,
+    "core/src/rty/app/home_page.cpp": 19,
+    "core/src/rty/app/ipc.cpp": 1,
+    "core/src/rty/app/ipc_results.cpp": 3,
+    "core/src/rty/app/ipc_results.h": 1,
+    "core/src/rty/app/main.cpp": 125,
+    "core/src/rty/app/model_page.cpp": 4,
+    "core/src/rty/app/outputs_page.cpp": 4,
+    "core/src/rty/app/pipeline.cpp": 3,
+    "core/src/rty/app/pipeline.h": 1,
+    "core/src/rty/app/plugin_page.cpp": 10,
+    "core/src/rty/app/plugins_page.cpp": 28,
+    "core/src/rty/app/report.cpp": 4,
+    "core/src/rty/app/report_window.cpp": 14,
+    "core/src/rty/app/settings_window.cpp": 23,
+    "core/src/rty/app/setups.cpp": 6,
+    "core/src/rty/app/shell.cpp": 10,
+    "core/src/rty/app/subtitles_page.cpp": 42,
+    "core/src/rty/app/warnings.cpp": 1,
+    "core/src/rty/core/audio_capture.cpp": 6,
+    "core/src/rty/core/audio_file.cpp": 4,
+    "core/src/rty/core/audio_play.cpp": 2,
+    "core/src/rty/core/download.cpp": 26,
+    "core/src/rty/core/glue.cpp": 1,
+    "core/src/rty/core/hotkey.cpp": 19,
+    "core/src/rty/core/lang.cpp": 1,
+    "core/src/rty/core/presets.cpp": 14,
+    "core/src/rty/core/presets.h": 1,
+    "core/src/rty/core/render.cpp": 10,
+    "core/src/rty/core/render.h": 6,
+    "core/src/rty/core/settings.cpp": 6,
+    "core/src/rty/outputs/router.cpp": 1,
+    "core/src/rty/outputs/router.h": 1,
+    "core/src/rty/pipeline/listening.cpp": 38,
+    "core/src/rty/plugins/fields.cpp": 16,
+    "core/src/rty/plugins/loader.cpp": 12,
+    "core/src/rty/plugins/loader.h": 1,
+}
 
 # Comments, raw strings, strings and characters, in one pass, so that none is found inside another.
 TOKEN = re.compile(
@@ -155,7 +201,7 @@ def check(sources, files, left):
         if now > allowed:
             problems.append(f"{path}: {now} texts in the code, {allowed} allowed (--list shows them)")
         elif now < allowed:
-            notes.append(f"{path}: {now} texts left, {allowed} in the list: lower it with --update")
+            notes.append(f"{path}: {now} texts left, {allowed} in the list: lower it in check_texts.py's LEFT")
 
     for language, ini in files.items():
         if language == "en":
@@ -171,29 +217,16 @@ def check(sources, files, left):
     return problems, notes, found
 
 
-def read_left(text):
-    """hard_coded_texts.txt: {path: number}."""
-    lines = (line.split() for line in text.splitlines() if line.strip() and line[0] != "#")
-    return {path: int(number) for number, path in lines}
-
-
 def main(argv):
     paths = [p for p in sorted((ROOT / "core/src/rty").rglob("*.[ch]*")) if p.parent.name != "bench"]
     sources = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in paths}
     files = {p.stem: p.read_text(encoding="utf-8") for p in sorted(LANG.glob("*.ini"))}
-    listed = LEFT.read_text(encoding="utf-8")
-    left = read_left(listed)
-    problems, notes, found = check(sources, files, left)
+    problems, notes, found = check(sources, files, LEFT)
     if "--list" in argv:
         for path, texts in found.items():
             for line, text in texts:
                 print(f"{path}:{line}: {text}")
         return 0
-    if "--update" in argv:
-        head = [line for line in listed.splitlines() if line.startswith("#")]
-        rows = [f"{n:4} {p}" for p, old in left.items() if (n := min(old, len(found.get(p, []))))]
-        LEFT.write_text("\n".join([*head, *rows]) + "\n", encoding="utf-8")
-        return main([])
     for note in notes:
         print("note:", note)
     for problem in problems:
