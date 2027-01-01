@@ -2,6 +2,11 @@
 include_guard(GLOBAL)
 get_filename_component(RTY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
+# Release unless the configure asks for another: ours, not the default a submodule sets when it's empty (whisper.cpp
+# did, so a build without it was unoptimized). -g below keeps the symbols in every build type.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
@@ -38,14 +43,22 @@ foreach(file IN LISTS lang_files)
 endforeach()
 configure_file(${RTY_ROOT}/cmake/lang.cpp.in ${CMAKE_BINARY_DIR}/generated/lang_files.cpp @ONLY)
 
+# Header-only libraries as targets: link rty::json or rty::inja instead of repeating their include paths.
+add_library(rty_json INTERFACE)
+target_include_directories(rty_json INTERFACE ${RTY_ROOT}/third_party/json/single_include)
+add_library(rty::json ALIAS rty_json)
+add_library(rty_inja INTERFACE)
+target_include_directories(rty_inja INTERFACE ${RTY_ROOT}/third_party/inja/single_include)
+target_link_libraries(rty_inja INTERFACE rty::json)  # inja is built on nlohmann/json
+add_library(rty::inja ALIAS rty_inja)
+
 # Logging, texts, colors, subtitle rendering, audio file decoding (miniaudio).
 add_library(rty_core STATIC ${RTY_ROOT}/core/src/rty/core/logging.cpp ${RTY_ROOT}/core/src/rty/core/lang.cpp ${CMAKE_BINARY_DIR}/generated/lang_files.cpp ${RTY_ROOT}/core/src/rty/core/render.cpp ${RTY_ROOT}/core/src/rty/core/anchors.cpp ${RTY_ROOT}/core/src/rty/core/place.cpp
                             ${RTY_ROOT}/core/src/rty/core/color.cpp ${RTY_ROOT}/core/src/rty/outputs/subtitle_text.cpp
                             ${RTY_ROOT}/core/src/rty/core/audio_file.cpp ${RTY_ROOT}/core/src/rty/core/audio_capture.cpp ${RTY_ROOT}/core/src/rty/core/device_watch.cpp ${RTY_ROOT}/core/src/rty/core/capture_worker.cpp ${RTY_ROOT}/core/src/rty/core/cfar.cpp ${RTY_ROOT}/core/src/rty/core/clips.cpp ${RTY_ROOT}/core/src/rty/core/glue.cpp ${RTY_ROOT}/core/src/rty/core/trace.cpp ${RTY_ROOT}/core/src/rty/core/audio_play.cpp ${RTY_ROOT}/core/src/rty/core/settings.cpp ${RTY_ROOT}/core/src/rty/core/presets.cpp ${RTY_ROOT}/core/src/rty/core/hotkey.cpp ${RTY_ROOT}/core/src/rty/core/download.cpp ${RTY_ROOT}/core/src/rty/core/gpu.cpp ${RTY_ROOT}/third_party/inih/ini.c
                             ${RTY_ROOT}/core/src/rty/core/miniaudio_impl.c)
-target_include_directories(rty_core PUBLIC ${RTY_ROOT}/core/src PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih
-                           ${RTY_ROOT}/third_party/json/single_include)
+target_include_directories(rty_core PUBLIC ${RTY_ROOT}/core/src PRIVATE ${RTY_ROOT}/third_party/miniaudio ${RTY_ROOT}/third_party/inih)
 # inih: no inline comments (values may hold ; or #), no continuation lines, lines up to 64 KiB.
 target_compile_definitions(rty_core PRIVATE INI_ALLOW_INLINE_COMMENTS=0 INI_ALLOW_MULTILINE=0 INI_USE_STACK=0
                            INI_ALLOW_REALLOC=1 INI_MAX_LINE=65536)
-target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 bcrypt winhttp dxgi PRIVATE CURL::libcurl)
+target_link_libraries(rty_core PUBLIC gdi32 gdiplus shell32 bcrypt winhttp dxgi PRIVATE CURL::libcurl rty::json)

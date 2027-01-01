@@ -49,7 +49,7 @@ add_subdirectory(plugins)
 # The app driven over IPC (app_test.h): it finds r-tp0.exe and test-plugins next to build\tests.
 rty_unit_test(app ws2_32 oleacc oleaut32 ole32 LABELS app DEVICE test_capture_loopback test_devices_by_driver test_listening_and_lost_device)
 target_sources(test_app PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
-target_compile_definitions(test_app PRIVATE RTY_VERSION="${PROJECT_VERSION}")
+target_link_libraries(test_app PRIVATE rty::version)
 # Model downloads in the app, from a test server inside the test (http_server.h).
 rty_unit_test(app_download ws2_32 LABELS app)
 target_sources(test_app_download PRIVATE ${CMAKE_SOURCE_DIR}/core/src/rty/app/ipc.cpp)
