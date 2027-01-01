@@ -25,13 +25,14 @@ A DLL is **rejected**, and never called, when:
 The three reasons about the name are in the app's language (`[loader]` in `core/lang/en.ini`); the others stay in
 English.
 
-The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h`, `speech.h` or the logger change shape, so a plugin is
+The ABI version goes up whenever `plugin_api.h`, `engine.h`, `output.h`, `speech.h`, `translator.h` or the logger change shape, so a plugin is
 rebuilt for each such release.
 
 ### ABI versions {#abi_versions}
 
 | ABI | R-TP0 | What changed |
 |---|---|---|
+| 9 | next | Kind: Translator, with `translator.h` (#87). Result: `original`, the words as said when `text` is a translation. Info: `models` for translators too. |
 | 8 | 1.1.0 | Within ABI 8: the result flags RESULT_LATE (#175) and RESULT_RESTART (#226). An older output that shows text live shows late text too, and one that keeps times ignores the restart, as before. |
 | 8 | 1.0.1 | Field: `description`, `group`, `choice_labels`, `unit`, `style` (number box or slider), `depends_on`, `primary`, `filter`, the types Folder and File, Int with `choices` as named steps (#78). Info: `display_name`, `description`, `icon` (#78). Kind: Detector, Denoiser (#61). |
 | 7 | 0.1.0 | the first release: Host::set_field() |
@@ -40,9 +41,9 @@ rebuilt for each such release.
 
 | Symbol | Who | What |
 |---|---|---|
-| rty_plugin_create() | every plugin | makes the object, by kind: an rty::models::Engine*, rty::outputs::Output*, rty::audio::Detector* or rty::audio::Denoiser* |
+| rty_plugin_create() | every plugin | makes the object, by kind: an rty::models::Engine*, rty::outputs::Output*, rty::audio::Detector*, rty::audio::Denoiser* or rty::models::Translator* |
 | rty_plugin_destroy() | every plugin | frees what create made: only the plugin frees what it allocated |
-| rty_plugin_models, rty_plugin_model_count | engines | the model catalog (rty::models::ModelInfo) |
+| rty_plugin_models, rty_plugin_model_count | engines, translators | the model catalog (rty::models::ModelInfo) |
 | `rty_plugin_info` | generated | rty::plugins::Info: magic, ABI, compiler, kind, name, version, license, the above, display name, description, icon |
 
 `rty_add_plugin()` (`cmake/RtyPlugin.cmake`) generates the Info from its arguments: `KIND`, `VERSION` and `LICENSE`
@@ -212,6 +213,23 @@ rty::audio::Denoiser (`KIND denoiser`): audio in, cleaner audio out.
 The detectors always hear the cleaned audio; the clips get the original unless the chain is told to give them the
 cleaned audio too (issue #51 found Whisper does worse on denoised audio, so the original is the default).
 Both run on the audio's thread as it arrives: keep each call well under the block's length.
+
+## Translators
+
+rty::models::Translator (`KIND translator`, `rty/models/translator.h`): a sentence in, the same sentence in another
+language out (#87). The app loads them and `plugin-test` drives one over IPC, but nothing translates live yet: that
+comes with the translation stage. A translator gets each settled sentence once, on a thread of its own, never the
+audio or the UI thread, so a call may take long.
+
+- load(): the model the user picked from the plugin's catalog (`rty_plugin_models`, as for engines), or "" if the
+  plugin has none. An online service checks its sign-in or API key here.
+- translate(): the sentence, its language (empty if unknown), the wanted language and the sentences before it with
+  their translations, oldest first, for a model that reads context. It returns a rty::models::Translation: `Ok` with
+  the text; `Failed` with why, when this sentence didn't work; `NeedsAuthorization` when a service needs a sign-in or
+  an API key, or refused the one it has. Send nothing anywhere until the user has turned the plugin on and given it
+  what it needs: the app uses the network only for what the user turned on.
+
+The translated result keeps what was said in `Result::original`, so an output can keep both.
 
 ## Themes {#themes}
 

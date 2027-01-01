@@ -33,6 +33,7 @@ struct Result {
     int64_t start_ms = 0;   ///< where it starts in the audio stream
     int64_t end_ms = 0;     ///< where it ends in the audio stream
     std::string data;       ///< reserved: free-form engine data, logged, never shown
+    std::string original;   ///< when text is a translation: what was said, in language; "" otherwise (#87)
 };
 
 /// The texts of one call's results, joined with spaces.

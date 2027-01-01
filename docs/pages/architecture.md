@@ -25,7 +25,8 @@ r-tp0.exe (core/src/rty/app)          r-tp0-bench.exe (core/src/rty/bench)
   dispatcher (`app/commands.h`), the ready-made setups, finding a setting, the message pill's rules, the warnings and
   the tray icon's status.
 - **The plugin API** is `plugins/plugin_api.h`, the only header a plugin includes. It brings in `models/engine.h`,
-  `outputs/output.h`, `core/speech.h` (detectors and denoisers), `core/logging.h` and `core/utf8.h`; see the
+  `outputs/output.h`, `core/speech.h` (detectors and denoisers), `models/translator.h`, `core/logging.h` and
+  `core/utf8.h`; see the
   @ref plugin_reference "plugin reference".
 - **The app** (`core/src/rty/app`) is the subtitle window, the settings window and its pages, the debug window (`--debug`), the live pipeline, IPC
   and the crash handler.

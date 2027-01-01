@@ -119,15 +119,16 @@ PluginsPage::PluginsPage(HINSTANCE inst, HWND parent, const Fonts& fonts, const 
         }
         case plugins::Kind::Engine:
         case plugins::Kind::Detector:
-        case plugins::Kind::Denoiser: {
+        case plugins::Kind::Denoiser:
+        case plugins::Kind::Translator: {
             // Where its settings are; detectors (but the voice model) and noise filters aren't in the live chain until
             // #66.
             // The voice model's one setting sits under Find speech by on Listening, not on a page of its own (#337).
             std::wstring where = name == "silero" ? lang::text("listening.find") : page_title;  // not shown
             if (!where.empty()) add_sentence((L"Settings: Listening \u203a " + where).c_str());
             Page::RowId r = p.row(label, desc, -1, glyph(info.icon));
-            // shortcut: other detectors and noise filters can't be put in the live chain until #66; then In use / Not
-            // in use. The voice model already can (#280): Find speech by.
+            // shortcut: other detectors and noise filters can't be put in the live chain until #66, translators until
+            // #87; then In use / Not in use. The voice model already can (#280): Find speech by.
             if (info.kind == plugins::Kind::Engine || name == "silero")      // not shown
                 usage_.push_back({name, p.add_text(r, usage_text(false))});  // the longer text sets the width
             else
@@ -216,6 +217,7 @@ std::string PluginsPage::target(const std::string& name) const {
     case plugins::Kind::Detector:
     case plugins::Kind::Denoiser:
     case plugins::Kind::Output:
+    case plugins::Kind::Translator:
         break;
     }
     return setup_.page_of ? setup_.page_of(name) : "";

@@ -2,6 +2,7 @@
 set(RTY_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/test-plugins)
 add_subdirectory(echo_engine)
 add_subdirectory(echo_output)
+add_subdirectory(echo_translator)
 # The detector and the denoiser are the example plugins (examples/, built before this folder), copied here.
 foreach(example level-detector noise-gate)
     add_custom_command(OUTPUT ${RTY_PLUGIN_OUTPUT_DIR}/${example}.dll

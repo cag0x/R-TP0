@@ -15,6 +15,7 @@ std::vector<std::string> plugin_lines(const plugins::Loader& plugins) {
 
 void register_plugin_commands(commands::Dispatcher& dispatcher, plugins::Loader* const& loader,
                               std::vector<plugins::Instance<models::Engine>>& engines,
+                              std::vector<plugins::Instance<models::Translator>>& translators,
                               const std::vector<std::wstring>& model_dirs, outputs::Router* const& router) {
     using commands::Stage;
     using Arg = const std::string&;
@@ -33,19 +34,28 @@ void register_plugin_commands(commands::Dispatcher& dispatcher, plugins::Loader*
                         return "err no loaded plugin named " + arg;
                     }});
     // drives a plugin's instance once: proves the whole ABI round trip
-    dispatcher.add(
-        {"plugin-test", "plugin-test <engine plugin>", Stage::Plugins, [&engines](Arg arg) {  // not shown
-             if (auto* engine = instance(engines, arg)) {
-                 std::vector<models::Result> results;
-                 std::vector<float> second(16000, 0.0f);
-                 if (!engine->load(L"")) return std::string("err load failed");
-                 engine->process(second.data(), second.size(), results);
-                 if (results.empty()) return std::string("err no results");
-                 return "ok results=" + std::to_string(results.size()) + " flags=" + std::to_string(results[0].flags) +
-                        " language=" + results[0].language + " text=" + results[0].text;
-             }
-             return "err no loaded engine plugin named " + arg + " (outputs: use output and result)";  // not shown
-         }});
+    dispatcher.add({"plugin-test", "plugin-test <engine or translator plugin>", Stage::Plugins,  // not shown
+                    [&engines, &translators](Arg arg) {
+                        if (auto* engine = instance(engines, arg)) {
+                            std::vector<models::Result> results;
+                            std::vector<float> second(16000, 0.0f);
+                            if (!engine->load(L"")) return std::string("err load failed");
+                            engine->process(second.data(), second.size(), results);
+                            if (results.empty()) return std::string("err no results");
+                            return "ok results=" + std::to_string(results.size()) +
+                                   " flags=" + std::to_string(results[0].flags) + " language=" + results[0].language +
+                                   " text=" + results[0].text;
+                        }
+                        if (auto* translator = instance(translators, arg)) {
+                            if (!translator->load(L"")) return std::string("err load failed");
+                            models::Translation t =
+                                translator->translate({"Hello", "en", "de", {{"Hi", "Hallo"}}});  // not shown
+                            return std::string(t.status == models::TranslationStatus::Ok ? "ok" : "err") +
+                                   " text=" + t.text + " why=" + t.why;
+                        }
+                        return "err no loaded engine or translator plugin named " + arg +
+                               " (outputs: use output and result)";  // not shown
+                    }});
     // every engine's catalog and the graphics card, as one JSON line (docs/pages/ipc.md)
     dispatcher.add({"models", "models", Stage::Plugins, [&loader, &model_dirs](Arg) {
                         nlohmann::json j = {{"gpu", nullptr}, {"models", nlohmann::json::array()}};

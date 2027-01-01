@@ -36,10 +36,12 @@ std::vector<std::string> plugin_lines(const plugins::Loader& plugins);
 /// @param dispatcher Where.
 /// @param loader The loaded plugins.
 /// @param engines One instance of each engine plugin.
+/// @param translators One instance of each translator plugin.
 /// @param model_dirs Where models are looked for, in order.
 /// @param router The outputs.
 void register_plugin_commands(commands::Dispatcher& dispatcher, plugins::Loader* const& loader,
                               std::vector<plugins::Instance<models::Engine>>& engines,
+                              std::vector<plugins::Instance<models::Translator>>& translators,
                               const std::vector<std::wstring>& model_dirs, outputs::Router* const& router);
 
 /// @}
